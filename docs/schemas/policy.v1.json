@@ -1,0 +1,59 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "policy_id": {
+      "title": "Policy Id",
+      "type": "string"
+    },
+    "policy_version": {
+      "title": "Policy Version",
+      "type": "string"
+    },
+    "task_type": {
+      "title": "Task Type",
+      "type": "string"
+    },
+    "required_slots": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Required Slots",
+      "type": "array"
+    },
+    "preconditions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Preconditions",
+      "type": "array"
+    },
+    "hard_rules": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Hard Rules",
+      "type": "array"
+    },
+    "escalation_conditions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Escalation Conditions",
+      "type": "array"
+    },
+    "allowed_tools": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Allowed Tools",
+      "type": "array"
+    }
+  },
+  "required": [
+    "policy_id",
+    "policy_version",
+    "task_type"
+  ],
+  "title": "PolicyCard",
+  "type": "object"
+}

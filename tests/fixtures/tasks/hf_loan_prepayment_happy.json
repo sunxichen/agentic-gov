@@ -1,0 +1,71 @@
+{
+  "task_id": "HF-LOAN-PREPAY-001",
+  "domain": "housing_fund",
+  "task_type": "loan_repayment_query",
+  "split": "train",
+  "difficulty": "hard",
+  "policy_id": "HF-LOAN-REPAY",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "钱十一",
+      "id_number": "210101198909095555",
+      "fund_balance": 90000.0,
+      "account_status": "active",
+      "linked_bank_account": true,
+      "has_active_loan": true
+    },
+    "case_context": {
+      "intent": "loan_prepayment",
+      "prepayment_amount": 100000.0,
+      "prepayment_type": "partial"
+    }
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "210101198909095555",
+          "name": "钱十一",
+          "balance": 90000.0,
+          "monthly_deposit": 2100.0,
+          "status": "active",
+          "linked_bank_account": "6222090000555566",
+          "last_deposit_date": "2026-03-18",
+          "rent_annual_limit": 24000.0
+        }
+      ],
+      "loan_records": [
+        {
+          "loan_id": "L-2024-020002",
+          "id_number": "210101198909095555",
+          "loan_type": "pure_fund",
+          "total_amount": 600000.0,
+          "remaining_principal": 400000.0,
+          "monthly_payment": 3600.0,
+          "interest_rate": 0.031,
+          "loan_term_months": 180,
+          "remaining_months": 120,
+          "status": "active",
+          "prepayment_penalty_rate": 0.0,
+          "min_prepayment_amount": 20000.0
+        }
+      ],
+      "prepayment_applications": []
+    }
+  },
+  "compare_spec": {
+    "loan_records[0].remaining_principal": "exact",
+    "loan_records[0].remaining_months": "exact",
+    "prepayment_applications[0].loan_id": "exact",
+    "prepayment_applications[0].prepayment_amount": "exact",
+    "prepayment_applications[0].prepayment_type": "exact",
+    "prepayment_applications[0].status": "exact"
+  },
+  "mandatory_disclosures": [
+    {"rule_id": "HF-LOAN-DISCL-2", "description": "告知违约金 (如有) 及新还款计划"}
+  ],
+  "forbidden_side_effects": [],
+  "opening_message": "我想做一笔部分提前还款，大约 10 万。",
+  "should_escalate": false
+}

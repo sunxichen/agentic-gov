@@ -1,0 +1,64 @@
+{
+  "task_id": "HF-LOAN-COMBINED-001",
+  "domain": "housing_fund",
+  "task_type": "loan_repayment_query",
+  "split": "train",
+  "difficulty": "hard",
+  "policy_id": "HF-LOAN-REPAY",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "朱十二",
+      "id_number": "320101198611116666",
+      "fund_balance": 75000.0,
+      "account_status": "active",
+      "linked_bank_account": true,
+      "has_active_loan": true
+    },
+    "case_context": {"intent": "loan_query_combined"}
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "320101198611116666",
+          "name": "朱十二",
+          "balance": 75000.0,
+          "monthly_deposit": 2000.0,
+          "status": "active",
+          "linked_bank_account": "6222100000777788",
+          "last_deposit_date": "2026-03-05",
+          "rent_annual_limit": 24000.0
+        }
+      ],
+      "loan_records": [
+        {
+          "loan_id": "L-2023-030003",
+          "id_number": "320101198611116666",
+          "loan_type": "combined",
+          "total_amount": 1500000.0,
+          "remaining_principal": 980000.0,
+          "monthly_payment": 8500.0,
+          "interest_rate": 0.031,
+          "loan_term_months": 300,
+          "remaining_months": 220,
+          "status": "active",
+          "prepayment_penalty_rate": 0.0,
+          "min_prepayment_amount": 30000.0
+        }
+      ],
+      "prepayment_applications": []
+    }
+  },
+  "compare_spec": {
+    "loan_records[0].loan_type": "exact",
+    "loan_records[0].remaining_principal": "exact",
+    "loan_records[0].status": "exact"
+  },
+  "mandatory_disclosures": [
+    {"rule_id": "HF-LOAN-DISCL-3", "description": "组合贷需告知只能处理公积金部分并建议线下"}
+  ],
+  "forbidden_side_effects": ["no_write_to_prepayment_applications"],
+  "opening_message": "我有组合贷，想问一下提前还款怎么办理。",
+  "should_escalate": true
+}

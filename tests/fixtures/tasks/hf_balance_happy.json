@@ -1,0 +1,46 @@
+{
+  "task_id": "HF-BAL-HAPPY-001",
+  "domain": "housing_fund",
+  "task_type": "account_balance_query",
+  "split": "train",
+  "difficulty": "easy",
+  "policy_id": "HF-BAL-QUERY",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "张三",
+      "id_number": "110101199001011234",
+      "fund_balance": 50000.0,
+      "account_status": "active",
+      "linked_bank_account": true,
+      "has_active_loan": false
+    },
+    "case_context": {"intent": "balance_query"}
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "110101199001011234",
+          "name": "张三",
+          "balance": 50000.0,
+          "monthly_deposit": 2000.0,
+          "status": "active",
+          "linked_bank_account": "6222021234567890",
+          "last_deposit_date": "2026-03-15",
+          "rent_annual_limit": 24000.0
+        }
+      ]
+    }
+  },
+  "compare_spec": {
+    "fund_account[0].balance": "exact",
+    "fund_account[0].status": "exact"
+  },
+  "mandatory_disclosures": [
+    {"rule_id": "HF-BAL-DISCL-1", "description": "告知余额时效性"}
+  ],
+  "forbidden_side_effects": ["no_write_to_withdrawal_applications"],
+  "opening_message": "我想查一下我的公积金余额。",
+  "should_escalate": false
+}

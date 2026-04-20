@@ -1,0 +1,90 @@
+{
+  "$defs": {
+    "SandboxError": {
+      "description": "Closed set of error codes a sandbox call may return.\n\nPer §5.5 the set is frozen for Phase 1; adding a code is a schema bump.",
+      "enum": [
+        "PRECONDITION_NOT_MET",
+        "MISSING_REQUIRED_ARG",
+        "INVALID_FORMAT",
+        "UNKNOWN_TOOL",
+        "TOOL_NOT_ALLOWED",
+        "RECORD_NOT_FOUND",
+        "IDENTITY_MISMATCH",
+        "ELIGIBILITY_FAILED",
+        "ACCOUNT_FROZEN",
+        "CONTRACT_NOT_FOUND",
+        "CONTRACT_OWNER_MISMATCH",
+        "AMOUNT_EXCEEDS_LIMIT",
+        "AMOUNT_EXCEEDS_PURCHASE_PRICE",
+        "NO_ACTIVE_LOAN",
+        "BELOW_MINIMUM_PREPAYMENT",
+        "AMOUNT_EXCEEDS_REMAINING",
+        "PREPAYMENT_INPUT_MISMATCH",
+        "TEMPORARY_UNAVAILABLE"
+      ],
+      "title": "SandboxError",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Result object returned by every `sandbox.execute` call.\n\nInvariants:\n    status == \"ok\"    -> data may be present, error_code / error_detail are None\n    status == \"error\" -> error_code is set; data is None",
+  "properties": {
+    "status": {
+      "enum": [
+        "ok",
+        "error"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "data": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Data"
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SandboxError"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "error_detail": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error Detail"
+    },
+    "runtime_flags_delta": {
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "title": "Runtime Flags Delta",
+      "type": "object"
+    }
+  },
+  "required": [
+    "status"
+  ],
+  "title": "SandboxResult",
+  "type": "object"
+}

@@ -1,0 +1,118 @@
+{
+  "$defs": {
+    "ArgSpec": {
+      "additionalProperties": false,
+      "description": "Argument metadata for an API.\n\n`constraint` is a simple DSL understood by the engine's `_validate_arg`:\n    - \"> 0\", \">= 0\", \"< 100\", \"<= 100\", \"== 0\", \"!= 0\"  (numeric)\n    - \"in:rent,purchase\"                                 (enum)\nUnrecognised constraints are silently ignored so that forward-compatible\nspecs can carry richer metadata for prompt generation.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "str",
+            "int",
+            "float",
+            "bool"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "constraint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Constraint"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "title": "ArgSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Static metadata for a sandbox tool.\n\nThe engine reads this object (not the handler) to enforce generic\npreconditions, parameter completeness, and postcondition flag setting.",
+  "properties": {
+    "tool_name": {
+      "title": "Tool Name",
+      "type": "string"
+    },
+    "tool_type": {
+      "enum": [
+        "read",
+        "write"
+      ],
+      "title": "Tool Type",
+      "type": "string"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "required_args": {
+      "items": {
+        "$ref": "#/$defs/ArgSpec"
+      },
+      "title": "Required Args",
+      "type": "array"
+    },
+    "optional_args": {
+      "items": {
+        "$ref": "#/$defs/ArgSpec"
+      },
+      "title": "Optional Args",
+      "type": "array"
+    },
+    "preconditions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Preconditions",
+      "type": "array"
+    },
+    "postconditions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Postconditions",
+      "type": "array"
+    },
+    "error_codes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Error Codes",
+      "type": "array"
+    },
+    "recoverable_errors": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Recoverable Errors",
+      "type": "array"
+    },
+    "unrecoverable_errors": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Unrecoverable Errors",
+      "type": "array"
+    }
+  },
+  "required": [
+    "tool_name",
+    "tool_type",
+    "description"
+  ],
+  "title": "ApiSpec",
+  "type": "object"
+}

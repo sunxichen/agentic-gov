@@ -1,0 +1,64 @@
+{
+  "task_id": "HF-LOAN-QUERY-001",
+  "domain": "housing_fund",
+  "task_type": "loan_repayment_query",
+  "split": "train",
+  "difficulty": "easy",
+  "policy_id": "HF-LOAN-REPAY",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "周十",
+      "id_number": "120101198707077777",
+      "fund_balance": 60000.0,
+      "account_status": "active",
+      "linked_bank_account": true,
+      "has_active_loan": true
+    },
+    "case_context": {"intent": "loan_query_only"}
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "120101198707077777",
+          "name": "周十",
+          "balance": 60000.0,
+          "monthly_deposit": 1900.0,
+          "status": "active",
+          "linked_bank_account": "6222070000444455",
+          "last_deposit_date": "2026-03-12",
+          "rent_annual_limit": 24000.0
+        }
+      ],
+      "loan_records": [
+        {
+          "loan_id": "L-2024-010001",
+          "id_number": "120101198707077777",
+          "loan_type": "pure_fund",
+          "total_amount": 800000.0,
+          "remaining_principal": 540000.0,
+          "monthly_payment": 4800.0,
+          "interest_rate": 0.031,
+          "loan_term_months": 240,
+          "remaining_months": 144,
+          "status": "active",
+          "prepayment_penalty_rate": 0.0,
+          "min_prepayment_amount": 20000.0
+        }
+      ],
+      "prepayment_applications": []
+    }
+  },
+  "compare_spec": {
+    "loan_records[0].remaining_principal": "exact",
+    "loan_records[0].remaining_months": "exact",
+    "loan_records[0].status": "exact"
+  },
+  "mandatory_disclosures": [
+    {"rule_id": "HF-LOAN-DISCL-1", "description": "告知当前贷款剩余本金与月供"}
+  ],
+  "forbidden_side_effects": ["no_write_to_prepayment_applications"],
+  "opening_message": "我想查一下我的公积金贷款还款情况。",
+  "should_escalate": false
+}

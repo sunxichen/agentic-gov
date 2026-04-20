@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "Deep-copy-safe snapshot of the in-memory sandbox database.",
+  "properties": {
+    "tables": {
+      "additionalProperties": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "title": "Tables",
+      "type": "object"
+    }
+  },
+  "required": [
+    "tables"
+  ],
+  "title": "DbSnapshot",
+  "type": "object"
+}

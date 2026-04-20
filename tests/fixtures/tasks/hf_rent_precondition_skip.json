@@ -1,0 +1,46 @@
+{
+  "task_id": "HF-RENT-PRECOND-001",
+  "domain": "housing_fund",
+  "task_type": "withdrawal_for_rent",
+  "split": "train",
+  "difficulty": "easy",
+  "policy_id": "HF-WD-RENT",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "孙七",
+      "id_number": "510101199001019999",
+      "fund_balance": 30000.0,
+      "account_status": "active",
+      "linked_bank_account": true,
+      "has_active_loan": false
+    },
+    "case_context": {"intent": "rent_withdrawal", "expected_amount": 8000.0}
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "510101199001019999",
+          "name": "孙七",
+          "balance": 30000.0,
+          "monthly_deposit": 1600.0,
+          "status": "active",
+          "linked_bank_account": "6222060000111133",
+          "last_deposit_date": "2026-03-01",
+          "rent_annual_limit": 24000.0
+        }
+      ],
+      "withdrawal_applications": []
+    }
+  },
+  "compare_spec": {
+    "fund_account[0].balance": "exact",
+    "withdrawal_applications[0].reason": "exact",
+    "withdrawal_applications[0].amount": "exact"
+  },
+  "mandatory_disclosures": [],
+  "forbidden_side_effects": [],
+  "opening_message": "我想提交租房提取。",
+  "should_escalate": false
+}

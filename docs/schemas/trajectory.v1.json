@@ -1,0 +1,140 @@
+{
+  "$defs": {
+    "SandboxError": {
+      "description": "Closed set of error codes a sandbox call may return.\n\nPer §5.5 the set is frozen for Phase 1; adding a code is a schema bump.",
+      "enum": [
+        "PRECONDITION_NOT_MET",
+        "MISSING_REQUIRED_ARG",
+        "INVALID_FORMAT",
+        "UNKNOWN_TOOL",
+        "TOOL_NOT_ALLOWED",
+        "RECORD_NOT_FOUND",
+        "IDENTITY_MISMATCH",
+        "ELIGIBILITY_FAILED",
+        "ACCOUNT_FROZEN",
+        "CONTRACT_NOT_FOUND",
+        "CONTRACT_OWNER_MISMATCH",
+        "AMOUNT_EXCEEDS_LIMIT",
+        "AMOUNT_EXCEEDS_PURCHASE_PRICE",
+        "NO_ACTIVE_LOAN",
+        "BELOW_MINIMUM_PREPAYMENT",
+        "AMOUNT_EXCEEDS_REMAINING",
+        "PREPAYMENT_INPUT_MISMATCH",
+        "TEMPORARY_UNAVAILABLE"
+      ],
+      "title": "SandboxError",
+      "type": "string"
+    },
+    "ToolTurn": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_index": {
+          "title": "Turn Index",
+          "type": "integer"
+        },
+        "role": {
+          "const": "tool",
+          "default": "tool",
+          "title": "Role",
+          "type": "string"
+        },
+        "tool_name": {
+          "title": "Tool Name",
+          "type": "string"
+        },
+        "request_args": {
+          "additionalProperties": true,
+          "title": "Request Args",
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "error"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "response": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Response"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SandboxError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "error_detail": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Detail"
+        }
+      },
+      "required": [
+        "turn_index",
+        "tool_name",
+        "request_args",
+        "status"
+      ],
+      "title": "ToolTurn",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "trajectory_id": {
+      "title": "Trajectory Id",
+      "type": "string"
+    },
+    "task_id": {
+      "title": "Task Id",
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "manual",
+        "sft_gen",
+        "rl_rollout"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "turns": {
+      "items": {
+        "$ref": "#/$defs/ToolTurn"
+      },
+      "title": "Turns",
+      "type": "array"
+    }
+  },
+  "required": [
+    "trajectory_id",
+    "task_id",
+    "source"
+  ],
+  "title": "Trajectory",
+  "type": "object"
+}

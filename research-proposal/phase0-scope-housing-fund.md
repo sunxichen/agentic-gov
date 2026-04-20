@@ -44,6 +44,17 @@ Phase 1 在规格化写入 API 时，将原通用的 `submit_withdrawal_request`
 
 **未受影响的部分**：`最终研究方案.md` §13.3 的插件架构思想（TaskTypeRegistry、case_context_schema 反推方式、compare_spec 设计原则等）仍然有效，仅"购房"这一具体示例的字段清单需要以 Phase 1 为准。本次调整不触发 Phase 0 冻结决策（domain 选择、task_type 集合、动作空间、DB 表结构、共享 API 范围）的任何变更。
 
+### 2026-04-19 · precondition flag 的主体维度补入（对齐 `最终研究方案.md` §5.5）
+
+**背景**：Phase 1 v1.4 → v1.5 的 code review 发现一类跨 Phase 的设计遗漏——`identity_verified` / `contract_verified` / `loan_info_retrieved` 等 runtime flag 在 v1.4 及之前被建模为"全局布尔"，没有绑定到它们实际断言的主体（身份证号、合同编号、贷款编号）。具体症状是"验 A 查 B 能通过" / "拿 C_OK 提交 C_OTHER 能通过"。详细审查经过见 `docs/review-notes/phase1-v1.5-review.md`，修复落地见 `phase1-sandbox-environment.md` §5.3 / §9.5，原则正文见 `最终研究方案.md` §5.5。
+
+**对本文档的影响**：
+
+- Phase 0 §2.1–§2.4 各 task_type 的 `preconditions` 列（纯字符串形式）保留作为**高层范围冻结**的语义；它们的**subject 绑定**不再由 Phase 0 声明，而是冻结在 `phase1-sandbox-environment.md` §5.3 的 subject binding 表中。本文档中对 "identity_verified" 等短语的裸引用应理解为"以 Phase 1 §5.3 表为准的带主体语义"。
+- 本条目对 housing_fund 首发 4 个 task_type **没有业务语义变更**（所有 flag 的主体在业务上一直就是 id_number / contract_number / loan_id——只是之前没有显式写出）。
+
+**对后续 domain 接入的影响（重点）**：未来扩展到税务、社保、户籍等新 domain 时，**每个新 domain 的 Phase 0 范围冻结文档必须在共享定义环节完成 §5.5.4 checklist**（§6.4 新增）。缺此步骤就进入 Phase 1 是设计债，引擎会在构造 Sandbox 时抛出跨 spec 一致性校验错误。
+
 ---
 
 ## 1. Domain 概述
@@ -299,6 +310,62 @@ Phase 3/6 每 episode 运行时：
   actual_final_state vs golden_final_state（按 compare_spec）→ R_complete
 ```
 
+### 6.4 新 domain 接入必做：precondition flag 的主体维度（2026-04-19 新增）
+
+> 原则正文在 `最终研究方案.md` §5.5。本节是该原则在 Phase 0 范围冻结阶段的**操作化落地**，对所有未来 domain（税务 / 社保 / 户籍 / ...）同样适用——新 domain 接入时，应把本节作为其 phase0 文档共享定义部分的模板。
+
+每冻结一个 task_type 的 `preconditions` 列表（如本文档 §2.2 的 `identity_verified → eligibility_confirmed`）时，必须**同时**回答每个 flag 的主体：
+
+```text
+checklist（每个 runtime flag 一条）：
+  □ 这个 flag 的主体是哪个字段 tuple？
+    - 单字段主体（如 identity_verified 绑 id_number）还是多字段主体（如 contract_verified 绑 (id_number, contract_number)）？
+  □ 主体的字段来自哪里？
+    - API args？→ 写 args.<field>
+    - API 返回值？→ 写 result.<field>（仅 postcondition 可用）
+    - 如果说不出来源，说明你在隐藏 domain 知识，或者它真是全局 flag（罕见，需说明理由）
+  □ 同一个 flag 在不同 spec 里的主体 arity 是否一致？
+    - 例：identity_verified 在所有 spec 里都应是 (id_number,)；任一 spec 写成 ()、(id_number, something_else) 都是错
+```
+
+当前 housing_fund domain 的答案冻结在 `phase1-sandbox-environment.md` §5.3 subject binding 表中（6 对 flag × subject 映射，9 个 API）。新 domain 要在各自的 Phase 1 文档里给出同格式的表。
+
+**跳过本 checklist 的后果**：Phase 1 v1.5 引擎在 `build_sandbox` 时做跨 spec 一致性校验；subject_refs 为空 / 同名 flag arity 冲突会立刻 raise，无法进入训练。
+
+### 6.5 新 domain 接入时同时要走的另两条原则（2026-04-19 新增）
+
+§6.4 处理的是 "subject 维度"。Phase 1 v1.4 → v1.5 review 还揪出另外两条同样属于研究方案级、对所有未来 domain 都适用的原则。新 domain 接入时一并落地，不要重新发明：
+
+#### A. `required_slots` 不等于"流程中所有可能用到的字段"
+
+详细说明在 `最终研究方案.md` §4.3 末尾"两个清单分工"段落。一句话：
+
+- `required_slots`（policy_card）是 **Agent 一上来就要主动向用户问的字段**。
+- 看用户接下来想干什么才决定要不要的字段（典型例：贷款查询里的 `prepayment_amount`），**不要写进 `required_slots`**。
+- 表达这种"分支才需要"语义，应靠对应工具的 `required_args` + 不可恢复错误码组合驱动。
+
+新 domain 在冻结 task_type 的 `required_slots` 时，逐个字段问："这个字段是不是不管用户接下来怎么走都得有？" 答案是 yes 才写进去。
+
+#### B. handler 不直接接触引擎内部状态
+
+详细说明在 `最终研究方案.md` §5.6。一句话：
+
+- handler 函数签名固定为 `(db, args, call_log)`，不传 `runtime_flags` / 引擎对象 / 内部主键生成器。
+- handler 想表达任何副作用，全部通过返回的 `SandboxResult` 走，不能在 handler 内部"直接盖章"。
+- 这条原则保证 §6.4 的 subject 绑定真正成立——只有引擎能写 `runtime_flags`，handler 没有"自助盖章"的入口。
+
+新 domain 实现 handler 时按 `最终研究方案.md` §5.6.5 的 5 条自检表过一遍。
+
+#### C. policy_id / policy_version 是数据合成期到运行期的硬契约
+
+详细说明在 `最终研究方案.md` §4.1 末尾。一句话：
+
+- task 上写的 `policy_id` + `policy_version` 是 Phase 2 合成时使用的规则快照标签。
+- Phase 1 装 task 进 sandbox 之前必须校验 sandbox 当前装载的 policy 版本和这俩字段一致；不一致 raise，不能凑合用。
+- 规则版本升级时，旧 task 集合应作为历史快照留存或重新合成，不能让新 sandbox 直接吃旧 task。
+
+Phase 1 v1.5 的 `task_loader.build_sandbox()` 已实现这条校验；新 domain 复用同一份 task_loader，自然继承校验，**不要为了"调试方便"在自己的 task_loader 里把这条关掉**。
+
 ---
 
 ## 7. Phase 0 Exit Criteria
@@ -312,6 +379,8 @@ Phase 0 完成的标志是以下内容全部冻结并文档化：
 - [x] user_profile schema 确认
 - [x] DB 表结构确认
 - [x] 共享 API 列表确认
+- [x] 每个 task_type 的 `preconditions` 列的每个 flag 都在 §6.4 checklist 下写出主体（2026-04-19 补入；housing_fund 的具体 subject binding 表冻结在 `phase1-sandbox-environment.md` §5.3）
+- [x] §6.5 的另两条原则（`required_slots` 含义 / handler 接触面 / policy 版本契约）已在 `最终研究方案.md` 对应章节确认，新 domain 接入时引用该处即可（2026-04-19 补入）
 
 审核通过后进入 **Phase 1：sandbox 环境构建**，逐个 task_type 编写 policy card、API spec、tool handler、golden chain。
 
