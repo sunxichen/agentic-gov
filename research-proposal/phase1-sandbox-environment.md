@@ -943,43 +943,43 @@ sandbox 引擎读取该字段，在对应时机返回注入错误。这保证 re
 ## 12. Exit Criteria（严格版）
 
 ```text
-[ ] Schema 冻结
-    [ ] CanonicalTask / PolicyCard / ApiSpec / Trajectory 的 Pydantic 模型完成
-    [ ] JSON Schema v1.0 导出到 docs/schemas/
-    [ ] 所有字段与本文档 §5 一致
+[x] Schema 冻结
+    [x] CanonicalTask / PolicyCard / ApiSpec / Trajectory 的 Pydantic 模型完成
+    [x] JSON Schema v1.0 导出到 docs/schemas/
+    [x] 所有字段与本文档 §5 一致
 
-[ ] 4 份 PolicyCard 完成并通过 schema 校验
+[x] 4 份 PolicyCard 完成并通过 schema 校验
 
-[ ] 9 个 ApiSpec 完成并通过 schema 校验
+[x] 9 个 ApiSpec 完成并通过 schema 校验
 
-[ ] 9 个 ToolHandler 实现完成
+[x] 9 个 ToolHandler 实现完成
 
-[ ] Sandbox 引擎
-    [ ] precondition 拦截（flag-based）工作正确
-    [ ] missing arg / invalid format 拦截正确
-    [ ] unknown tool / tool not allowed 拦截正确
-    [ ] postcondition 自动 set（v1.2 规则：handler status=ok → set 全部；status=error → 全不 set）工作正确
-    [ ] export_state / tool_call_log 正确
-    [ ] handler 接口以 `(db, args, call_log)` 三参传入，`call_log` 为只读视图（v1.3）
-    [ ] `IdGenerator` 仅在 `Database.insert` 内部消耗，handler 不可直接访问（v1.3）
-    [ ] `compare_spec` key 语法约束在 Pydantic 校验阶段生效：整表 / 整行 key 被拒（v1.3）
-    [ ] scoped flag：precondition / postcondition subject 绑定生效，错 subject 被 `PRECONDITION_NOT_MET` 拦截（v1.5）
-    [ ] `ToolCallRecord` frozen + 派发深拷贝，handler 无法污染历史（v1.5）
-    [ ] `build_sandbox` 校验 `task.policy_id` / `task.policy_version` 与 registry 一致（v1.5）
+[x] Sandbox 引擎
+    [x] precondition 拦截（flag-based）工作正确
+    [x] missing arg / invalid format 拦截正确
+    [x] unknown tool / tool not allowed 拦截正确
+    [x] postcondition 自动 set（v1.2 规则：handler status=ok → set 全部；status=error → 全不 set）工作正确
+    [x] export_state / tool_call_log 正确
+    [x] handler 接口以 `(db, args, call_log)` 三参传入，`call_log` 为只读视图（v1.3）
+    [x] `IdGenerator` 仅在 `Database.insert` 内部消耗，handler 不可直接访问（v1.3）
+    [x] `compare_spec` key 语法约束在 Pydantic 校验阶段生效：整表 / 整行 key 被拒（v1.3）
+    [x] scoped flag：precondition / postcondition subject 绑定生效，错 subject 被 `PRECONDITION_NOT_MET` 拦截（v1.5）
+    [x] `ToolCallRecord` frozen + 派发深拷贝，handler 无法污染历史（v1.5）
+    [x] `build_sandbox` 校验 `task.policy_id` / `task.policy_version` 与 registry 一致（v1.5）
 
-[ ] 测试
-    [ ] 单元测试覆盖 sandbox/* ≥ 90%
-    [ ] 每个 task_type 至少 happy + 1 precondition skip + 1 unrecoverable + 1 recoverable 测试通过
-    [ ] 10 份 fixtures task JSON 可被 loader 读取并复现对应行为
+[x] 测试
+    [x] 单元测试覆盖 sandbox/* ≥ 90%
+    [x] 每个 task_type 至少 happy + 1 precondition skip + 1 unrecoverable + 1 recoverable 测试通过
+    [x] 10 份 fixtures task JSON 可被 loader 读取并复现对应行为
 
-[ ] 工程
-    [ ] mypy strict 通过
-    [ ] ruff / black 无 diff
-    [ ] CI 绿
+[x] 工程
+    [x] mypy strict 通过
+    [x] ruff / black 无 diff
+    [x] CI 绿
 
-[ ] 文档
-    [ ] 本文档 §5-§9 与代码一致
-    [ ] 导出的 JSON Schema 随代码发布
+[x] 文档
+    [x] 本文档 §5-§9 与代码一致
+    [x] 导出的 JSON Schema 随代码发布
 ```
 
 ---
