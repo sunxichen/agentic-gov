@@ -1,0 +1,80 @@
+"""Unit tests for Pydantic schemas."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from agentic_gov.schemas.api_spec import ApiSpec, ArgSpec
+from agentic_gov.schemas.task import CanonicalTask
+
+
+def _valid_task_base() -> dict[str, object]:
+    return {
+        "task_id": "T-1",
+        "domain": "housing_fund",
+        "task_type": "account_balance_query",
+        "policy_id": "HF-BAL-QUERY",
+        "policy_version": "v1.0",
+        "hidden_truth": {
+            "user_profile": {"id_number": "x"},
+            "case_context": {"intent": "q"},
+        },
+        "db_init_state": {"tables": {"fund_account": []}},
+    }
+
+
+def test_compare_spec_accepts_field_level_keys():
+    data = _valid_task_base()
+    data["compare_spec"] = {
+        "fund_account.balance": "exact",
+        "applications[0].amount": "exact",
+        "loan_records[0].meta.rate": "approx",
+    }
+    task = CanonicalTask.model_validate(data)
+    assert "fund_account.balance" in task.compare_spec
+
+
+def test_compare_spec_rejects_bare_table_key():
+    data = _valid_task_base()
+    data["compare_spec"] = {"withdrawal_applications": "exact"}
+    with pytest.raises(ValidationError, match="field-level paths"):
+        CanonicalTask.model_validate(data)
+
+
+def test_compare_spec_rejects_bare_row_key():
+    data = _valid_task_base()
+    data["compare_spec"] = {"applications[0]": "exact"}
+    with pytest.raises(ValidationError, match="field-level paths"):
+        CanonicalTask.model_validate(data)
+
+
+def test_api_spec_rejects_error_partition_overlap():
+    with pytest.raises(ValidationError, match="both recoverable and unrecoverable"):
+        ApiSpec(
+            tool_name="t",
+            tool_type="read",
+            description="",
+            required_args=[ArgSpec(name="id", type="str")],
+            error_codes=["X"],
+            recoverable_errors=["X"],
+            unrecoverable_errors=["X"],
+        )
+
+
+def test_api_spec_rejects_errors_not_in_error_codes():
+    with pytest.raises(ValidationError, match="not listed in error_codes"):
+        ApiSpec(
+            tool_name="t",
+            tool_type="read",
+            description="",
+            error_codes=["A"],
+            recoverable_errors=["B"],
+        )
+
+
+def test_canonical_task_rejects_unknown_domain():
+    data = _valid_task_base()
+    data["domain"] = "tax"
+    with pytest.raises(ValidationError):
+        CanonicalTask.model_validate(data)

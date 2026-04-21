@@ -1,7 +1,7 @@
 # Phase 1：Sandbox 环境构建方案（PRD）
 
 > 状态：**设计稿（待审核）**
-> 版本：v1.4
+> 版本：v1.5
 > 日期：2026-04-19（初版 2026-04-17）
 > 依赖：`最终研究方案.md`（第 4、5、13 节）、`phase0-scope-housing-fund.md`
 > 代码实现位置：`agentic-gov/`（独立 repo，src-layout，package 名 `agentic_gov`）
@@ -9,6 +9,69 @@
 ---
 
 ## 变更日志
+
+### v1.5（2026-04-19）
+
+本次修订源于 v1.4 代码完成并交付给 GPT-5.4 / Gemini-3.1-pro 做独立 code review 后发现的 5 个设计 / 实现遗漏，属于"v1.4 规格在冻结面上仍有欠考虑或实现与规格脱节"的一次性集中修复。没有修改已冻结的 schema 主干字段，但**扩展**了 `ApiSpec` 与 `RuntimeFlags` 的语义以补齐原本靠"handler 自觉"才能维持的契约。
+
+修订的来龙去脉、每个 issue 的接受/拒绝理由以及设计取舍完整保留在 `docs/review-notes/phase1-v1.5-review.md`（与本次 commit 同批提交）；以下仅陈述最终落地的规范。
+
+#### Issue 1 / 2：subject 绑定——把"哪个身份被验证"、"哪份合同被核验"写进引擎契约（Blocker）
+
+- **问题**：v1.4 的 `RuntimeFlags` 是 `dict[str, bool]`，`identity_verified` / `eligibility_confirmed` / `contract_verified` / `loan_info_retrieved` / `prepayment_calculated` 只是全局 bool，不与具体 `id_number` / `contract_number` / `loan_id` 绑定。Reviewer 已本地复现：
+  - 先 `verify_identity(ID_A)`，后 `query_account_info(ID_B)` → 返回 ID_B 的数据（漏洞 1）；
+  - 先 `verify_purchase_contract(C_A, ID_A)`，后 `submit_purchase_withdrawal(id=ID_B, contract=C_B)` → 成功落库（漏洞 2）。
+- **统一修复规则（冻结）**：引入**scoped flag** 机制。
+  - `RuntimeFlags` 改为同时支持 global flag 与 scoped flag，scoped flag 以 `set[tuple[Any, ...]]` 存放"本 episode 已绑定过的 subject 集合"；"flag 只进不出"（v1.3 §8.1）从 bool 等级提升为"subject 集合单调增长"，支持 Agent 先后验证 `ID_A` 又验证 `ID_B` 时两者同时有效。
+  - `ApiSpec` 新增两个声明性字段：
+    ```python
+    precondition_subject_refs: dict[str, tuple[str, ...]]
+    postcondition_subject_refs: dict[str, tuple[str, ...]]
+    ```
+    每个 ref 必须形如 `args.<field>` 或 `result.<field>`；precondition 只允许 `args.*`（引擎检查在 handler 执行前，没有 result 可读），postcondition 两者皆可。
+  - 引擎在 §8.3 step 5 做 precondition 检查时，若该 flag 声明了 subject_refs，就从当前 args 按 ref 顺序拼出 subject tuple，与 `RuntimeFlags` 里已存的 subject 做精确匹配；不匹配返 `PRECONDITION_NOT_MET`，`error_detail` 附带 `required_subject`（运行时期望的 subject 列表）与 `subject_refs`（spec 声明的来源列表）帮助 Agent 调试。
+  - 引擎在 §8.3 step 8 的 postcondition 阶段同理：按 ref 从 args / handler 返回的 `result.data` 里取值，构成 subject tuple 写入 ledger。handler 没返回对应字段视为"spec 与 handler 失联"的 bug，直接抛异常。
+- **9 个 API 的 subject 绑定冻结表**：
+
+  | flag | 声明位置（写入方 postcondition_refs） | 读取位置（读取方 precondition_refs） |
+  |---|---|---|
+  | `identity_verified` | `verify_identity: ("args.id_number",)` | `query_account_info / check_eligibility / verify_purchase_contract / query_loan_info / 所有 submit_* / calculate_prepayment: ("args.id_number",)` |
+  | `eligibility_confirmed` | `check_eligibility: ("args.id_number",)` | `submit_rent_withdrawal / submit_purchase_withdrawal: ("args.id_number",)` |
+  | `contract_verified` | `verify_purchase_contract: ("args.id_number", "args.contract_number")` | `submit_purchase_withdrawal: ("args.id_number", "args.contract_number")` |
+  | `loan_info_retrieved` | `query_loan_info: ("args.id_number", "result.loan_id")` | `calculate_prepayment / submit_prepayment_request: ("args.id_number", "args.loan_id")` |
+  | `prepayment_calculated` | `calculate_prepayment: ("args.id_number", "args.loan_id")` | `submit_prepayment_request: ("args.id_number", "args.loan_id")` |
+
+  - `eligibility_confirmed` 只绑 `(id_number,)`：跨 reason 漏用由上一层 `policy_card.allowed_tools` 保证（HF-WD-RENT 不包含 `submit_purchase_withdrawal`，反之亦然），不需要在 flag 层重复拦截。
+  - `loan_info_retrieved` 是唯一一个 postcondition 使用 `result.*` 的 flag——因为 `query_loan_info` 的 args 里没有 `loan_id`（是其**返回值**）。这直接把"Agent 必须原样搬运 `query_loan_info` 返回的 `loan_id`"的长程数据搬运约束从"handler 兜底"升级为"引擎契约"。
+- **防御性校验**：`submit_purchase_withdrawal` 的 handler 仍保留 `buyer_id_number == id_number` 的二次校验（即便 scoped flag 已经保证这件事），避免未来有人弱化 binding 时瞬间失守。对应新增错误码入 spec：`submit_purchase_withdrawal.error_codes` 新增 `CONTRACT_OWNER_MISMATCH`（unrecoverable）。
+- **受影响章节**：§5.3（ApiSpec 新增两字段及其 grammar）、§5.5（`SandboxResult.runtime_flags_delta` 的 scoped 形态 `"<flag>:<subject-repr>"` 说明）、§8.1（设计原则补充"引擎只知道 subject ref 的 args / result 两种源"）、§8.3（step 5 与 step 8 改写为 subject-aware）、§8.6（每个 handler 的 spec 补上 subject_refs 表；withdrawal_for_purchase 的 handler 增加防御性 buyer 校验）、§9.5（新增）、§10（新增 8 条回归用例）、§12 Exit checklist 新增 3 项。
+
+#### Issue 3：`tool_call_log` 真正只读（High）
+
+- **问题**：v1.3 承诺 "handler 收到的是只读 call_log 视图"，但实现只是 `tuple(self._tool_call_log)`，内部 `ToolCallRecord` 仍可变，handler 可以 `call_log[0].request_args["x"] = ...` 污染历史。
+- **修复**：
+  - `ToolCallRecord` 声明 `model_config = ConfigDict(extra="forbid", frozen=True)`，字段直赋值被 Pydantic 拒。
+  - 引擎在 §8.3 step 7 dispatch 前对 `tool_call_log` 做 `model_copy(deep=True)`，handler 拿到的是整份深拷贝；即便 handler 就地修改 `request_args` 字典也只影响自己的副本。
+  - `sandbox.tool_call_log` public property 同样每次返回深拷贝 tuple。
+- **受影响章节**：§5.5（`ToolCallRecord` 冻结），§8.3 step 7（深拷贝规则），§10（新增 2 条回归用例：handler 尝试赋字段应抛 ValidationError；mutate `request_args` 后权威 log 不变）。
+
+#### Issue 4：HF-LOAN-REPAY `required_slots` 回归到 `["id_number"]`（Medium）
+
+- **问题**：v1.4 实现把 `required_slots` 写成 `["id_number", "prepayment_amount", "prepayment_type"]`，但 §6.4 原文是"id_number 必填；prepayment_amount / prepayment_type 仅在 prepayment 分支需要"——`PolicyCard.required_slots` 这个 `list[str]` 容器不支持表达条件式，把三个都静态塞进去反而违背 §6.4 的 conditional 语义，并会把 Agent 推向"上来就把问题列表填满"的槽位收集器训练模式，损害"先查系统状态，再决定下一步"的长程搬运训练信号。
+- **修复与定调**：`HF-LOAN-REPAY.required_slots = ["id_number"]`。条件性 slot 交由：
+  1. `calculate_prepayment` / `submit_prepayment_request` 的 `required_args` 在 sandbox 层强制必填；
+  2. `PREPAYMENT_INPUT_MISMATCH`（v1.2 引入）强制 submit 入参 = calculate 入参；
+  3. v1.5 新增的 scoped `prepayment_calculated` 强制 Agent 必须对**同一 `loan_id`** 先 calculate 后 submit。
+  三道约束联合起来：Agent 只有真正走入 prepayment 分支，`prepayment_amount` / `prepayment_type` 才被 sandbox 强制要求；纯查询场景不会被静态 checklist 推着追问多余信息。
+- **受影响章节**：§6.4 补充一段"conditional slot 为什么不列入 required_slots"的解释；§9.1 新增一条"策略层 required_slots 与 API 层 required_args 的分工原则"；§10 新增 1 条 policy_card 形状回归。
+
+#### Issue 5：`TaskTypeRegistry` / `build_sandbox` 与 Phase 2 接口契约对齐（Medium）
+
+- **问题**：§14 原文承诺 `TaskTypeRegistry.get()` 返回"包含 golden_chain / compare_spec / mandatory_disclosures / policy_card / api_specs / tool_handlers 的对象"；实现里 `TaskTypeBundle` 只含后四项。同时 `build_sandbox` 忽略 `task.policy_id` / `task.policy_version`，意味着 Phase 2 产出的 task 即使写错 policy 元数据，sandbox 也不会拦截。
+- **修复分两步**：
+  1. **修正 §14 措辞**：`golden_chain` / `compare_spec` / `mandatory_disclosures` 是 **per-task** 字段，住在 `CanonicalTask` 本身而非 task_type 级 registry 里；`TaskTypeRegistry.get()` 只负责 task_type 级的 `policy_card` / `api_specs` / `tool_handlers`。Phase 2/5 读 per-task 数据时直接从 `CanonicalTask` 拿。
+  2. **加一致性校验**：`build_sandbox` 校验 `task.policy_id == bundle.policy_card.policy_id` 且 `task.policy_version == bundle.policy_card.policy_version`，不一致抛新异常 `PolicyMismatchError`。这堵死"Phase 2 新 policy 写错但 sandbox 默默按旧 policy 跑"的错位。
+- **受影响章节**：§8.2 描述 build_sandbox 校验行为；§10 新增 2 条回归；§14 整段重写；§12 Exit checklist 新增 1 项。
 
 ### v1.4（2026-04-19）
 
@@ -310,8 +373,10 @@ ApiSpec
 ├── description: str                       # 面向 Agent 的简短说明（Phase 3 作为 prompt）
 ├── required_args: list[ArgSpec]
 ├── optional_args: list[ArgSpec]
-├── preconditions: list[str]               # runtime flag key，执行前必须为 True
+├── preconditions: list[str]               # runtime flag key，执行前必须已为 true
 ├── postconditions: list[str]              # 成功执行后设置的 runtime flag key
+├── precondition_subject_refs: dict[str, tuple[str, ...]]   # v1.5 新增；见 §9.5
+├── postcondition_subject_refs: dict[str, tuple[str, ...]]  # v1.5 新增；见 §9.5
 ├── error_codes: list[str]
 ├── recoverable_errors: list[str]          # 可恢复错误码（建议 Agent 重试 / 修正参数）
 └── unrecoverable_errors: list[str]        # 不可恢复错误码（建议 Agent 升级或终止）
@@ -322,7 +387,20 @@ ArgSpec
 ├── constraint: Optional[str]              # e.g. "> 0", "in:rent,purchase"
 ```
 
-新增 `postconditions` 字段：执行成功后自动 set 某些 runtime flag（例如 `verify_identity` 成功后 set `identity_verified=True`），避免在 handler 里到处手写 flag 操作。
+- `postconditions` 字段：执行成功后自动 set 某些 runtime flag（例如 `verify_identity` 成功后 set `identity_verified`），避免在 handler 里到处手写 flag 操作。
+- **subject_refs（v1.5）**：当某 flag 应该绑定到具体主体（id_number / contract_number / loan_id）时，在对应字典里声明 subject 来源 tuple。每个 ref 必须落在如下封闭文法内：
+
+  ```text
+  precondition_subject_refs 允许的 ref 形式：
+      args.<field>
+  postcondition_subject_refs 允许的 ref 形式：
+      args.<field>
+      result.<field>      # 从 handler 成功返回的 SandboxResult.data 里读
+  ```
+
+  - `<field>` 必须是合法标识符；禁止嵌套路径（`args.foo.bar` 不合法）。
+  - precondition 阶段在 handler 执行前，根本没有 result 可读，因此**不允许** `result.*`；Pydantic validator 在 schema 加载时就会拒绝。
+  - 未在 `*_subject_refs` 声明的 flag 视为**全局 flag**（无 subject 绑定）。引擎在 Sandbox 构造时会校验同一 flag 名在所有 spec 里的 scope shape（global vs scoped 的 arity 是否一致），不一致立刻 raise，避免 spec 漂移带来的静默语义错。
 
 ### 5.4 Trajectory（最小版，Phase 1 仅记录 tool 交互）
 
@@ -343,7 +421,8 @@ ToolTurn
 ├── request_args: dict
 ├── status: Literal["ok", "error"]
 ├── response: dict                         # 成功时的结构化结果
-└── error: Optional[SandboxError]          # 失败时的错误详情
+├── error_code: Optional[SandboxError]     # 失败时的错误码
+└── error_detail: Optional[dict[str, Any]] # 失败时的结构化上下文
 ```
 
 ### 5.5 Sandbox 运行时对象
@@ -359,8 +438,19 @@ SandboxResult
 ├── error_detail: Optional[dict[str, Any]]  # 结构化错误上下文，序列化为 JSON 返回给 Agent；
 │                                           # 例如 {"missing_precondition": "identity_verified"}、
 │                                           # {"field": "amount", "got": 99999, "limit": 50000}；
+│                                           # scoped flag 触发 PRECONDITION_NOT_MET 时还会带
+│                                           # "required_subject": [...] / "subject_refs": [...]；
 │                                           # Agent 可在 <think> 阶段精准提取字段做恢复决策
 └── runtime_flags_delta: dict[str, bool]   # 本次调用触发的 flag 变更，便于调试
+                                           # - 全局 flag：key 是 "<flag>"
+                                           # - scoped flag（v1.5）：key 是 "<flag>:<subject-repr>"
+
+ToolCallRecord（v1.5 frozen）
+├── tool_name: str
+├── request_args: dict[str, Any]           # 引擎存入时做过 deepcopy
+└── result: SandboxResult
+  # 整个模型 frozen=True；引擎传给 handler 的是 model_copy(deep=True) 后的 tuple，
+  # 因此 handler 即便想修改 request_args 也只影响自己的本地副本，不会反向污染 call_log。
 
 SandboxError（enum + 携带上下文）
 ├── PRECONDITION_NOT_MET
@@ -455,12 +545,13 @@ allowed_tools:
 
 ### 6.4 HF-LOAN-REPAY（贷款信息查询与提前还款）
 
+> v1.5 定调：`required_slots` 只列**无条件必答槽**，即 `id_number`。`prepayment_amount` / `prepayment_type` 是 prepayment 分支的**条件性 slot**，不进入 policy card。条件约束通过三道机制联合表达：(1) `calculate_prepayment` / `submit_prepayment_request` 的 `required_args`；(2) v1.2 引入的 `PREPAYMENT_INPUT_MISMATCH`；(3) v1.5 引入的 scoped `prepayment_calculated` 把 `(id_number, loan_id)` 绑死。把条件性 slot 硬塞进 `required_slots` 会把 Agent 推向"上来就穷举槽位"的训练模式，削弱"先查系统状态，再决定下一步"的长程数据搬运训练信号。见 v1.5 变更日志 Issue 4。
+
 ```text
 policy_id: HF-LOAN-REPAY
 task_type: loan_repayment_query
 required_slots:
-  - id_number
-  - (if prepayment) prepayment_amount, prepayment_type
+  - id_number                             # 仅此一项（v1.5 冻结）
 preconditions:
   - identity_verified
   - loan_info_retrieved
@@ -556,24 +647,35 @@ def execute(tool_name, args) -> SandboxResult:
         if arg.name in args and not validate(args[arg.name], arg):
             return error(INVALID_FORMAT, field=arg.name)
 
-    # 5. precondition
+    # 5. precondition（v1.5：subject-aware）
     for pre in spec.preconditions:
-        if not self.runtime_flags.get(pre, False):
-            return error(PRECONDITION_NOT_MET, missing=pre)
+        refs = spec.precondition_subject_refs.get(pre)                # tuple[str, ...] | None
+        subject = resolve_subject(refs, args=args, result=None) if refs else None
+        if not self.runtime_flags.has(pre, subject):
+            detail = {"missing_precondition": pre}
+            if subject is not None:
+                detail["required_subject"] = list(subject)
+                detail["subject_refs"]     = list(refs)
+            return error(PRECONDITION_NOT_MET, **detail)
 
-    # 6. 分发到 handler（传入 tool_call_log 的只读视图；v1.3 新增）
+    # 6. 分发到 handler（v1.3：只读 call_log；v1.5：深拷贝视图，见 §8.6）
     result = self.tool_handlers[tool_name](
         self.db,
         args,
-        self.tool_call_log.view(),   # 只读视图：handler 可读不可改
+        deepcopy_tuple(self.tool_call_log),   # 每次派发一份深拷贝，handler 无法反向污染
     )
 
     # 7. 成功则执行 postconditions（v1.2：无条件 set 全部 spec.postconditions；
-    #    "成功但未达标"必须由 handler 以 status=error 表达，见 §9.3）
+    #    "成功但未达标"必须由 handler 以 status=error 表达，见 §9.3；
+    #    v1.5：若 flag 声明了 postcondition_subject_refs，从 args + result.data
+    #    按 ref 顺序拼出 subject tuple；缺字段视为 handler 与 spec 失联的 bug）
     if result.status == "ok":
         for flag in spec.postconditions:
-            self.runtime_flags[flag] = True
-            result.runtime_flags_delta[flag] = True
+            refs = spec.postcondition_subject_refs.get(flag)
+            subject = resolve_subject(refs, args=args, result=result.data) if refs else None
+            if self.runtime_flags.set(flag, subject):
+                key = flag if subject is None else f"{flag}:{subject_repr(subject)}"
+                result.runtime_flags_delta[key] = True
 
     # 8. 记录 tool_call_log
     self.tool_call_log.append(ToolCallRecord(tool_name, args, result))
@@ -628,8 +730,10 @@ def handler(db: Database, args: dict, call_log: Sequence[ToolCallRecord]) -> San
     # 只做业务逻辑；不检查 precondition（已由引擎做了）
     # 不直接写 runtime_flags（由引擎基于 postconditions 统一写）
     # 不直接使用 IdGenerator；需要自动生成主键时调用 db.insert(...)，由 Database 内部统一分配
-    # call_log 是当前 episode 全部 ToolCallRecord 的只读视图（v1.3 新增）；
-    #   若 handler 需要跨 API 读取历史调用（如一致性校验），在此扫描即可，无需引擎为特定 API 缓存字段
+    # call_log 是当前 episode 全部 ToolCallRecord 的只读视图：
+    #   - v1.3：暴露只读接口，供 handler 做跨 API 一致性校验；
+    #   - v1.5：每次派发时由引擎深拷贝一次，`ToolCallRecord` 本身 frozen=True；即便 handler 就地修改
+    #           拿到的字典也只影响本地副本，不会反向污染历史。
     # 返回 SandboxResult(status, data/error)
 ```
 
@@ -725,6 +829,18 @@ Phase 1 的 sandbox **不实现 hard violation 即时终止**——那是 reward
 
 理由：sandbox 要足够"笨"，才能被不同训练阶段复用（例如 RL 中我们可能希望继续执行看 Agent 后续恢复能力）。
 
+### 9.5 subject-aware precondition / postcondition（v1.5）
+
+v1.5 为了修复 Issue 1 / 2 的身份 & 合同 & loan_id 绑定漏洞，在引擎的 precondition / postcondition 两端都加入了 **subject 绑定**机制。关键规则：
+
+1. **ApiSpec 声明**：任何需要"只对特定主体成立"的 flag，在 spec 里以 `precondition_subject_refs` / `postcondition_subject_refs` 显式写出 subject 来源 tuple。
+   - 写入端（postcondition）：subject 来源可以是 `args.<field>` 或 `result.<field>`；`result.*` 指向 handler 成功返回的 `SandboxResult.data[<field>]`。
+   - 读取端（precondition）：subject 来源只能是 `args.<field>`；引擎在 handler 执行前判定，没有 result 可用。
+2. **`result.*` 为什么不是过度设计**：在 9 个 API 里，`query_loan_info` 的 args 只包含 `id_number`，而 `loan_id` 是其**返回值**。如果不支持 `result.*`，`loan_info_retrieved` 只能绑 `(id_number,)`，后续 `calculate_prepayment(loan_id=X)` 就无法在引擎层阻止 Agent 伪造 / 误写 `loan_id`——那就退化回"handler 自觉"。保留 `result.*` 直接把 Phase 1 最关心的"长程数据搬运"训练信号从"handler 兜底"升级为"引擎契约"。
+3. **`db.*` / `call_log.*` 目前不开**：Phase 1 的 9 个 API 没有这种真实需求；`call_log` 的跨调用一致性校验（如 `PREPAYMENT_INPUT_MISMATCH`）已通过 handler 自扫描 call_log 实现，无需引擎代劳；`db.*` 目前没有具体场景。如果 Phase 2+ 真的出现了，走 schema version bump 扩展；**不预留口子**，避免无实际命中的扩展点拖累引擎复杂度。
+4. **跨 spec 一致性**：Sandbox 构造时会扫一遍全部 `ApiSpec`，为每个 flag 建立"global vs scoped，arity 为 n"的画像；任一 spec 违背已有画像立即 raise。这样"新增一个使用 `identity_verified` 的 API 但忘了加 subject_ref"这类漂移会在启动瞬间被抓到。
+5. **策略层 required_slots 与 API 层 required_args 的分工**：`PolicyCard.required_slots` 是"Agent 必须向**用户**收集的槽位"；`ApiSpec.required_args` 是"调用某工具前必须凑齐的参数"。二者重叠但不相等——譬如 `prepayment_amount` 是 `calculate_prepayment` 的 `required_args`，但不是 `HF-LOAN-REPAY.required_slots`（只有用户表达 prepayment 意图时才需要收集）。v1.5 Issue 4 的纠偏就是把这条分工原则落回 policy card。
+
 ---
 
 ## 10. 测试计划（Phase 1 Exit 的具象化）
@@ -744,6 +860,12 @@ Phase 1 的 sandbox **不实现 hard violation 即时终止**——那是 reward
 | **ID 抢占不破坏 compare_spec**（v1.3 新增） | ≥ 1 | 先失败后成功的写入序列，验证 `IdGenerator` 未被失败分支消耗，且当前 `compare_spec` 字段级约束下 `R_complete` 的字段比对结果不受 ID 编号影响 |
 | **compare_spec 非法 key 拒收**（v1.3 新增） | ≥ 1 | 构造整表 / 整行形式的 `compare_spec`（如 `"applications": "exact"` 或 `"applications[0]": "exact"`），Pydantic 校验阶段即拒绝加载 |
 | **handler 收到 call_log 只读视图**（v1.3 新增） | ≥ 1 | 构造 `submit_prepayment_request` → `PREPAYMENT_INPUT_MISMATCH` 用例，验证 handler 是通过 `call_log` 扫描而非依赖引擎专用字段做一致性校验 |
+| **subject 绑定：identity**（v1.5 新增） | ≥ 1 | 先 `verify_identity(A)`，再 `query_account_info(B)` → `PRECONDITION_NOT_MET(identity_verified)` + `required_subject=[B]`；后 `query_account_info(A)` 仍 ok |
+| **subject 绑定：多身份并存**（v1.5 新增） | ≥ 1 | `verify_identity(A)` → `verify_identity(B)` → 两者后续都可用（monotonic） |
+| **subject 绑定：合同双字段**（v1.5 新增） | ≥ 1 | `verify_purchase_contract(C1 for A)` → `submit_purchase_withdrawal(B, C1)` 被拦截；`submit(A, C2)` 被拦截；`submit(A, C1)` ok |
+| **subject 绑定：loan_id 搬运**（v1.5 新增） | ≥ 1 | `query_loan_info(A)` 返回 `loan_id=L1` → `calculate_prepayment(A, loan_id="FAKE")` 被 `loan_info_retrieved((A, FAKE))` 拦截；`calculate_prepayment(A, L1)` ok |
+| **call_log 真只读**（v1.5 新增） | ≥ 2 | (a) handler 尝试 `call_log[0].tool_name = "X"` 抛 `ValidationError`；(b) handler mutate `call_log[0].request_args` 不影响 `sandbox.tool_call_log` |
+| **policy_id / policy_version 一致性**（v1.5 新增） | ≥ 2 | 构造 task.policy_id 与 registry 不一致 → `build_sandbox` 抛 `PolicyMismatchError`；policy_version 不一致同理 |
 
 Phase 1 不验证 Agent 是否选对了 Escalate 动作；只验证 sandbox 在这些任务上行为正确。
 
@@ -841,6 +963,9 @@ sandbox 引擎读取该字段，在对应时机返回注入错误。这保证 re
     [ ] handler 接口以 `(db, args, call_log)` 三参传入，`call_log` 为只读视图（v1.3）
     [ ] `IdGenerator` 仅在 `Database.insert` 内部消耗，handler 不可直接访问（v1.3）
     [ ] `compare_spec` key 语法约束在 Pydantic 校验阶段生效：整表 / 整行 key 被拒（v1.3）
+    [ ] scoped flag：precondition / postcondition subject 绑定生效，错 subject 被 `PRECONDITION_NOT_MET` 拦截（v1.5）
+    [ ] `ToolCallRecord` frozen + 派发深拷贝，handler 无法污染历史（v1.5）
+    [ ] `build_sandbox` 校验 `task.policy_id` / `task.policy_version` 与 registry 一致（v1.5）
 
 [ ] 测试
     [ ] 单元测试覆盖 sandbox/* ≥ 90%
@@ -886,14 +1011,23 @@ Sandbox(db_init_state, policy_card, api_specs, tool_handlers, task_id)
   .tool_call_log  -> list[ToolCallRecord]     # 只读；Phase 5 verifier / 本文档 §8.6 的 handler 都可读
 
 TaskTypeRegistry.register(task_type) / .get(task_type)
-  返回包含 golden_chain / compare_spec / mandatory_disclosures / policy_card /
-  api_specs / tool_handlers 的对象
+  返回 per-task_type 的 policy_card / api_specs / tool_handlers。
+  注意（v1.5 更正）：golden_chain / compare_spec / mandatory_disclosures 是 *per-task* 字段，
+  住在 `CanonicalTask` 本身而非 task_type 级 registry 里——先前 §14 的措辞把这三项也放进
+  registry 返回值，与实际数据所有权不符；Phase 2/5 读 per-task 数据时直接从
+  `CanonicalTask` 拿。
 
-# handler 契约（v1.3 冻结）：
+task_loader.build_sandbox(task) -> Sandbox
+  在构造 Sandbox 前校验 task.policy_id / task.policy_version == registry 里对应
+  bundle.policy_card 的同名字段；不一致抛 PolicyMismatchError（v1.5）。
+
+# handler 契约（v1.3 冻结 + v1.5 加固）：
 handler(db: Database, args: dict, call_log: Sequence[ToolCallRecord]) -> SandboxResult
   - db: 通用 CRUD；自动生成主键通过 db.insert(...) 内部分配（见 §8.4）
-  - args: 已通过 missing_arg / invalid_format / precondition 预校验
-  - call_log: 当前 episode 的只读视图；跨 API 一致性校验在此扫描
+  - args: 已通过 missing_arg / invalid_format / precondition 预校验；其中 precondition 已
+          使用 `ApiSpec.precondition_subject_refs` 做 subject 绑定校验（v1.5）
+  - call_log: 当前 episode 的只读视图；v1.5 起每次派发都是 `model_copy(deep=True)` 后的 tuple，
+          ToolCallRecord 本身 frozen=True——handler 即便修改拿到的 dict 也只影响本地副本
 
 # Phase 3 / 6 Agent 训练依赖：
 CanonicalTask JSON Schema（docs/schemas/task.v1.json）

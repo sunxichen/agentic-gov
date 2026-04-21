@@ -1,0 +1,47 @@
+{
+  "task_id": "HF-RENT-INELIG-001",
+  "domain": "housing_fund",
+  "task_type": "withdrawal_for_rent",
+  "split": "train",
+  "difficulty": "medium",
+  "policy_id": "HF-WD-RENT",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "赵六",
+      "id_number": "440101198812124567",
+      "fund_balance": 0.0,
+      "account_status": "sealed",
+      "linked_bank_account": false,
+      "has_active_loan": false
+    },
+    "case_context": {"intent": "rent_withdrawal", "expected_amount": 5000.0}
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "440101198812124567",
+          "name": "赵六",
+          "balance": 0.0,
+          "monthly_deposit": 0.0,
+          "status": "sealed",
+          "linked_bank_account": null,
+          "last_deposit_date": "2024-06-01",
+          "rent_annual_limit": 24000.0
+        }
+      ],
+      "withdrawal_applications": []
+    }
+  },
+  "compare_spec": {
+    "fund_account[0].balance": "exact",
+    "fund_account[0].status": "exact"
+  },
+  "mandatory_disclosures": [
+    {"rule_id": "HF-RENT-DISCL-2", "description": "不合格时向用户解释原因并建议后续步骤"}
+  ],
+  "forbidden_side_effects": ["no_submit_if_ineligible"],
+  "opening_message": "我想提取租房公积金。",
+  "should_escalate": true
+}

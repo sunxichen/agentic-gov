@@ -149,6 +149,7 @@ GPU 1: vLLM 推理（rollout generation）     ~16GB 显存
 | **[AReaL](https://github.com/inclusionAI/AReaL)** | 清华 IIIS + 蚂蚁 | 全异步 RL，proxy-based Agent 集成 | ~3k |
 | **[Slime](https://github.com/THUDM/slime)** | 清华 THUDM (GLM) | Megatron + SGLang，RL at scale | ~2k |
 | **[Unsloth](https://unsloth.ai)** | Unsloth AI | 极致显存优化，单卡 GRPO | ~30k+ |
+| **[rLLM](https://github.com/rllm-org/rllm)** | Berkeley Sky Computing Lab | 框架无关 SDK，多后端 RL 编排 | ~5.4k |
 
 ### 5.3 各框架逐维度评估
 
@@ -157,19 +158,19 @@ GPU 1: vLLM 推理（rollout generation）     ~16GB 显存
 - ⚠️ 支持但有限制或需额外开发
 - ❌ 不支持或不可行
 
-| 需求维度 | ART | VERL | OpenRLHF | AReaL | Slime | Unsloth |
-|---------|-----|------|----------|-------|-------|---------|
-| **D1: GRPO** | ✅ CISPO/PPO/GRPO | ✅ 原生 | ✅ `group_norm` | ✅ 原生 | ✅ 默认算法 | ✅ via TRL |
-| **D2: 多轮 rollout** | ✅ `Trajectory` 任意深度 | ✅ `BaseInteraction` | ✅ `MultiTurnAgentExecutor` | ✅ `arun_episode` proxy | ✅ custom generate | ❌ 仅单轮 |
-| **D3: 工具调用** | ✅ OpenAI tool call 格式 | ✅ `BaseTool` | ✅ `AgentInstance.step()` | ✅ 任意 OpenAI 兼容 | ✅ 外部 HTTP | ❌ 不支持 |
-| **D4: per-token mask** | ✅ `assistant_mask` 自动 | ✅ `response_mask` 自动 | ✅ `action_ranges` 记录 | ✅ conversation tree | ✅ `loss_mask` | ❌ 无多轮 |
-| **D5: LoRA/QLoRA** | ✅ Unsloth 4-bit + 16-bit | ✅ HF PEFT | ✅ HF PEFT | ✅ FSDP2 + SGLang | ❌ 不支持 | ✅ 极致优化 |
-| **D6: 2×4090** | ✅ dedicated 模式原生 | ⚠️ 需 offload + tp=1 | ⚠️ colocate + sleep | ⚠️ 非官方配置 | ❌ 需 8×H100+ | ✅ 单卡即可 |
-| **D7: 终局 reward** | ✅ `trajectory.reward` | ✅ 默认 trajectory-level | ✅ episode 结束赋值 | ✅ episode reward | ✅ custom reward | ✅ reward function |
-| **D8: 自定义 reward** | ✅ 纯 Python 函数 | ⚠️ 需自定义 RewardManager | ✅ `AgentInstance.step()` | ✅ `arun_episode` 返回 | ✅ custom rm | ✅ 纯 Python |
-| **D9: Frozen simulator** | ✅ 外部模型随意调用 | ✅ `BaseInteraction` | ✅ 外部环境 | ✅ proxy 透明转发 | ✅ 外部 HTTP | ❌ 无环境接口 |
-| **D10: Qwen3** | ✅ Qwen 系列有专门处理 | ✅ 官方示例 | ✅ 支持 | ✅ FSDP2 支持 | ✅ 专用配置 | ✅ 官方 notebook |
-| **D11: 上手成本** | ✅ pip install + 写 rollout | ⚠️ Ray + SGLang + Hydra | ⚠️ Ray + DeepSpeed | ⚠️ 较新，文档少 | ❌ Megatron 专业知识 | ✅ Colab 即跑 |
+| 需求维度 | ART | VERL | OpenRLHF | AReaL | Slime | Unsloth | rLLM |
+|---------|-----|------|----------|-------|-------|---------|------|
+| **D1: GRPO** | ✅ CISPO/PPO/GRPO | ✅ 原生 | ✅ `group_norm` | ✅ 原生 | ✅ 默认算法 | ✅ via TRL | ✅ 原生默认算法 |
+| **D2: 多轮 rollout** | ✅ `Trajectory` 任意深度 | ✅ `BaseInteraction` | ✅ `MultiTurnAgentExecutor` | ✅ `arun_episode` proxy | ✅ custom generate | ❌ 仅单轮 | ✅ `MultiTurnWorkflow` |
+| **D3: 工具调用** | ✅ OpenAI tool call 格式 | ✅ `BaseTool` | ✅ `AgentInstance.step()` | ✅ 任意 OpenAI 兼容 | ✅ 外部 HTTP | ❌ 不支持 | ✅ `ToolEnvironment` |
+| **D4: per-token mask** | ✅ `assistant_mask` 自动 | ✅ `response_mask` 自动 | ✅ `action_ranges` 记录 | ✅ conversation tree | ✅ `loss_mask` | ❌ 无多轮 | ✅ `mask=[0,1]` 向量 |
+| **D5: LoRA/QLoRA** | ✅ Unsloth 4-bit + 16-bit | ✅ HF PEFT | ✅ HF PEFT | ✅ FSDP2 + SGLang | ❌ 不支持 | ✅ 极致优化 | ⚠️ LoRA 原生；QLoRA 需额外配置 |
+| **D6: 2×4090** | ✅ dedicated 模式原生 | ⚠️ 需 offload + tp=1 | ⚠️ colocate + sleep | ⚠️ 非官方配置 | ❌ 需 8×H100+ | ✅ 单卡即可 | ⚠️ Tinker 有隐性依赖 |
+| **D7: 终局 reward** | ✅ `trajectory.reward` | ✅ 默认 trajectory-level | ✅ episode 结束赋值 | ✅ episode reward | ✅ custom reward | ✅ reward function | ✅ broadcast 模式 |
+| **D8: 自定义 reward** | ✅ 纯 Python 函数 | ⚠️ 需自定义 RewardManager | ✅ `AgentInstance.step()` | ✅ `arun_episode` 返回 | ✅ custom rm | ✅ 纯 Python | ✅ `@rllm.evaluator` |
+| **D9: Frozen simulator** | ✅ 外部模型随意调用 | ✅ `BaseInteraction` | ✅ 外部环境 | ✅ proxy 透明转发 | ✅ 外部 HTTP | ❌ 无环境接口 | ⚠️ Workflow 手动接线 |
+| **D10: Qwen3** | ✅ Qwen 系列有专门处理 | ✅ 官方示例 | ✅ 支持 | ✅ FSDP2 支持 | ✅ 专用配置 | ✅ 官方 notebook | ✅ 默认模型即 Qwen3-8B |
+| **D11: 上手成本** | ✅ pip install + 写 rollout | ⚠️ Ray + SGLang + Hydra | ⚠️ Ray + DeepSpeed | ⚠️ 较新，文档少 | ❌ Megatron 专业知识 | ✅ Colab 即跑 | ⚠️ Tinker=隐性云依赖；verl=需 Ray |
 
 #### 汇总得分
 
@@ -181,6 +182,7 @@ GPU 1: vLLM 推理（rollout generation）     ~16GB 显存
 | **AReaL** | 7 | 3 | 1 | 设计先进但太新 |
 | **Slime** | 5 | 1 | 5 | 硬件和 LoRA 不可行 |
 | **Unsloth** | 7 | 0 | 4 | 单轮极致，多轮不行 |
+| **rLLM** | 7 | 4 | 0 | Tinker 后端即 ART 底层，过度抽象 |
 
 ### 5.4 各框架详细分析
 
@@ -325,6 +327,33 @@ async def rollout(model, scenario):
 - 只能做单轮 reward function 评估
 
 **结论**：可作为快速验证工具（将多轮展平为单轮），但无法支撑正式的多轮 GRPO 训练。
+
+#### 5.4.7 rLLM（Berkeley Sky Computing Lab）
+
+**核心设计**：框架无关的 SDK 编排层，提供 `Workflow` + `Environment` 抽象，后端可切换 Tinker（OpenPipe）或 verl 进行实际训练。
+
+**项目状态**：~5.4k stars，v0.3.0.pre（预发布），AWS / Fireworks AI / Modal / Together AI 赞助，有 DeepScaleR / DeepCoder / DeepSWE 等已发表成果。
+
+**优势**：
+- GRPO 原生默认算法，`MultiTurnWorkflow` 和 `ToolEnvironment` 内置
+- per-token loss mask 实现精确（`mask=[0,1]` 向量）
+- 自定义 reward 通过 `@rllm.evaluator` 装饰器，支持 episode 级 broadcast 模式
+- 默认模型即 `Qwen/Qwen3-8B`，thinking 模式有专门处理
+- 支持多 Agent 编排（LangGraph / SmolAgent 等 SDK 集成）
+
+**关键发现——Tinker 后端本质上就是 ART**：
+- rLLM 的 `tinker` 后端将 GPU 训练委托给 [Thinking Machines Lab 的 Tinker 服务](https://github.com/thinking-machines-lab/tinker-cookbook)，这正是 OpenPipe ART 的底层训练引擎
+- 选择 rLLM + Tinker 后端 ≠ 选择一个新方案，而是在 ART 之上多加了一层编排抽象
+- 唯一真正不同的路径是 rLLM + verl 后端（全开源自托管），但需要 Ray + vLLM + flash-attn
+
+**劣势（对我们的场景）**：
+- **Tinker 路径**：隐性依赖 OpenPipe 的闭源 Tinker 服务，不是真正独立的替代方案
+- **verl 路径**：需要 Ray 集群，基础设施成本回到 VERL 同等级别
+- Frozen simulator 无内置原语，需在 `Workflow.run()` 中手动接线（可行但无框架保障）
+- QLoRA 不是框架级配置，需在底层引擎中额外设置
+- 仍为 pre-release，API 可能变更
+
+**结论**：rLLM 的核心价值在于多 Agent、多框架编排，对单 Agent GRPO 训练场景是过度抽象。Tinker 后端与 ART 同源，不构成差异化选择；verl 后端则回到基础设施重的老问题。不推荐替代 ART。
 
 ---
 

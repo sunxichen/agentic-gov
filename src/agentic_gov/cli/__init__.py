@@ -1,1 +1,1 @@
-"""CLI entry points for manual sandbox inspection."""
+"""CLI entry points for manual sandbox experimentation."""

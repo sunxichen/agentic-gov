@@ -1,0 +1,265 @@
+{
+  "$defs": {
+    "AmbiguityProfile": {
+      "additionalProperties": true,
+      "properties": {
+        "level": {
+          "default": "none",
+          "title": "Level",
+          "type": "string"
+        }
+      },
+      "title": "AmbiguityProfile",
+      "type": "object"
+    },
+    "DbSnapshot": {
+      "additionalProperties": false,
+      "description": "Deep-copy-safe snapshot of the in-memory sandbox database.",
+      "properties": {
+        "tables": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": "Tables",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tables"
+      ],
+      "title": "DbSnapshot",
+      "type": "object"
+    },
+    "DisclosureRule": {
+      "additionalProperties": true,
+      "properties": {
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id",
+        "description"
+      ],
+      "title": "DisclosureRule",
+      "type": "object"
+    },
+    "HiddenTruth": {
+      "additionalProperties": false,
+      "properties": {
+        "user_profile": {
+          "additionalProperties": true,
+          "title": "User Profile",
+          "type": "object"
+        },
+        "case_context": {
+          "additionalProperties": true,
+          "title": "Case Context",
+          "type": "object"
+        }
+      },
+      "required": [
+        "user_profile",
+        "case_context"
+      ],
+      "title": "HiddenTruth",
+      "type": "object"
+    },
+    "InjectedError": {
+      "additionalProperties": false,
+      "properties": {
+        "tool_name": {
+          "title": "Tool Name",
+          "type": "string"
+        },
+        "on_call": {
+          "title": "On Call",
+          "type": "integer"
+        },
+        "error_code": {
+          "title": "Error Code",
+          "type": "string"
+        },
+        "recover_after_calls": {
+          "default": 0,
+          "title": "Recover After Calls",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tool_name",
+        "on_call",
+        "error_code"
+      ],
+      "title": "InjectedError",
+      "type": "object"
+    },
+    "Persona": {
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "default": "default",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "title": "Persona",
+      "type": "object"
+    },
+    "SandboxOverrides": {
+      "additionalProperties": false,
+      "properties": {
+        "inject_errors": {
+          "items": {
+            "$ref": "#/$defs/InjectedError"
+          },
+          "title": "Inject Errors",
+          "type": "array"
+        }
+      },
+      "title": "SandboxOverrides",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "task_id": {
+      "title": "Task Id",
+      "type": "string"
+    },
+    "domain": {
+      "const": "housing_fund",
+      "title": "Domain",
+      "type": "string"
+    },
+    "task_type": {
+      "enum": [
+        "account_balance_query",
+        "withdrawal_for_rent",
+        "withdrawal_for_purchase",
+        "loan_repayment_query"
+      ],
+      "title": "Task Type",
+      "type": "string"
+    },
+    "split": {
+      "default": "train",
+      "enum": [
+        "train",
+        "eval"
+      ],
+      "title": "Split",
+      "type": "string"
+    },
+    "difficulty": {
+      "default": "easy",
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "title": "Difficulty",
+      "type": "string"
+    },
+    "policy_id": {
+      "title": "Policy Id",
+      "type": "string"
+    },
+    "policy_version": {
+      "title": "Policy Version",
+      "type": "string"
+    },
+    "hidden_truth": {
+      "$ref": "#/$defs/HiddenTruth"
+    },
+    "db_init_state": {
+      "$ref": "#/$defs/DbSnapshot"
+    },
+    "golden_final_state": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DbSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "compare_spec": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Compare Spec",
+      "type": "object"
+    },
+    "mandatory_disclosures": {
+      "items": {
+        "$ref": "#/$defs/DisclosureRule"
+      },
+      "title": "Mandatory Disclosures",
+      "type": "array"
+    },
+    "forbidden_side_effects": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Forbidden Side Effects",
+      "type": "array"
+    },
+    "persona": {
+      "$ref": "#/$defs/Persona"
+    },
+    "ambiguity_profile": {
+      "$ref": "#/$defs/AmbiguityProfile"
+    },
+    "reveal_policy": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Reveal Policy",
+      "type": "object"
+    },
+    "opening_message": {
+      "default": "",
+      "title": "Opening Message",
+      "type": "string"
+    },
+    "should_escalate": {
+      "default": false,
+      "title": "Should Escalate",
+      "type": "boolean"
+    },
+    "sandbox_overrides": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SandboxOverrides"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "task_id",
+    "domain",
+    "task_type",
+    "policy_id",
+    "policy_version",
+    "hidden_truth",
+    "db_init_state"
+  ],
+  "title": "CanonicalTask",
+  "type": "object"
+}

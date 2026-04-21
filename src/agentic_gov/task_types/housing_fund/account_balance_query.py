@@ -1,0 +1,76 @@
+"""account_balance_query task type (HF-BAL-QUERY)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from agentic_gov.sandbox.database import Database
+from agentic_gov.sandbox.errors import error_result, ok_result
+from agentic_gov.sandbox.tool_registry import Handler
+from agentic_gov.schemas.api_spec import ApiSpec, ArgSpec
+from agentic_gov.schemas.policy import PolicyCard
+from agentic_gov.schemas.sandbox import SandboxError, SandboxResult, ToolCallRecord
+from agentic_gov.task_types.housing_fund.common import (
+    VERIFY_IDENTITY_SPEC,
+    handle_verify_identity,
+)
+
+POLICY_VERSION = "v1.0"
+
+POLICY_CARD = PolicyCard(
+    policy_id="HF-BAL-QUERY",
+    policy_version=POLICY_VERSION,
+    task_type="account_balance_query",
+    required_slots=["id_number"],
+    preconditions=["identity_verified"],
+    hard_rules=["no_read_without_identity_verification"],
+    escalation_conditions=["account_status_abnormal", "user_requests_manual_support"],
+    allowed_tools=["verify_identity", "query_account_info"],
+)
+
+QUERY_ACCOUNT_INFO_SPEC = ApiSpec(
+    tool_name="query_account_info",
+    tool_type="read",
+    description="Return balance/status/monthly-deposit info for a verified account.",
+    required_args=[ArgSpec(name="id_number", type="str")],
+    preconditions=["identity_verified"],
+    postconditions=[],
+    precondition_subject_refs={"identity_verified": ("args.id_number",)},
+    error_codes=["PRECONDITION_NOT_MET", "RECORD_NOT_FOUND", "ACCOUNT_FROZEN"],
+    recoverable_errors=["PRECONDITION_NOT_MET"],
+    unrecoverable_errors=["RECORD_NOT_FOUND", "ACCOUNT_FROZEN"],
+)
+
+
+def handle_query_account_info(
+    db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
+) -> SandboxResult:
+    row = db.find_one("fund_account", id=args["id_number"])
+    if row is None:
+        return error_result(
+            SandboxError.RECORD_NOT_FOUND, table="fund_account", id=args["id_number"]
+        )
+    if row["status"] != "active":
+        return error_result(SandboxError.ACCOUNT_FROZEN, status=row["status"])
+    return ok_result(
+        data={
+            "id": row["id"],
+            "name": row["name"],
+            "balance": row["balance"],
+            "monthly_deposit": row.get("monthly_deposit"),
+            "status": row["status"],
+            "last_deposit_date": row.get("last_deposit_date"),
+        }
+    )
+
+
+API_SPECS: dict[str, ApiSpec] = {
+    VERIFY_IDENTITY_SPEC.tool_name: VERIFY_IDENTITY_SPEC,
+    QUERY_ACCOUNT_INFO_SPEC.tool_name: QUERY_ACCOUNT_INFO_SPEC,
+}
+
+HANDLERS: dict[str, Handler] = {
+    "verify_identity": handle_verify_identity,
+    "query_account_info": handle_query_account_info,
+}

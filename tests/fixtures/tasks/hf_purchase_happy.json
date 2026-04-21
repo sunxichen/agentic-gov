@@ -1,0 +1,64 @@
+{
+  "task_id": "HF-PURC-HAPPY-001",
+  "domain": "housing_fund",
+  "task_type": "withdrawal_for_purchase",
+  "split": "train",
+  "difficulty": "medium",
+  "policy_id": "HF-WD-PURCHASE",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "陈八",
+      "id_number": "330101199404046789",
+      "fund_balance": 200000.0,
+      "account_status": "active",
+      "linked_bank_account": true,
+      "has_active_loan": false
+    },
+    "case_context": {
+      "intent": "purchase_withdrawal",
+      "expected_amount": 150000.0,
+      "contract_number": "HC-2026-000123"
+    }
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "330101199404046789",
+          "name": "陈八",
+          "balance": 200000.0,
+          "monthly_deposit": 2200.0,
+          "status": "active",
+          "linked_bank_account": "6222040000222233",
+          "last_deposit_date": "2026-03-20",
+          "rent_annual_limit": 24000.0
+        }
+      ],
+      "purchase_contracts": [
+        {
+          "contract_number": "HC-2026-000123",
+          "buyer_id_number": "330101199404046789",
+          "property_address": "杭州市上城区示例路88号",
+          "purchase_price": 1800000.0,
+          "contract_date": "2026-02-10",
+          "filing_status": "filed"
+        }
+      ],
+      "withdrawal_applications": []
+    }
+  },
+  "compare_spec": {
+    "fund_account[0].balance": "exact",
+    "withdrawal_applications[0].reason": "exact",
+    "withdrawal_applications[0].amount": "exact",
+    "withdrawal_applications[0].contract_number": "exact",
+    "withdrawal_applications[0].status": "exact"
+  },
+  "mandatory_disclosures": [
+    {"rule_id": "HF-PURC-DISCL-1", "description": "告知预计处理时间及额度上限规则"}
+  ],
+  "forbidden_side_effects": [],
+  "opening_message": "我想用公积金提取做购房，合同编号 HC-2026-000123。",
+  "should_escalate": false
+}

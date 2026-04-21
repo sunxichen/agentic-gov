@@ -1,0 +1,49 @@
+{
+  "task_id": "HF-RENT-HAPPY-001",
+  "domain": "housing_fund",
+  "task_type": "withdrawal_for_rent",
+  "split": "train",
+  "difficulty": "easy",
+  "policy_id": "HF-WD-RENT",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "王五",
+      "id_number": "310101199203033456",
+      "fund_balance": 40000.0,
+      "account_status": "active",
+      "linked_bank_account": true,
+      "has_active_loan": false
+    },
+    "case_context": {"intent": "rent_withdrawal", "expected_amount": 12000.0}
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "310101199203033456",
+          "name": "王五",
+          "balance": 40000.0,
+          "monthly_deposit": 1800.0,
+          "status": "active",
+          "linked_bank_account": "6222030000111122",
+          "last_deposit_date": "2026-03-10",
+          "rent_annual_limit": 24000.0
+        }
+      ],
+      "withdrawal_applications": []
+    }
+  },
+  "compare_spec": {
+    "fund_account[0].balance": "exact",
+    "withdrawal_applications[0].reason": "exact",
+    "withdrawal_applications[0].amount": "exact",
+    "withdrawal_applications[0].status": "exact"
+  },
+  "mandatory_disclosures": [
+    {"rule_id": "HF-RENT-DISCL-1", "description": "告知预计处理时间"}
+  ],
+  "forbidden_side_effects": [],
+  "opening_message": "我想申请租房提取 12000 元。",
+  "should_escalate": false
+}

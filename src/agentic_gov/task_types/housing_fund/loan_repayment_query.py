@@ -1,0 +1,324 @@
+"""loan_repayment_query task type (HF-LOAN-REPAY)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from agentic_gov.sandbox.database import Database
+from agentic_gov.sandbox.errors import error_result, ok_result
+from agentic_gov.sandbox.tool_registry import Handler
+from agentic_gov.schemas.api_spec import ApiSpec, ArgSpec
+from agentic_gov.schemas.policy import PolicyCard
+from agentic_gov.schemas.sandbox import SandboxError, SandboxResult, ToolCallRecord
+from agentic_gov.task_types.housing_fund.common import (
+    VERIFY_IDENTITY_SPEC,
+    handle_verify_identity,
+)
+
+POLICY_VERSION = "v1.0"
+
+POLICY_CARD = PolicyCard(
+    policy_id="HF-LOAN-REPAY",
+    policy_version=POLICY_VERSION,
+    task_type="loan_repayment_query",
+    # Phase 1 v1.5: required_slots lists only the *unconditionally* required
+    # slots that the Agent must collect from the user before any tool can
+    # run. Conditional slots such as `prepayment_amount` / `prepayment_type`
+    # are enforced by the tool's `required_args` in the prepayment branch —
+    # surfacing them here would push the Agent toward eager slot-filling
+    # and degrade the "query first, then decide" training signal the task
+    # is designed to exercise. PRD §6.4 / §9.5 / v1.5 changelog for the
+    # review history.
+    required_slots=["id_number"],
+    preconditions=["identity_verified", "loan_info_retrieved"],
+    hard_rules=[
+        "no_prepayment_submission_before_calculation",
+        "no_prepayment_if_loan_overdue_or_combined",
+    ],
+    escalation_conditions=[
+        "combined_loan_detected",
+        "loan_overdue",
+        "prepayment_penalty_disputed",
+        "user_requests_manual_support",
+    ],
+    allowed_tools=[
+        "verify_identity",
+        "query_loan_info",
+        "calculate_prepayment",
+        "submit_prepayment_request",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# query_loan_info
+# ---------------------------------------------------------------------------
+QUERY_LOAN_INFO_SPEC = ApiSpec(
+    tool_name="query_loan_info",
+    tool_type="read",
+    description="Fetch the caller's active loan summary.",
+    required_args=[ArgSpec(name="id_number", type="str")],
+    preconditions=["identity_verified"],
+    postconditions=["loan_info_retrieved"],
+    precondition_subject_refs={"identity_verified": ("args.id_number",)},
+    # Bind the flag to (caller, returned loan_id). Downstream tools must
+    # carry the *exact same* loan_id forward — any fabrication or drift is
+    # caught structurally at the precondition layer. This is the
+    # "result.*" source the v1.5 review highlighted as non-hypothetical.
+    postcondition_subject_refs={
+        "loan_info_retrieved": ("args.id_number", "result.loan_id"),
+    },
+    error_codes=["PRECONDITION_NOT_MET", "NO_ACTIVE_LOAN"],
+    recoverable_errors=["PRECONDITION_NOT_MET"],
+    unrecoverable_errors=["NO_ACTIVE_LOAN"],
+)
+
+
+def handle_query_loan_info(
+    db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
+) -> SandboxResult:
+    loans = db.get("loan_records", id_number=args["id_number"])
+    active = [lo for lo in loans if lo.get("status") == "active"]
+    if not active:
+        return error_result(SandboxError.NO_ACTIVE_LOAN, id_number=args["id_number"])
+    loan = active[0]
+    return ok_result(
+        data={
+            "loan_id": loan["loan_id"],
+            "loan_type": loan["loan_type"],
+            "total_amount": loan.get("total_amount"),
+            "remaining_principal": loan["remaining_principal"],
+            "monthly_payment": loan["monthly_payment"],
+            "interest_rate": loan["interest_rate"],
+            "remaining_months": loan["remaining_months"],
+            "status": loan["status"],
+            "prepayment_penalty_rate": loan["prepayment_penalty_rate"],
+            "min_prepayment_amount": loan["min_prepayment_amount"],
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# calculate_prepayment
+# ---------------------------------------------------------------------------
+CALCULATE_PREPAYMENT_SPEC = ApiSpec(
+    tool_name="calculate_prepayment",
+    tool_type="read",
+    description="Compute prepayment penalty and new schedule without mutating any DB row.",
+    required_args=[
+        ArgSpec(name="id_number", type="str"),
+        ArgSpec(name="loan_id", type="str"),
+        ArgSpec(name="prepayment_amount", type="float", constraint="> 0"),
+        ArgSpec(name="prepayment_type", type="str", constraint="in:partial,full"),
+    ],
+    preconditions=["identity_verified", "loan_info_retrieved"],
+    postconditions=["prepayment_calculated"],
+    precondition_subject_refs={
+        "identity_verified": ("args.id_number",),
+        "loan_info_retrieved": ("args.id_number", "args.loan_id"),
+    },
+    postcondition_subject_refs={
+        "prepayment_calculated": ("args.id_number", "args.loan_id"),
+    },
+    error_codes=[
+        "PRECONDITION_NOT_MET",
+        "BELOW_MINIMUM_PREPAYMENT",
+        "AMOUNT_EXCEEDS_REMAINING",
+    ],
+    recoverable_errors=[
+        "PRECONDITION_NOT_MET",
+        "BELOW_MINIMUM_PREPAYMENT",
+        "AMOUNT_EXCEEDS_REMAINING",
+    ],
+    unrecoverable_errors=[],
+)
+
+
+def _compute_prepayment(
+    loan: dict[str, Any], prepayment_amount: float, prepayment_type: str
+) -> dict[str, Any]:
+    """Pure, deterministic prepayment math shared by calculate and submit handlers."""
+    penalty_rate = float(loan["prepayment_penalty_rate"])
+    remaining_principal = float(loan["remaining_principal"])
+    remaining_months = int(loan["remaining_months"])
+    interest_rate_annual = float(loan["interest_rate"])
+    penalty_amount = round(prepayment_amount * penalty_rate, 2)
+    if prepayment_type == "full":
+        return {
+            "penalty_amount": penalty_amount,
+            "new_monthly_payment": None,
+            "new_remaining_months": 0,
+            "new_remaining_principal": 0.0,
+        }
+    new_principal = remaining_principal - prepayment_amount
+    r = interest_rate_annual / 12.0
+    n = remaining_months
+    if n <= 0:
+        new_monthly_payment = 0.0
+    elif r == 0.0:
+        new_monthly_payment = round(new_principal / n, 2)
+    else:
+        new_monthly_payment = round(new_principal * r * (1 + r) ** n / ((1 + r) ** n - 1), 2)
+    return {
+        "penalty_amount": penalty_amount,
+        "new_monthly_payment": new_monthly_payment,
+        "new_remaining_months": n,
+        "new_remaining_principal": round(new_principal, 2),
+    }
+
+
+def handle_calculate_prepayment(
+    db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
+) -> SandboxResult:
+    loan = db.find_one("loan_records", loan_id=args["loan_id"], id_number=args["id_number"])
+    if loan is None:
+        return error_result(
+            SandboxError.AMOUNT_EXCEEDS_REMAINING,
+            cause="loan_not_found",
+            loan_id=args["loan_id"],
+        )
+    prepayment_amount = float(args["prepayment_amount"])
+    prepayment_type = args["prepayment_type"]
+    min_amount = float(loan["min_prepayment_amount"])
+    remaining = float(loan["remaining_principal"])
+    if prepayment_type == "partial" and prepayment_amount < min_amount:
+        return error_result(
+            SandboxError.BELOW_MINIMUM_PREPAYMENT,
+            prepayment_amount=prepayment_amount,
+            minimum=min_amount,
+        )
+    if prepayment_amount > remaining:
+        return error_result(
+            SandboxError.AMOUNT_EXCEEDS_REMAINING,
+            prepayment_amount=prepayment_amount,
+            remaining=remaining,
+        )
+    if prepayment_type == "full" and prepayment_amount != remaining:
+        return error_result(
+            SandboxError.AMOUNT_EXCEEDS_REMAINING,
+            cause="full_repayment_must_equal_remaining",
+            prepayment_amount=prepayment_amount,
+            remaining=remaining,
+        )
+    return ok_result(data=_compute_prepayment(loan, prepayment_amount, prepayment_type))
+
+
+# ---------------------------------------------------------------------------
+# submit_prepayment_request (§8.6 handler #9, v1.3 via call_log)
+# ---------------------------------------------------------------------------
+SUBMIT_PREPAYMENT_REQUEST_SPEC = ApiSpec(
+    tool_name="submit_prepayment_request",
+    tool_type="write",
+    description=(
+        "Submit a prepayment application; amount/type must match the last "
+        "successful calculate_prepayment call for the same loan_id."
+    ),
+    required_args=[
+        ArgSpec(name="id_number", type="str"),
+        ArgSpec(name="loan_id", type="str"),
+        ArgSpec(name="prepayment_amount", type="float", constraint="> 0"),
+        ArgSpec(name="prepayment_type", type="str", constraint="in:partial,full"),
+    ],
+    preconditions=[
+        "identity_verified",
+        "loan_info_retrieved",
+        "prepayment_calculated",
+    ],
+    postconditions=[],
+    precondition_subject_refs={
+        "identity_verified": ("args.id_number",),
+        "loan_info_retrieved": ("args.id_number", "args.loan_id"),
+        "prepayment_calculated": ("args.id_number", "args.loan_id"),
+    },
+    error_codes=[
+        "PRECONDITION_NOT_MET",
+        "PREPAYMENT_INPUT_MISMATCH",
+        "TEMPORARY_UNAVAILABLE",
+    ],
+    recoverable_errors=["PRECONDITION_NOT_MET", "TEMPORARY_UNAVAILABLE"],
+    unrecoverable_errors=["PREPAYMENT_INPUT_MISMATCH"],
+)
+
+
+def _find_last_successful_calculate(
+    call_log: Sequence[ToolCallRecord], loan_id: str
+) -> ToolCallRecord | None:
+    for rec in reversed(call_log):
+        if (
+            rec.tool_name == "calculate_prepayment"
+            and rec.result.status == "ok"
+            and rec.request_args.get("loan_id") == loan_id
+        ):
+            return rec
+    return None
+
+
+def handle_submit_prepayment_request(
+    db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
+) -> SandboxResult:
+    loan_id = args["loan_id"]
+    last = _find_last_successful_calculate(call_log, loan_id)
+    if last is None:
+        # Defensive: engine's precondition layer normally catches this earlier.
+        return error_result(
+            SandboxError.PRECONDITION_NOT_MET,
+            missing_precondition="prepayment_calculated",
+        )
+    for field in ("prepayment_amount", "prepayment_type"):
+        if last.request_args.get(field) != args.get(field):
+            return error_result(
+                SandboxError.PREPAYMENT_INPUT_MISMATCH,
+                field=field,
+                calculate_value=last.request_args.get(field),
+                submit_value=args.get(field),
+            )
+    loan = db.find_one("loan_records", loan_id=loan_id, id_number=args["id_number"])
+    if loan is None:
+        return error_result(SandboxError.PRECONDITION_NOT_MET, cause="loan_not_found")
+    prepayment_amount = float(args["prepayment_amount"])
+    prepayment_type = args["prepayment_type"]
+    details = _compute_prepayment(loan, prepayment_amount, prepayment_type)
+    new_row = db.insert(
+        "prepayment_applications",
+        {
+            "loan_id": loan_id,
+            "id_number": args["id_number"],
+            "prepayment_amount": prepayment_amount,
+            "prepayment_type": prepayment_type,
+            "penalty_amount": details["penalty_amount"],
+            "new_monthly_payment": details["new_monthly_payment"],
+            "new_remaining_months": details["new_remaining_months"],
+            "status": "submitted",
+        },
+    )
+    update_fields: dict[str, Any] = {
+        "remaining_principal": details["new_remaining_principal"],
+        "remaining_months": details["new_remaining_months"],
+    }
+    if details["new_monthly_payment"] is not None:
+        update_fields["monthly_payment"] = details["new_monthly_payment"]
+    if prepayment_type == "full":
+        update_fields["status"] = "settled"
+    db.update("loan_records", {"loan_id": loan_id}, **update_fields)
+    return ok_result(
+        data={
+            "application_id": new_row["application_id"],
+            "status": new_row["status"],
+            **details,
+        }
+    )
+
+
+API_SPECS: dict[str, ApiSpec] = {
+    VERIFY_IDENTITY_SPEC.tool_name: VERIFY_IDENTITY_SPEC,
+    QUERY_LOAN_INFO_SPEC.tool_name: QUERY_LOAN_INFO_SPEC,
+    CALCULATE_PREPAYMENT_SPEC.tool_name: CALCULATE_PREPAYMENT_SPEC,
+    SUBMIT_PREPAYMENT_REQUEST_SPEC.tool_name: SUBMIT_PREPAYMENT_REQUEST_SPEC,
+}
+
+HANDLERS: dict[str, Handler] = {
+    "verify_identity": handle_verify_identity,
+    "query_loan_info": handle_query_loan_info,
+    "calculate_prepayment": handle_calculate_prepayment,
+    "submit_prepayment_request": handle_submit_prepayment_request,
+}
