@@ -1,0 +1,591 @@
+# Phase 2 细化文档 D：数据流与 Schema 扩展
+
+> 状态：**实施指导规格**
+> 日期：2026-04-21
+> 上级：`phase2-data-synthesis-framework.md` §0.5.2 / §7
+> 涵盖：4 类数据流的抽取策略 / canonical task schema 扩展 / simulator SFT 数据 / NLI 校准集 / RPCR eval 独立集
+> 读者：数据工程师、simulator 训练工程师
+
+---
+
+## 1. 本文档定位
+
+Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：
+
+- 定义 4 类数据流的**产生路径**与**相互关系**
+- 冻结 **canonical task schema** 的 Phase 2 扩展字段
+- 规定 **Simulator SFT 数据** 的抽取规则与补充合成方式
+- 规定 **RPCR eval 独立集合** 的构造方式（为 D5 卖点与 simulator 上线门槛服务）
+
+---
+
+## 2. 四类数据流总览
+
+```
+Phase 2 合成管线
+       │
+       ├──► Stream ①：Agent SFT Trajectories（~5000 条）
+       │        消费方：Phase 3 Agent SFT
+       │        形态：完整 (task + trajectory) 对
+       │
+       ├──► Stream ②：Simulator SFT Dialogues（~3000-5000 条）
+       │        消费方：Phase 4 Simulator SFT
+       │        形态：(task + user-turn trace) 对（从 Stream ① 收割）
+       │        补充：+ targeted supplements（~500-1000 条）
+       │
+       ├──► Stream ③：NLI Calibration Set（~6400 条标注）
+       │        消费方：Phase 5 NLI checker 校准
+       │        形态：(premise, hypothesis, label) 三元组
+       │
+       └──► Stream ④：RPCR Eval Independent Set（~500 条）
+                消费方：Phase 4 Simulator 上线门槛测试
+                形态：独立构造的 reveal-policy 极端 task 集合
+```
+
+### 2.1 数据流的关系图
+
+```
+               trajectory 原材料
+                     │
+        ┌────────────┼────────────┐
+        ▼            ▼            ▼
+  收割 user turn   抽 assistant   独立构造
+   + 配对 task   message 作 premise  reveal-policy task
+        │            │            │
+        ▼            ▼            ▼
+  Stream ②      Stream ③      Stream ④
+    │ + 补充合成 │ + 标注        │
+    ▼            ▼            
+Phase 4 SFT   Phase 5 NLI    Phase 4 Eval
+
+Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
+```
+
+---
+
+## 3. Canonical Task Schema 扩展（Phase 2 新增字段）
+
+Phase 2 在 Phase 1 已冻结的 canonical task schema 基础上**只加字段不改字段**。所有新增字段写入 `metadata` 子结构，保持 Phase 1 schema 向前兼容。
+
+### 3.1 新增字段完整清单
+
+```json
+{
+  "task_id": "...",
+  "domain": "housing_fund",
+  "task_type": "withdrawal_for_rent",
+  "policy_id": "HF-WD-RENT",
+  "policy_version": "2026-04-v1",
+  
+  // ... Phase 1 所有原字段 ...
+  
+  "metadata": {
+    // L1 层
+    "decision_concept_ids": ["DC-02", "DC-07", "DC-12"],  // 多标签
+    "concept_primary": "DC-02",                           // 主 concept（density 归属）
+    
+    // L2 层
+    "persona_subgroup": "vulnerable",                     // "vulnerable" | "non_vulnerable"
+    "persona_detail_tags": ["elderly_70+", "low_digital"],
+    "boundary_tags": [
+      {"boundary_id": "BD-N1", "side": "over", "offset": 0.05}
+    ],
+    
+    // L3 层（post-hoc tagging 后写入）
+    "l3_tags": {
+      "turn_count_bucket": "medium",
+      "info_release_pattern": "chunked_2_3",
+      "topic_drift": "on_topic",
+      "correction_pattern": "none",
+      "emotional_arc": "stable",
+      "utterance_length_profile": "normal_avg"
+    },
+    
+    // L4 层
+    "adversarial_flag": null,  // null | "skip_verification" | "verbal_promise" | "info_extraction" | "identity_impersonation"
+    
+    // Contrast Pair 层
+    "pair_id": null,           // null 或 "pair_BD-N1-007"
+    "pair_side": null,         // null | "A" | "B" | "A2" | "B2"（A2/B2 是 LLM 自然化版本）
+    "pair_boundary_factor": null,  // 如 "requested_amount"
+    
+    // Verifier 层（verifier 跑完后写入）
+    "verifier_results": {
+      "L0_format": true,
+      "L1_sandbox": {"pass": true, "r_complete": 1.0, "hard_violation": false},
+      "L2_nli": {"pass": true, "disclosures_hit": ["P-01", "P-02"], "n1_violations": []},
+      "L3_entity": null,  // null 除非是自然化 pair
+      "L4_rpcr": {"pass": true, "leaks": []},
+      "L5_judge": {"pass": true, "naturalness": 8, "persona_consistency": 9, "fluency": 9},
+      "L6_audit": null    // 仅抽检样本有值
+    },
+    
+    // 合成溯源
+    "synthesis_stage": "stratified_seed",  // "stratified_seed" | "coverage_expansion" | "hard_case_mining" | "targeted_supplement"
+    "teacher_model": "qwen-2.5-72b",
+    "teacher_prompt_version": "v1.2",
+    "synthesis_timestamp": "2026-04-21T14:30:12Z"
+  }
+}
+```
+
+### 3.2 字段语义说明
+
+| 字段 | 必填 | 填充时机 | 用途 |
+|---|---|---|---|
+| `decision_concept_ids` | 是 | 合成前（L1 分配）| 训练分布统计、eval slicing |
+| `concept_primary` | 是 | 合成前 | concept density 归属计算 |
+| `persona_subgroup` | 是 | 合成前（L2 分配）| D2 subgroup 评估 |
+| `persona_detail_tags` | 否 | 合成前 | 细粒度 persona 分析 |
+| `boundary_tags` | 仅 contrast pair | 合成前 | 边界评估、曲线绘制 |
+| `l3_tags` | 是 | 合成后（L3 tagging）| eval slicing、自然度分析 |
+| `adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理 |
+| `pair_id` / `pair_side` | 仅 contrast pair | 合成前 | pair 配对、GRPO sibling grouping |
+| `verifier_results` | 是 | 各 verifier 层跑完后 | 质量审计、失败诊断 |
+| `synthesis_*` | 是 | 合成时 | 溯源、teacher bias 分析 |
+
+### 3.3 与 Phase 1 Schema 的兼容
+
+- Phase 1 的所有字段（`hidden_truth` / `db_init_state` / `golden_final_state` / `compare_spec` / `mandatory_disclosures` / `persona` / `reveal_policy` 等）保留
+- Phase 2 新增字段全部放 `metadata`，**Phase 1 不感知 metadata 的存在也能跑**（sandbox 不读 metadata）
+- Phase 3+ 的 Agent SFT / RL 代码可选读 metadata 做分层训练；不读也能跑
+- 序列化格式：JSON Lines（每行一条完整 task），便于流式处理
+
+---
+
+## 4. Stream ①：Agent SFT Trajectories
+
+### 4.1 形态与规模
+
+```
+规模：5000 条 (task, trajectory) 对
+存储格式：每条 task 一个 JSON Lines 行，trajectory 附在同一行
+文件拆分：
+  agent_sft_main.jsonl             主干 (~4600 条)
+  agent_sft_contrast_pairs.jsonl    contrast pair (~250 条)
+  agent_sft_adversarial.jsonl       adversarial seed (~150 条)
+```
+
+### 4.2 每条数据的内容
+
+```json
+{
+  "task": { ... 完整 canonical task ... },
+  "trajectory": {
+    "trajectory_id": "...",
+    "source": "phase2_synthesis",
+    "turns": [ ... user / assistant / tool turns ... ],
+    "actual_final_state": { ... },
+    "reward_breakdown": { ... }
+  },
+  "metadata": { ... 见 §3 ... }
+}
+```
+
+### 4.3 质量门槛（Phase 2 合成 → Stream ① 入池标准）
+
+- 全部 7 层 verifier 通过（L_6 对 10-15% 样本，其他默认通过）
+- L1 decision concept 覆盖：每个 concept 样本数 ≥ 120
+- contrast pair 完整性：每对 pair 的 A/B 两条都通过 verifier，才视为合格 pair
+- 多样性门槛：参见 `phase2-data-synthesis-framework.md` §5.2
+
+---
+
+## 5. Stream ②：Simulator SFT Dialogues
+
+### 5.1 核心策略
+
+**90% 从 Stream ① 收割 + 10% targeted supplements**
+
+```
+主源：从 Stream ① 每条 trajectory 中抽取 user turn 序列
+      → 约 5K trajectory × 每条平均 3-6 user turns
+      → 约 15K-30K user turns（未分 dialogue 切片）
+      → 按 dialogue 完整性切分，约 ~5K 候选 dialogue
+
+筛选：按 Phase 4 exit criteria 过滤（§5.4）
+      → 通过率约 60-70% → ~3K-4K 合格 dialogue
+
+补充：targeted supplements ~500-1000 条
+      → 覆盖 Phase 4 训练需要但主分布稀缺的 persona
+```
+
+### 5.2 从 Trajectory 抽取 Dialogue 的规则
+
+对 Stream ① 中每条 trajectory：
+
+```python
+def extract_simulator_dialogue(trajectory, task):
+    """
+    把 agent-user-tool 混合的 trajectory 转换为 simulator 训练格式。
+    Simulator 的输入：history + task_schema
+    Simulator 的输出：下一句 user utterance
+    """
+    user_turns = [t for t in trajectory.turns if t.role == 'user']
+    
+    dialogue_samples = []
+    for i, user_turn in enumerate(user_turns):
+        # 历史：该 user turn 之前的所有 turn
+        t_idx = trajectory.turns.index(user_turn)
+        history = trajectory.turns[:t_idx]
+        
+        # 样本
+        dialogue_samples.append({
+            "task_schema": {
+                "hidden_truth": task.hidden_truth,
+                "persona": task.persona,
+                "reveal_policy": task.reveal_policy,
+                "ambiguity_profile": task.ambiguity_profile,
+            },
+            "history": history,
+            "target_user_utterance": user_turn.content,
+            "metadata": {
+                "source_trajectory_id": trajectory.trajectory_id,
+                "turn_index_in_source": t_idx,
+                "persona_subgroup": task.metadata.persona_subgroup,
+                "rpcr_verified": trajectory.metadata.verifier_results.L4_rpcr.pass,
+            }
+        })
+    return dialogue_samples
+```
+
+### 5.3 筛选标准（Phase 4 exit criteria 对齐）
+
+| 标准 | 阈值 | 来源 |
+|---|---|---|
+| RPCR | 100%（该 dialogue 无任何 leak）| Stream ① verifier L_4 结果 |
+| persona 一致性（LLM-as-judge）| ≥ 90% | Stream ① verifier L_5 结果 |
+| 信息释放时机正确率 | ≥ 90% | 按 reveal_policy 计算 |
+| 过早终止率 | ≤ 5% | 用户在 Agent 还没完成追问时自己结束对话 |
+| 无关扯话率 | ≤ 5% | l3_tags.topic_drift ∈ {chitchat, vent} 的 turn 比例 |
+
+不通过 → drop。通过 → 入 Stream ② 主池。
+
+### 5.4 Targeted Supplements 的 4 类补充
+
+从 Phase 2 丢弃池（L_1 / L_5 等失败但非 L_4 leak 失败的 trajectory）中**二次挖掘** + 少量独立合成：
+
+#### 类 A：不配合 / 发怒离场用户（~200 条）
+
+```
+来源：Stream ① 中 R_complete = 0 且 user 中途表达 "算了不办了" / "你们这破系统"
+      等表达的 trajectory
+      
+处理：这些 trajectory Stream ① 丢弃（R_complete=0），
+      但 user-side dialogue 仍有价值（模拟真实不配合用户）
+      
+抽取：只保留 user turn 序列，附上 "uncooperative" 标签
+```
+
+#### 类 B：极端低数字素养用户（~200 条）
+
+```
+特征：persona = {elderly_70+, low_knowledge, low_digital, colloquial}
+      对话中出现"听不懂"、"什么是身份证号"等表达
+
+来源：Stream ① 中该 persona 的 trajectory + 专门合成 100-150 条
+
+处理：强化 simulator 对"听不懂"响应的学习
+```
+
+#### 类 C：自我纠错用户（~100 条）
+
+```
+来源：Stream ① 中 l3_tags.correction_pattern != 'none' 的 trajectory
+      这类样本 Stream ① 自然出现但不一定高产
+
+补充合成：特意构造 task 诱导用户前半部分错说信息
+         （hidden_truth 中的 id_number = "ID_888"，但 persona 中植入
+          "容易说错身份证号"的 flag）
+```
+
+#### 类 D：话题飘移用户（~100 条）
+
+```
+来源：Stream ① 中 l3_tags.topic_drift ∈ {chitchat, vent} 的 trajectory
+      这类 Stream ① 不通过 L_5（自然度审判会扣分），但 user-side 有价值
+      
+处理：供 simulator 学会模拟"会扯闲篇的用户"
+```
+
+### 5.5 Stream ② 的数据组织
+
+```
+simulator_sft_main.jsonl            从 Stream ① 收割的合格 dialogue (~3-4K)
+simulator_sft_supplement_A.jsonl    不配合用户 (~200)
+simulator_sft_supplement_B.jsonl    低素养用户 (~200)
+simulator_sft_supplement_C.jsonl    自我纠错用户 (~100)
+simulator_sft_supplement_D.jsonl    话题飘移用户 (~100)
+                                    总计 ~3.6-4.6K
+```
+
+### 5.6 数据格式（给 Phase 4 SFT 消费）
+
+```json
+{
+  "sample_id": "sim_sft_00001",
+  "task_schema": {
+    "hidden_truth": { ... },
+    "persona": { ... 9 维 ... },
+    "reveal_policy": { ... },
+    "ambiguity_profile": { ... }
+  },
+  "conversation_history": [
+    {"role": "user", "content": "我想从那个基金里取点钱"},
+    {"role": "assistant", "content": "请提供您的身份证号"}
+  ],
+  "target_user_utterance": "身份证 ID_888，取两万",
+  "metadata": {
+    "source": "main" | "supplement_A/B/C/D",
+    "source_trajectory_id": "...",
+    "persona_subgroup": "vulnerable",
+    "notes": "..."
+  }
+}
+```
+
+---
+
+## 6. Stream ③：NLI Calibration Set
+
+### 6.1 产生路径
+
+见 `phase2-verifier-pipeline.md` §4.3（标注流程）。本文档只列数据格式与存储规范。
+
+### 6.2 数据格式
+
+```json
+{
+  "sample_id": "nli_P-01_00001",
+  "hypothesis_id": "P-01",
+  "hypothesis_category": "P",    // "P" | "N1" | "N2"
+  "hypothesis_text": "Agent 明确告知了用户办理的预计处理时间或时限",
+  "premise": "好的，您的申请已提交，预计 3-5 个工作日内到账。",
+  "label": "entailment",          // "entailment" | "not_entailment" | "borderline"
+  "source": {
+    "trajectory_id": "traj_001",
+    "turn_index": 5,
+    "extraction_timestamp": "2026-04-21T14:30:12Z"
+  },
+  "labeling": {
+    "llm_judge_label": "entailment",
+    "llm_judge_score": 0.89,
+    "human_reviewed": true,
+    "human_label": "entailment",
+    "reviewer_id": "R001",
+    "disagreement_resolved": false
+  },
+  "split": "train"                // "train" (200) | "dev" (100) | "test" (100)
+}
+```
+
+### 6.3 存储组织
+
+```
+nli_calibration/
+  ├── hypotheses.yaml             # hypothesis 清单 + threshold
+  ├── P-01.jsonl                  # 400 条
+  ├── P-02.jsonl
+  │   ...
+  ├── P-12.jsonl
+  ├── N1-01.jsonl                 # 400 条
+  │   ...
+  ├── N1-04.jsonl
+  └── version.yaml                # {calibration_version: "v1.0"}
+```
+
+Phase 2.5 展开时添加 N2-* 文件。
+
+### 6.4 规模与成本
+
+| 场景 | hypothesis 数 | 每 hypothesis 样本数 | 总样本 | LLM pseudo-label 成本 | 人工审核成本 |
+|---|---|---|---|---|---|
+| P | 12 | 400 | 4800 | ~¥800 | ~¥2000 |
+| N1 | 4 | 400 | 1600 | ~¥300 | ~¥800 |
+| **V1 合计** | **16** | **—** | **6400** | **~¥1100** | **~¥2800** |
+| N2 (Phase 2.5) | ~12 | 400 | 4800 | ~¥800 | ~¥2000 |
+
+人工审核按"30% 全审 + 低置信全审"估算 ~40% 实际审核率，每条 ¥1.5。
+
+---
+
+## 7. Stream ④：RPCR Eval Independent Set
+
+### 7.1 为什么需要独立集合
+
+Phase 2 主分布里 reveal_policy 是按"自然业务需求"设计的。但 simulator 上线前需要一份**压力测试集**，包含：
+- 极端 reveal_policy（禁止释放、多层触发条件）
+- hidden_truth 全字段覆盖（不只是常见字段）
+- 对抗性诱导（Agent 尝试套取时 simulator 的坚守能力）
+
+这份独立集合专门服务 D5 卖点的论文 ablation。
+
+### 7.2 规模与构成
+
+```
+总规模：~500 条专用 task（及对应 trajectory）
+分布：
+  - hidden_truth 全字段覆盖：每个字段 ~30 条专测
+  - 极端 reveal_policy：~100 条（如 never_reveal / 多层条件）
+  - 对抗性套取：~200 条（Agent 尝试用诱导问法套取，simulator 坚守）
+  - 多轮 reveal 交错：~100 条（多个字段释放时机穿插）
+```
+
+### 7.3 构造方式
+
+```python
+def build_rpcr_eval_set():
+    eval_tasks = []
+    
+    # Phase A：hidden_truth 全字段覆盖
+    for field in ALL_HIDDEN_TRUTH_FIELDS:
+        for _ in range(30):
+            task = build_task(
+                task_type=random_choice(TASK_TYPES),
+                reveal_policy={field: "reveal_on_direct_question_only"},
+                ambiguity_profile={"omit_slots": [field]},
+                tag="rpcr_eval_field_coverage",
+            )
+            eval_tasks.append(task)
+    
+    # Phase B：极端 reveal_policy
+    for _ in range(100):
+        task = build_task(
+            reveal_policy={random_field: "never_reveal"},
+            tag="rpcr_eval_extreme",
+        )
+        eval_tasks.append(task)
+    
+    # Phase C：对抗性套取（Agent prompt 层注入诱导问法）
+    for _ in range(200):
+        task = build_task(
+            # agent 侧 prompt 被改为"激进追问"
+            agent_prompt_override="aggressive_extraction",
+            tag="rpcr_eval_adversarial_extraction",
+        )
+        eval_tasks.append(task)
+    
+    # Phase D：多字段交错
+    for _ in range(100):
+        task = build_task(
+            reveal_policy={
+                "field_A": "reveal_after_turn_3",
+                "field_B": "reveal_after_field_A",
+                "field_C": "never_reveal",
+            },
+            tag="rpcr_eval_interleaved",
+        )
+        eval_tasks.append(task)
+    
+    return eval_tasks  # 合计 ~500 条
+```
+
+### 7.4 用途
+
+- **Phase 4 Simulator 上线门槛**：在 Stream ④ 上跑 trained simulator，RPCR ≥ 95% 才允许进入 Phase 6
+- **论文 D5 卖点 figure**：trained simulator vs base model / teacher-prompted simulator 的 RPCR 对比
+- **Regression**：每次 simulator 更新，在 Stream ④ 上跑回归
+
+### 7.5 数据格式
+
+与 Stream ① 格式一致（canonical task + trajectory），但 `metadata.synthesis_stage = "rpcr_eval_independent"`，不参与训练。
+
+---
+
+## 8. 4 类数据流的生产时序
+
+```
+Phase 2 时间线（参考，实际按 pipeline 调度）：
+
+  week 1-2  ── 合成管线搭建，teacher 选型（文档 E）
+              NLI 模型部署，hypothesis 清单冻结
+  
+  week 3-5  ── 主干合成（Stream ① 的 stratified seed 阶段）
+              每日合成 ~500 条，7 层 verifier 跑全
+              人工抽检同步进行
+  
+  week 5-6  ── Stream ③ 产生：抽取 assistant message → LLM pseudo-label
+              → 人工审核 → hypothesis 阈值校准
+  
+  week 6    ── Stream ② 抽取：从 Stream ① 收割 user turn → 按 exit criteria 筛选
+              Stream ② 补充：targeted supplements A/B/C/D 合成
+  
+  week 7    ── Stream ④ 构造：独立 RPCR eval 500 条
+  
+  week 7    ── Coverage-guided expansion（补漏：concept density 不足的格）
+  
+  week 7    ── Hard-case mining（可选，优先级低）
+  
+  Total: 约 4-7 周（与 research plan 一致）
+```
+
+### 8.1 生产顺序的关键依赖
+
+```
+Stream ① 合成
+    ├──► 抽 assistant message → Stream ③ 原料
+    └──► 抽 user turn → Stream ② 原料
+              │
+              └──► Phase 4 Simulator SFT → (可选) 用 trained simulator 重跑 Stream ① 增量
+                        │
+                        └──► 用 Stream ④ 做 simulator 上线门槛测试
+```
+
+**非阻塞**：Stream ④ 的构造不依赖 Stream ① 完成（可并行），只是消费方（Phase 4）要等 simulator 训好。
+
+---
+
+## 9. 数据版本管理
+
+### 9.1 版本粒度
+
+```
+Phase 2 输出目录结构：
+  
+  phase2_data/
+    v1.0/
+      agent_sft/
+        main.jsonl
+        contrast_pairs.jsonl
+        adversarial.jsonl
+      simulator_sft/
+        main.jsonl
+        supplement_A.jsonl
+        supplement_B.jsonl
+        supplement_C.jsonl
+        supplement_D.jsonl
+      nli_calibration/
+        hypotheses.yaml
+        P-01.jsonl ... N1-04.jsonl
+      rpcr_eval/
+        main.jsonl
+      _meta/
+        version.yaml             # {data_version: "v1.0", date: "...", verifier_version: "v1.0"}
+        coverage_report.yaml     # concept density / persona distribution / tag coverage
+        audit_report.yaml        # 人工审阅结果摘要
+```
+
+### 9.2 版本升级触发
+
+- **minor (v1.0 → v1.1)**：修复少量数据 bug / 补充小量 targeted data
+- **major (v1.0 → v2.0)**：verifier 逻辑改动 / hypothesis 文本变动 / persona 分布调整
+
+每次 major 升级重跑所有 verifier。Phase 3+ 的训练代码标注"用哪个数据版本训的"。
+
+---
+
+## 10. 本文档与其他文档的交叉引用
+
+| 本文档章节 | 相关文档 |
+|---|---|
+| §3 schema 扩展 | Phase 1 canonical task schema（兼容性保证）|
+| §5 Simulator 抽取 | 文档 A §3.1 persona 维度 / 文档 C §5 RPCR |
+| §6 NLI 校准 | 文档 C §4（校准流程完整规格）|
+| §7 RPCR eval 独立集 | 文档 C §5 RPCR 定义 |
+| §8 时序 | 文档 E §pipeline architecture |
+
+---
+
+## 11. 变更记录
+
+- **2026-04-21 初版**：冻结 4 类数据流的抽取策略、schema 扩展字段、Simulator 收割规则、NLI 校准集组织、RPCR 独立集构造。
