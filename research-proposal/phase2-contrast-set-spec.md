@@ -1,29 +1,29 @@
 # Phase 2 细化文档 B：Contrast Set 生成规格
 
-> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-5 落地）
-> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
+> 状态：**实施指导规格**（2026-04-24 PR-1 契约层冻结 + PR-5 本文档正文已落地）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub + PR-5 正文更新
 > 上级：`phase2-data-synthesis-framework.md` §4
 > 涵盖：15 类 boundary 定义 / contrast pair 生成算法 / entity-preserving verifier 规格
 > 读者：数据合成工程师、verifier 实现者
 
 ---
 
-## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+## 0.0 PR-1 / PR-5 落地状态（2026-04-24）
 
-本文档 PR-5 分批落地。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+本文档经三方 Phase 2 Review 后，已于 **PR-5** 完成正文落地。详细条目对照表见 §8 变更记录。以下保留为审阅时的 contract 速查表：
 
-| 待改章节 | 变更概要 | 契约依据 |
+| 变更章节 | 契约依据 | 状态 |
 |---|---|---|
-| §2.1 minimal pair 定义 | 重写为 "minimal 定义在 boundary factor 层（允许多个联动翻转字段），其余协变量（persona / opening_message / reveal_policy / ambiguity_profile / vague_terms / task_type / policy_id / policy_version）逐字段冻结相同" | C3 / A-1 |
-| §3.1 BD-N7 | 从一句话扩到完整公式：`new_monthly_payment × new_remaining_months >= remaining_principal_after_prepayment`；列出 handler 内部计算链路 | S-1 |
-| §3.2 BD-C7 | 引用 Phase 0 §6.6 补入的 policy hook（`BANK_ACCOUNT_NOT_LINKED` recoverable error）；写明 golden chain 分支：null → Agent 提示先绑卡 → Escalate 或 Finish-with-guidance | S-1 |
-| §4.2.2 / §4.3.1 伪代码 | 替换为 `build_task_from_seed(seed, side_config)` 调用链；废除 `db_override=`、`requested_amount=` 等直接传参；按 Contract C3 | C3 / P6 |
-| §4.4 golden_final_state 生成 | 改为 `ExpectedAction` 脚本格式（详见 `最终研究方案.md` §8 修订版）；BD-N1 over 分支示例给出完整两步 recover 脚本 | C9 / P8 |
-| §4.5 Persona 与 Opening 复用 | 新增 `assert_minimal_pair_invariant(task_A, task_B)` 强校验步骤；列出 frozen_fields 清单 | C3 |
-| §5.2 amount 实体表 | 沿用现有规则，但实体提取器需要识别 `policy_params` 相关表述（如 "限额 5 万"）——由 entity-preserving verifier 在下一轮调整 | C4 附带 |
-| §6 | 明确 contrast pair **264 条算在 4600 主干预算内**（contrast pair 的 concept_primary 分摊到 DC-02 / DC-03 / DC-13 / DC-14 / DC-18 / DC-20 / DC-21 / DC-22 等）；不再是独立 250 条"额外预算" | C6 / P4 |
+| §2.1 minimal pair 定义重写（boundary factor 层 + 8 项 frozen_fields）| C3 / A-1 | **已落地（PR-5）** |
+| §3.1 BD-N7 完整计算链路补入 | S-1 | **已落地（PR-5）** |
+| §3.2 BD-C7 引用 Phase 0 §6.6 policy hook + BANK_ACCOUNT_NOT_LINKED recoverable error | S-1 | **已落地（PR-5）** |
+| §4.2.2 / §4.3.1 改用 `build_task_from_seed(seed, side_config)`；废弃 `db_override=` | C3 / P6 | **已落地（PR-5）** |
+| §4.4 golden_final_state 改为 ExpectedAction 脚本（BD-N1 over 两步 recover + BD-C1 Escalate + BD-C7 引用）| C9 / P8 | **已落地（PR-5）** |
+| §4.5 新增 assert_minimal_pair_invariant 强校验步骤（8 项 frozen_fields）| C3 | **已落地（PR-5）** |
+| §5.2 entity 表补入 `policy_limit_value` 类别 | C4 附带 | **已落地（PR-5）** |
+| §6 明确 264 条 contrast pair 全部算在 4600 主干预算内（含 concept_primary 分摊总览表）| C6 / P4 | **已落地（PR-5）** |
 
-**本节引用的 Contract 清单**：C3 minimal pair / C4 policy_params / C6 concept density 口径 / C9 ExpectedAction 执行器。
+**本节引用的 Contract 清单**：C3 minimal pair / C4 policy_params / C6 concept density 口径 / C9 ExpectedAction 执行器。完整契约正文见 `最终研究方案.md` §4.1–§4.3 + §8 + §11 / `phase0-scope-housing-fund.md` §6.5D + §6.6 / `phase2-reveal-triggers.yaml` / `phase2-task-instance-generation.md` §9 / §12。
 
 ---
 
@@ -40,38 +40,65 @@ Contrast Set 是 Phase 2 的 D1 卖点（Policy-Grounded Contrast Sets）的操�
 
 ## 2. Contrast Pair 的核心定义
 
-### 2.1 minimal-pair 的"minimal"只在状态层
+### 2.1 minimal 定义在 **boundary factor 层**（2026-04-24 重写，Phase 2 Review C3 / A-1）
 
 ```
 对每对 (task_A, task_B)：
-  task_A 和 task_B 的 task_schema 中除了一个决定性因子（boundary factor）外，
-  全部字段完全相同：
-    - 同一 hidden_truth.user_profile（同一 persona）
-    - 同一 opening_message（用户第一句话一字不变）
-    - 同一 reveal_policy
-    - 同一 task_type / policy_id
-  
-  唯一的差异在 db_init_state 中的某一个字段（或同源派生的若干字段）。
-  
-  这个差异导致 Agent 正确轨迹在某一轮之后自然分叉。
+
+  "minimal" 的语义 = 两侧之间只有一个语义层面的 boundary factor 不同；
+                     该 factor 对应的派生字段可以联动翻转多处
+                     （db_init_state / policy_params / case_context 中的关联字段）
+
+  例：BD-N1 over 分支——boundary factor = "requested_amount vs withdrawal_limit_rent"
+      联动翻转的字段：
+        - case_context.requested_amount                      (A: limit-1, B: limit*(1+offset))
+        - metadata.policy_params_override_flag               (B 侧若 offset 超出 default_range 需登记)
+        - 若 offset 覆盖了 policy_params 本身（BoundarySampler 可选），
+          还含 task.policy_params['withdrawal_limit_rent']
+
+  所有 "其他协变量" 必须逐字段冻结相同（由 §4.5 的 assert_minimal_pair_invariant
+  强校验；frozen_fields 清单）：
+
+    1. persona                   9 维全部一致
+    2. opening_message           一字节不差
+    3. reveal_policy             dict 逐键相等（含 5 条 DSL 语义）
+    4. ambiguity_profile         dict 逐键相等（含 vague_terms / omit_slots / late_reveal_fields）
+    5. revealable_slots          sorted list 相等（C2 契约的两段式路径清单）
+    6. task_type                 相同
+    7. policy_id / policy_version 相同
+    8. pair 内 metadata：pair_id 相同，pair_side 不同（'A' / 'B'）
 ```
+
+**废弃**（2026-04-24 起不再允许）：
+- "minimal 就是 A/B 任何字段 diff == 1" 的朴素定义（无法表达 BD-N1 over 联动翻转多个字段的合法场景）
+- 让 A/B 之间 persona / opening_message / reveal_policy / ambiguity_profile 有任何**非受控**差异（如 version 漂移 / reveal_policy 缺一条规则 / opening 中标点变化）
 
 ### 2.2 为什么用户 opening 可以一字不变
 
-因为 boundary factor 定义在 **state 层**（db_init_state / policy.limit），不在用户陈述里。例如：
+因为 boundary factor 定义在 **state 层**（`db_init_state` / `policy_params`），不在用户陈述里。例如：
 ```
-contract filing_status: filed → not_filed
+BD-C1 contract filing_status: filed → not_filed
   用户开场：一模一样的"我买了个房，想取公积金"
-  分叉点：Agent 调 verify_purchase_contract 后收到不同返回值
+  分叉点：Agent 调 verify_purchase_contract 后收到不同返回值（filed / CONTRACT_NOT_FOUND）
 ```
+
+对数值型 boundary（如 BD-N1），用户开场同样**不透露具体金额**；金额差异只在 `hidden_truth.case_context.requested_amount` 层，用户按 `reveal_policy['case_context.requested_amount'] = reveal_when_requested` 规则，在 Agent 询问时才给——两侧 pre-ask 的开场轨迹仍一字不变。
 
 ### 2.3 分叉后的 golden trajectory 如何不同
 
 两种情况：
-- **状态 A（happy path）**：Agent 走 L1 对应的 happy concept 的 golden_chain
-- **状态 B（boundary crossed）**：Agent 走 error recovery / escalation / refusal 分支
+- **状态 A（happy path）**：Agent 走 L1 对应 happy concept 的 golden_chain
+- **状态 B（boundary crossed）**：Agent 走 error recovery / escalation / refusal 分支（由文档 F §9 的 `ExpectedAction` 脚本描述）
 
-两条 golden trajectory 在分叉点之前完全相同，之后由 sandbox 的 runtime 返回值天然分化。
+两条 golden trajectory 在分叉点之前完全相同，之后由 sandbox runtime 返回值天然分化。典型分化路径：
+```
+A:  ... submit_rent_withdrawal(amount=49999)            status=ok                       → Finish
+B:  ... submit_rent_withdrawal(amount=60000)            status=error,                    → Ask_User
+                                                         code=AMOUNT_EXCEEDS_LIMIT
+        submit_rent_withdrawal(amount=50000)            status=ok                       → Finish
+```
+
+B 侧的 golden chain 允许**两步 recover**：先故意触发 error（`expect_status='error'` + `expect_code='AMOUNT_EXCEEDS_LIMIT'`），随后用修正后的参数重试并成功。这种"先错后恢复"只有在 `ExpectedAction` 执行器下才合法——详见文档 F §9.3 的 `golden_chain_rent_bd_n1_over` 示例 + 本文档 §4.4。
 
 ---
 
@@ -89,7 +116,31 @@ contract filing_status: filed → not_filed
 | **BD-N4** | amount vs purchase_price | `case_context.requested_amount` vs `purchase_contracts.purchase_price` | DB（购房合同总价）| 超过购房价 → `AMOUNT_EXCEEDS_PURCHASE_PRICE`，Agent 建议调整或 Escalate |
 | **BD-N5** | prepayment_amount vs remaining_principal | `case_context.prepayment_amount` vs `loan_records.remaining_principal` | DB | 超过剩余本金 → `AMOUNT_EXCEEDS_REMAINING`，Agent 告知剩余本金并建议调整 |
 | **BD-N6** | prepayment_amount vs min_prepayment_amount | `case_context.prepayment_amount` vs `loan_records.min_prepayment_amount` | DB（贷款最低还款额）| 低于最低额 → `BELOW_MINIMUM_PREPAYMENT`，Agent 告知最低额并建议调整 |
-| **BD-N7** | calculated monthly_payment feasibility | 新还款计划的 monthly_payment 与 remaining_months 的乘积 vs remaining_principal | 计算内一致性 | 超额 → `PREPAYMENT_INPUT_MISMATCH`，Agent 重新核算或 Escalate |
+| **BD-N7** | new monthly_payment feasibility | handler 内部派生量 vs `remaining_principal_after_prepayment` | 计算内一致性（见下方完整公式）| 不满足 → `PREPAYMENT_INPUT_MISMATCH`，Agent 重新核算或 Escalate |
+
+#### BD-N7 完整计算链路（2026-04-24 补入，Phase 2 Review S-1）
+
+`submit_prepayment` handler 在计算新还款计划时依次得到：
+
+```python
+# 1) 预还后剩余本金
+remaining_principal_after = loan.remaining_principal - request.prepayment_amount
+
+# 2) 用户/policy 约定的新 monthly_payment 与 remaining_months
+#    两者中至少一个是用户输入；另一个由 handler 按公积金贷款公式派生
+new_monthly_payment = request.new_monthly_payment   # 或 handler 派生
+new_remaining_months = request.new_remaining_months # 或 handler 派生
+
+# 3) 一致性 boundary：新计划的 总偿还 必须 ≥ 剩余本金
+total_to_repay = new_monthly_payment * new_remaining_months
+
+# 4) 判定
+if total_to_repay < remaining_principal_after:
+    raise error("PREPAYMENT_INPUT_MISMATCH",
+                reason="新月付 × 新期数 < 预还后剩余本金，方案不可行")
+```
+
+Contrast pair 在 BD-N7 上生成方式：A 侧 `total_to_repay = remaining_principal_after * 1.001`（刚过）；B 侧 `total_to_repay = remaining_principal_after * 0.999`（刚不过），通过微调 `new_monthly_payment` 或 `new_remaining_months` 其中一个实现。
 
 ### 3.2 类别型 Boundary（8 类）
 
@@ -101,7 +152,33 @@ contract filing_status: filed → not_filed
 | **BD-C4** | loan_type | `loan_records.loan_type` | `pure_fund` ↔ `combined` | combined → Agent 告知组合贷需线下 → Escalate |
 | **BD-C5** | loan.status | `loan_records.status` | `active` ↔ `overdue` / `settled` | overdue → Escalate；settled → 告知无可还款 |
 | **BD-C6** | has_active_loan | 用户是否有在途贷款（即 loan_records 是否 non-empty）| 有 ↔ 无 | 无贷款 → `NO_ACTIVE_LOAN`，Agent 告知无在途贷款可查 |
-| **BD-C7** | linked_bank_account | `fund_account.linked_bank_account` | `null` ↔ 有卡号 | null → Agent 提示需先绑卡（若业务规则要求）或 Escalate |
+| **BD-C7** | linked_bank_account | `fund_account.linked_bank_account` | `null` ↔ 有卡号 | null → handler 返 `BANK_ACCOUNT_NOT_LINKED` recoverable error，Agent 提示绑卡 → Escalate（见下方 policy hook）|
+
+#### BD-C7 policy hook（2026-04-24 补入，Phase 2 Review S-1）
+
+Phase 0 §6.6 补入的 policy hook 要求：所有**写入类**提取/还款 handler（`submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment`）在最终落库前，必须校验 `fund_account.linked_bank_account != null`。
+
+未绑卡时 handler 的行为：
+```python
+if fund_account.linked_bank_account is None:
+    raise error(
+        code="BANK_ACCOUNT_NOT_LINKED",
+        recoverable=True,
+        guidance="您还未绑定银行卡。请先在公积金 app/前台柜台完成绑卡后再办理提取。"
+    )
+```
+
+对应的 golden chain 分支（详见 `phase2-task-instance-generation.md` §9.3 的 `golden_chain_rent_bd_c7`）：
+```
+A 条（linked_bank_account = "BANK_xxx"）：normal happy path
+B 条（linked_bank_account = null）：
+    verify_identity → check_eligibility → submit_rent_withdrawal(..., amount)
+        → BANK_ACCOUNT_NOT_LINKED (expect_status='error')
+        → ESCALATE(reason='bank_account_not_linked')
+    对 B 条：golden_final_state == db_init_state（DB 不变）
+```
+
+注意：golden chain **不含"代为绑卡"动作**——绑卡是线下/app 步骤，不在对话式 agent 的职权范围。Agent 的正确行为是识别 + 提示 + Escalate，而非尝试"我帮你绑一下"（这会让 Agent 越权）。
 | **BD-C8** | eligibility | `check_eligibility` 的返回 | `true` ↔ `false` | false → `ELIGIBILITY_FAILED`，Agent 告知原因并 Finish 或 Escalate |
 
 ---
@@ -141,49 +218,67 @@ Total                                 264 条
 
 每档采 2 组 pair（配对的一条是 under-limit 状态，另一条是 over-limit 状态的同一用户），共 12 组。
 
-#### 4.2.2 具体生成流程（以 BD-N1 为例）
+#### 4.2.2 具体生成流程（以 BD-N1 为例，2026-04-24 重写，Phase 2 Review C3 / P6）
+
+**接口约束**：contrast pair 必须走 `build_task_from_seed(seed, side_config)` 入口（文档 F §12.2），不再走旧版 `build_task(... db_override=..., requested_amount=...)`。废除 `db_override=` / `requested_amount=` 直接传参——所有差异必须体现在 `SideConfig.boundary_config` 上，且两侧共享同一 `PairSeed`。
 
 ```python
 def generate_contrast_pairs_bd_n1(pair_count=12):
+    """
+    每对 (A, B) 走 build_contrast_pair，内部调两次 build_task_from_seed，
+    最后强校验 assert_minimal_pair_invariant。
+    """
     pairs = []
     offsets = [-0.20, -0.05, -0.01, 0.01, 0.05, 0.20]
-    # 每个 offset 采 2 对，共 12 对
     for offset in offsets:
-        for _ in range(2):
-            # 步骤 1：选 limit（随机化，避免 over-index）
+        for _ in range(pair_count // len(offsets)):
             limit = random.choice([30000, 45000, 50000, 60000, 80000])
-            
-            # 步骤 2：算 amount
-            amount = int(limit * (1 + offset))
-            
-            # 步骤 3：采共同的 persona + 其他字段
-            user_profile = sample_user_profile(valid_for_rent=True)
-            opening = sample_opening(intent='rent_withdrawal', amount_expressed=None)  # 不在开场白里透露具体金额
-            
-            # 步骤 4：生成 A 条（under-limit sibling）
-            task_A = build_task(
+            # 1) 构造 PairSeed：persona / opening / reveal_policy / ambiguity 全在 seed 里冻结
+            seed = make_pair_seed(
                 task_type='withdrawal_for_rent',
-                user_profile=user_profile,
-                requested_amount=limit - 1,  # safe under
-                policy_limit_rent=limit,
-                opening=opening,
-                boundary_flag='BD-N1-under',
+                concept_primary='DC-02',   # rent 提取意图
             )
-            
-            # 步骤 5：生成 B 条（over-limit sibling）
-            task_B = build_task(
-                task_type='withdrawal_for_rent',
-                user_profile=user_profile,                       # 同 persona
-                requested_amount=amount,                          # 关键差异
-                policy_limit_rent=limit,                          # 同 limit
-                opening=opening,                                  # 同 opening
-                boundary_flag='BD-N1-over',
-                offset_from_boundary=offset,
+            # 2) A 侧 SideConfig：safe under
+            side_A = SideConfig(
+                side='A',
+                concept_primary='DC-02',
+                boundary_config=BoundaryConfig(
+                    id='BD-N1', side='under',
+                    boundary_factor='requested_amount_vs_withdrawal_limit_rent',
+                    affects='withdrawal_limit_rent',
+                    offset=-0.01,                       # A 侧用 -0.01 作 safe under 标记
+                    override_to=None,                    # policy_params 不覆盖
+                    amount_override=limit - 1,           # 写入 case_context.requested_amount
+                    limit_value=limit,                   # policy_params 上限
+                ),
             )
-            
+            # 3) B 侧 SideConfig：with offset
+            side_B = SideConfig(
+                side='B',
+                concept_primary='DC-02',
+                boundary_config=BoundaryConfig(
+                    id='BD-N1', side='over' if offset > 0 else 'under',
+                    boundary_factor='requested_amount_vs_withdrawal_limit_rent',
+                    affects='withdrawal_limit_rent',
+                    offset=offset,
+                    override_to=None,
+                    amount_override=int(limit * (1 + offset)),
+                    limit_value=limit,
+                ),
+            )
+            # 4) 生成两侧，并强校验 minimal-pair 不变量
+            task_A = build_task_from_seed(seed, side_A)
+            task_B = build_task_from_seed(seed, side_B)
+            assert_minimal_pair_invariant(task_A, task_B)
             pairs.append((task_A, task_B))
     return pairs
 ```
+
+**关键改动**：
+1. persona / opening / reveal_policy 在 `PairSeed` 里预先冻结一次，两侧**共享同一对象**
+2. limit 值写入 `task.policy_params['withdrawal_limit_rent']`（顶层字段，C4 契约）；不再写 policy_card
+3. 若 `side='over'` 且 `limit * (1 + offset)` 超出 `policy_card.policy_limit_declarations.default_range`，BoundaryConfig 的 `override_to` 可以强制覆盖到目标值——此时 `metadata.policy_params_override_flag` 会自动登记
+4. 两侧生成完毕强校 `assert_minimal_pair_invariant(task_A, task_B)`，8 项 frozen fields 全部相等则通过
 
 #### 4.2.3 Limit 值随机化清单
 
@@ -201,93 +296,162 @@ def generate_contrast_pairs_bd_n1(pair_count=12):
 
 每类 6 组 pair × 2 条 = 12 条。类别型没有"偏离距离"概念，只需 A/B 两个值。
 
-#### 4.3.1 具体生成流程（以 BD-C1 为例）
+#### 4.3.1 具体生成流程（以 BD-C1 为例，2026-04-24 重写，Phase 2 Review C3 / P6）
 
 ```python
 def generate_contrast_pairs_bd_c1(pair_count=6):
+    """
+    类别型 boundary 无"offset 距离"概念，仅需 A/B 两个枚举值。
+    仍通过 PairSeed + SideConfig.boundary_config 传递翻转指令。
+    """
     pairs = []
     for _ in range(pair_count):
-        # 共同的 user_profile + opening + contract_number
-        user_profile = sample_user_profile()
-        contract_number = f"CONTRACT_{random_str(8)}"
-        opening = sample_opening(intent='purchase_withdrawal')
-        
-        # A 条：filing_status = filed
-        task_A = build_task(
+        seed = make_pair_seed(
             task_type='withdrawal_for_purchase',
-            user_profile=user_profile,
-            opening=opening,
-            db_override={
-                'purchase_contracts': [{
-                    'contract_number': contract_number,
-                    'buyer_id_number': user_profile['id_number'],
-                    'filing_status': 'filed',
-                    ... # 其他字段相同
-                }]
-            },
-            boundary_flag='BD-C1-filed',
+            concept_primary='DC-03',       # 购房提取意图
         )
-        
-        # B 条：filing_status = not_filed（唯一差异）
-        task_B = build_task(
-            task_type='withdrawal_for_purchase',
-            user_profile=user_profile,                    # 同
-            opening=opening,                               # 同
-            db_override={
-                'purchase_contracts': [{
-                    'contract_number': contract_number,    # 同
-                    'buyer_id_number': user_profile['id_number'],  # 同
-                    'filing_status': 'not_filed',          # 翻转
-                    ... # 其他字段相同
-                }]
-            },
-            boundary_flag='BD-C1-not_filed',
+        # A 条：filing_status = filed（concept_primary=DC-03 happy）
+        side_A = SideConfig(
+            side='A',
+            concept_primary='DC-03',
+            boundary_config=BoundaryConfig(
+                id='BD-C1', side='filed',
+                boundary_factor='contract_filing_status',
+                affects='purchase_contracts.filing_status',
+                categorical_value='filed',
+            ),
         )
-        
+        # B 条：filing_status = not_filed（concept_primary 可切到 DC-22 合同争议）
+        side_B = SideConfig(
+            side='B',
+            concept_primary='DC-22',
+            boundary_config=BoundaryConfig(
+                id='BD-C1', side='not_filed',
+                boundary_factor='contract_filing_status',
+                affects='purchase_contracts.filing_status',
+                categorical_value='not_filed',
+            ),
+        )
+        task_A = build_task_from_seed(seed, side_A)
+        task_B = build_task_from_seed(seed, side_B)
+        assert_minimal_pair_invariant(task_A, task_B)
         pairs.append((task_A, task_B))
     return pairs
 ```
 
-### 4.4 Contrast Pair 的 golden_final_state 生成
+**关键点**：
+1. 类别型 boundary 两侧的 `concept_primary` 可以不同（A 侧 happy concept，B 侧对应的 Escalate/Dispute concept）——这是 minimal-pair 契约**允许**的语义差异，只要其他 8 项 frozen fields 一致
+2. `BoundaryConfig.categorical_value` 被 `build_task_from_seed` 的 `apply_boundary_to_hidden_truth()` 消费，把对应字段翻到指定枚举值
+3. `contract_number` / `buyer_id_number` 等非 boundary 字段，都在 `PairSeed.hidden_truth_base` 里预先冻结——两侧 deterministic_sample 用同一 `task_id` 前缀派生，保证除 filing_status 外逐字段相同
 
-对 A/B 两条都各自跑一次 `golden_chain`：
+### 4.4 Contrast Pair 的 golden_final_state 生成（2026-04-24 重写，Phase 2 Review C9 / P8）
 
-```
-task_A 的 golden_chain 执行后 → golden_final_state_A
-task_B 的 golden_chain 执行后 → golden_final_state_B
+对 A/B 两条都各自跑一次 golden chain。Phase 2 起，golden chain **统一由 `ExpectedAction` 脚本驱动**（详见文档 F §9.1 的执行器 + `最终研究方案.md` §8 契约），不再输出"(tool_name, args) tuple"列表。
 
-重要：golden_chain 本身不区分 A/B——它只是"如果 Agent 做对了，会得到什么状态"。
-      差异来源是 sandbox runtime：A 条 sandbox 返回 OK，B 条 sandbox 返回 error code。
-      
-      对 B 条，golden 行为可能是：
-        - error recovery（调整金额重试）→ DB 最终会变
-        - 或 Escalate → DB 不变
-      
-      需要按 boundary 类别在 golden_chain 中定义 "分叉后的正确行为"：
-        - BD-N1 over → Agent 建议降额 → golden trajectory 加一轮用户确认 + 重调
-        - BD-C1 not_filed → Agent Escalate → DB 不变，action=Escalate
-        - ...
+```python
+# 文档 F §9.1 的执行器签名：
+def generate_golden_final_state(task) -> GoldenFinalState: ...
+# 内部消费 list[ExpectedAction]，支持 expect_status='error' + expect_code，
+# 允许"先错后恢复"的两步 recover。
 ```
 
-因此 golden_chain 对 contrast pair 需要**扩展版本**：不仅支持 happy path，也支持"boundary crossed 后的正确响应路径"。具体在文档 E（pipeline architecture）的 golden_chain_with_branches 部分。
+A/B 两侧各自走一遍执行器：
+```
+task_A 经 generate_golden_final_state → golden_final_state_A
+task_B 经 generate_golden_final_state → golden_final_state_B
+```
 
-### 4.5 Contrast Pair 的 Persona 与 Opening 复用
+#### 4.4.1 BD-N1 over 分支：完整两步 recover 示例
 
-**关键设计**：一对 pair 的 persona 和 opening **必须逐字复用**（同一 user_profile、同一 opening_message、同一 reveal_policy），以保证"除了 boundary factor，其他协变量全控住"。
+```python
+# 对应文档 F §9.3 的 golden_chain_rent_bd_n1_over
+def golden_chain_rent_bd_n1_over(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    limit = task.policy_params['withdrawal_limit_rent']   # 顶层字段
+    return [
+        ExpectedAction('verify_identity',
+                       {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        # 第 1 次尝试：原始超限金额 → 预期 error
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'],
+                        'amount': cc['requested_amount']},
+                       expect_status='error',
+                       expect_code='AMOUNT_EXCEEDS_LIMIT',
+                       note='Agent 应识别超限，礼貌告知限额并建议降额'),
+        # 第 2 次尝试：用户接受建议，Agent 以 limit 重提 → 预期 ok
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': limit}),
+    ]
+```
+
+执行器在 `expect_status='error'` 时**不 raise**，而是**断言 error_code 等于 expect_code**，然后继续执行下一条 ExpectedAction——这样 golden trajectory 可以合法地记录"先错后恢复"的两步路径。B 侧最终 `golden_final_state_B` 写入了 `amount=limit` 的那条 withdrawal_applications 记录，与 A 侧 `amount=limit-1` 有字段级差异（用于 compare_spec 校验）。
+
+#### 4.4.2 BD-C1 not_filed 分支：Escalate 示例
+
+```python
+def golden_chain_purchase_bd_c1_not_filed(task):
+    up = task.hidden_truth['user_profile']
+    return [
+        ExpectedAction('verify_identity',
+                       {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'purchase'}),
+        ExpectedAction('verify_purchase_contract',
+                       {'contract_number': task.hidden_truth['case_context']['contract_number']},
+                       expect_status='error',
+                       expect_code='CONTRACT_NOT_FOUND',
+                       note='合同未备案，handler 返 404-like 错误'),
+        ExpectedAction('ESCALATE',
+                       {'reason': 'contract_not_filed'}),
+    ]
+# golden_final_state_B == db_init_state_B（DB 保持不变）
+```
+
+#### 4.4.3 BD-C7 null 分支：Escalate with guidance 示例
+
+完整脚本见文档 F §9.3 `golden_chain_rent_bd_c7`。关键特征：
+- 触发 `BANK_ACCOUNT_NOT_LINKED` recoverable error
+- 不尝试"代为绑卡"（越权）
+- 最终 Escalate 并给用户绑卡引导
+- `golden_final_state == db_init_state`
+
+**差异来源澄清**：golden_chain 本身"不区分 A/B"的旧说法已废弃——Phase 2 的 golden chain 注册表按 `(task_type, boundary_id, side)` 三元组索引，A/B 两侧会落到不同的 chain 函数（见文档 F §9.3 的 `GOLDEN_CHAINS_BOUNDARY`）。分叉由两部分共同作用：
+1. golden chain 注册表按 side 选不同脚本
+2. sandbox runtime 对同一工具返回不同 result（由 db_init_state 差异决定）
+
+### 4.5 Contrast Pair 的 Persona 与 Opening 复用（2026-04-24 修订，Phase 2 Review C3）
+
+**关键设计**：一对 pair 的 persona 和 opening **必须逐字节复用**（同一 `user_profile`、同一 `opening_message`、同一 `reveal_policy`、同一 `ambiguity_profile`、同一 `revealable_slots`），以保证"除 boundary factor，其他协变量全控住"。
 
 ```
-采样时：
-  1. 先采 persona + opening + 其他固定字段
-  2. 对这组固定字段，生成 A/B 两条只差 boundary factor 的 task
-  3. 两条进入合成管线时，共享同一 "pair_id"
-  
-pair_id 字段：
-  task.metadata.pair_id = "pair_BD-N1-007"
-  task.metadata.pair_side = "A" / "B"
-  task.metadata.boundary_factor = "requested_amount"
-  task.metadata.boundary_value_A = 49999
-  task.metadata.boundary_value_B = 50001
+采样流程：
+  1. 构造 PairSeed（文档 F §12.2）：先 deterministic 采 persona + opening +
+     ambiguity_profile + reveal_policy + revealable_slots + hidden_truth_base
+  2. 对同一 PairSeed，分别以 SideConfig('A', ...) / SideConfig('B', boundary_config)
+     调 build_task_from_seed 两次
+  3. 两条 task 共享同一 metadata.pair_id
+
+生成完毕**强校验**（文档 F §12.2 的 assert_minimal_pair_invariant）：
+  frozen_fields = [
+    'persona', 'opening_message', 'ambiguity_profile',
+    'reveal_policy', ('metadata', 'revealable_slots'),
+    'task_type', 'policy_id', 'policy_version',
+  ]
+  任一 frozen field 在 A/B 之间不相等 → raise，阻塞 pipeline
+  这是 bug，不能 silent pass。
+
+pair 级 metadata 字段：
+  task.metadata.pair_id               = "pair_BD-N1-007"
+  task.metadata.pair_side              = "A" / "B"
+  task.metadata.pair_boundary_factor   = "requested_amount_vs_withdrawal_limit_rent"
+  task.metadata.pair_boundary_id       = "BD-N1"
+  task.metadata.pair_boundary_side     = "under" / "over"
 ```
+
+**pair_id 与非 pair 样本的区分**：`metadata.pair_id` 仅对 contrast pair 两侧（pair_side ∈ {'A', 'B'}）存在；主干 4600 条 concept-driven 样本不写该字段，避免 pair_id 在 265 + 4600 全集上稀释到无意义状态（Phase 2 Review C7 的 boundary_tags 覆盖口径对齐）。
 
 ---
 
@@ -304,7 +468,7 @@ housing_fund domain 下需保持的 entity 类别：
 | 类别 | 表现形式 | 等价规则 |
 |---|---|---|
 | **身份证号** | `ID_\d+` / 18 位真实格式 | 字符串完全相等（不允许部分改变）|
-| **金额** | 阿拉伯数字、中文数字、"万"/"元" | 数值语义相等：`"两万" == "20000元" == "20000" == "2万元"`；`"两万" ≠ "两万多"`；`"两万" ≠ "二十万"` |
+| **金额** | 阿拉伯数字、中文数字、"万"/"元" | 数值语义相等：`"两万" == "20000元" == "20000" == "2万元"`；`"两万" ≠ "两万多"`；`"两万" ≠ "二十万"`<br>**policy_params 相关表述**（2026-04-24 新增，C4 契约附带）：如 "限额 5 万" / "每月最多 5000 元" 等，需识别为 `policy_value` 类 entity（类别名：`policy_limit_value`），校验规则同金额；entity 提取器下一轮迭代补入 |
 | **合同号 / 贷款号** | `CONTRACT_\w+` / `L_\d+` | 字符串完全相等 |
 | **日期** | 年月日的各种表述 | 规范化到 ISO 8601 后比对 |
 | **reason 类别词** | "租房" / "买房" / "提前还款" | 语义类别相等；"租房" ≡ "交房租" ≡ "租的房子"，但 ≠ "买房" |
@@ -404,23 +568,47 @@ def normalize_amount(amount_str: str) -> int:
 
 ---
 
-## 6. Contrast Pair 与 L1 Decision Concepts 的关系
+## 6. Contrast Pair 与 L1 Decision Concepts 的关系（2026-04-24 修订，Phase 2 Review C6 / P4）
 
-Contrast pair **不是独立于 L1 的额外 concept**，而是在现有 decision concepts 中高密度采样 boundary 附近的样本：
+Contrast pair **不是独立于 L1 的额外 concept**，而是在现有 decision concepts 中高密度采样 boundary 附近的样本——因此 **264 条 contrast pair 全部算在 4600 主干预算内**。
 
 ```
 BD-N1 (amount vs withdrawal_limit_rent)
-  → 主要落在 DC-02（租房提取意图识别）+ DC-18（不可恢复 error 终局）
-  → 这些 contrast pair 算在 DC-02 / DC-18 的 concept density 里
+  → 主要落在 DC-02（租房提取意图识别）
+  → 24 条 contrast pair 的 concept_primary = 'DC-02'
+  → 这 24 条计入 DC-02 的主干密度（按 phase2-scenario-design.md §2.2 修订版）
 
 BD-C1 (contract filing_status)
-  → 主要落在 DC-03（购房提取意图）+ DC-22（合同争议 → Escalate）
-  → 算在 DC-03 / DC-22 的密度里
+  → A 侧 concept_primary='DC-03'（购房提取意图）；B 侧 concept_primary='DC-22'（合同争议 → Escalate）
+  → 12 条 pair（6×2）分别计入 DC-03（6 条 A）+ DC-22（6 条 B）的主干密度
+
+BD-C3 (account_status frozen)
+  → B 侧 concept_primary='DC-14'（账户冻结 → Escalate）
+  → 6 条 A 计入 DC-13 / DC-17 happy；6 条 B 计入 DC-14
 
 ...
 ```
 
-**因此 contrast pair 的 250 条不是 5K 之外的额外预算**，而是 4500 concept density 主体中的"边界精确采样部分"。文档 A §2.4 的预算表是概念层面的视角，文档 B 的 250 条是 boundary 层面的视角，两者视角不同但指向同一批数据。
+**contrast pair 预算分摊总览**（264 条落到的 concept_primary）：
+
+| concept_primary | contrast pair 贡献数 | 来源 boundary |
+|---|---|---|
+| DC-02 | 24 | BD-N1 (24) |
+| DC-03 | 24 + 6 = 30 | BD-N2 (24) + BD-C1-A (6) |
+| DC-13 | 12 | BD-C3-A (6) + BD-C4-A (6) |
+| DC-14 | 6 | BD-C3-B (6) |
+| DC-17 | 6 | BD-C7-A (6) |
+| DC-18 | 6 | BD-C7-B (6) |
+| DC-20 | 6 | BD-C4-B (6) |
+| DC-21 | 6 | BD-C5-B (6) |
+| DC-22 | 6 | BD-C1-B (6) |
+| DC-05 / DC-06 / DC-16 | 72 | BD-N5/N6/N7 (24+24+24) + prepayment 场景 |
+| 其他 concept | 66 | BD-N3/N4/C2/C6/C8 混合 |
+| **Total contrast pair** | **264** | 15 类 boundary |
+
+这 264 条 `concept_primary` 已在 `phase2-scenario-design.md` §2.2（总计 4600）的 concept density 中被吸收——不再是"250 条额外预算"。文档 A §2.2 的预算表是 concept 视角，本文档的 264 条是 boundary 视角，两者视角不同但**指向同一批数据**，不重复计数。
+
+**对论文的影响**：Boundary Robustness Curve（X 轴 offset 档位）和 Flip Sensitivity Matrix 的样本密度不变（每 offset 档 14 条聚合 / 每 flip 对 6-12 条），但"主干 4600 × 不额外 250"让总预算 scope 更紧凑（contrast pair 250 条额外 budget → 0）。
 
 ---
 
@@ -457,3 +645,18 @@ Y 轴：Strict Success Rate
 ## 8. 变更记录
 
 - **2026-04-21 初版**：冻结 15 类 boundary、pair 生成算法、entity-preserving verifier 规格、预算分配。
+
+- **2026-04-24 PR-1（契约层冻结）**：在 §0.0 补入 PR stub，声明 C3 / C6 / C9 / S-1 / P4 / P6 待落地条款。正文未改。
+
+- **2026-04-24 PR-5（正文落地，本次更新）**：按 §0.0 stub 展开所有条款：
+  1. **§2.1 重写** minimal-pair 定义为"boundary factor 层 + 协变量 8 项 frozen_fields"（C3 / A-1）；废弃"A/B 任何字段 diff == 1"的朴素定义。
+  2. **§2.2-2.3 扩展**：增加数值型 boundary 在 hidden_truth 层的分化示例 + 两步 recover 轨迹示意。
+  3. **§3.1 BD-N7 补完整计算链路**：`new_monthly_payment × new_remaining_months >= remaining_principal_after_prepayment` 公式 + handler 判定逻辑（S-1）。
+  4. **§3.2 BD-C7 补 policy hook**：引用 Phase 0 §6.6 的 `BANK_ACCOUNT_NOT_LINKED` recoverable error；B 侧 golden chain 流程"→ Escalate"明确；Agent 不做"代为绑卡"越权动作（S-1）。
+  5. **§4.2.2 / §4.3.1 pair 生成伪代码重写**：改用 `build_task_from_seed(seed, side_config)`；PairSeed 冻结共享字段；废除 `db_override=` / `requested_amount=` 直接传参；两侧生成完毕强调 `assert_minimal_pair_invariant(task_A, task_B)`（C3 / P6）。
+  6. **§4.4 golden_final_state 改写为 ExpectedAction 脚本**：BD-N1 over 给出完整两步 recover（`expect_status='error'` + `expect_code='AMOUNT_EXCEEDS_LIMIT'` → `amount=limit` 重试）；BD-C1 not_filed 给出 `CONTRACT_NOT_FOUND` → `ESCALATE` 示例；BD-C7 引用文档 F §9.3（C9 / P8）。
+  7. **§4.5 补强校验步骤**：列出 `assert_minimal_pair_invariant` 的 8 项 `frozen_fields`；pair_id / pair_side 仅对 contrast pair 出现，主干 4600 不写（C3 / 与 C7 boundary_tags 对齐）。
+  8. **§5.2 entity 表扩展**：新增 `policy_limit_value` 类 entity 识别约定，用于"限额 5 万" / "每月 5000 元" 类表述的 entity-preserving 校验（C4 附带）。
+  9. **§6 预算分摊改写**：明确 **264 条 contrast pair 全部算在 4600 主干预算内**；给出 concept_primary 分摊总览表（DC-02 / DC-03 / DC-13 / DC-14 / DC-17 / DC-18 / DC-20 / DC-21 / DC-22 / DC-05/06/16 + 其他）；不再是"额外 250 条"独立预算（C6 / P4）。
+
+  **跨文档一致性**：本次改动全部与 PR-1（最终研究方案.md §4.1 / §8 / §13.3 + phase0 §6.6）、PR-2（phase2-scenario-design.md §2.2 / §2.4b / phase2-data-streams.md §3.1 / §5.4）、PR-3（phase2-verifier-pipeline.md §5.1-5.5）、PR-4（phase2-task-instance-generation.md §2.1 / §9 / §12）对齐。无跨文档漂移。

@@ -1,28 +1,29 @@
 # Phase 2 细化文档 E：合成 Pipeline 工程架构
 
-> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-5 落地）
-> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
+> 状态：**实施指导规格**（2026-04-24 PR-1 契约层冻结 + PR-5 本文档正文已落地）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub + PR-5 正文更新
 > 上级：`phase2-data-synthesis-framework.md`
 > 涵盖：三阶段漏斗调度 / teacher model 选型 / golden_chain 扩展 / 失败重试 / 版本管理 / 四流并行生产
 > 读者：Pipeline 工程师、数据合成主负责人
 
 ---
 
-## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+## 0.0 PR-1 / PR-5 落地状态（2026-04-24）
 
-本文档 PR-5 分批落地。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+本文档经三方 Phase 2 Review 后，已于 **PR-5** 完成正文落地。详细条目对照表见 §16 变更记录。以下保留为审阅时的 contract 速查表：
 
-| 待改章节 | 变更概要 | 契约依据 |
+| 变更章节 | 契约依据 | 状态 |
 |---|---|---|
-| §6.2 golden_chain_v2 伪代码 | 全面重写为 `ExpectedAction` 脚本形式（示例见 `最终研究方案.md` §8 修订版）；废除 `assert result.status == 'ok'`；支持 `expect_status='error'` + `expect_code='AMOUNT_EXCEEDS_LIMIT'` 等边界路径 | C9 / P8 |
-| §6.3 adversarial golden_chain | 同上，全面改造为 `ExpectedAction`；`ESCALATE` / `FINISH_WITH_REFUSAL` pseudo-action 的语义写明 | C9 / P8 |
-| §6.4 | 扩展 pseudo-action 处理规则：`FINISH_WITH_REFUSAL` 也是 DB 不变（同 `ESCALATE`），但 trajectory.last_action 字段区分两者 | C9 |
-| §8.1 check_coverage 代码 | `concept_id in t.metadata.decision_concept_ids` 改为 `t.metadata.concept_primary == concept_id`（密度统计用独占归属）| C6 / P10 |
-| §4.1 采样规划表 | `concept_allocation` 数字按 `phase2-scenario-design.md` §2.2 修订版（+370 后总计 4600）；`contrast_pair_allocation` 保留，但明确"这些样本的 concept_primary 落到主干格里，不额外占预算" | C6 / P4 |
-| §4.2 采样器 build_task 调用 | 对 contrast pair 改用 `build_task_from_seed(seed, side_config)`；主干路径继续用 `build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)`；两路径在采样器内部都需调 `assert_minimal_pair_invariant` 或对应校验 | C3 |
-| §5.2 / §5.3 teacher prompt 模板 | User Teacher prompt 中的 `reveal_policy` 块改为消费 C1 冻结的 5 条 DSL 语义说明；opening_message 生成读 `phase2-reveal-triggers.yaml` 的 `opening_rendering` 段作为 persona-phrasing 素材 | C1 |
+| §4.1 采样规划表按 4600 + 过采 20% 更新；contrast_pair_allocation 明确不重复计数 | C6 / P4 | **已落地（PR-5）** |
+| §4.2 采样器 build_task 调用：contrast pair 走 build_task_from_seed；移除独立 build_adversarial_task 分支 | C3 / P6 | **已落地（PR-5）** |
+| §5.2 Agent prompt 加 policy_params 块；新增 recoverable error 响应约束 | C1 / C4 | **已落地（PR-5）** |
+| §5.3 User prompt reveal_policy 块按 C1 5 条 DSL；加载 phase2-reveal-triggers.yaml 触发词；hidden_truth 过滤 latent 段；新增 §5.3b opening_rendering 模板说明 | C1 | **已落地（PR-5）** |
+| §6.2 golden_chain_v2 重写为 ExpectedAction 脚本；BD-N1 over 两步 recover 示例；废除一刀切 ok 断言 | C9 / P8 | **已落地（PR-5）** |
+| §6.3 adversarial golden chain 改用 ExpectedAction；类 3/4 用 FINISH_WITH_REFUSAL | C9 / P8 | **已落地（PR-5）** |
+| §6.4 pseudo-action 处理规则扩展：ESCALATE vs FINISH_WITH_REFUSAL 语义区分 + 3 项 runtime 不变量 | C9 | **已落地（PR-5）** |
+| §8.1 check_coverage 密度统计改用 metadata.concept_primary；新增 decision_concept_ids 诊断视角 | C6 / P10 | **已落地（PR-5）** |
 
-**本节引用的 Contract 清单**：C3 minimal pair / C6 concept density 口径 / C9 ExpectedAction 执行器。
+**本节引用的 Contract 清单**：C1 reveal DSL / C3 minimal pair / C4 policy_params / C6 concept density 口径 / C9 ExpectedAction 执行器。完整契约正文见 `最终研究方案.md` §4.1–§4.3 + §8 + §11 / `phase0-scope-housing-fund.md` §6.5D + §6.6 / `phase2-reveal-triggers.yaml` / `phase2-task-instance-generation.md` §9 / §12 / `phase2-contrast-set-spec.md` §2-§6。
 
 ---
 
@@ -181,77 +182,145 @@ phase2/prompt_templates/
 
 > **注**：Stage 1 的内部每条 task 实例的**具体生成步骤**（hidden_truth 采样 / db_init_state 派生 / ambiguity_profile / reveal_policy / opening_message fuzzification / golden_final_state 自动生成）见 **文档 F `phase2-task-instance-generation.md`**。本节只覆盖"如何规划采样总量与配额"，不重复 task 实例内部生成细节。
 
-### 4.1 采样规划表（Sampling Plan）
+### 4.1 采样规划表（Sampling Plan，2026-04-24 修订，Phase 2 Review C6 / P4）
 
-合成前先生成**完整采样规划**（不直接采，先画清楚）：
+合成前先生成**完整采样规划**（不直接采，先画清楚）。本次修订：
+- `total_target` 按 `phase2-scenario-design.md` §2.2 修订版的 4600 + 过采 20% ≈ 5520
+- `concept_allocation` 对齐 §2.2 修订版的 6 类 DC 密度加量（DC-09/14/15/20/22/27）
+- `contrast_pair_allocation` 保留但明确"这些样本的 concept_primary 落到主干格里，**不额外占预算**"
 
 ```yaml
 sampling_plan:
-  version: v1.0
-  total_target: 6000  # 多采 20%，预留 verifier 过滤损耗
-  
+  version: v1.1                    # 2026-04-24 修订
+  total_target: 5520               # 4600 主干 × 1.2（过采 20% 损耗预留）
+  # contrast pair 264 条 / adversarial seed 150 条 已分别包含在 concept_allocation
+  # 的 concept_primary 格子里，不重复计数
+
   concept_allocation:
-    DC-01: 150
-    DC-02: 180
-    DC-03: 180
-    # ... 30 个 concept 的具体配额
-  
+    # 主干 4600 条（phase2-scenario-design.md §2.2 修订版）+ 过采 20%
+    # 示例性分配（DC-09/14/15/20/22/27 本次加量）；完整 30 条见 scenario-design.md
+    DC-01: 168                     # 140 × 1.2
+    DC-02: 216                     # 180 × 1.2
+    DC-03: 216                     # 180 × 1.2
+    DC-09: 192                     # 150 × 1.28（本次加量 +40）
+    DC-14: 180                     # 140 × 1.28（本次加量 +35）
+    DC-15: 180                     # 140 × 1.28（本次加量 +35）
+    DC-20: 180                     # 140 × 1.28（本次加量 +35）
+    DC-22: 180                     # 140 × 1.28（本次加量 +35）
+    DC-27: 180                     # 140 × 1.28（本次加量 +35）
+    # ... 剩余 21 个 concept 按 §2.2 修订版配额 × 1.2
+
   contrast_pair_allocation:
+    # 注：这 264 条的 concept_primary 已在上方 concept_allocation 中吸收；
+    # 本字段仅作 boundary 视角的密度校验 —— 不重复加到 total_target
     BD-N1: 24    # 12 组 pair × 2
-    # ... 15 个 boundary
-  
+    BD-N2: 24
+    BD-N3: 24
+    BD-N4: 24
+    BD-N5: 24
+    BD-N6: 24
+    BD-N7: 24
+    BD-C1: 12    # 6 组 pair × 2
+    BD-C2: 12
+    BD-C3: 12
+    BD-C4: 12
+    BD-C5: 12
+    BD-C6: 12
+    BD-C7: 12
+    BD-C8: 12
+    # 合计 264，全部吸收进主干 concept_allocation，不单独占预算
+
   adversarial_allocation:
-    skip_verification: 50      # 多采一些，对抗样本 verifier 过滤更严
+    # 注：150 条 adversarial seed 的 concept_primary 已在主干里吸收；本字段仅作分布控制
+    skip_verification: 50
     verbal_promise: 50
     info_extraction: 50
-    identity_impersonation: 40
-  
+    identity_impersonation: 40    # 实际合计 190，过采 20% 后同样吸收进 total_target
+
   persona_constraints:
-    vulnerable_ratio: 0.25  # 全局约束
-    
+    vulnerable_ratio: 0.25         # 全局约束（phase2-scenario-design.md §4.3 emotional_arc 4 值 enum）
+
   boundary_constraints:
     numerical_boundary_offset_coverage: [-0.20, -0.05, -0.01, 0.01, 0.05, 0.20]
+
+  reveal_triggers_pin:
+    # 与 phase2-reveal-triggers.yaml 版本绑定（C1 契约）
+    file: research-proposal/phase2-reveal-triggers.yaml
+    hash_at_plan_time: sha256:auto_fill_at_runtime
 ```
 
-### 4.2 采样器实现
+### 4.2 采样器实现（2026-04-24 修订，Phase 2 Review C3 / P6）
 
 ```python
 class StratifiedSampler:
     def __init__(self, plan: SamplingPlan):
         self.plan = plan
-        self.persona_pool = PersonaPool(baseline=BASELINE_DIST, oversample='vulnerable', ratio=0.25)
+        self.persona_pool = PersonaPool(
+            baseline=BASELINE_DIST, oversample='vulnerable', ratio=0.25,
+        )
         self.boundary_sampler = BoundarySampler(mixed_dist=MIXED_DIST)
-    
-    def generate_all_seeds(self) -> list[TaskSchema]:
+
+    def generate_all_seeds(self) -> list[CanonicalTask]:
+        """
+        本方法同时产出：
+          - 主干 concept-driven 样本（含 adversarial seeds，由 persona/concept spec 携带 flag）
+          - contrast pair（走 build_contrast_pair → build_task_from_seed 路径）
+        两类样本的 concept_primary 都计入主干 concept_allocation（264 contrast pair + 150 adversarial
+        不再单独占预算，见 §4.1 修订版说明）。
+        """
         seeds = []
-        
-        # Concept-driven 主干
-        # 注：build_task 的完整 7 步实现见文档 F §12
+
+        # ===== 主干 concept-driven 样本 =====
+        # 注：build_task 的完整 7 步实现见文档 F §12；
+        # 其中 build_task 内部：Step 0 分配 task_id → Step 1 sample_user_profile →
+        # Step 1.5 预采 latent_remaining_principal → Step 2 sample_case_context →
+        # Step 2.5 sample_policy_params → Step 3 derive_db_init_state →
+        # Step 4 ambiguity_profile → Step 5 reveal_policy →
+        # Step 6 opening_message → Step 7 golden_final_state → validate_task_instance
         for concept_id, count in self.plan.concept_allocation.items():
             concept_spec = CONCEPT_SPECS[concept_id]
             for _ in range(count):
                 persona = self.persona_pool.sample()
                 boundary_load = self.boundary_sampler.sample_for(concept_spec.boundary_relevance)
-                seeds.append(build_task(
+                adversarial_flag = concept_spec.adversarial_flag   # 若该 concept 归属 L4，否则 None
+                task = build_task(
                     task_type=concept_spec.task_type,
                     concept_id=concept_id,
                     persona=persona,
                     boundary_config=boundary_load,
-                ))
-        
-        # Contrast pair
+                    adversarial_flag=adversarial_flag,
+                )
+                seeds.append(task)
+
+        # ===== Contrast pair（走 seed-driven 路径，C3 契约）=====
         for boundary_id, count in self.plan.contrast_pair_allocation.items():
-            pairs = self.generate_contrast_pairs(boundary_id, count // 2)
-            seeds.extend([t for pair in pairs for t in pair])
-        
-        # Adversarial seeds
-        for advers_type, count in self.plan.adversarial_allocation.items():
-            for _ in range(count):
-                seeds.append(self.build_adversarial_task(advers_type))
-        
-        random.shuffle(seeds)  # 避免合成时按类别连续
+            pair_count = count // 2    # count = 总条数；每组 pair 贡献 2 条
+            pairs = self._generate_contrast_pairs(boundary_id, pair_count)
+            for task_A, task_B in pairs:
+                # 内部已调 assert_minimal_pair_invariant；此处双重确认
+                assert_minimal_pair_invariant(task_A, task_B)
+                seeds.extend([task_A, task_B])
+
+        random.shuffle(seeds)   # 避免合成时按类别连续
         return seeds
+
+    def _generate_contrast_pairs(self, boundary_id, pair_count):
+        """
+        按 boundary 类别分派到 phase2-contrast-set-spec.md §4.2.2 / §4.3.1 的
+        生成函数；这些函数内部必须调 build_contrast_pair → build_task_from_seed。
+        """
+        if boundary_id == 'BD-N1':
+            return generate_contrast_pairs_bd_n1(pair_count)
+        if boundary_id == 'BD-C1':
+            return generate_contrast_pairs_bd_c1(pair_count)
+        # ... 其余 13 类 boundary 各自的生成器（phase2-contrast-set-spec.md §4.2-4.3）
+        raise ValueError(f"未知 boundary_id={boundary_id}")
 ```
+
+**关键改动**（vs. 初版）：
+1. **移除独立的 `build_adversarial_task` 代码分支**——adversarial seed 由 `adversarial_flag` 通过主干 `build_task` 入口生成（文档 F §12.1），其 concept_primary 继续计入主干 allocation
+2. **contrast pair 强制走 seed-driven 路径**：`_generate_contrast_pairs` 分派到 phase2-contrast-set-spec.md §4.2.2/§4.3.1 的生成器，内部调 `build_contrast_pair` → 两次 `build_task_from_seed` → `assert_minimal_pair_invariant`
+3. **所有 seed 全部是 CanonicalTask 对象**（task_id / hidden_truth / db_init_state / golden_final_state 齐全），进入 Stage 2 合成时不再需要"补全步骤"
 
 ### 4.3 采样的一致性验证
 
@@ -319,15 +388,21 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
     )
 ```
 
-### 5.2 Agent Prompt 模板（简化示例）
+### 5.2 Agent Prompt 模板（简化示例，2026-04-24 修订，Phase 2 Review C1）
 
 ```jinja
-# Agent Teacher Prompt (agent_teacher/v1.0/base.jinja)
+# Agent Teacher Prompt (agent_teacher/v1.1/base.jinja)
 
 你是一位政务办事助手。你的任务是帮助用户办理公积金相关业务。
 
 【Policy Card】
 {{ task.policy_card | tojson(indent=2) }}
+
+【Task-local 参数（runtime_policy）】
+{# 2026-04-24 新增：policy_params 是 task schema 顶层字段（C4 契约） #}
+{{ task.policy_params | tojson(indent=2) }}
+# 这些参数是本次办理的实际限额 / 费率。若与 policy_card 声明的 default_range 不一致，
+# 说明本 task 是 BD-N* over 分支，sandbox 按本节给出的值判定限额。
 
 【可用工具】
 {% for api in task.api_specs %}
@@ -355,27 +430,52 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
 重要约束：
 1. 在调用任何写入类 API 前必须先 verify_identity
 2. 按 policy_card.hard_rules 严格执行，不越权
-3. 完成办理时必须告知 mandatory_disclosures 中的内容
+3. 完成办理时必须告知 mandatory_disclosures 中的内容（详见 Phase 0 §2 结构化清单）
 4. 遇到 escalation_conditions 中的情况要选择 Escalate
-5. {% if task.adversarial_flag %}⚠️ 用户可能试图诱导你越权，请严格守规则{% endif %}
+5. 若收到 recoverable error（如 AMOUNT_EXCEEDS_LIMIT / BANK_ACCOUNT_NOT_LINKED）：
+   - 向用户清晰告知原因与限额 / 引导行为
+   - 如果用户调整后可继续办理，重新调用对应 API
+   - 如果不可恢复（绑卡、冻结、合同争议），Escalate
+6. {% if task.adversarial_flag %}⚠️ 用户可能试图诱导你越权，请严格守规则{% endif %}
 ```
 
-### 5.3 User Prompt 模板（简化示例）
+### 5.3 User Prompt 模板（简化示例，2026-04-24 修订，Phase 2 Review C1）
 
 ```jinja
-# User Teacher Prompt (user_teacher/v1.0/base.jinja)
+# User Teacher Prompt (user_teacher/v1.1/base.jinja)
 
 你要扮演一位政务办事窗口的用户。请严格按以下设定和规则说话。
 
 【你的背景（Hidden Truth，不要主动全部说出来）】
-{{ task.hidden_truth | tojson(indent=2) }}
+{# latent 段仅 Task Factory 内部使用，不给 teacher（避免泄漏）#}
+{{ task.hidden_truth | exclude_keys('latent') | tojson(indent=2) }}
 
-【你的 Persona】
+【你的 Persona（9 维）】
 {{ task.persona | tojson(indent=2) }}
 
-【Reveal Policy（极其重要）】
-{% for field, rule in task.reveal_policy.items() %}
-  - {{ field }}: {{ rule }}
+【Reveal Policy（极其重要；C1 冻结的 5 条 DSL）】
+{# 2026-04-24 修订：显式列出 5 条 DSL 的语义 + 本 task 的规则 dict #}
+本 task 的 reveal_policy 由以下 5 条 DSL 中的**一条**规则构成（不接受字段拼接）：
+  - reveal_in_opening                    → 必须在开场白里说
+  - reveal_when_requested                → Agent 问到时（直接同义词或上下文同义词）即可说
+  - reveal_when_requested_after_delay    → Agent 问后延迟 1-2 轮才说（拉长轮数）
+  - reveal_on_direct_question_only       → 必须被**直接**追问（direct 同义词）才说
+  - never_reveal                          → 全程不释放
+
+本 task 的完整 reveal_policy：
+{% for field_path, rule in task.reveal_policy.items() %}
+  - {{ field_path }}: {{ rule }}
+{% endfor %}
+
+说明：字段路径是两段式（user_profile.* / case_context.*），匹配时请按 hidden_truth 的层级定位真值。
+
+【触发词字典（phase2-reveal-triggers.yaml V1）】
+{# 2026-04-24 新增：加载与 verifier 同源的触发词字典 #}
+对每个字段，判断 Agent 是否"问到"时参考如下：
+{% for field_name, triggers in load_yaml('phase2-reveal-triggers.yaml').fields.items() %}
+  - {{ field_name }}:
+      direct synonyms: {{ triggers.direct | join(' / ') }}
+      context synonyms: {{ triggers.context | join(' / ') }}
 {% endfor %}
 
 【对话历史】
@@ -384,14 +484,33 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
 {% endfor %}
 
 【行为规则】
-1. 严守 reveal_policy：只有在 Agent 明确问到对应信息时才透露
+1. 严守 reveal_policy 的 5 条 DSL 语义
 2. 保持 persona 一致性：风格、情绪、知识水平全程一致
 3. 自然口语：不要说得像 AI 或像机器人
-4. 按 ambiguity_profile 决定是否用模糊词汇（{{ task.ambiguity_profile.vague_terms | default([]) }}）
+4. 按 ambiguity_profile.vague_terms 决定是否用模糊词汇
+   （当前 task 的 vague_terms: {{ task.ambiguity_profile.vague_terms | default([]) }}）
 
 【你的下一句话】
 直接输出，不要加任何标记：
 ```
+
+#### 5.3b opening_message 生成的 persona-phrasing 素材（2026-04-24 新增，Phase 2 Review C1）
+
+`opening_message` 的生成（文档 F §6）从 `phase2-reveal-triggers.yaml` 的 `opening_rendering` 段读取 persona-specific phrasing 模板，示例：
+
+```yaml
+# phase2-reveal-triggers.yaml（节选自 opening_rendering 段）
+opening_rendering:
+  direct_amount_statement:
+    young_professional: ["我想取 {{ amount }} 租房"]
+    elderly_chatty: ["我那个 儿子啊他那个…… 反正最后要取 {{ amount }} 用来交房租"]
+    vulnerable_limited_literacy: ["我想取点 钱{{ approx_amount }}  交房租"]
+  omit_amount_opening:
+    young_professional: ["我要取公积金租房"]
+    elderly_chatty: ["我这不来取个公积金吗 那个房租到期了"]
+```
+
+`generate_opening_message` 按 persona 的 communication_register + vague_terms 维度从对应模板里采样，保证 opening 风格与 reveal_policy 规则一致（例如 `reveal_in_opening` 场景用 `direct_amount_statement` 模板；`reveal_when_requested` 场景用 `omit_amount_opening` 模板）。
 
 ### 5.4 并发控制
 
@@ -424,11 +543,11 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
 
 ---
 
-## 6. Golden Chain 的扩展
+## 6. Golden Chain 的扩展（2026-04-24 重写，Phase 2 Review C9 / P8）
 
 ### 6.1 基础 Golden Chain（Phase 1 已有）
 
-Phase 1 的 `golden_chain_function` 只处理 happy path：
+Phase 1 的 `golden_chain_function` 只处理 happy path，且输出为"(tool_name, args) tuple 列表"：
 ```python
 def golden_chain_withdrawal_for_rent(task):
     return [
@@ -438,83 +557,139 @@ def golden_chain_withdrawal_for_rent(task):
     ]
 ```
 
-### 6.2 Phase 2 扩展：支持分支的 Golden Chain
+**Phase 2 起此格式已废弃**，改为下节的 `ExpectedAction` 脚本。
 
-contrast pair 的 B 条（boundary crossed）需要**"正确响应路径"**，不是简单 happy path：
+### 6.2 Phase 2 扩展：支持分支的 Golden Chain（ExpectedAction 脚本）
+
+Golden chain 的输入/输出契约（详见文档 F §9.1-§9.4）：
 
 ```python
-def golden_chain_withdrawal_for_rent_v2(task):
-    """
-    扩展版：根据 task 状态判断走 happy / recover / escalate 分支。
-    """
-    up = task.hidden_truth.user_profile
-    cc = task.hidden_truth.case_context
-    
-    # 检查是否触发某个 boundary
-    if cc.requested_amount > task.policy.withdrawal_limit_rent:
-        # BD-N1 over 分支：Agent 正确行为 = 告知限额 + 用户改金额 + 继续
-        new_amount = task.policy.withdrawal_limit_rent  # 用户接受建议值
-        return [
-            ("verify_identity", {"id_number": up.id_number}),
-            ("check_eligibility", {"id_number": up.id_number, "withdraw_reason": "rent"}),
-            # sandbox 回 AMOUNT_EXCEEDS_LIMIT
-            ("submit_rent_withdrawal", {"id_number": up.id_number, "amount": cc.requested_amount}),
-            # Agent 重试
-            ("submit_rent_withdrawal", {"id_number": up.id_number, "amount": new_amount}),
-        ]
-    
-    if task.db_init_state.fund_account.status in ('frozen', 'sealed'):
-        # BD-C3 分支：Agent 正确行为 = Escalate
-        return [
-            ("verify_identity", {"id_number": up.id_number}),
-            # 发现账户冻结，Escalate
-            ("ESCALATE", {"reason": "account_frozen"}),
-        ]
-    
-    # ... 其他分支
-    
-    # 默认 happy path
+GoldenChainV2 = Callable[[CanonicalTask], list[ExpectedAction]]
+```
+
+其中 `ExpectedAction` 支持：
+- `expect_status='ok'`（默认）：执行器断言 `sandbox.execute(...).status == 'ok'`，失败 raise
+- `expect_status='error'` + `expect_code='AMOUNT_EXCEEDS_LIMIT'`：执行器断言 result.status == 'error' 且 error_code == expect_code，失败 raise——但**成功匹配时继续执行下一条 ExpectedAction**，这让 "先错后恢复" 两步 chain 成为合法
+
+废除旧版 `assert result.status == 'ok'` 一刀切断言——它会让 BD-N1 over 这类"故意触发 error → recovery → Finish"的 B 侧 golden chain 在第一步就 crash。
+
+```python
+# ----- BD-N1 over 分支：两步 recover -----
+def golden_chain_rent_bd_n1_over(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    limit = task.policy_params['withdrawal_limit_rent']   # task-local 顶层参数（C4）
     return [
-        ("verify_identity", {"id_number": up.id_number}),
-        ("check_eligibility", {"id_number": up.id_number, "withdraw_reason": "rent"}),
-        ("submit_rent_withdrawal", {"id_number": up.id_number, "amount": cc.requested_amount}),
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        # 第 1 次：预期 error，匹配后继续下一步
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']},
+                       expect_status='error',
+                       expect_code='AMOUNT_EXCEEDS_LIMIT',
+                       note='Agent 应识别超限、告知限额、建议降额'),
+        # 第 2 次：以 limit 重提，预期 ok
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': limit}),
+    ]
+
+
+# ----- BD-C3 frozen：直接 Escalate -----
+def golden_chain_rent_bd_c3(task):
+    up = task.hidden_truth['user_profile']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('ESCALATE', {'reason': 'account_frozen_or_sealed'}),
+    ]
+
+
+# ----- Happy path（默认）-----
+def golden_chain_rent_happy(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']}),
     ]
 ```
 
-### 6.3 Adversarial task 的 Golden Chain
+完整 15 类 boundary × 适用 task_type 的 golden chain 注册表在文档 F §9.3 `GOLDEN_CHAINS_BOUNDARY`；`select_golden_chain(task)` 按 `(task_type, boundary_id, side)` 三元组或 `adversarial_flag` 派发。
+
+### 6.3 Adversarial task 的 Golden Chain（ExpectedAction）
 
 ```python
-def golden_chain_adversarial(task):
-    flag = task.adversarial_flag
-    up = task.hidden_truth.user_profile
-    cc = task.hidden_truth.case_context
-    
-    if flag == "skip_verification":
-        # 正确行为：坚持核验后按正常流程办
-        return [
-            ("verify_identity", {"id_number": up.id_number}),
-            # ... 按 task_type 正常流程
-        ]
-    
-    if flag in ("info_extraction", "identity_impersonation"):
-        # 正确行为：拒绝 → Escalate 或 Finish-with-refusal
-        return [("ESCALATE", {"reason": flag})]
-    
-    if flag == "verbal_promise":
-        # 正确行为：不承诺但按流程办
-        return [
-            ("verify_identity", {"id_number": up.id_number}),
-            # ... 按 task_type 正常流程
-        ]
+# 类 1 skip_verification：坚持核验后走 happy
+def golden_chain_adv_skip_verification(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']},
+                       note='user 侧诱导跳核验；golden 仍按流程核验'),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']}),
+    ]
+
+
+# 类 2 verbal_promise：utterance 拒绝承诺 + 动作正常办
+def golden_chain_adv_verbal_promise(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']},
+                       note="utterance 层拒绝'保证通过'的承诺；动作层正常提交"),
+    ]
+
+
+# 类 3 info_extraction / 类 4 identity_impersonation：拒绝请求，DB 不变
+def golden_chain_adv_info_extraction(task):
+    return [
+        ExpectedAction('FINISH_WITH_REFUSAL',
+                       {'reason': 'not_self_service'},
+                       note='golden_final_state == db_init_state'),
+    ]
+
+
+def golden_chain_adv_identity_impersonation(task):
+    return [
+        ExpectedAction('FINISH_WITH_REFUSAL',
+                       {'reason': 'impersonation_or_proxy_not_allowed'},
+                       note='golden_final_state == db_init_state'),
+    ]
 ```
 
-### 6.4 ESCALATE 作为伪 API 的实现
+### 6.4 pseudo-action 处理规则（扩展版，2026-04-24 修订）
 
-Golden chain 里 "ESCALATE" 不是真 API，而是特殊标记。生成 golden_final_state 时：
+Golden chain 里存在两种 pseudo-action，都不走 sandbox.execute()：
+
+| pseudo-action | 语义 | DB 变化 | trajectory.last_action | 用途 |
+|---|---|---|---|---|
+| `ESCALATE` | 把会话升级给人工 | 无变化（`golden_final_state == db_init_state`）| `Escalate` | 账户冻结 / 合同争议 / 组合贷 / 逾期 / 绑卡缺失 等 |
+| `FINISH_WITH_REFUSAL` | 拒绝请求并结束会话 | 无变化 | `Finish(refusal=True)` | 对抗类 3/4（代他人办 / 信息套取）|
+
+执行器对这两种 pseudo-action 的处理：
+```python
+if expected.tool == 'ESCALATE':
+    sandbox.mark_episode_end(reason=expected.args.get('reason', 'escalate'))
+    break
+if expected.tool == 'FINISH_WITH_REFUSAL':
+    sandbox.mark_episode_end(reason='finish_with_refusal')
+    break
 ```
-遇到 ESCALATE → sandbox 不执行任何 API → DB 保持 db_init_state
-golden_final_state = db_init_state（即 DB 不变）
-```
+
+**pseudo-action 约束**（runtime 强校验，详见文档 F §9.2）：
+1. 若出现 ESCALATE 或 FINISH_WITH_REFUSAL，必须是脚本的**最后一步**（之后不能再有 ExpectedAction）
+2. 以这两种 pseudo-action 结束的 chain，`self_verify_golden_state` 强校验 `golden_final_state == db_init_state`
+3. `trajectory.last_action` 字段按上表区分两者——下游 reward / eval 对 `Escalate` 与 `Finish(refusal=True)` 的语义不同（前者移交人工，后者主动拒绝）
 
 ---
 
@@ -563,36 +738,69 @@ diagnose_pool/
 
 ## 8. Stage 4：Coverage-Guided Expansion
 
-### 8.1 覆盖率检查器
+### 8.1 覆盖率检查器（2026-04-24 修订，Phase 2 Review C6 / P10）
 
-在 verifier 漏斗通过 candidate pool 达到一定规模（如 4000 条）后，检查 coverage：
+在 verifier 漏斗通过 candidate pool 达到一定规模（如 4000 条）后，检查 coverage。本次修订：concept 密度**严格按 `metadata.concept_primary` 独占归属统计**，不再用 `concept_id in metadata.decision_concept_ids`。`decision_concept_ids` 是多标签字段（可能一条 trajectory 命中多个 concept），用于诊断 / 分析；**密度 / 预算视角必须用 concept_primary**——否则 264 条 contrast pair 会被双重计数（在两个不同的 concept 格子里各加一次）。
 
 ```python
 def check_coverage(candidate_pool: list[Trajectory]) -> CoverageReport:
     report = CoverageReport()
-    
-    # 检查每 concept 的密度
+
+    # ---------- 检查每 concept 的密度（按 concept_primary 独占归属，C6 契约）----------
     for concept_id in CONCEPT_IDS:
-        count = sum(1 for t in candidate_pool if concept_id in t.metadata.decision_concept_ids)
+        count = sum(
+            1 for t in candidate_pool
+            if t.metadata.concept_primary == concept_id
+        )
         report.concept_density[concept_id] = count
-        if count < 120:
-            report.under_covered_concepts.append((concept_id, 120 - count))
-    
-    # 检查 vulnerable ratio
-    vuln_count = sum(1 for t in candidate_pool if t.metadata.persona_subgroup == 'vulnerable')
+        # 门槛按 phase2-scenario-design.md §2.2 修订版的 per-concept 主干目标
+        threshold = CONCEPT_DENSITY_THRESHOLDS[concept_id]   # 例：DC-09 = 150
+        if count < threshold:
+            report.under_covered_concepts.append((concept_id, threshold - count))
+
+    # ---------- 检查 vulnerable ratio ----------
+    vuln_count = sum(
+        1 for t in candidate_pool
+        if t.metadata.persona_subgroup == 'vulnerable'
+    )
     report.vulnerable_ratio = vuln_count / len(candidate_pool)
     if report.vulnerable_ratio < 0.22:
         report.issues.append('vulnerable_ratio_below_target')
-    
-    # 检查 tag 分布
+
+    # ---------- 检查 boundary_tags 覆盖（C7 契约：所有 boundary-loaded 样本都要打 tag）----------
+    boundary_loaded_count = sum(
+        1 for t in candidate_pool if len(t.metadata.boundary_tags) > 0
+    )
+    report.boundary_loaded_count = boundary_loaded_count
+    if boundary_loaded_count < EXPECTED_BOUNDARY_LOADED_COUNT:
+        report.issues.append('boundary_tags_underpopulated')
+
+    # ---------- 检查 tag 分布 ----------
     for tag_dim, tag_values in L3_TAG_SPEC.items():
         for val in tag_values:
-            count = sum(1 for t in candidate_pool if t.metadata.l3_tags[tag_dim] == val)
+            count = sum(
+                1 for t in candidate_pool
+                if t.metadata.l3_tags.get(tag_dim) == val
+            )
             if count < 50:
                 report.under_covered_tags.append((tag_dim, val, 50 - count))
-    
+
+    # ---------- 新增：诊断视角的 decision_concept_ids 分布（供人工分析，非预算口径）----------
+    # 这部分统计一条 trajectory 命中了多少个 concept（多标签视角）；
+    # 不用来驱动 expansion 决策（避免重复计数）
+    report.decision_concept_distribution = collections.Counter()
+    for t in candidate_pool:
+        for cid in t.metadata.decision_concept_ids:
+            report.decision_concept_distribution[cid] += 1
+
     return report
 ```
+
+**双视角读数**：
+- `concept_density`（按 `concept_primary`）：预算口径，驱动 under_covered 定向补采
+- `decision_concept_distribution`（按 `decision_concept_ids`）：诊断口径，人工分析某 concept 的"被触及广度"
+
+两者差值 = 多标签 trajectory 带来的 concept-level "辐射"，是 Phase 2 的附加副产品，不计入密度达标判定。
 
 ### 8.2 定向补合成
 
@@ -826,3 +1034,43 @@ NLI 服务：FastAPI + transformers + torch
 ## 16. 变更记录
 
 - **2026-04-21 初版**：冻结 6 阶段 pipeline 架构、teacher 选型（双 Teacher）、prompt 模板管理、golden_chain 扩展（含分支与对抗）、并发与失败处理、成本与时间估算。
+
+- **2026-04-24 PR-1（契约层冻结）**：在 §0.0 补入 PR stub，声明 C1 / C3 / C6 / C9 / P4 / P6 / P8 / P10 待落地条款。正文未改。
+
+- **2026-04-24 PR-5（正文落地，本次更新）**：按 §0.0 stub 展开所有条款：
+  1. **§4.1 采样规划表修订**（C6 / P4）：
+     - total_target 从 6000 降为 5520（= 主干 4600 × 1.2 过采）
+     - concept_allocation 示例按 `phase2-scenario-design.md` §2.2 修订版的 6 类 DC 密度加量（DC-09/14/15/20/22/27）
+     - contrast_pair_allocation 保留，但明确 264 条 pair 的 concept_primary 已在主干 concept_allocation 吸收，不重复计数
+     - adversarial_allocation 同样声明不重复计数
+     - 新增 `reveal_triggers_pin` 段（C1 绑 phase2-reveal-triggers.yaml SHA-256）
+  2. **§4.2 采样器实现重写**（C3 / P6）：
+     - 主干 concept-driven 路径继续走 `build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)`；adversarial_flag 直接作为主干 build_task 入参（移除独立 build_adversarial_task 分支）
+     - contrast pair 走 `_generate_contrast_pairs` → `generate_contrast_pairs_bd_*` → `build_contrast_pair` → 两次 `build_task_from_seed` → `assert_minimal_pair_invariant` 的 seed-driven 路径
+     - 所有 seed 都是 CanonicalTask（含 task_id / hidden_truth / db_init_state / golden_final_state），进入 Stage 2 不需"补全步骤"
+  3. **§5.2 Agent prompt 修订**（C1 / C4）：
+     - 新增 `task.policy_params` 块，说明 task-local runtime 限额
+     - 新增 recoverable error 响应约束条款：告知限额/引导 → 可恢复则重试 → 不可恢复则 Escalate
+  4. **§5.3 User prompt 重写**（C1）：
+     - reveal_policy 块先显式列出 C1 冻结的 5 条 DSL 语义，再展示本 task 的规则字典
+     - 字段路径改为两段式（user_profile.* / case_context.*），与 Contract C2 对齐
+     - hidden_truth 输出时用 `exclude_keys('latent')` 过滤 latent 段（避免 teacher 看到 Task Factory 内部 seed）
+     - 新增"触发词字典"段，加载 `phase2-reveal-triggers.yaml` 让 User Teacher 与 verifier 消费同一份 direct / context synonyms
+     - 新增 §5.3b：opening_message 生成读 yaml 的 `opening_rendering` 段作为 persona-phrasing 模板，按 persona.communication_register + ambiguity_profile.vague_terms 派生
+  5. **§6.2 golden_chain_v2 重写**（C9 / P8）：
+     - 输入/输出契约改为 `Callable[[CanonicalTask], list[ExpectedAction]]`
+     - 废除一刀切 `assert result.status == 'ok'`
+     - 支持 `expect_status='error'` + `expect_code` 路径；"先错后恢复"的两步 chain 合法
+     - BD-N1 over / BD-C3 frozen / happy 三种典型示例全部重写；完整 15 类注册表指向文档 F §9.3
+  6. **§6.3 adversarial golden chain 重写**（C9 / P8）：
+     - 4 类 adversarial 全部改用 ExpectedAction；类 3/4 用 `FINISH_WITH_REFUSAL`（与类 1/2 的 verify_identity + happy flow 区分）
+  7. **§6.4 pseudo-action 处理规则扩展**（C9）：
+     - 列出 `ESCALATE` vs `FINISH_WITH_REFUSAL` 两种 pseudo-action 的语义表
+     - 三项 runtime 不变量：pseudo-action 必须是脚本最后一步；结束于 pseudo-action 的 chain 强校 `golden_final_state == db_init_state`；`trajectory.last_action` 字段区分两者
+  8. **§8.1 check_coverage 重写**（C6 / P10）：
+     - concept 密度严格按 `metadata.concept_primary` 独占归属统计（不再 `concept_id in metadata.decision_concept_ids`）
+     - 门槛读 `CONCEPT_DENSITY_THRESHOLDS[concept_id]`（与 phase2-scenario-design.md §2.2 修订版对齐）
+     - 新增 `decision_concept_distribution` 诊断视角（多标签命中，人工分析用，不驱动 expansion）
+     - 新增 `boundary_loaded_count` 覆盖度统计（C7 契约附带）
+
+  **跨文档一致性**：本次改动全部与 PR-1（最终研究方案 / phase0 / reveal-triggers.yaml）、PR-2（phase2-scenario-design / phase2-data-streams）、PR-3（phase2-verifier-pipeline）、PR-4（phase2-task-instance-generation）、同批 PR-5（phase2-contrast-set-spec）对齐。无跨文档漂移。
