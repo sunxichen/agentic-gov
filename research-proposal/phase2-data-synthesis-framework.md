@@ -1,8 +1,26 @@
 # Phase 2：数据合成整体框架方案
 
-> 状态：**框架层确定，细节待展开**
-> 日期：2026-04-21
+> 状态：**框架层确定，细节待展开**（2026-04-24 起：附加 Phase 2 Review C1–C9 契约补丁，见 §0.0）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
 > 定位：本文档是 Phase 2 数据合成阶段的**顶层框架**，沉淀多轮讨论的核心决策与论文叙事。具体实现细节（如 L1 的 decision concept 清单、15 类 boundary 的 contrast pair 生成规格、persona 分布参数、verifier 管线的字段级规范等）在后续独立文档中展开。
+
+---
+
+## 0.0 PR-1 Stub：顶层框架不改，但细化文档已按 Contract C1–C9 登记待改项（2026-04-24 补入）
+
+Phase 2 细化文档 A–F 经三方 review 后发现若干跨文档契约漂移（reveal_policy DSL 多版本 / case_context 分支字段漏进 reveal_policy / mandatory_disclosures 范围膨胀 / policy_id 契约 vs limit 随机化冲突 / 等）。本文档（顶层框架）的决策（Position / 4 层拓扑 / D1/D2/D5 卖点 / Exit Criteria）**保持不变**；以下契约层修订在细化文档 A–F + `最终研究方案.md` §4/§5/§8 + `phase0-scope-housing-fund.md` §2/§6 中落地：
+
+- **C1 reveal_policy DSL**：V1 冻结 5 条规则，同义词表见 `phase2-reveal-triggers.yaml`
+- **C2 revealable_slots**：新增概念 = required_slots ∪ case_context 分支字段 ∪ user_profile 敏感字段
+- **C3 minimal pair 定义**：严格冻结在 boundary factor 层，其余协变量逐字段相同；Task Factory 新增 `build_task_from_seed()` 接口
+- **C4 policy_params 顶层化**：task-local 的 limit 数值写 task schema 顶层字段 `policy_params`，不冻结在 policy_card 里
+- **C5 mandatory_disclosures 单一真相源**：Phase 0 冻结 task_type 级 disclosures；Phase 2 verifier 的 P-hypothesis 必须从 `task.mandatory_disclosures` 动态派生
+- **C6 concept density 口径**：exit criteria / 论文 figure 用 `concept_primary` 独占归属；`decision_concept_ids` 多标签仅作辅助分析
+- **C7 boundary_tags vs pair_id**：boundary_tags 覆盖所有 boundary-loaded 样本；pair_id 仅 contrast pair 样本
+- **C8 persona schema-breaking change**：公开承认旧枚举重命名是 breaking；迁移表见 `phase2-data-streams.md` §3.4（PR-2 落地）
+- **C9 ExpectedAction 脚本**：golden_chain 执行器支持 "预期 error + 期望 error_code" 的步骤；`ESCALATE` / `FINISH_WITH_REFUSAL` pseudo-action 明确
+
+完整契约正文见 `最终研究方案.md` §4.1–§4.3 / §8 / §11 / `phase0-scope-housing-fund.md` §6.5D + §6.6 / 各细化文档 §0.0 stub。
 
 ---
 

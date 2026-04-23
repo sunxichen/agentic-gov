@@ -1,10 +1,31 @@
 # Phase 2 细化文档 D：数据流与 Schema 扩展
 
-> 状态：**实施指导规格**
-> 日期：2026-04-21
+> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-2 落地）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
 > 上级：`phase2-data-synthesis-framework.md` §0.5.2 / §7
 > 涵盖：4 类数据流的抽取策略 / canonical task schema 扩展 / simulator SFT 数据 / NLI 校准集 / RPCR eval 独立集
 > 读者：数据工程师、simulator 训练工程师
+
+---
+
+## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+
+本文档 PR-2 分批落地。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+
+| 待改章节 | 变更概要 | 契约依据 |
+|---|---|---|
+| §3.1 task schema 顶层字段 | 新增顶层 `policy_params` 字段（与 `hidden_truth` / `db_init_state` 同级），携带 task-local 的 limit 数值；示例见 `最终研究方案.md` §4.1 修订版 | C4 / P9 |
+| §3.1 metadata 字段 | `decision_concept_id` 统一写为 `decision_concept_ids`（复数多标签）+ `concept_primary`（单值独占）；两个字段的用途严格区分 | C6 / P10 |
+| §3.1 metadata.boundary_tags 描述 | 从"仅 contrast pair"改为"**所有 boundary-loaded 样本**"；`pair_id` / `pair_side` 描述保持"仅 contrast pair" | C7 / P11 |
+| §3.1 metadata.revealable_slots | 新增字段（冗余记录 = required_slots ∪ case_context 分支字段 ∪ user_profile 敏感字段），便于下游审计 | C2 |
+| §3.1 task schema 顶级表格的字段名 | `dialogue_tags` → `l3_tags`（贯穿文档）；`task.adversarial_flag` → `task.metadata.adversarial_flag` | H6 |
+| §3.3（新增）| "Phase 2 引入的 schema-breaking change 清单"——承认 persona 枚举重命名是 breaking change（不是只加字段）| C8 |
+| §3.4（新增）| persona 枚举迁移表（见 RFC Contract C8）：`middle_age → middle_30_50` 等 1:1 / 多对一映射；包含 `cooperation_level` 的 5 档扩展 | C8 / P7 |
+| §6.2 NLI 格式 split | 改为 `"dev"` (100) / `"test"` (100)；删除 `"train"` split（NLI 不训练）；与 `phase2-verifier-pipeline.md` §4.3 对齐 | S-3 / H12 |
+| §7.3 Phase D 代码 | `reveal_policy: {"field_A": "reveal_after_turn_3", ...}` 改为 C1 合法组合（`reveal_on_direct_question_only` / `never_reveal` 混搭）| C1 / P1 |
+| §5.4 supplement 类 D | 说明"主池 chitchat/vent 被 L_5 drop 后的补偿，仅在 Stream ② 出现；主池 L3 tag coverage 不对 chitchat/vent 设 ≥50 下限"——解除与 A §4.5 的冲突 | S-5 / M15 |
+
+**本节引用的 Contract 清单**：C1 reveal_policy DSL / C2 revealable_slots / C4 policy_params 顶层字段 / C6 concept density 口径 / C7 boundary_tags vs pair_id / C8 persona schema-breaking。完整契约正文见 `最终研究方案.md` §4.1–§4.3。
 
 ---
 

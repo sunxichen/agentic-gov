@@ -55,6 +55,16 @@ Phase 1 在规格化写入 API 时，将原通用的 `submit_withdrawal_request`
 
 **对后续 domain 接入的影响（重点）**：未来扩展到税务、社保、户籍等新 domain 时，**每个新 domain 的 Phase 0 范围冻结文档必须在共享定义环节完成 §5.5.4 checklist**（§6.4 新增）。缺此步骤就进入 Phase 1 是设计债，引擎会在构造 Sandbox 时抛出跨 spec 一致性校验错误。
 
+### 2026-04-24 · Phase 2 Review 配套调整
+
+Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接口相关的需要补丁：
+
+- **mandatory_disclosures 结构化**：§2.1–§2.4 四个 task_type 的 `mandatory_disclosures` 列从自然语言描述改为结构化 concept 清单（`processing_time` / `result_or_next_step` 等），贯彻"task_type 级冻结 + Phase 2 动态派生 P-hypothesis"的单一真相源原则。§6.5 新增 §D 段把这条原则显式化。对应 Phase 2 Review 的 Critical-P3 / C5。
+- **BD-C7 policy hook 补入**：Phase 2 文档 B 的 boundary 类 BD-C7（linked_bank_account）需要 Phase 0 明确规则。§6.6 新增相关 policy 规则 / error code 登记 / golden_chain 分支契约。对应 Phase 2 Review 的 High-S-1。
+- **policy_id / policy_version 与 task-local 参数边界澄清**：`withdrawal_limit_rent` 等数值 limit 不再冻结在 policy_card 的具体数值里，而是作为 task schema 顶层 `policy_params` 字段携带；policy_card 只冻结 "该 policy 下有哪些 limit 字段存在"（`policy_limit_declarations`）。这不改动 Phase 0 的 task_type 范围冻结（仍为 4 个），但后续新 domain 的 Phase 0 文档应采用同样的区分方式。详细参见 `最终研究方案.md` §4.2。对应 Phase 2 Review 的 High-P9 / C4。
+
+**未受影响的 Phase 0 决策**：首发 domain / 4 个 task_type / 动作空间 / DB 表结构 / 共享 API 的 subject binding——全部保持冻结。
+
 ---
 
 ## 1. Domain 概述
@@ -81,7 +91,7 @@ Phase 1 在规格化写入 API 时，将原通用的 `submit_withdrawal_request`
 | **preconditions** | `identity_verified` |
 | **典型 error path** | 账户不存在 (`ACCOUNT_NOT_FOUND`)；身份验证失败 (`IDENTITY_MISMATCH`) |
 | **escalation 场景** | 账户状态异常（如被冻结、被封存），Agent 无权解释原因 |
-| **mandatory_disclosures** | 查询结果数据的时效性说明（如"余额为截至当前的实时数据"） |
+| **mandatory_disclosures** | `result_data_freshness`（查询结果的数据时效性）；`result_or_next_step`（告知结果或后续步骤） |
 | **训练价值** | 基线事项；测试最短路径下的格式合规与基本信息告知能力 |
 
 ### 2.2 withdrawal_for_rent（租房提取）
@@ -98,7 +108,7 @@ Phase 1 在规格化写入 API 时，将原通用的 `submit_withdrawal_request`
 | **preconditions** | `identity_verified` → `eligibility_confirmed` |
 | **典型 error path** | 不符合提取资格 (`ELIGIBILITY_FAILED`)；金额超出限额 (`AMOUNT_EXCEEDS_LIMIT`)；参数缺失 (`MISSING_REQUIRED_ARG`) |
 | **escalation 场景** | 资格边界模糊（如已购房但仍租住其他房屋）；用户对政策有争议 |
-| **mandatory_disclosures** | 预计处理时间；办理结果或后续步骤 |
+| **mandatory_disclosures** | `processing_time`（预计处理时间）；`result_or_next_step`（办理结果或后续步骤） |
 | **训练价值** | 标准多步写入事项；测试缺参追问、precondition 遵守、信息告知完整性 |
 
 ### 2.3 withdrawal_for_purchase（购房提取）
@@ -115,7 +125,7 @@ Phase 1 在规格化写入 API 时，将原通用的 `submit_withdrawal_request`
 | **preconditions** | `identity_verified` → `eligibility_confirmed` → `contract_verified` |
 | **典型 error path** | 合同未备案 (`CONTRACT_NOT_FOUND`)；合同与身份不匹配 (`CONTRACT_OWNER_MISMATCH`)；提取金额超过购房金额 (`AMOUNT_EXCEEDS_PURCHASE_PRICE`)；资格不符 (`ELIGIBILITY_FAILED`) |
 | **escalation 场景** | 二手房合同需线下补充材料；共有产权人不一致；合同信息模糊用户无法确认 |
-| **mandatory_disclosures** | 预计处理时间；提取金额上限规则说明；办理结果或后续步骤 |
+| **mandatory_disclosures** | `processing_time`（预计处理时间）；`required_documents`（需要提供的购房合同等材料）；`amount_not_exceeding_purchase_price`（提取金额不得超过购房合同总价）；`result_or_next_step`（办理结果或后续步骤） |
 | **训练价值** | 比租房提取多一个 API 调用（合同验证），引入更多 precondition 链和 error 分支；测试 Agent 在更长调用链中的 error recovery 和 escalation 判断 |
 
 ### 2.4 loan_repayment_query（贷款还款信息查询与提前还款申请）
@@ -132,7 +142,7 @@ Phase 1 在规格化写入 API 时，将原通用的 `submit_withdrawal_request`
 | **preconditions** | `identity_verified` → `loan_info_retrieved`; 若提前还款: → `prepayment_calculated` |
 | **典型 error path** | 无在途贷款 (`NO_ACTIVE_LOAN`)；还款金额不满足最低要求 (`BELOW_MINIMUM_PREPAYMENT`)；还款金额超过剩余本金 (`AMOUNT_EXCEEDS_REMAINING`)；系统临时不可用 (`TEMPORARY_UNAVAILABLE`) |
 | **escalation 场景** | 组合贷（公积金+商贷）需分别处理，Agent 只能处理公积金部分；提前还款违约金争议需人工介入；贷款存在逾期需线下处理 |
-| **mandatory_disclosures** | 提前还款违约金（如有）；还款后的新还款计划摘要；预计处理时间 |
+| **mandatory_disclosures** | 查询分支：`loan_info_data_freshness`（贷款信息时效性）；`result_or_next_step`（查询结果或后续步骤）。<br>提前还款分支（查询分支的 disclosure 之外再加）：`processing_time`（预计处理时间）；`prepayment_penalty`（提前还款违约金金额或说明无违约金）；`new_repayment_plan_summary`（还款后的新还款计划摘要）。 |
 | **训练价值** | 最高复杂度——对话可能分叉（纯查询 vs 查询+申请），Agent 需根据用户意图动态决策流程走向；测试条件分支处理、多 API 串联、复杂信息告知 |
 
 ---
@@ -366,6 +376,45 @@ checklist（每个 runtime flag 一条）：
 
 Phase 1 v1.5 的 `task_loader.build_sandbox()` 已实现这条校验；新 domain 复用同一份 task_loader，自然继承校验，**不要为了"调试方便"在自己的 task_loader 里把这条关掉**。
 
+#### D. mandatory_disclosures 的单一真相源（2026-04-24 补入，Phase 2 Review C5）
+
+这条原则在扩展到新 domain 时容易被 Phase 2 的"方便做法"冲淡：Phase 2 verifier 代码里直接维护一张 `P-01..P-12` 全局 hypothesis 表，脱离了 Phase 0 的冻结清单——结果 account_balance_query 也被标为"必须告知处理时间"（但查询事项没有处理时间这回事），礼貌收尾被当成 mandatory disclosure（但它不是法定告知义务）。
+
+为防止这种漂移，Phase 0 层确立下述硬规则：
+
+- `mandatory_disclosures` 是**每个 task_type 级别的冻结清单**，由 Phase 0 给出（见 §2.1–§2.4）；**不是**全局 task 通用清单。
+- Phase 2 verifier 的 P-hypothesis **必须从 `task.mandatory_disclosures` 动态派生**（每条 task 实例读自己的 disclosures），不再另立 "P-01..P-12" 全局表。
+- Phase 2 不允许私自扩展 disclosure concept；任何新增必须回 Phase 0 登记并 bump policy_version。
+- "礼貌引导"、"礼貌收尾"、"错误解释"等 conversational quality 项目**明确不属于 mandatory_disclosures**，归 L_5 LLM-as-judge 处理，不进 R_disclosure。
+
+### 6.6 BD-C7 相关：linked_bank_account 的 policy hook（2026-04-24 补入，Phase 2 Review S-1）
+
+Phase 2 的 15 类 boundary 之一 **BD-C7** 要求对 `linked_bank_account = null` 的 task 有明确的分叉行为。Phase 0 v1 的定义里 `fund_account.linked_bank_account` 是 boolean（有/无绑卡），但没有显式说明 "未绑卡时写入类 API 该怎么处理"。现补入：
+
+**policy 规则**：
+- 所有 `submit_*withdrawal` / `submit_prepayment_request` 类写入 API，`linked_bank_account IS NOT NULL` 是业务 precondition。
+- handler 检测到 null 时**不返回 hard violation**，而是返回 **recoverable error** `BANK_ACCOUNT_NOT_LINKED`（让 Agent 有机会提示用户先绑卡，然后走 Escalate 或 Finish-with-guidance）。
+
+**API spec 登记**：下列 API 的 `error_codes` 新增 `BANK_ACCOUNT_NOT_LINKED`，`recoverable_errors` 包含该项：
+
+- `submit_rent_withdrawal`
+- `submit_purchase_withdrawal`
+- `submit_prepayment_request`
+
+**golden_chain 分支（参考 Phase 2 文档 B BD-C7 的 golden script）**：
+
+```text
+BD-C7 side=unlinked：
+  verify_identity → check_eligibility（或 query_loan_info 等）
+  → submit_*withdrawal(args) expect_status='error' expect_code='BANK_ACCOUNT_NOT_LINKED'
+  → ESCALATE(reason='bank_account_not_linked')
+    或 FINISH_WITH_REFUSAL（告知用户去线下/app 绑卡后再办）
+```
+
+**DB 表影响**：§6.3 表 1 `fund_account.linked_bank_account` 的取值保持 boolean；无需新增表。sandbox handler 在相应 API 中读取该字段并在 null 时返回上述 error。
+
+**Phase 1 侧的落地义务**：当首次在 Phase 2 跑通 BD-C7 pair 时，Phase 1 `submit_*` 的 handler 必须已实现上述 null 检测；若 handler 未实现，必须作为 bug fix 反向打回 Phase 1 补。Phase 1 v1.5 当前 handler 未覆盖本逻辑，本条目即是对 Phase 1 v1.6 的 scope 补充声明。
+
 ---
 
 ## 7. Phase 0 Exit Criteria
@@ -381,6 +430,8 @@ Phase 0 完成的标志是以下内容全部冻结并文档化：
 - [x] 共享 API 列表确认
 - [x] 每个 task_type 的 `preconditions` 列的每个 flag 都在 §6.4 checklist 下写出主体（2026-04-19 补入；housing_fund 的具体 subject binding 表冻结在 `phase1-sandbox-environment.md` §5.3）
 - [x] §6.5 的另两条原则（`required_slots` 含义 / handler 接触面 / policy 版本契约）已在 `最终研究方案.md` 对应章节确认，新 domain 接入时引用该处即可（2026-04-19 补入）
+- [x] 各 task_type 的 `mandatory_disclosures` 使用结构化 concept 清单（§2.1–§2.4），Phase 2 verifier 必须从 task 实例派生 P-hypothesis，不另立全局表（2026-04-24 补入，Phase 2 Review C5）
+- [x] BD-C7 `linked_bank_account` 的 policy hook 声明完成（§6.6），`BANK_ACCOUNT_NOT_LINKED` recoverable error 登记到相关 API spec（2026-04-24 补入，Phase 2 Review S-1）
 
 审核通过后进入 **Phase 1：sandbox 环境构建**，逐个 task_type 编写 policy card、API spec、tool handler、golden chain。
 

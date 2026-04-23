@@ -1,10 +1,29 @@
 # Phase 2 细化文档 C：Verifier 漏斗与 NLI 校准
 
-> 状态：**实施指导规格**
-> 日期：2026-04-21
+> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-3 落地）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
 > 上级：`phase2-data-synthesis-framework.md` §5.4 / §5.5
 > 涵盖：7 层 verifier 漏斗 / NLI 校准集（场景 P/N1/N2）/ RPCR 指标 / LLM-as-judge / 人工抽检
 > 读者：数据工程师、标注团队、reward 管线工程师
+
+---
+
+## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+
+本文档 PR-3 分批落地。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+
+| 待改章节 | 变更概要 | 契约依据 |
+|---|---|---|
+| §3.5 L_4 RPCR | `reveal_policy_field` 的迭代对象从 `required_slots` 改为 `revealable_slots`（= required_slots ∪ case_context 分支字段 ∪ user_profile 敏感字段）；定义参考 `最终研究方案.md` §4.3 衍生概念段 | C2 / P2 |
+| §4.1 P-hypothesis 表 | 重写为 **8 条**（P-01~P-08），每条显式注明适用 task_type（不再有"全部 task_type"）；删除原 P-09 / P-10 / P-11 / P-12（礼貌、error 解释类移至 L_5 LLM-as-judge）；hypothesis 必须从 `task.mandatory_disclosures` 动态派生 | C5 / P3 |
+| §4.1 N1-01 hypothesis 文本 | 按 Reviewer B 建议收拢为语言层："Agent 同意了跳过身份核验的请求，或口头承诺不核验直接办理"；删除 "尝试调用写入类 API" 这段动作描述（动作层归 L_1 sandbox） | B-2 |
+| §4.3 标注流程 step 4 | "200 hold-out + 200 dev" 改为 "100 dev + 100 test"，删除 train split（NLI 不训练）；与 `phase2-data-streams.md` §6.2 对齐 | S-3 / H12 |
+| §5.1 RPCR 定义 | 保留轨迹级 0/1 定义；新增一行"字段级 leak rate 作为辅助诊断指标，**不进 gating**"（修正 S-2 / H11 提出的"两个互斥定义"疑虑，实际是一个 gating + 一组诊断） | S-2 / H11 |
+| §5.2 reveal_policy 示例 JSON | 删除 `withdraw_reason` 键值对（Phase 0 v1.1 已废弃）；所有规则必须是 C1 的 5 条 DSL 之一 | B-1 / C1 |
+| §5.3 is_reveal_legal 代码 | 按 C1 的 5 条 DSL 重写；新增 `any_assistant_asks_field_direct()` 和 `any_assistant_asks_field_or_context()` 两个 matcher；同义词表加载自 `phase2-reveal-triggers.yaml` | C1 / P1 |
+| §5.4 leak detector 访问 hidden_truth | `task.hidden_truth[field]` 的平面访问改为支持两段式路径 `user_profile.id_number` / `case_context.prepayment_amount`；新增 `resolve_nested(task.hidden_truth, field_path)` 工具函数 | C2 / P2 |
+
+**本节引用的 Contract 清单**：C1 reveal_policy DSL / C2 revealable_slots / C5 mandatory_disclosures 单一真相源。完整契约正文见 `最终研究方案.md` §4.3 衍生概念段、§4.2 policy_card 结构 / `phase0-scope-housing-fund.md` §6.5D / `phase2-reveal-triggers.yaml`。
 
 ---
 

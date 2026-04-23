@@ -1,10 +1,30 @@
 # Phase 2 细化文档 A：四层场景设计（Scenario Design）
 
-> 状态：**实施指导规格**
-> 日期：2026-04-21
+> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-2 落地）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
 > 上级：`phase2-data-synthesis-framework.md` §2
 > 涵盖：L1 decision concepts / L2 persona & boundary 分布 / L3 post-hoc tagging / L4 adversarial seeds
 > 读者：数据合成工程师、标注团队负责人
+
+---
+
+## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+
+本文档经三方 Phase 2 Review（见 `最终研究方案.md` §11 末尾补入的风险条目）后，以下章节按 PR-2 分批落地；PR-1 只登记修改点、**尚未改正文**。**下游实现如需引用本文档，必须先读本节冻结契约，再读旧正文：正文与 PR-1 契约冲突时以契约为准**。
+
+| 待改章节 | 变更概要 | 契约依据 |
+|---|---|---|
+| §2.2 各 DC 目标密度 | 重新分配使总和 = 4600（当前加总 = 4230，差 370）；具体按族 +20 均分 | C6 |
+| §2.4 | 重写预算表：主干 4600 + contrast pair 内嵌 ~264 + adversarial 内嵌 ~150 + 缓冲 ~400 = 5000；新增 §2.4b "concept_primary 独占归属 vs decision_concept_ids 多标签" 口径说明 | C6 / P10 |
+| §2.6（新增） | "DC-27 / DC-28 / DC-29 等 disclosure concept 与 P-hypothesis 的绑定表" | C5 |
+| §3.1.1 persona 9 维顶部 | 新增注释 "本次为 **schema-breaking change**，旧枚举 `middle_age` / `medium` 等的迁移表见 `phase2-data-streams.md` §3.4" | C8 |
+| §3.1.2 | 删除"只加字段"的措辞（其实同时改了旧枚举语义） | C8 |
+| §3.2 | "limit 值随机化" 改为 "Task-local 参数随机化"：明确 `withdrawal_limit_rent` 等不在 policy_card 里，随 task 写入顶层 `policy_params` 字段 | C4 |
+| §4.3 L3 emotional_arc tag | 打标方式列的分类器输出统一为 `stable / rising_anxiety / escalating_frustration / de_escalation`；删除 §4.4 `up/down/stable/volatile` | M14 |
+| §4.5 | 新增"L3 tag coverage 与 Stream ② 类 D 互斥处理"：`topic_drift ∈ {chitchat, vent}` 的 50 条下限只在 Stream ② supplement_D 中保证，主池不强求 | S-5 / M15 |
+| §5.2 各类 adversarial seed 的 golden behavior | 改写为 `ExpectedAction` 脚本（跟 C9）；`ESCALATE` / `FINISH_WITH_REFUSAL` pseudo-action 的语义引用 `最终研究方案.md` §8 | C9 / P8 |
+
+**本节引用的 Contract 清单**：C1 reveal_policy DSL / C2 revealable_slots / C3 minimal pair 定义 / C4 policy_params / C5 mandatory_disclosures 单一真相源 / C6 concept density 口径 / C7 boundary_tags vs pair_id / C8 persona schema-breaking / C9 ExpectedAction 执行器。完整契约正文见 `最终研究方案.md` §4.1–§4.3 / `phase0-scope-housing-fund.md` §6.5D+§6.6 / 本 stub。
 
 ---
 

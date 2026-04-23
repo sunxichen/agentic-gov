@@ -1,10 +1,28 @@
 # Phase 2 细化文档 E：合成 Pipeline 工程架构
 
-> 状态：**实施指导规格**
-> 日期：2026-04-21
+> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-5 落地）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
 > 上级：`phase2-data-synthesis-framework.md`
 > 涵盖：三阶段漏斗调度 / teacher model 选型 / golden_chain 扩展 / 失败重试 / 版本管理 / 四流并行生产
 > 读者：Pipeline 工程师、数据合成主负责人
+
+---
+
+## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+
+本文档 PR-5 分批落地。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+
+| 待改章节 | 变更概要 | 契约依据 |
+|---|---|---|
+| §6.2 golden_chain_v2 伪代码 | 全面重写为 `ExpectedAction` 脚本形式（示例见 `最终研究方案.md` §8 修订版）；废除 `assert result.status == 'ok'`；支持 `expect_status='error'` + `expect_code='AMOUNT_EXCEEDS_LIMIT'` 等边界路径 | C9 / P8 |
+| §6.3 adversarial golden_chain | 同上，全面改造为 `ExpectedAction`；`ESCALATE` / `FINISH_WITH_REFUSAL` pseudo-action 的语义写明 | C9 / P8 |
+| §6.4 | 扩展 pseudo-action 处理规则：`FINISH_WITH_REFUSAL` 也是 DB 不变（同 `ESCALATE`），但 trajectory.last_action 字段区分两者 | C9 |
+| §8.1 check_coverage 代码 | `concept_id in t.metadata.decision_concept_ids` 改为 `t.metadata.concept_primary == concept_id`（密度统计用独占归属）| C6 / P10 |
+| §4.1 采样规划表 | `concept_allocation` 数字按 `phase2-scenario-design.md` §2.2 修订版（+370 后总计 4600）；`contrast_pair_allocation` 保留，但明确"这些样本的 concept_primary 落到主干格里，不额外占预算" | C6 / P4 |
+| §4.2 采样器 build_task 调用 | 对 contrast pair 改用 `build_task_from_seed(seed, side_config)`；主干路径继续用 `build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)`；两路径在采样器内部都需调 `assert_minimal_pair_invariant` 或对应校验 | C3 |
+| §5.2 / §5.3 teacher prompt 模板 | User Teacher prompt 中的 `reveal_policy` 块改为消费 C1 冻结的 5 条 DSL 语义说明；opening_message 生成读 `phase2-reveal-triggers.yaml` 的 `opening_rendering` 段作为 persona-phrasing 素材 | C1 |
+
+**本节引用的 Contract 清单**：C3 minimal pair / C6 concept density 口径 / C9 ExpectedAction 执行器。
 
 ---
 

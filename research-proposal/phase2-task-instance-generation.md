@@ -1,10 +1,31 @@
 # Phase 2 细化文档 F：Task 实例生成（Task Factory）
 
-> 状态：**实施指导规格**
-> 日期：2026-04-22
+> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-4 落地）
+> 日期：2026-04-22 初版；2026-04-24 PR-1 stub 标注
 > 上级：`phase2-data-synthesis-framework.md`；对应 `最终研究方案.md` §8 数据合成流程 step 1-5
 > 涵盖：hidden_truth 采样 / db_init_state 派生 / ambiguity_profile / reveal_policy / fuzzification / golden_final_state 自动生成
 > 读者：数据工程师、合成 pipeline 实现者
+
+---
+
+## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+
+本文档 PR-4 分批落地，是本轮 review 改动最大的一份。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+
+| 待改章节 | 变更概要 | 契约依据 |
+|---|---|---|
+| §4.4 `sample_prepayment_amount` + §5.3 `build_loan_records` | 先在 Step 1-2 之间预采 `latent_remaining_principal`（写进 hidden_truth 的 latent seed），Step 3 派生 `loan_records` 时读同一个值；非 boundary 样本也保证 `prepayment_amount ≤ remaining_principal` 的 coherence | H9 / S-6 |
+| §5 所有 `sample_*`（bank_account_number / recent_date / address / loan_id / interest_rate / 月缴存 / ...）| 替换为 `deterministic_sample(task_id, field_name)`：`hashlib.sha256(f"{task_id}:{field_name}").digest()` 做确定性种子；保证同一 hidden_truth → 同一 db_init_state | P5 |
+| §5.1 `'applications': []` | 改为 `'withdrawal_applications': []`（Phase 0 权威表名）；全文件同步搜替 | S-7 / M16 |
+| §7.1 `derive_reveal_policy` | 整体替换为 Contract C2 伪代码：接受 `policy_card` + `case_context_schema` + `concept_id` 三参数；遍历对象从 `required_slots` 改为 `revealable_slots`；分支字段默认 `reveal_on_direct_question_only`，DC-10 over-specification 可覆盖为 `reveal_in_opening` | C2 / P2 |
+| §7.2 reveal_policy 语法表 | 同步 C1 的 5 条 DSL；废弃 `reveal_when_{slot}_requested` 等字段拼接形式 | C1 / P1 |
+| §9.1 `generate_golden_final_state` | 重写为 `ExpectedAction` 执行器（脚本见 `最终研究方案.md` §8）；`expect_status='error'` + `expect_code` 路径；`ESCALATE` / `FINISH_WITH_REFUSAL` pseudo-action 的处理 | C9 / P8 |
+| §9.3 `golden_chain_v2_for_rent` + §9.4 adversarial | 按 C9 的 `ExpectedAction` 脚本重写；BD-N1 over 分支给出两步 recover 示例；BD-C7 null 分支给出 `BANK_ACCOUNT_NOT_LINKED` → Escalate 示例 | C9 / S-1 |
+| §12 `build_task` 伪代码 | 分成两条入口：`build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)`（concept-driven）和 `build_task_from_seed(seed, side_config)`（seed-driven，专供 contrast pair）；contrast pair 生成流程调 `assert_minimal_pair_invariant` | C3 / P6 |
+| §11 `validate_task_instance` | 新增校验：`metadata.concept_primary IN metadata.decision_concept_ids`；`revealable_slots ⊆ reveal_policy.keys()`；`policy_params` 中 limit 值 falls in `policy_card.policy_limit_declarations[name].default_range`（或带 override_flag）；`reveal_policy` 每条规则都在 C1 的 5 条白名单内 | C1/C2/C4/C6 |
+| §5.1 task schema 接收 `policy_params` | `derive_db_init_state` 接收新参数 `policy_params`（顶层字段），写入 sandbox 的 `runtime_policy` 表；BoundarySampler 的 limit 操控改为写 `policy_params`，不写 policy_card | C4 / P9 |
+
+**本节引用的 Contract 清单**：C1 reveal_policy DSL / C2 revealable_slots / C3 minimal pair / C4 policy_params / C6 concept density / C9 ExpectedAction 执行器。
 
 ---
 

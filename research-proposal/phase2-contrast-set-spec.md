@@ -1,10 +1,29 @@
 # Phase 2 细化文档 B：Contrast Set 生成规格
 
-> 状态：**实施指导规格**
-> 日期：2026-04-21
+> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-5 落地）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
 > 上级：`phase2-data-synthesis-framework.md` §4
 > 涵盖：15 类 boundary 定义 / contrast pair 生成算法 / entity-preserving verifier 规格
 > 读者：数据合成工程师、verifier 实现者
+
+---
+
+## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+
+本文档 PR-5 分批落地。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+
+| 待改章节 | 变更概要 | 契约依据 |
+|---|---|---|
+| §2.1 minimal pair 定义 | 重写为 "minimal 定义在 boundary factor 层（允许多个联动翻转字段），其余协变量（persona / opening_message / reveal_policy / ambiguity_profile / vague_terms / task_type / policy_id / policy_version）逐字段冻结相同" | C3 / A-1 |
+| §3.1 BD-N7 | 从一句话扩到完整公式：`new_monthly_payment × new_remaining_months >= remaining_principal_after_prepayment`；列出 handler 内部计算链路 | S-1 |
+| §3.2 BD-C7 | 引用 Phase 0 §6.6 补入的 policy hook（`BANK_ACCOUNT_NOT_LINKED` recoverable error）；写明 golden chain 分支：null → Agent 提示先绑卡 → Escalate 或 Finish-with-guidance | S-1 |
+| §4.2.2 / §4.3.1 伪代码 | 替换为 `build_task_from_seed(seed, side_config)` 调用链；废除 `db_override=`、`requested_amount=` 等直接传参；按 Contract C3 | C3 / P6 |
+| §4.4 golden_final_state 生成 | 改为 `ExpectedAction` 脚本格式（详见 `最终研究方案.md` §8 修订版）；BD-N1 over 分支示例给出完整两步 recover 脚本 | C9 / P8 |
+| §4.5 Persona 与 Opening 复用 | 新增 `assert_minimal_pair_invariant(task_A, task_B)` 强校验步骤；列出 frozen_fields 清单 | C3 |
+| §5.2 amount 实体表 | 沿用现有规则，但实体提取器需要识别 `policy_params` 相关表述（如 "限额 5 万"）——由 entity-preserving verifier 在下一轮调整 | C4 附带 |
+| §6 | 明确 contrast pair **264 条算在 4600 主干预算内**（contrast pair 的 concept_primary 分摊到 DC-02 / DC-03 / DC-13 / DC-14 / DC-18 / DC-20 / DC-21 / DC-22 等）；不再是独立 250 条"额外预算" | C6 / P4 |
+
+**本节引用的 Contract 清单**：C3 minimal pair / C4 policy_params / C6 concept density 口径 / C9 ExpectedAction 执行器。
 
 ---
 
