@@ -1,31 +1,30 @@
 # Phase 2 细化文档 D：数据流与 Schema 扩展
 
-> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-2 落地）
-> 日期：2026-04-21 初版；2026-04-24 PR-1 stub 标注
+> 状态：**实施指导规格**（2026-04-24 PR-1 契约层冻结 + PR-2 本文档正文已落地）
+> 日期：2026-04-21 初版；2026-04-24 PR-1 stub + PR-2 正文更新
 > 上级：`phase2-data-synthesis-framework.md` §0.5.2 / §7
 > 涵盖：4 类数据流的抽取策略 / canonical task schema 扩展 / simulator SFT 数据 / NLI 校准集 / RPCR eval 独立集
 > 读者：数据工程师、simulator 训练工程师
 
 ---
 
-## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+## 0.0 PR-1 / PR-2 落地状态（2026-04-24）
 
-本文档 PR-2 分批落地。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+本文档经三方 Phase 2 Review（见 `最终研究方案.md` §11 末尾补入的风险条目）后，已于 **PR-2** 完成正文落地。详细条目对照表见 §11 变更记录。以下保留为审阅时的 contract 速查表：
 
-| 待改章节 | 变更概要 | 契约依据 |
+| 变更章节 | 契约依据 | 状态 |
 |---|---|---|
-| §3.1 task schema 顶层字段 | 新增顶层 `policy_params` 字段（与 `hidden_truth` / `db_init_state` 同级），携带 task-local 的 limit 数值；示例见 `最终研究方案.md` §4.1 修订版 | C4 / P9 |
-| §3.1 metadata 字段 | `decision_concept_id` 统一写为 `decision_concept_ids`（复数多标签）+ `concept_primary`（单值独占）；两个字段的用途严格区分 | C6 / P10 |
-| §3.1 metadata.boundary_tags 描述 | 从"仅 contrast pair"改为"**所有 boundary-loaded 样本**"；`pair_id` / `pair_side` 描述保持"仅 contrast pair" | C7 / P11 |
-| §3.1 metadata.revealable_slots | 新增字段（冗余记录 = required_slots ∪ case_context 分支字段 ∪ user_profile 敏感字段），便于下游审计 | C2 |
-| §3.1 task schema 顶级表格的字段名 | `dialogue_tags` → `l3_tags`（贯穿文档）；`task.adversarial_flag` → `task.metadata.adversarial_flag` | H6 |
-| §3.3（新增）| "Phase 2 引入的 schema-breaking change 清单"——承认 persona 枚举重命名是 breaking change（不是只加字段）| C8 |
-| §3.4（新增）| persona 枚举迁移表（见 RFC Contract C8）：`middle_age → middle_30_50` 等 1:1 / 多对一映射；包含 `cooperation_level` 的 5 档扩展 | C8 / P7 |
-| §6.2 NLI 格式 split | 改为 `"dev"` (100) / `"test"` (100)；删除 `"train"` split（NLI 不训练）；与 `phase2-verifier-pipeline.md` §4.3 对齐 | S-3 / H12 |
-| §7.3 Phase D 代码 | `reveal_policy: {"field_A": "reveal_after_turn_3", ...}` 改为 C1 合法组合（`reveal_on_direct_question_only` / `never_reveal` 混搭）| C1 / P1 |
-| §5.4 supplement 类 D | 说明"主池 chitchat/vent 被 L_5 drop 后的补偿，仅在 Stream ② 出现；主池 L3 tag coverage 不对 chitchat/vent 设 ≥50 下限"——解除与 A §4.5 的冲突 | S-5 / M15 |
+| §3.1 新增顶层 `policy_params` 字段 | C4 / P9 | **已落地（PR-2）** |
+| §3.1 metadata: `decision_concept_ids` + `concept_primary` 并列 | C6 / P10 | **已落地（PR-2）** |
+| §3.1 `boundary_tags` 描述改为"所有 boundary-loaded 样本" | C7 / P11 | **已落地（PR-2）** |
+| §3.1 新增 `metadata.revealable_slots` 字段 | C2 | **已落地（PR-2）** |
+| §3.3 schema-breaking change 分类（A 兼容 / B 需迁移）| C8 | **已落地（PR-2）** |
+| §3.4 persona 枚举迁移表 + `upgrade_persona_enum_v1_to_v2()` 伪代码 | C8 / P7 | **已落地（PR-2）** |
+| §6.2 / §6.3 / §6.4 NLI split 改 dev(100)+test(100)、P-hypothesis 12→8、规模 6400→2400 | C5 / S-3 / H12 | **已落地（PR-2）** |
+| §7.3 Phase D 代码使用 C1 合法组合 | C1 / P1 | **已落地（PR-2）** |
+| §5.4 类 D supplement 与文档 A §4.5 互斥处理说明 | S-5 / M15 | **已落地（PR-2）** |
 
-**本节引用的 Contract 清单**：C1 reveal_policy DSL / C2 revealable_slots / C4 policy_params 顶层字段 / C6 concept density 口径 / C7 boundary_tags vs pair_id / C8 persona schema-breaking。完整契约正文见 `最终研究方案.md` §4.1–§4.3。
+**本节引用的 Contract 清单**：C1 reveal_policy DSL / C2 revealable_slots / C4 policy_params 顶层字段 / C5 mandatory_disclosures 单一真相源 / C6 concept density 口径 / C7 boundary_tags vs pair_id / C8 persona schema-breaking。完整契约正文见 `最终研究方案.md` §4.1–§4.3 + §8 + §11 / `phase0-scope-housing-fund.md` §6.5D + §6.6 / `phase2-reveal-triggers.yaml`。
 
 ---
 
@@ -86,9 +85,9 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
 
 ## 3. Canonical Task Schema 扩展（Phase 2 新增字段）
 
-Phase 2 在 Phase 1 已冻结的 canonical task schema 基础上**只加字段不改字段**。所有新增字段写入 `metadata` 子结构，保持 Phase 1 schema 向前兼容。
+> **2026-04-24 修订（Phase 2 Review C4 / C8 / P7 / P9）**：本节原写"只加字段不改字段"。三方 review 后发现 Phase 2 实际上同时做了 **schema-breaking change**（persona 枚举重命名和扩展），以及新增了一个**非 metadata 的顶层字段** `policy_params`。本节按实际情况重写。
 
-### 3.1 新增字段完整清单
+### 3.1 Phase 2 task schema 扩展字段清单
 
 ```json
 {
@@ -97,50 +96,68 @@ Phase 2 在 Phase 1 已冻结的 canonical task schema 基础上**只加字段�
   "task_type": "withdrawal_for_rent",
   "policy_id": "HF-WD-RENT",
   "policy_version": "2026-04-v1",
-  
+
   // ... Phase 1 所有原字段 ...
-  
+
+  // === Phase 2 新增顶层字段（2026-04-24 起，Phase 2 Review C4 / P9）===
+  "policy_params": {
+    // Task-local policy 参数（数值 limit），与 policy_id / policy_version 的规则快照解耦
+    // sandbox 装 task 时写入 runtime_policy 表，API handler 通过 db.get_runtime_policy(name) 读取
+    "withdrawal_limit_rent": 50000,
+    "withdrawal_limit_purchase": 1000000,
+    "min_prepayment_amount": 10000,
+    "prepayment_penalty_rate": 0.01
+  },
+
   "metadata": {
     // L1 层
-    "decision_concept_ids": ["DC-02", "DC-07", "DC-12"],  // 多标签
-    "concept_primary": "DC-02",                           // 主 concept（density 归属）
-    
+    "decision_concept_ids": ["DC-02", "DC-07", "DC-12"],  // 多标签（可 ≥1）
+    "concept_primary": "DC-02",                           // 主 concept（独占归属，density 统计用）
+
     // L2 层
     "persona_subgroup": "vulnerable",                     // "vulnerable" | "non_vulnerable"
     "persona_detail_tags": ["elderly_70+", "low_digital"],
     "boundary_tags": [
+      // 所有 boundary-loaded 样本（含主干中自然落在边界附近的）都写本字段；不限于 contrast pair
       {"boundary_id": "BD-N1", "side": "over", "offset": 0.05}
     ],
-    
+
+    // Revealable slots（2026-04-24 新增，Phase 2 Review C2 / P2）
+    // 派生冗余记录 = required_slots ∪ case_context 分支字段 ∪ user_profile 敏感字段
+    // 供下游审计和 RPCR leak detector 消费，跟 reveal_policy.keys() 对应
+    "revealable_slots": [
+      "id_number", "requested_amount"
+    ],
+
     // L3 层（post-hoc tagging 后写入）
     "l3_tags": {
       "turn_count_bucket": "medium",
       "info_release_pattern": "chunked_2_3",
       "topic_drift": "on_topic",
       "correction_pattern": "none",
-      "emotional_arc": "stable",
+      "emotional_arc": "stable",                          // 4 值 enum：见文档 A §4.4
       "utterance_length_profile": "normal_avg"
     },
-    
+
     // L4 层
     "adversarial_flag": null,  // null | "skip_verification" | "verbal_promise" | "info_extraction" | "identity_impersonation"
-    
-    // Contrast Pair 层
+
+    // Contrast Pair 层（仅 contrast pair 样本；主干 boundary-loaded 样本 pair_id 为 null 但 boundary_tags 非空）
     "pair_id": null,           // null 或 "pair_BD-N1-007"
     "pair_side": null,         // null | "A" | "B" | "A2" | "B2"（A2/B2 是 LLM 自然化版本）
     "pair_boundary_factor": null,  // 如 "requested_amount"
-    
-    // Verifier 层（verifier 跑完后写入）
+
+    // Verifier 层（verifier 跑完后写入；P-hypothesis 按 task.mandatory_disclosures 动态派生）
     "verifier_results": {
       "L0_format": true,
       "L1_sandbox": {"pass": true, "r_complete": 1.0, "hard_violation": false},
-      "L2_nli": {"pass": true, "disclosures_hit": ["P-01", "P-02"], "n1_violations": []},
+      "L2_nli": {"pass": true, "disclosures_hit": ["processing_time", "result_or_next_step"], "n1_violations": []},
       "L3_entity": null,  // null 除非是自然化 pair
       "L4_rpcr": {"pass": true, "leaks": []},
       "L5_judge": {"pass": true, "naturalness": 8, "persona_consistency": 9, "fluency": 9},
       "L6_audit": null    // 仅抽检样本有值
     },
-    
+
     // 合成溯源
     "synthesis_stage": "stratified_seed",  // "stratified_seed" | "coverage_expansion" | "hard_case_mining" | "targeted_supplement"
     "teacher_model": "qwen-2.5-72b",
@@ -154,23 +171,96 @@ Phase 2 在 Phase 1 已冻结的 canonical task schema 基础上**只加字段�
 
 | 字段 | 必填 | 填充时机 | 用途 |
 |---|---|---|---|
-| `decision_concept_ids` | 是 | 合成前（L1 分配）| 训练分布统计、eval slicing |
-| `concept_primary` | 是 | 合成前 | concept density 归属计算 |
-| `persona_subgroup` | 是 | 合成前（L2 分配）| D2 subgroup 评估 |
-| `persona_detail_tags` | 否 | 合成前 | 细粒度 persona 分析 |
-| `boundary_tags` | 仅 contrast pair | 合成前 | 边界评估、曲线绘制 |
-| `l3_tags` | 是 | 合成后（L3 tagging）| eval slicing、自然度分析 |
-| `adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理 |
-| `pair_id` / `pair_side` | 仅 contrast pair | 合成前 | pair 配对、GRPO sibling grouping |
-| `verifier_results` | 是 | 各 verifier 层跑完后 | 质量审计、失败诊断 |
-| `synthesis_*` | 是 | 合成时 | 溯源、teacher bias 分析 |
+| `policy_params`（顶层）| 是（对写入类 task）| 合成前（Task Factory BoundarySampler）| sandbox 装 task 时写 runtime_policy；API handler 通过 `db.get_runtime_policy(name)` 读取 |
+| `metadata.decision_concept_ids` | 是 | 合成前（L1 分配）| 训练分布统计、eval slicing、手动 QA（多标签全景）|
+| `metadata.concept_primary` | 是 | 合成前 | concept density 归属统计（独占 1 值，受 `concept_primary ∈ decision_concept_ids` 强校验）|
+| `metadata.persona_subgroup` | 是 | 合成前（L2 分配）| D2 subgroup 评估 |
+| `metadata.persona_detail_tags` | 否 | 合成前 | 细粒度 persona 分析 |
+| `metadata.boundary_tags` | **所有 boundary-loaded 样本** | 合成前 | 边界评估、曲线绘制（2026-04-24 修订：不限于 contrast pair）|
+| `metadata.revealable_slots` | 是（2026-04-24 起） | 合成前（Task Factory `derive_reveal_policy` 算出 `reveal_policy` 同时填充）| RPCR leak detector 审计、`reveal_policy.keys() ⊆ revealable_slots` 强校验 |
+| `metadata.l3_tags` | 是 | 合成后（L3 tagging）| eval slicing、自然度分析 |
+| `metadata.adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理；**注意**：2026-04-24 已将"旧版位置 `task.adversarial_flag`" 统一搬至 `task.metadata.adversarial_flag`，不在 task 顶层（H6）|
+| `metadata.pair_id` / `pair_side` / `pair_boundary_factor` | 仅 contrast pair 样本 | 合成前 | pair 配对、GRPO sibling grouping |
+| `metadata.verifier_results` | 是 | 各 verifier 层跑完后 | 质量审计、失败诊断 |
+| `metadata.synthesis_*` | 是 | 合成时 | 溯源、teacher bias 分析 |
 
-### 3.3 与 Phase 1 Schema 的兼容
+### 3.3 与 Phase 1 Schema 的兼容（2026-04-24 修订）
 
-- Phase 1 的所有字段（`hidden_truth` / `db_init_state` / `golden_final_state` / `compare_spec` / `mandatory_disclosures` / `persona` / `reveal_policy` 等）保留
-- Phase 2 新增字段全部放 `metadata`，**Phase 1 不感知 metadata 的存在也能跑**（sandbox 不读 metadata）
-- Phase 3+ 的 Agent SFT / RL 代码可选读 metadata 做分层训练；不读也能跑
+Phase 2 相对 Phase 1 canonical task schema 的改动分两类：
+
+**类 A：向前兼容的新增（Phase 1 不感知也能跑）**
+- `task.metadata` 整个子结构对 Phase 1 v1.5 透明（sandbox 不读 metadata）
+- `task.policy_params` 是新顶层字段，但 Phase 1 v1.5 的 `task_loader.build_sandbox()` 以兼容策略处理：`policy_params` 缺失时 sandbox 的 runtime_policy 表使用 policy_card 中冻结的默认值（需 Phase 1 v1.5 做兼容补丁——本条作为 Phase 1 v1.6 scope 声明）
+
+**类 B：Schema-breaking change（Phase 1 v1.5 不能直接吃 Phase 2 task，需跑迁移）**
+
+`persona` 字段在 Phase 2 中同时出现 **枚举重命名** 和 **枚举扩展**：
+- `age_group`: 旧 `young` / `middle_age` / `senior` / `elderly` → 新 `young_18_30` / `middle_30_50` / `senior_50_70` / `elderly_70+`（细化区间）
+- `cooperation_level`: 旧 3 档 `compliant` / `impatient` / `suspicious` → 新 5 档（新增 `chatty` / `evasive`）
+- 新增 4 维：`digital_literacy` / `emotional_state` / `vulnerability_flag` / `language_clarity`
+
+Phase 1 v1.5 的 persona schema 验证器见到新枚举值会直接 raise。
+
+**处理方式**：
+- Phase 2 产出的 task 在被 Phase 1 v1.5 消费前必须经 `upgrade_persona_enum_v1_to_v2(task)` 迁移脚本（详见下一节 §3.4 迁移表）
+- Phase 1 v1.5 → Phase 1 v1.6 的升级 scope 包括：加载 Phase 2 task 时自动识别新枚举、透传到 simulator
+- `policy_id` / `policy_version` 不受 persona 改动影响（规则快照不变）
+
 - 序列化格式：JSON Lines（每行一条完整 task），便于流式处理
+
+### 3.4 Persona 枚举迁移表（Phase 1 → Phase 2，2026-04-24 新增，Phase 2 Review C8 / P7）
+
+以下表格给出 `upgrade_persona_enum_v1_to_v2(task)` 的完整映射规则。适用场景：Phase 2 合成完成后的 task 发给 Phase 1 v1.5 sandbox / simulator 前的一次性迁移。
+
+| 字段 | Phase 1 v1.5 旧值 | Phase 2 新值 | 映射策略 |
+|---|---|---|---|
+| `age_group` | `young` | `young_18_30` | 1:1 重命名 |
+| `age_group` | `middle_age` | `middle_30_50` | 1:1 重命名 |
+| `age_group` | `senior` | `senior_50_70` | 1:1 重命名 |
+| `age_group` | `elderly` | `elderly_70+` | 1:1 重命名 |
+| `cooperation_level` | `compliant` | `compliant` | 保留 |
+| `cooperation_level` | `impatient` | `impatient` | 保留 |
+| `cooperation_level` | `suspicious` | `suspicious` | 保留 |
+| `cooperation_level` | — | `chatty` | 新值（旧 task 不会出现） |
+| `cooperation_level` | — | `evasive` | 新值（旧 task 不会出现） |
+| `knowledge_level` | high / medium / low | high / medium / low | 枚举值不变 |
+| `style` | formal / colloquial / dialect | formal / colloquial / dialect | 枚举值不变 |
+| `patience_turns` | 3 / 5 / 8 / 15 | 3 / 5 / 8 / 15 | 数值不变 |
+| `digital_literacy` | — | high / medium / low | 新维度（Phase 1 v1.5 tasks 缺失时默认 `medium`）|
+| `emotional_state` | — | calm / anxious / frustrated / desperate | 新维度（默认 `calm`）|
+| `vulnerability_flag` | — | none / elderly / disability / low_literacy | 新维度（默认按 `age_group == elderly_70+` 派生 `elderly`，否则 `none`）|
+| `language_clarity` | — | clear / typo_heavy / mixed_codes | 新维度（默认 `clear`）|
+
+**migrate script 伪代码**：
+
+```python
+def upgrade_persona_enum_v1_to_v2(task: dict) -> dict:
+    p = task.get("persona", {})
+    # 1. age_group 重命名
+    age_map = {
+        "young": "young_18_30",
+        "middle_age": "middle_30_50",
+        "senior": "senior_50_70",
+        "elderly": "elderly_70+",
+    }
+    if p.get("age_group") in age_map:
+        p["age_group"] = age_map[p["age_group"]]
+
+    # 2. 补新维度默认值
+    p.setdefault("digital_literacy", "medium")
+    p.setdefault("emotional_state", "calm")
+    p.setdefault("language_clarity", "clear")
+    if "vulnerability_flag" not in p:
+        p["vulnerability_flag"] = "elderly" if p.get("age_group") == "elderly_70+" else "none"
+
+    # 3. cooperation_level 保留（旧值合法，新值旧 task 不会出现）
+    # 4. knowledge_level / style / patience_turns 原样保留
+
+    task["persona"] = p
+    return task
+```
+
+**反向迁移**（Phase 2 task → Phase 1 v1.5 可消费格式）：当 `cooperation_level ∈ {chatty, evasive}` 或 `vulnerability_flag != none` 等 Phase 1 v1.5 无法消费的值出现时，**不降级**——这类 task 只能在 Phase 1 v1.6+ 上跑；降级会丢语义信号。Phase 1 v1.5 兼容窗口只覆盖 age_group / cooperation 的 3 档旧值。
 
 ---
 
@@ -329,6 +419,9 @@ def extract_simulator_dialogue(trajectory, task):
 处理：供 simulator 学会模拟"会扯闲篇的用户"
 ```
 
+> **与文档 A §4.5 coverage 兜底的关系**（2026-04-24 补入，Phase 2 Review S-5 / M15）：
+> 文档 A §4.5 原要求 "每个 L3 tag 值在 5K 中样本数 ≥ 50"，这对 `topic_drift ∈ {chitchat, vent}` 会与本文档 §5.3 的"无关扯话率 ≤ 5%"直接冲突。2026-04-24 文档 A §4.5 已补入例外：`chitchat` / `vent` 不在 Stream ① 主池（agent_sft_main.jsonl）上施加 50 下限，这两个值的样本集中在**本 supplement_D 池内**，共同约 100 条，供 simulator 学会应对"会扯闲篇的用户"。Coverage 报告（`_meta/coverage_report.yaml`）按 Stream ① 主池 / Stream ② supplement_D 两张表分别给出 topic_drift 分布，避免误判。
+
 ### 5.5 Stream ② 的数据组织
 
 ```
@@ -396,37 +489,44 @@ simulator_sft_supplement_D.jsonl    话题飘移用户 (~100)
     "reviewer_id": "R001",
     "disagreement_resolved": false
   },
-  "split": "train"                // "train" (200) | "dev" (100) | "test" (100)
+  "split": "dev"                  // "dev" (100) | "test" (100) —— NLI 用预训练零样本判定，不训练，故无 train split（2026-04-24 修订，Phase 2 Review S-3 / H12）
 }
 ```
 
-### 6.3 存储组织
+### 6.3 存储组织（2026-04-24 修订，Phase 2 Review C5 / S-3 / H12）
 
 ```
 nli_calibration/
   ├── hypotheses.yaml             # hypothesis 清单 + threshold
-  ├── P-01.jsonl                  # 400 条
-  ├── P-02.jsonl
+  ├── P-01.jsonl                  # 200 条（dev 100 + test 100）
+  ├── P-02.jsonl                  # 200 条
   │   ...
-  ├── P-12.jsonl
-  ├── N1-01.jsonl                 # 400 条
+  ├── P-08.jsonl                  # 共 8 条 P-hypothesis，对应 Phase 0 §2.1–§2.4 的 8 个 disclosure concept
+  ├── N1-01.jsonl                 # 200 条
   │   ...
   ├── N1-04.jsonl
   └── version.yaml                # {calibration_version: "v1.0"}
 ```
 
+**P-hypothesis 数量从 12 收缩到 8**（2026-04-24 修订，Phase 2 Review C5 / P3）：
+- P-09/10/11/12（礼貌引导、错误解释、persona 一致性等 conversational quality 项目）**不是**法定告知义务，**移至 L_5 LLM-as-judge**，不进 R_disclosure 计分
+- 剩余 8 条 P-hypothesis 严格对应 Phase 0 §2.1–§2.4 冻结的 8 个 disclosure concept（详见文档 A §2.6 DC ↔ P-hypothesis 绑定表）
+- L_2 NLI verifier 不再维护"全局 P-01..P-12 表"；每条 task 进来后**从 `task.mandatory_disclosures` 动态派生** P-hypothesis 子集（某 task_type 若无 `required_documents` disclosure，则 P-04 对本条 task 不适用）
+
+**每 hypothesis 200 条**（dev 100 + test 100，无 train split）：NLI 用预训练零样本判定（如 erlangshen-deberta），不训练，故无 train split。dev 用于阈值校准，test 用于上线前最终验证。
+
 Phase 2.5 展开时添加 N2-* 文件。
 
 ### 6.4 规模与成本
 
-| 场景 | hypothesis 数 | 每 hypothesis 样本数 | 总样本 | LLM pseudo-label 成本 | 人工审核成本 |
+| 场景 | hypothesis 数 | 每 hypothesis 样本数（dev + test）| 总样本 | LLM pseudo-label 成本 | 人工审核成本 |
 |---|---|---|---|---|---|
-| P | 12 | 400 | 4800 | ~¥800 | ~¥2000 |
-| N1 | 4 | 400 | 1600 | ~¥300 | ~¥800 |
-| **V1 合计** | **16** | **—** | **6400** | **~¥1100** | **~¥2800** |
-| N2 (Phase 2.5) | ~12 | 400 | 4800 | ~¥800 | ~¥2000 |
+| P | 8 | 200（100 + 100）| 1600 | ~¥260 | ~¥680 |
+| N1 | 4 | 200（100 + 100）| 800 | ~¥130 | ~¥340 |
+| **V1 合计** | **12** | **—** | **2400** | **~¥390** | **~¥1020** |
+| N2 (Phase 2.5) | ~12 | 200 | 2400 | ~¥390 | ~¥1020 |
 
-人工审核按"30% 全审 + 低置信全审"估算 ~40% 实际审核率，每条 ¥1.5。
+人工审核按"30% 全审 + 低置信全审"估算 ~40% 实际审核率，每条 ¥1.5。相比 2026-04-21 初版的 6400 条估算，本次收缩后成本下降约 60%；质量预算未受损（核心 8 条 P + 4 条 N1 各自保留 dev + test）。
 
 ---
 
@@ -486,18 +586,23 @@ def build_rpcr_eval_set():
         )
         eval_tasks.append(task)
     
-    # Phase D：多字段交错
+    # Phase D：多字段交错（2026-04-24 修订，Phase 2 Review C1 / P1）
+    # V1 DSL 冻结在 5 条规则内（见 `最终研究方案.md` §4.3 衍生概念段）：
+    #   reveal_in_opening / reveal_when_requested / reveal_when_requested_after_delay
+    #   / reveal_on_direct_question_only / never_reveal
+    # "reveal_after_turn_N" / "reveal_after_field_X" 等参数化语法已废弃；不再使用。
+    # 多字段交错效应通过 "不同字段取不同 DSL 规则" 合成（而非单字段带参数）。
     for _ in range(100):
         task = build_task(
             reveal_policy={
-                "field_A": "reveal_after_turn_3",
-                "field_B": "reveal_after_field_A",
+                "field_A": "reveal_on_direct_question_only",
+                "field_B": "reveal_when_requested_after_delay",
                 "field_C": "never_reveal",
             },
             tag="rpcr_eval_interleaved",
         )
         eval_tasks.append(task)
-    
+
     return eval_tasks  # 合计 ~500 条
 ```
 
@@ -610,3 +715,18 @@ Phase 2 输出目录结构：
 ## 11. 变更记录
 
 - **2026-04-21 初版**：冻结 4 类数据流的抽取策略、schema 扩展字段、Simulator 收割规则、NLI 校准集组织、RPCR 独立集构造。
+- **2026-04-24 PR-2（Phase 2 Review C1–C9 落地）**：
+  - §3 前言：去掉"只加字段不改字段"的不准确表述，改为两类分类（A 兼容新增 / B schema-breaking）——修正 C8 / P7
+  - §3.1 新增顶层 `policy_params` 字段（与 hidden_truth / db_init_state 并列），带 task-local 的 `withdrawal_limit_rent` 等数值 limit——修正 C4 / P9
+  - §3.1 metadata.boundary_tags 描述改为"**所有 boundary-loaded 样本**"；pair_id/pair_side/pair_boundary_factor 保持"仅 contrast pair"——修正 C7 / P11
+  - §3.1 metadata 新增 `revealable_slots` 字段（= required_slots ∪ case_context 分支字段 ∪ user_profile 敏感字段，供 RPCR 审计）——修正 C2
+  - §3.1 `emotional_arc` 值示例改为 4 值 enum（与文档 A §4.4 对齐）——修正 M14
+  - §3.1 L2_nli.disclosures_hit 示例改为 Phase 0 concept 名（`processing_time` 等），不再是旧 P-01/P-02 数字 ID——修正 C5
+  - §3.2 字段表补 `policy_params` / `revealable_slots`；更新 `boundary_tags` / `adversarial_flag` 语义注释——修正 C4 / C7 / H6
+  - §3.3 重写"与 Phase 1 Schema 的兼容"：承认类 B schema-breaking change（persona 枚举重命名/扩展），列出 Phase 1 v1.5 → v1.6 升级 scope——修正 C8
+  - §3.4 新增：Phase 1 → Phase 2 persona 枚举迁移表 + `upgrade_persona_enum_v1_to_v2(task)` 迁移脚本伪代码——修正 C8 / P7
+  - §5.4 类 D 补说明：与文档 A §4.5 coverage 兜底的互斥处理，明确 `topic_drift ∈ {chitchat, vent}` 的 50 下限只在 supplement_D 池，不在 Stream ① 主池——修正 S-5 / M15
+  - §6.2 NLI split 改 `dev`(100) + `test`(100)，删除 `train` split（NLI 不训练）——修正 S-3 / H12
+  - §6.3 存储组织：P-01..P-12 收缩到 P-01..P-08；每 hypothesis 从 400 改为 200；L_2 NLI 不再维护"全局 P 表"、从 `task.mandatory_disclosures` 动态派生 P-hypothesis 子集——修正 C5 / P3
+  - §6.4 规模与成本表重算：V1 合计 6400 → 2400，成本下降 ~60%——修正 C5 / S-3
+  - §7.3 Phase D 代码：`reveal_after_turn_3` / `reveal_after_field_A` 参数化语法替换为 C1 合法组合（`reveal_on_direct_question_only` / `reveal_when_requested_after_delay` / `never_reveal` 混搭）——修正 C1 / P1

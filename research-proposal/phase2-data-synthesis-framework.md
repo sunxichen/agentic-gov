@@ -757,7 +757,7 @@ Phase 2 完成的标志：
 涵盖 follow-up items 9 + 12 + 13：
 
 9. **数据 schema 扩展**
-   - canonical task schema 需要新增哪些元数据字段（decision_concept_id / persona_subgroup / boundary_tags / dialogue_tags / adversarial_flag）
+   - canonical task schema 需要新增哪些元数据字段（`decision_concept_ids` + `concept_primary` / `persona_subgroup` / `boundary_tags` / `l3_tags` / `adversarial_flag` / `revealable_slots`；顶层新增 `policy_params`）——详见 `phase2-data-streams.md` §3.1 修订版
    - 这些字段如何与 Phase 1 的 schema 兼容
 
 12. **Simulator SFT 数据抽取规范**（新增）
