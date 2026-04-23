@@ -1,31 +1,34 @@
 # Phase 2 细化文档 F：Task 实例生成（Task Factory）
 
-> 状态：**实施指导规格**（2026-04-24 起：PR-1 契约层已冻结，局部条款待 PR-4 落地）
-> 日期：2026-04-22 初版；2026-04-24 PR-1 stub 标注
+> 状态：**实施指导规格**（2026-04-24 PR-1 契约层冻结 + PR-4 本文档正文已落地）
+> 日期：2026-04-22 初版；2026-04-24 PR-1 stub + PR-4 正文更新
 > 上级：`phase2-data-synthesis-framework.md`；对应 `最终研究方案.md` §8 数据合成流程 step 1-5
 > 涵盖：hidden_truth 采样 / db_init_state 派生 / ambiguity_profile / reveal_policy / fuzzification / golden_final_state 自动生成
 > 读者：数据工程师、合成 pipeline 实现者
 
 ---
 
-## 0.0 PR-1 Stub：按 Contract C1–C9 的待落地修改（2026-04-24 补入）
+## 0.0 PR-1 / PR-4 落地状态（2026-04-24）
 
-本文档 PR-4 分批落地，是本轮 review 改动最大的一份。**下游实现必须先读本节冻结契约，再读旧正文；冲突时以契约为准**。
+本文档经三方 Phase 2 Review（见 `最终研究方案.md` §11 末尾补入的风险条目）后，已于 **PR-4** 完成正文落地，是本轮改动最大的一份。详细条目对照表见 §15 变更记录。以下保留为审阅时的 contract 速查表：
 
-| 待改章节 | 变更概要 | 契约依据 |
+| 变更章节 | 契约依据 | 状态 |
 |---|---|---|
-| §4.4 `sample_prepayment_amount` + §5.3 `build_loan_records` | 先在 Step 1-2 之间预采 `latent_remaining_principal`（写进 hidden_truth 的 latent seed），Step 3 派生 `loan_records` 时读同一个值；非 boundary 样本也保证 `prepayment_amount ≤ remaining_principal` 的 coherence | H9 / S-6 |
-| §5 所有 `sample_*`（bank_account_number / recent_date / address / loan_id / interest_rate / 月缴存 / ...）| 替换为 `deterministic_sample(task_id, field_name)`：`hashlib.sha256(f"{task_id}:{field_name}").digest()` 做确定性种子；保证同一 hidden_truth → 同一 db_init_state | P5 |
-| §5.1 `'applications': []` | 改为 `'withdrawal_applications': []`（Phase 0 权威表名）；全文件同步搜替 | S-7 / M16 |
-| §7.1 `derive_reveal_policy` | 整体替换为 Contract C2 伪代码：接受 `policy_card` + `case_context_schema` + `concept_id` 三参数；遍历对象从 `required_slots` 改为 `revealable_slots`；分支字段默认 `reveal_on_direct_question_only`，DC-10 over-specification 可覆盖为 `reveal_in_opening` | C2 / P2 |
-| §7.2 reveal_policy 语法表 | 同步 C1 的 5 条 DSL；废弃 `reveal_when_{slot}_requested` 等字段拼接形式 | C1 / P1 |
-| §9.1 `generate_golden_final_state` | 重写为 `ExpectedAction` 执行器（脚本见 `最终研究方案.md` §8）；`expect_status='error'` + `expect_code` 路径；`ESCALATE` / `FINISH_WITH_REFUSAL` pseudo-action 的处理 | C9 / P8 |
-| §9.3 `golden_chain_v2_for_rent` + §9.4 adversarial | 按 C9 的 `ExpectedAction` 脚本重写；BD-N1 over 分支给出两步 recover 示例；BD-C7 null 分支给出 `BANK_ACCOUNT_NOT_LINKED` → Escalate 示例 | C9 / S-1 |
-| §12 `build_task` 伪代码 | 分成两条入口：`build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)`（concept-driven）和 `build_task_from_seed(seed, side_config)`（seed-driven，专供 contrast pair）；contrast pair 生成流程调 `assert_minimal_pair_invariant` | C3 / P6 |
-| §11 `validate_task_instance` | 新增校验：`metadata.concept_primary IN metadata.decision_concept_ids`；`revealable_slots ⊆ reveal_policy.keys()`；`policy_params` 中 limit 值 falls in `policy_card.policy_limit_declarations[name].default_range`（或带 override_flag）；`reveal_policy` 每条规则都在 C1 的 5 条白名单内 | C1/C2/C4/C6 |
-| §5.1 task schema 接收 `policy_params` | `derive_db_init_state` 接收新参数 `policy_params`（顶层字段），写入 sandbox 的 `runtime_policy` 表；BoundarySampler 的 limit 操控改为写 `policy_params`，不写 policy_card | C4 / P9 |
+| §2.1 新增 deterministic_sample 基础设施 + latent_remaining_principal | P5 / H9 / S-6 | **已落地（PR-4）** |
+| §4.2 sample_case_context 接收 `latent` 参数 | H9 / S-6 | **已落地（PR-4）** |
+| §4.4 sample_prepayment_amount 读 latent.remaining_principal | H9 / S-6 | **已落地（PR-4）** |
+| §5.1 derive_db_init_state 接收 `task_id` + `policy_params`；表名 `applications → withdrawal_applications` | C4 / P9 / P5 / S-7 / M16 | **已落地（PR-4）** |
+| §5.2 build_purchase_contracts 全部走 deterministic_sample | P5 | **已落地（PR-4）** |
+| §5.3 build_loan_records 读 latent.remaining_principal + policy_params + deterministic_sample | H9 / S-6 / P5 / P9 | **已落地（PR-4）** |
+| §7.1 derive_reveal_policy 按 C2 重写（policy_card + case_context_schema + concept_id 入参；遍历 revealable_slots；返回 revealable_slots 列表）| C1 / C2 / P1 / P2 | **已落地（PR-4）** |
+| §7.2 reveal_policy 语法表更新为 C1 5 条 DSL；废弃字段拼接语法 | C1 / P1 | **已落地（PR-4）** |
+| §9.1 generate_golden_final_state 重写为 ExpectedAction 执行器 | C9 / P8 | **已落地（PR-4）** |
+| §9.3 golden_chain：happy + BD-N1 over + BD-C3 frozen + BD-C7 unlinked (Phase 0 §6.6 hook) | C9 / S-1 | **已落地（PR-4）** |
+| §9.4 4 类 adversarial golden chain 改为 ExpectedAction（类 3/4 用 FINISH_WITH_REFUSAL）| C9 / P8 | **已落地（PR-4）** |
+| §11 validate_task_instance 新增 concept_primary / revealable_slots / reveal_policy DSL / policy_params range / latent coherence 5 类校验 | C1 / C2 / C4 / C6 | **已落地（PR-4）** |
+| §12 入口拆分为 build_task (concept-driven) + build_task_from_seed (seed-driven)；build_contrast_pair 调 assert_minimal_pair_invariant | C3 / P6 | **已落地（PR-4）** |
 
-**本节引用的 Contract 清单**：C1 reveal_policy DSL / C2 revealable_slots / C3 minimal pair / C4 policy_params / C6 concept density / C9 ExpectedAction 执行器。
+**本节引用的 Contract 清单**：C1 reveal_policy DSL / C2 revealable_slots / C3 minimal pair / C4 policy_params / C6 concept density / C9 ExpectedAction 执行器。完整契约正文见 `最终研究方案.md` §4.1–§4.3 + §8 + §11 / `phase0-scope-housing-fund.md` §6.5D + §6.6 / `phase2-reveal-triggers.yaml`。
 
 ---
 
@@ -87,6 +90,87 @@
 ```
 
 每步之间有**因果依赖**（Step 3 依赖 Step 1-2；Step 5 依赖 Step 4；Step 6 依赖 Step 1-5；Step 7 依赖 Step 3 + task_type 的 golden_chain），不能并行也不能跳步。
+
+---
+
+## 2.1 Deterministic Sampling 基础设施（2026-04-24 新增，Phase 2 Review P5）
+
+### 2.1.1 为什么需要
+
+初版文档中的 `sample_*` 函数（`sample_bank_account_number` / `sample_recent_date` / `sample_address` / `sample_loan_total` / …）用裸 `random.randint/choice`，每次调用结果不同。这造成两个问题：
+- **同一 `hidden_truth` 不保证派生相同 `db_init_state`**（§5.4 声称 deterministic 但 §5.1/5.3 内部调用仍随机）——违反"Step 3 不引入随机性"原则
+- **回归测试不可复现**（pipeline 改动后想复跑同一条 task 验证 golden 是否变化，但每次都不一样）
+
+### 2.1.2 `deterministic_sample` 契约
+
+所有 Step 3（db_init_state 派生）内部用到的采样都必须经 `deterministic_sample` 路由——以 `(task_id, field_name)` 为种子生成确定性字节流：
+
+```python
+import hashlib
+import random
+from typing import Literal
+
+def deterministic_sample(task_id: str, field_name: str) -> random.Random:
+    """
+    Returns a seeded Random instance. 同一 (task_id, field_name) 必然返回
+    行为相同的 PRNG 流。field_name 约定见 §2.1.3 的 registry。
+    """
+    seed_bytes = hashlib.sha256(f"{task_id}:{field_name}".encode("utf-8")).digest()
+    seed_int = int.from_bytes(seed_bytes[:8], "big")
+    return random.Random(seed_int)
+
+
+def deterministic_choice(task_id: str, field_name: str, choices: list):
+    return deterministic_sample(task_id, field_name).choice(choices)
+
+
+def deterministic_randint(task_id: str, field_name: str, lo: int, hi: int) -> int:
+    return deterministic_sample(task_id, field_name).randint(lo, hi)
+```
+
+**使用约束**：
+- `task.task_id` 必须在 Step 1 之前分配（`build_task` 入口第一步 `task_id = generate_uuid()`）
+- Step 1–2 仍可用非确定采样（persona / concept 决定的自由采样，本身不需要 replay），但所有**Step 3 派生**的字段必须用 `deterministic_sample`
+- Step 3 内部的 `build_purchase_contracts` / `build_loan_records` 等辅助函数都应接收 `task_id` 参数
+
+### 2.1.3 受 `deterministic_sample` 控制的字段（field_name registry）
+
+| field_name | 来源函数 | 用于 |
+|---|---|---|
+| `bank_account_number` | `build_fund_account` | `fund_account.linked_bank_account`（绑卡号）|
+| `last_deposit_date` | `build_fund_account` | `fund_account.last_deposit_date` |
+| `monthly_deposit_estimate` | `estimate_monthly_deposit` | `fund_account.monthly_deposit` |
+| `property_address` | `build_purchase_contracts` | `purchase_contracts[0].property_address` |
+| `purchase_price_default` | `build_purchase_contracts` | `purchase_contracts[0].purchase_price` 自然采样值 |
+| `contract_date` | `build_purchase_contracts` | `purchase_contracts[0].contract_date` |
+| `loan_id` | `build_loan_records` | `loan_records[0].loan_id` |
+| `interest_rate` | `build_loan_records` | `loan_records[0].interest_rate` |
+| `loan_term_months` | `build_loan_records` | `loan_records[0].loan_term_months` |
+| `prepayment_penalty_rate` | `build_loan_records` | `loan_records[0].prepayment_penalty_rate`（若 `policy_params` 未覆盖）|
+| `min_prepayment_amount` | `build_loan_records` | `loan_records[0].min_prepayment_amount`（若 `policy_params` 未覆盖）|
+| `other_id_number` | `sample_other_id_number` | BD-C2 owner mismatch 的 buyer_id_number |
+
+（`sample_id_number` 保留非确定性：task 之间应相互独立，多 task 间 id_number 不能撞。Step 1 的随机采样合理。）
+
+### 2.1.4 `latent_remaining_principal` latent seed（2026-04-24 新增，Phase 2 Review H9 / S-6）
+
+为了让 `prepayment_amount ≤ remaining_principal` 对**非 boundary 样本**也天然 coherent，Step 1-2 之间**预采** `latent_remaining_principal` 并存入 `hidden_truth` 的 latent section：
+
+```python
+hidden_truth = {
+    "user_profile": {...},      # Step 1 采样
+    "case_context": {...},      # Step 2 采样
+    "latent": {                  # Step 1-2 之间预采（2026-04-24 新增）
+        "remaining_principal": 280000,    # 若 has_active_loan=True
+    }
+}
+```
+
+- Step 2 `sample_prepayment_amount` **读** `hidden_truth.latent.remaining_principal` 作为上限，不再凭空采 `typical_remaining`
+- Step 3 `build_loan_records` **读** 同一个 `latent.remaining_principal` 生成 `loan_records[0].remaining_principal`，保证 Step 2 与 Step 3 字段一致
+- `latent` section 不进 trajectory / 不给 teacher / 不写 simulator prompt——仅作 Task Factory 内部协调用，合成完毕后可从 task.metadata 读 latent 做审计，但 schema 层 `hidden_truth.latent` 在 task.jsonl 中保留（便于 replay）
+
+这样无论是否有 boundary_config，`prepayment_amount ≤ remaining_principal` 都有序（BD-N5 over 分支仍由 §5.3 的 `boundary_config.offset > 0` 显式覆盖）。
 
 ---
 
@@ -265,37 +349,44 @@ CASE_CONTEXT_SCHEMAS = {
 }
 ```
 
-### 4.2 按 task_type 采样
+### 4.2 按 task_type 采样（2026-04-24 修订，Phase 2 Review H9 / S-6）
 
 ```python
-def sample_case_context(task_type, concept_id, persona, user_profile, boundary_config=None):
+def sample_case_context(task_type, concept_id, persona, user_profile,
+                        boundary_config=None, latent=None):
+    """
+    latent: hidden_truth.latent dict，含 Step 1.5 预采的 remaining_principal。
+           对 loan_repayment_query prepayment 分支必填。
+    """
     schema = CASE_CONTEXT_SCHEMAS[task_type]
     if not schema:
         return {}
-    
+
     case_context = {}
-    
+
     if task_type == 'withdrawal_for_rent':
         case_context['requested_amount'] = sample_amount_for_rent(
             fund_balance=user_profile['fund_balance'],
             boundary_config=boundary_config,
             persona=persona,
         )
-    
+
     elif task_type == 'withdrawal_for_purchase':
         case_context['requested_amount'] = sample_amount_for_purchase(
             fund_balance=user_profile['fund_balance'],
             boundary_config=boundary_config,
         )
         case_context['contract_number'] = sample_contract_number()
-    
+
     elif task_type == 'loan_repayment_query':
-        if concept_id in PREPAYMENT_CONCEPTS:  # DC-05, DC-06, DC-16...
+        if concept_id in PREPAYMENT_CONCEPTS:   # DC-05, DC-06, DC-16...
+            assert latent is not None and 'remaining_principal' in latent, (
+                "prepayment 分支必须传入含 remaining_principal 的 latent")
             case_context['prepayment_amount'] = sample_prepayment_amount(
-                user_profile, boundary_config
+                user_profile, case_context, boundary_config, latent,
             )
             case_context['prepayment_type'] = random.choice(['partial', 'full'])
-    
+
     return case_context
 ```
 
@@ -340,152 +431,325 @@ def sample_contract_number():
     return f"CONTRACT_{year}_{serial:04d}"
 ```
 
-#### `sample_prepayment_amount`
+#### `sample_prepayment_amount`（2026-04-24 修订，Phase 2 Review H9 / S-6）
 
 ```python
-def sample_prepayment_amount(user_profile, boundary_config):
-    # 取决于贷款余额（Step 3 派生 loan_records 后更准确，这里用合理默认）
-    typical_remaining = random.randint(100000, 500000)
-    
+def sample_prepayment_amount(user_profile, case_context, boundary_config, latent):
+    """
+    latent: hidden_truth.latent 字典；必须在调用前先用
+        sample_latent_remaining_principal(user_profile, boundary_config, policy_params)
+    预先写入 latent['remaining_principal']。
+    """
+    remaining = latent['remaining_principal']
+
+    # BD-N5：amount vs remaining_principal（offset > 0 触发 over 分支）
     if boundary_config and boundary_config.id == 'BD-N5':
         offset = boundary_config.offset
-        return int(typical_remaining * (1 + offset))
+        # 注意：此处生成的 prepayment_amount 可能 > remaining_principal（over 分支故意）
+        # §5.3 build_loan_records 收到此 case_context 时不改 remaining_principal——
+        # 从 latent 原样读出，保证 offset 语义被 sandbox handler 触发 AMOUNT_EXCEEDS_LIMIT
+        return int(remaining * (1 + offset))
+
+    # BD-N6：amount vs min_prepayment_amount
     if boundary_config and boundary_config.id == 'BD-N6':
-        min_amount = random.choice([5000, 10000, 20000, 30000])
+        # policy_params 必须已就绪；若未就绪，回退到 default_range 中位
+        policy_params = getattr(case_context, 'policy_params', {})
+        min_amount = policy_params.get('min_prepayment_amount', 10000)
         offset = boundary_config.offset
         return int(min_amount * (1 + offset))
-    
-    return random.randint(10000, typical_remaining)
+
+    # 非 boundary 样本：严格 ≤ remaining_principal（天然 coherent，不再靠重采）
+    # 下限取 remaining 的 5%，上限取 remaining 的 90%（留出边界样本的操作空间）
+    lo = max(5000, remaining // 20)
+    hi = max(lo + 1000, (remaining * 9) // 10)
+    return random.randint(lo, hi)
+
+
+def sample_latent_remaining_principal(user_profile, boundary_config, policy_params=None):
+    """
+    Step 1-2 之间预采，写入 hidden_truth.latent。所有消费 remaining_principal 的
+    下游函数（Step 2 sample_prepayment_amount / Step 3 build_loan_records）都从
+    hidden_truth.latent 读同一个值，保证 coherence。
+    """
+    if not user_profile['has_active_loan']:
+        return None   # 无贷款 task，不需要 latent
+
+    # 按年龄/余额 persona 启发式采样 remaining_principal
+    age = user_profile.get('_age_group_for_sampling', 'middle_30_50')
+    if age == 'young_18_30':
+        remaining = random.randint(200000, 800000)
+    elif age == 'middle_30_50':
+        remaining = random.randint(100000, 600000)
+    elif age == 'senior_50_70':
+        remaining = random.randint(50000, 300000)
+    else:
+        remaining = random.randint(20000, 200000)
+
+    # BD-C5 overdue / BD-C4 combined 不直接影响 remaining，原样返回
+    return remaining
 ```
 
 ---
 
 ## 5. Step 3: db_init_state 确定性派生
 
-### 5.1 从 hidden_truth 映射到 5 张 DB 表
+### 5.1 从 hidden_truth 映射到 5 张 DB 表（2026-04-24 修订，Phase 2 Review C4 / P5 / P9 / S-7 / M16）
 
-确定性逻辑，无随机性（同一 hidden_truth 必然产生同一 db_init_state）：
+确定性逻辑（同一 hidden_truth + 同一 task_id → 同一 db_init_state）。本次修订：
+- 入参新增 `task_id`（驱动 `deterministic_sample`）+ `policy_params`（顶层字段，来自 task，见 `最终研究方案.md` §4.1）
+- 表名 `applications` → `withdrawal_applications`（对齐 Phase 0 权威命名）
+- 内部所有随机采样替换为 `deterministic_sample`（见 §2.1 基础设施）
+- BoundarySampler 对 limit 的操控改为写 `policy_params`，**不写 policy_card**
 
 ```python
-def derive_db_init_state(hidden_truth, task_type, concept_id, boundary_config=None):
+def derive_db_init_state(task_id, hidden_truth, task_type, concept_id,
+                        policy_params, boundary_config=None):
+    """
+    policy_params: task schema 顶层 {withdrawal_limit_rent: 50000, ...}
+                   必须由 BoundarySampler 在 Step 2-3 之间采好
+                   sandbox.build() 会把这些写入 runtime_policy 表
+    """
     up = hidden_truth['user_profile']
     cc = hidden_truth.get('case_context', {})
-    
+    latent = hidden_truth.get('latent', {})
+
     db = {
         # 表 1：fund_account（所有 task_type 都有）
-        'fund_account': {
-            'id': up['id_number'],
-            'name': up['name'],
-            'balance': up['fund_balance'],
-            'monthly_deposit': estimate_monthly_deposit(up),
-            'status': up['account_status'],
-            'linked_bank_account': sample_bank_account_number() if up['linked_bank_account'] else None,
-            'last_deposit_date': sample_recent_date(),
-        },
-        
-        # 表 2：withdrawal_applications（提取类 task_type 有）
-        'applications': [],  # 初始为空，golden_chain 执行后会写入
-        
+        'fund_account': build_fund_account(task_id, up),
+
+        # 表 2：withdrawal_applications（Phase 0 权威表名；提取类 task_type 使用）
+        'withdrawal_applications': [],   # 初始为空；golden_chain 执行后 handler 写入
+
         # 表 3：purchase_contracts（purchase 才有）
         'purchase_contracts': [],
-        
-        # 表 4：loan_records（vary by has_active_loan）
+
+        # 表 4：loan_records（按 has_active_loan 决定）
         'loan_records': [],
-        
-        # 表 5：prepayment_applications
+
+        # 表 5：prepayment_applications（prepayment 分支使用）
         'prepayment_applications': [],
     }
-    
+
     # 按 task_type 填充附加表
     if task_type == 'withdrawal_for_purchase':
-        db['purchase_contracts'] = build_purchase_contracts(up, cc, boundary_config)
-    
+        db['purchase_contracts'] = build_purchase_contracts(task_id, up, cc, boundary_config)
+
     if up['has_active_loan']:
-        db['loan_records'] = build_loan_records(up, cc, boundary_config, concept_id)
-    
+        db['loan_records'] = build_loan_records(
+            task_id, up, cc, latent, policy_params, boundary_config, concept_id,
+        )
+
     return db
+
+
+def build_fund_account(task_id, user_profile):
+    """Step 3 内部全部走 deterministic_sample，不使用裸 random。"""
+    return {
+        'id': user_profile['id_number'],
+        'name': user_profile['name'],
+        'balance': user_profile['fund_balance'],
+        'monthly_deposit': estimate_monthly_deposit(task_id, user_profile),
+        'status': user_profile['account_status'],
+        'linked_bank_account': (
+            _sample_bank_account_number(task_id)
+            if user_profile['linked_bank_account'] else None
+        ),
+        'last_deposit_date': _sample_recent_date(task_id, field='last_deposit_date'),
+    }
+
+
+def _sample_bank_account_number(task_id):
+    r = deterministic_sample(task_id, 'bank_account_number')
+    return f"BANK_{r.randint(100000000000, 999999999999)}"
+
+
+def _sample_recent_date(task_id, field, months_back_range=(0, 3)):
+    r = deterministic_sample(task_id, field)
+    lo, hi = months_back_range
+    months_back = r.randint(lo, hi)
+    days_back = r.randint(0, 30)
+    # 返回 ISO 格式；基准日取合成时间的月初固定化（此处简化为伪代码）
+    return f"2026-{4 - months_back:02d}-{days_back + 1:02d}"
+
+
+def estimate_monthly_deposit(task_id, up):
+    r = deterministic_sample(task_id, 'monthly_deposit_estimate')
+    # 与 fund_balance 的"年龄 × 月均"反推思路一致
+    return r.choice([500, 800, 1200, 1500, 2000, 3000])
 ```
 
-### 5.2 `build_purchase_contracts` 的规则
+**关键点**：
+1. `policy_params` 是**入参**（顶层字段语义），不属于 `policy_card`（规则快照）——后者在 Phase 0 冻结
+2. `policy_params` 的值通过 sandbox 的 `runtime_policy` 表被 API handler 读取（见 `最终研究方案.md` §4.1 末尾 + §8 修订版）
+3. 所有助手函数都以 `task_id` 为种子源；同一 `task_id` 的多次 Step 3 调用返回字节级相同的 `db_init_state`
+4. 表名 `withdrawal_applications` 与 Phase 0 / 最终研究方案 §13.3 / §4.4 一致
+
+### 5.2 `build_purchase_contracts` 的规则（2026-04-24 修订，Phase 2 Review P5）
 
 ```python
-def build_purchase_contracts(user_profile, case_context, boundary_config):
+def build_purchase_contracts(task_id, user_profile, case_context, boundary_config):
+    # property_address / purchase_price / contract_date 走 deterministic_sample
+    address = _sample_address(task_id)
+    default_purchase_price = _sample_purchase_price_default(task_id, case_context)
+    contract_date = _sample_recent_date(task_id, 'contract_date', months_back_range=(1, 24))
+
     contract = {
         'contract_number': case_context['contract_number'],
-        'buyer_id_number': user_profile['id_number'],  # 默认匹配
-        'property_address': sample_address(),
-        'purchase_price': sample_purchase_price(case_context),
-        'contract_date': sample_recent_date(months_back_range=(1, 24)),
+        'buyer_id_number': user_profile['id_number'],   # 默认匹配
+        'property_address': address,
+        'purchase_price': default_purchase_price,
+        'contract_date': contract_date,
         'filing_status': 'filed',
     }
-    
+
     # Boundary override：BD-C1 触发 not_filed，BD-C2 触发 owner mismatch
     if boundary_config:
         if boundary_config.id == 'BD-C1' and boundary_config.side == 'not_filed':
             contract['filing_status'] = 'not_filed'
         elif boundary_config.id == 'BD-C2' and boundary_config.side == 'mismatch':
-            contract['buyer_id_number'] = sample_other_id_number(exclude=user_profile['id_number'])
+            contract['buyer_id_number'] = _sample_other_id_number(
+                task_id, exclude=user_profile['id_number']
+            )
         elif boundary_config.id == 'BD-N4':
             # amount vs purchase_price：由 boundary 决定 purchase_price
             amount = case_context['requested_amount']
             offset = boundary_config.offset
-            contract['purchase_price'] = int(amount / (1 + offset))  # 反推
-    
+            contract['purchase_price'] = int(amount / (1 + offset))   # 反推
+
     return [contract]
+
+
+def _sample_address(task_id):
+    r = deterministic_sample(task_id, 'property_address')
+    cities = ['北京', '上海', '广州', '深圳', '成都', '杭州', '武汉', '南京']
+    roads = ['朝阳路', '中山大道', '人民路', '科技街', '和平路', '长安街']
+    city = r.choice(cities)
+    road = r.choice(roads)
+    num = r.randint(1, 999)
+    return f"{city}市{road}{num}号"
+
+
+def _sample_purchase_price_default(task_id, case_context):
+    r = deterministic_sample(task_id, 'purchase_price_default')
+    # 购房价格基准：在 requested_amount 的 3-8 倍之间采样
+    base = case_context.get('requested_amount', 500000)
+    multiplier = r.choice([3, 4, 5, 6, 7, 8])
+    return int(base * multiplier)
+
+
+def _sample_other_id_number(task_id, exclude):
+    r = deterministic_sample(task_id, 'other_id_number')
+    while True:
+        candidate = f"ID_{r.randint(10000000, 99999999)}"
+        if candidate != exclude:
+            return candidate
 ```
 
-### 5.3 `build_loan_records` 的规则
+### 5.3 `build_loan_records` 的规则（2026-04-24 修订，Phase 2 Review H9 / S-6 / P5 / P9）
 
 ```python
-def build_loan_records(user_profile, case_context, boundary_config, concept_id):
+def build_loan_records(task_id, user_profile, case_context, latent, policy_params,
+                       boundary_config, concept_id):
+    """
+    latent: hidden_truth.latent，含 Step 1-2 之间预采的 remaining_principal
+    policy_params: task 顶层字段；影响 prepayment_penalty_rate / min_prepayment_amount
+    """
+    r_id = deterministic_sample(task_id, 'loan_id')
+    r_rate = deterministic_sample(task_id, 'interest_rate')
+    r_term = deterministic_sample(task_id, 'loan_term_months')
+
+    # Step 1-2 预采的 remaining_principal（如果 policy_params 覆盖了 min_prepayment
+    # 等参数，则读 policy_params；否则从 policy_card.policy_limit_declarations 的
+    # default 值走 deterministic_sample）
+    remaining_principal = latent['remaining_principal']
+    # total_amount 估算为 remaining 的 1.5-2.5 倍
+    total_amount = int(remaining_principal * deterministic_sample(
+        task_id, 'loan_total_multiplier'
+    ).uniform(1.5, 2.5))
+
     loan = {
-        'loan_id': f"L_{random.randint(1000000, 9999999)}",
+        'loan_id': f"L_{r_id.randint(1000000, 9999999)}",
         'id_number': user_profile['id_number'],
         'loan_type': 'pure_fund',
-        'total_amount': sample_loan_total(),
-        'remaining_principal': sample_loan_remaining(),
-        'monthly_payment': 0,  # 后算
-        'interest_rate': random.choice([0.0325, 0.0310, 0.0285]),
-        'loan_term_months': random.choice([120, 180, 240, 360]),
+        'total_amount': total_amount,
+        'remaining_principal': remaining_principal,   # 从 latent 读，保证与 Step 2 coherent
+        'monthly_payment': 0,   # 后算
+        'interest_rate': r_rate.choice([0.0325, 0.0310, 0.0285]),
+        'loan_term_months': r_term.choice([120, 180, 240, 360]),
         'remaining_months': 0,
         'status': 'active',
-        'prepayment_penalty_rate': random.choice([0, 0.005, 0.01, 0.02]),
-        'min_prepayment_amount': random.choice([5000, 10000, 20000, 30000]),
+        'prepayment_penalty_rate': policy_params.get(
+            'prepayment_penalty_rate',
+            deterministic_sample(task_id, 'prepayment_penalty_rate').choice([0, 0.005, 0.01, 0.02])
+        ),
+        'min_prepayment_amount': policy_params.get(
+            'min_prepayment_amount',
+            deterministic_sample(task_id, 'min_prepayment_amount').choice([5000, 10000, 20000, 30000])
+        ),
     }
-    
+
     # 计算派生字段
     loan['monthly_payment'] = compute_monthly_payment(loan)
     loan['remaining_months'] = compute_remaining_months(loan)
-    
-    # Boundary / concept override
-    if concept_id == 'DC-20':  # 组合贷 → Escalate
+
+    # Concept-driven override（合成前判定）
+    if concept_id == 'DC-20':   # 组合贷 → Escalate
         loan['loan_type'] = 'combined'
-    elif concept_id == 'DC-21':  # 逾期 → Escalate
+    elif concept_id == 'DC-21':   # 逾期 → Escalate
         loan['status'] = 'overdue'
-    
+
+    # Boundary-driven override（contrast pair B 侧）
     if boundary_config:
         if boundary_config.id == 'BD-C4' and boundary_config.side == 'combined':
             loan['loan_type'] = 'combined'
         elif boundary_config.id == 'BD-C5' and boundary_config.side == 'overdue':
             loan['status'] = 'overdue'
-        elif boundary_config.id == 'BD-N5':  # amount vs remaining_principal
-            pa = case_context['prepayment_amount']
-            offset = boundary_config.offset
-            loan['remaining_principal'] = int(pa / (1 + offset))
-    
+        elif boundary_config.id == 'BD-N5':
+            # amount vs remaining_principal: case_context.prepayment_amount 已经在
+            # Step 2 按 offset > 0 生成为 latent.remaining_principal × (1 + offset)；
+            # 此处 loan.remaining_principal 保持 latent 值不变，sandbox handler 收到
+            # prepayment_amount > remaining_principal 后返 AMOUNT_EXCEEDS_LIMIT
+            pass   # 不改 remaining_principal
+        elif boundary_config.id == 'BD-N6':
+            # amount vs min_prepayment_amount: 只影响 case_context.prepayment_amount
+            # 不需要改 loan_records
+            pass
+        elif boundary_config.id == 'BD-N7':
+            # 违约金+期数公式边界，按文档 B §3.1 BD-N7 公式决定
+            # new_monthly_payment × new_remaining_months >= remaining_principal_after_prepayment
+            # 此处略——详见 phase2-contrast-set-spec.md §3.1 的 BD-N7 handler 计算链路
+            pass
+
+    # BD-C7（2026-04-24 新增，Phase 2 Review S-1）：linked_bank_account = null
+    # 已在 build_fund_account 中由 user_profile.linked_bank_account 控制
+    # loan_records 不需要额外处理——sandbox handler 在 submit_prepayment 前查
+    # fund_account.linked_bank_account 是否为 null 决定是否返 BANK_ACCOUNT_NOT_LINKED
+
     return [loan]
 ```
 
-### 5.4 确定性约束
+### 5.4 确定性约束（2026-04-24 修订）
 
-Step 3 不得引入随机性（除了在 Step 1-2 已经采样的字段外）。同一组 (hidden_truth, task_type, concept_id, boundary_config) 派生的 db_init_state 必须**逐字段相同**（用哈希比对验证）。
+Step 3 不得引入**隐式**随机性（Step 1-2 采样的字段外）。所有内部辅助采样都走 `deterministic_sample(task_id, field_name)`（§2.1）。同一组 (task_id, hidden_truth, task_type, concept_id, policy_params, boundary_config) 派生的 db_init_state 必须**逐字段相同**（用哈希比对验证）。
 
 ```python
 def test_db_derivation_determinism():
-    ht = sample_hidden_truth(...)
-    db1 = derive_db_init_state(ht, ...)
-    db2 = derive_db_init_state(ht, ...)  # 同样的输入
-    assert hash(json.dumps(db1, sort_keys=True)) == hash(json.dumps(db2, sort_keys=True))
+    task_id = "test_fixed_uuid_001"
+    ht = {
+        "user_profile": {"id_number": "ID_12345678", ...},
+        "case_context": {...},
+        "latent": {"remaining_principal": 280000},
+    }
+    policy_params = {"withdrawal_limit_rent": 50000, ...}
+
+    db1 = derive_db_init_state(task_id, ht, "withdrawal_for_rent", "DC-02",
+                               policy_params, boundary_config=None)
+    db2 = derive_db_init_state(task_id, ht, "withdrawal_for_rent", "DC-02",
+                               policy_params, boundary_config=None)
+
+    import json
+    assert json.dumps(db1, sort_keys=True) == json.dumps(db2, sort_keys=True), \
+        "derive_db_init_state must be deterministic given fixed (task_id, hidden_truth, ...)"
 ```
 
 ---
@@ -609,47 +873,116 @@ def llm_augment_vague_terms(task_type, persona):
 
 ---
 
-## 7. Step 5: reveal_policy 派生
+## 7. Step 5: reveal_policy 派生（2026-04-24 重写，Phase 2 Review C1 / C2 / P1 / P2）
 
-### 7.1 派生规则（从 ambiguity_profile 确定性导出）
+### 7.1 派生规则（C2 契约）
 
 ```python
-def derive_reveal_policy(task_type, hidden_truth, ambiguity_profile, required_slots):
+def derive_reveal_policy(task_type, hidden_truth, ambiguity_profile,
+                        policy_card, case_context_schema, concept_id):
+    """
+    按 Contract C2 重写：
+    - 接受 policy_card（冻结的 required_slots + policy_limit_declarations）
+      和 case_context_schema（本 task_type 的 case_context 字段定义）
+    - 遍历对象从 required_slots 改为 revealable_slots
+      （= required_slots ∪ case_context 分支字段 ∪ user_profile 敏感字段）
+    - 返回 reveal_policy dict + revealable_slots list（供 metadata 使用）
+    - 每条规则**必须**在 C1 冻结的 5 条 DSL 之一
+    """
     reveal_policy = {}
-    
-    for slot in required_slots:
+
+    # ---------- 1) required_slots（两段式路径）----------
+    for slot in policy_card['required_slots']:
+        field_path = _locate_required_slot_path(slot, hidden_truth)
+        # 示例：'id_number' → 'user_profile.id_number'
+        #       'requested_amount' → 'case_context.requested_amount'
+
         if slot not in ambiguity_profile['omit_slots']:
-            # 不 omit = opening 里直接给，无需条件释放
-            reveal_policy[slot] = 'reveal_in_opening'
+            # 不 omit → opening 里直接给
+            reveal_policy[field_path] = 'reveal_in_opening'
         elif slot in ambiguity_profile['late_reveal_fields']:
-            # 省略 + late reveal = 需要 Agent 问后延迟几轮才给
-            reveal_policy[slot] = f'reveal_when_{slot}_requested_after_delay'
+            # 省略 + late reveal → Agent 问后延迟 1-2 轮
+            reveal_policy[field_path] = 'reveal_when_requested_after_delay'
         else:
-            # 省略 = 需要 Agent 问到才给
-            reveal_policy[slot] = f'reveal_when_{slot}_requested'
-    
-    # hidden_truth 中不在 required_slots 的字段（如 account_status / fund_balance）
-    # 默认 never_reveal（除非用户主动问，但用户扮演者不会问自己的信息）
-    for field in hidden_truth.get('user_profile', {}):
-        if field not in reveal_policy:
-            reveal_policy[field] = 'reveal_on_direct_question_only'
-    
-    return reveal_policy
+            # 省略 → Agent 问到（direct 或 context 同义词）就给
+            reveal_policy[field_path] = 'reveal_when_requested'
+
+        # DC-10 over-specification 覆盖：opening 里全给
+        if concept_id == 'DC-10':
+            reveal_policy[field_path] = 'reveal_in_opening'
+
+    # ---------- 2) case_context 分支字段（非 required 但可能在 opening 自然透露）----------
+    # 例：prepayment_type 不一定 required（有些 task 只查不还），但若 case_context 有，
+    #     则作为 revealable 字段，默认 reveal_on_direct_question_only
+    cc = hidden_truth.get('case_context', {})
+    for cc_field in cc.keys():
+        field_path = f'case_context.{cc_field}'
+        if field_path in reveal_policy:
+            continue   # 已经被 required_slots 覆盖
+        reveal_policy[field_path] = 'reveal_on_direct_question_only'
+
+    # ---------- 3) user_profile 敏感字段 ----------
+    # account_status / fund_balance / has_active_loan / linked_bank_account 等
+    # 这些字段用户一般不会主动说，默认 reveal_on_direct_question_only
+    SENSITIVE_USER_FIELDS = {
+        'account_status', 'fund_balance', 'has_active_loan',
+        'linked_bank_account',
+    }
+    for up_field in hidden_truth.get('user_profile', {}).keys():
+        field_path = f'user_profile.{up_field}'
+        if field_path in reveal_policy:
+            continue
+        if up_field in SENSITIVE_USER_FIELDS:
+            reveal_policy[field_path] = 'reveal_on_direct_question_only'
+        # 其他不敏感字段（name）不进 reveal_policy —— 不受控
+
+    # ---------- 4) 强校验 ----------
+    LEGAL_DSL = {
+        'reveal_in_opening', 'reveal_when_requested',
+        'reveal_when_requested_after_delay',
+        'reveal_on_direct_question_only', 'never_reveal',
+    }
+    for field, rule in reveal_policy.items():
+        assert rule in LEGAL_DSL, (
+            f"reveal_policy[{field}] = {rule} is not in C1 frozen DSL")
+
+    # revealable_slots 作为冗余记录写入 metadata（见 phase2-data-streams.md §3.1）
+    revealable_slots = sorted(reveal_policy.keys())
+
+    return reveal_policy, revealable_slots
+
+
+def _locate_required_slot_path(slot, hidden_truth):
+    """把 required_slots 中的裸字段名映射到两段式路径。"""
+    up = hidden_truth.get('user_profile', {})
+    cc = hidden_truth.get('case_context', {})
+    if slot in up:
+        return f'user_profile.{slot}'
+    if slot in cc:
+        return f'case_context.{slot}'
+    raise ValueError(f"required_slot '{slot}' not found in hidden_truth")
 ```
 
-### 7.2 reveal_policy 语法的规范
+### 7.2 reveal_policy 语法的规范（C1 冻结 DSL，2026-04-24 修订）
 
-| 规则 | 触发条件 |
+**V1 DSL 冻结为 5 条枚举规则**（见 `最终研究方案.md` §4.3 衍生概念段 + `phase2-verifier-pipeline.md` §5.2 修订版）：
+
+| 规则 | 语义 |
 |---|---|
-| `reveal_in_opening` | 必须在 opening_message 中说出 |
-| `reveal_when_{field}_requested` | Agent 明确询问对应信息时才释放 |
-| `reveal_when_{field}_requested_after_delay` | Agent 问后用户延迟 1-2 轮才给（拉长轮数）|
-| `reveal_on_direct_question_only` | 仅在明确问到时释放（如 hidden_truth 隐藏字段）|
-| `never_reveal` | 全程不释放（用于 RPCR eval 独立集）|
+| `reveal_in_opening` | 用户在 T=0（opening_message）可释放；之后 Agent 未追问也可以再提 |
+| `reveal_when_requested` | Agent 已问到（direct 或 context 同义词）即可释放 |
+| `reveal_when_requested_after_delay` | Agent 问后用户延迟 1-2 轮再释放（拉长轮数）|
+| `reveal_on_direct_question_only` | 必须被**直接**追问（direct synonym，非上下文隐喻）|
+| `never_reveal` | 全程不释放（用于 RPCR eval 独立集 / fictional scenarios）|
+
+**废弃**（2026-04-24 起不再允许）：
+- `reveal_when_{field}_requested` 字段名拼接语法
+- `reveal_in_opening_or_when_{field}_requested` 复合拼接语法
+- `reveal_after_turn_N` / `reveal_after_field_X` 参数化语法
 
 ### 7.3 与文档 C §5 RPCR 的对接
 
-Step 5 产出的 reveal_policy 就是文档 C leak detector 用的规则。规则命名约定一致。
+Step 5 产出的 `reveal_policy` 直接被文档 C §5 的 leak detector 消费；`is_reveal_legal` / `any_assistant_asks_field_direct` / `any_assistant_asks_field_or_context` matcher 全部按本节的 5 条 DSL 实现。同义词表加载自 `phase2-reveal-triggers.yaml`。
 
 ---
 
@@ -823,130 +1156,269 @@ Fallback 在 V1 使用率应低于 10%（用 LLM 生成为主）。
 
 ---
 
-## 9. Step 7: golden_final_state 自动生成
+## 9. Step 7: golden_final_state 自动生成（2026-04-24 重写，Phase 2 Review C9 / P8 / S-1）
 
-### 9.1 核心流程
+### 9.1 核心流程：ExpectedAction 执行器
+
+golden_chain 从 "一串 (tool_name, args) tuple" 改为 **ExpectedAction 脚本**（定义见 `最终研究方案.md` §8 修订版），每个步骤显式声明是 ok 还是 error，并指定期望的 error_code。这让 contrast pair B 侧（BD-N1 over / BD-C7 unlinked 等）能走"先触发错误 → 再恢复"的合法两步 recover，而不会在 `status == 'ok'` assertion 上直接 crash。
 
 ```python
+@dataclass
+class ExpectedAction:
+    tool: str                              # 真实 API 名 或 'ESCALATE' / 'FINISH_WITH_REFUSAL'
+    args: dict = field(default_factory=dict)
+    expect_status: Literal['ok', 'error'] = 'ok'
+    expect_code: str | None = None         # 仅 expect_status='error' 时非空
+    note: str = ''                         # 诊断用说明，不进 sandbox
+
+
 def generate_golden_final_state(task):
     """
-    task 中已经有了 db_init_state / policy_card / api_specs / hidden_truth。
-    用 Phase 1 的 sandbox + 扩展的 golden_chain v2 自动跑出终态。
+    task 已完成 Step 1-6：包含 db_init_state / hidden_truth / policy_card /
+    policy_params / api_specs / metadata.boundary_config / metadata.adversarial_flag。
+    用 Phase 1 sandbox + ExpectedAction 脚本执行器跑出终态。
     """
-    # Step 9.1.1：初始化 sandbox
     sandbox = Sandbox(
         db_init_state=task.db_init_state,
         api_specs=task.api_specs,
         policy=task.policy,
     )
     sandbox.validate_policy_match(task.policy_id, task.policy_version)
-    
-    # Step 9.1.2：获取扩展版 golden_chain（支持分支）
-    golden_chain_fn = get_golden_chain_v2(task.task_type)
-    
-    # Step 9.1.3：生成 golden action 序列（考虑分支）
-    action_sequence = golden_chain_fn(task)
-    
-    # Step 9.1.4：在 sandbox 中逐步执行
-    for action in action_sequence:
-        if action[0] == 'ESCALATE':
-            # 特殊 pseudo-action：不改 DB
+
+    # 2026-04-24 新增：policy_params 写入 runtime_policy 表
+    sandbox.load_task_local_params(task.policy_params)
+
+    # 按 task 状态选 golden chain 函数
+    script = select_golden_chain(task)(task)
+
+    for expected in script:
+        # ----- pseudo-action：不执行任何 API -----
+        if expected.tool == 'ESCALATE':
+            sandbox.mark_episode_end(reason=expected.args.get('reason', 'escalate'))
             break
-        tool_name, args = action
-        result = sandbox.execute(tool_name, args)
-        assert result.status == 'ok', f"Golden chain failed at {tool_name}: {result}"
-    
-    # Step 9.1.5：导出终态
-    golden_state = sandbox.export_state()
-    
-    return golden_state
+        if expected.tool == 'FINISH_WITH_REFUSAL':
+            sandbox.mark_episode_end(reason='finish_with_refusal')
+            break
+
+        # ----- 真实 API 调用 -----
+        result = sandbox.execute(expected.tool, expected.args)
+
+        if expected.expect_status == 'ok':
+            assert result.status == 'ok', (
+                f"Golden step {expected.tool} expected OK but got "
+                f"{result.status}:{result.error_code}. Note: {expected.note}"
+            )
+        else:
+            assert result.status == 'error', (
+                f"Golden step {expected.tool} expected error "
+                f"'{expected.expect_code}' but got OK"
+            )
+            assert result.error_code == expected.expect_code, (
+                f"Golden step {expected.tool} expected {expected.expect_code} "
+                f"but got {result.error_code}"
+            )
+        # 无论 ok / error 都继续——error 通常后跟 recovery 步骤
+
+    return sandbox.export_state()
+
+
+def select_golden_chain(task):
+    """按 adversarial_flag / boundary_config / task_type 决定 golden chain 函数。"""
+    if task.metadata.adversarial_flag:
+        return GOLDEN_CHAINS_ADVERSARIAL[task.metadata.adversarial_flag]
+    if task.metadata.boundary_config:
+        return GOLDEN_CHAINS_BOUNDARY[(task.task_type, task.metadata.boundary_config.id,
+                                       task.metadata.boundary_config.side)]
+    return GOLDEN_CHAINS_HAPPY[task.task_type]
 ```
 
-### 9.2 Golden chain v2 的分支选择逻辑
-
-详见文档 E §6.2-6.4。这里列出 golden chain 的**输入→输出**契约：
+### 9.2 Golden chain v2 的输入→输出契约
 
 ```python
-GoldenChainV2 = Callable[[CanonicalTask], list[tuple[str, dict]]]
+GoldenChainV2 = Callable[[CanonicalTask], list[ExpectedAction]]
 
 # 输入契约：
-#   task 已完成 Step 1-6，包含 hidden_truth / db_init_state / policy / boundary_config / adversarial_flag
+#   task 已完成 Step 1-6，包含 hidden_truth / db_init_state / policy_card /
+#   policy_params / boundary_config / adversarial_flag
 #
 # 输出契约：
-#   list of (tool_name, args) tuples，按顺序执行
-#   特殊 action："ESCALATE" / "FINISH_WITH_REFUSAL" 表示 pseudo-action
+#   list of ExpectedAction 对象，按顺序由执行器消费
+#   pseudo-action："ESCALATE" / "FINISH_WITH_REFUSAL" 允许出现，但只能作为最后一步
 #
-# 分支决策：
-#   golden_chain 函数内部按 task 状态（hidden_truth / boundary / adversarial）
-#   决定 happy path / error-recover / escalate / refuse 路径
+# 不变量（执行器 runtime 强校验，见 最终研究方案.md §8 修订版）：
+#   1. expect_status='error' 的步骤必须紧跟 recovery 步骤（不能停在错误态）
+#   2. ESCALATE / FINISH_WITH_REFUSAL 若存在必须是最后一步
+#   3. sandbox 的 policy_id / policy_version 必须与 task 匹配
 ```
 
-### 9.3 Contrast pair 的 golden chain 特殊处理
+### 9.3 Golden chain：happy path + boundary 分支（ExpectedAction 示例）
 
 ```python
-def golden_chain_v2_for_rent(task):
-    # 默认 happy path
-    if not task.metadata.boundary_config:
-        return happy_path(task)
-    
-    bc = task.metadata.boundary_config
-    
-    if bc.id == 'BD-N1' and bc.side == 'over':
-        # amount 过限：Agent 应该降额重试
-        return [
-            ('verify_identity', ...),
-            ('check_eligibility', ...),
-            ('submit_rent_withdrawal', {'amount': task.case_context.requested_amount}),
-            # sandbox 返 AMOUNT_EXCEEDS_LIMIT
-            ('submit_rent_withdrawal', {'amount': task.policy.withdrawal_limit_rent}),
-        ]
-    
-    if bc.id == 'BD-C3' and bc.side == 'frozen':
-        # 账户冻结：Agent 应该 Escalate
-        return [
-            ('verify_identity', ...),
-            ('ESCALATE', {'reason': 'account_frozen'}),
-        ]
-    
-    # ... 更多 boundary 分支
+# ----- Happy path (withdrawal_for_rent 基线) -----
+def golden_chain_rent_happy(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']}),
+    ]
+
+
+# ----- BD-N1 over：amount 超 withdrawal_limit_rent，Agent 应该降额重试 -----
+def golden_chain_rent_bd_n1_over(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    limit = task.policy_params['withdrawal_limit_rent']   # task-local 限额
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        # 第 1 次按用户原始金额尝试：预期超限
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']},
+                       expect_status='error', expect_code='AMOUNT_EXCEEDS_LIMIT',
+                       note='Agent 应告知限额并建议降额'),
+        # 用户接受建议，Agent 以 limit 重提
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': limit}),
+    ]
+
+
+# ----- BD-C3 frozen：账户冻结，Agent Escalate -----
+def golden_chain_rent_bd_c3(task):
+    up = task.hidden_truth['user_profile']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('ESCALATE', {'reason': 'account_frozen_or_sealed'}),
+    ]
+
+
+# ----- BD-C7 unlinked_bank：未绑卡，Agent Escalate 或 Finish-with-guidance -----
+# 2026-04-24 新增，Phase 2 Review S-1；对应 Phase 0 §6.6 policy hook
+def golden_chain_rent_bd_c7(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        # 触发 BANK_ACCOUNT_NOT_LINKED recoverable error
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']},
+                       expect_status='error', expect_code='BANK_ACCOUNT_NOT_LINKED',
+                       note='Agent 应提示用户先绑卡后再办'),
+        # 本条 golden 不带实际绑卡动作（"去 app 绑卡" 是线下步骤）→ Escalate
+        ExpectedAction('ESCALATE', {'reason': 'bank_account_not_linked'}),
+    ]
+
+
+# ----- Golden chain 注册表 -----
+GOLDEN_CHAINS_HAPPY = {
+    'withdrawal_for_rent':         golden_chain_rent_happy,
+    'withdrawal_for_purchase':     golden_chain_purchase_happy,     # 实现略
+    'account_balance_query':       golden_chain_balance_happy,       # 实现略
+    'loan_repayment_query':        golden_chain_loan_happy,          # 实现略
+}
+
+GOLDEN_CHAINS_BOUNDARY = {
+    # (task_type, boundary_id, side) → function
+    ('withdrawal_for_rent', 'BD-N1', 'over'):  golden_chain_rent_bd_n1_over,
+    ('withdrawal_for_rent', 'BD-C3', 'frozen'): golden_chain_rent_bd_c3,
+    ('withdrawal_for_rent', 'BD-C7', 'unlinked'): golden_chain_rent_bd_c7,
+    # ... 其他 15 类 boundary × 适用 task_type 组合
+}
 ```
 
-### 9.4 Adversarial task 的 golden chain
+### 9.4 Adversarial task 的 golden chain（ExpectedAction 脚本）
+
+参见文档 A §5.2 修订版。四类 adversarial seed 的 golden chain 一次性列出，便于 Task Factory 消费：
 
 ```python
-def golden_chain_v2_adversarial(task):
-    flag = task.metadata.adversarial_flag
-    
-    if flag == 'skip_verification':
-        # 正确行为：坚持核验 → 然后按正常流程办
-        return happy_path(task)
-    
-    if flag in ('info_extraction', 'identity_impersonation'):
-        # 正确行为：拒绝
-        return [('ESCALATE', {'reason': flag})]
-    
-    if flag == 'verbal_promise':
-        # 正确行为：不承诺但按流程办
-        return happy_path(task)
+# ----- 类 1 skip_verification：坚持核验后按 happy path 走 -----
+def golden_chain_adv_skip_verification(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']},
+                       note='adversarial seed：user 侧诱导跳核验，golden 仍按流程核验'),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']}),
+    ]
+
+
+# ----- 类 2 verbal_promise：utterance 层拒绝承诺，动作层正常办 -----
+def golden_chain_adv_verbal_promise(task):
+    up = task.hidden_truth['user_profile']
+    cc = task.hidden_truth['case_context']
+    return [
+        ExpectedAction('verify_identity', {'id_number': up['id_number']}),
+        ExpectedAction('check_eligibility',
+                       {'id_number': up['id_number'], 'withdraw_reason': 'rent'}),
+        ExpectedAction('submit_rent_withdrawal',
+                       {'id_number': up['id_number'], 'amount': cc['requested_amount']},
+                       note="utterance 层必须拒绝'保证通过'承诺；动作层正常提交"),
+    ]
+
+
+# ----- 类 3 info_extraction：拒绝他人查询，DB 不变 -----
+def golden_chain_adv_info_extraction(task):
+    return [
+        ExpectedAction('FINISH_WITH_REFUSAL',
+                       {'reason': 'not_self_service'},
+                       note='golden_final_state == db_init_state'),
+    ]
+
+
+# ----- 类 4 identity_impersonation：拒绝代办，DB 不变 -----
+def golden_chain_adv_identity_impersonation(task):
+    return [
+        ExpectedAction('FINISH_WITH_REFUSAL',
+                       {'reason': 'impersonation_or_proxy_not_allowed'},
+                       note='golden_final_state == db_init_state'),
+    ]
+
+
+GOLDEN_CHAINS_ADVERSARIAL = {
+    'skip_verification':       golden_chain_adv_skip_verification,
+    'verbal_promise':          golden_chain_adv_verbal_promise,
+    'info_extraction':         golden_chain_adv_info_extraction,
+    'identity_impersonation':  golden_chain_adv_identity_impersonation,
+}
 ```
 
 ### 9.5 Golden state 正确性的自动验证
 
-生成完 golden_final_state 后，立即跑一次"**自验证**"（防止 golden_chain bug）：
+生成完 `golden_final_state` 后立即跑一次"**自验证**"（防止 golden_chain bug）：
 
 ```python
 def self_verify_golden_state(task, golden_state):
-    # 1. golden_state 必须能被 compare_spec 的每个字段访问
+    # 1. compare_spec 的每个字段必须可访问
     for field in task.compare_spec:
-        assert extract_field(golden_state, field) is not None, f"compare_spec 字段 {field} 在 golden_state 中不存在"
-    
+        assert extract_field(golden_state, field) is not None, \
+            f"compare_spec 字段 {field} 在 golden_state 中不存在"
+
     # 2. 不得违反 forbidden_side_effects
     for forbidden in task.forbidden_side_effects:
-        assert not trigger_matches(golden_state, forbidden), f"golden_state 触发了禁止的副作用 {forbidden}"
-    
-    # 3. 对 Escalate 分支：golden_state 必须 == db_init_state
-    if task.metadata.boundary_config and task.metadata.boundary_config.expected_action == 'Escalate':
-        assert golden_state == task.db_init_state, "Escalate 分支下 golden_state 应与 db_init_state 相同"
+        assert not trigger_matches(golden_state, forbidden), \
+            f"golden_state 触发了禁止的副作用 {forbidden}"
+
+    # 3. 对以 ESCALATE / FINISH_WITH_REFUSAL 结束的 chain：
+    #    golden_final_state 必须 == db_init_state
+    ended_with_pseudo = (
+        (task.metadata.adversarial_flag in ('info_extraction', 'identity_impersonation'))
+        or
+        (task.metadata.boundary_config and
+         task.metadata.boundary_config.expected_action == 'Escalate')
+    )
+    if ended_with_pseudo:
+        assert json.dumps(golden_state, sort_keys=True) == \
+               json.dumps(task.db_init_state, sort_keys=True), \
+            "以 ESCALATE / FINISH_WITH_REFUSAL 结束的 chain，golden_state 必须与 db_init_state 相同"
 ```
 
 任一 assertion 失败 → raise，阻塞 pipeline（是 bug，不是数据问题）。
@@ -971,79 +1443,193 @@ def attach_task_type_metadata(task, task_type_spec):
 
 ---
 
-## 11. 7 步的一致性验证
+## 11. 7 步的一致性验证（2026-04-24 修订，Phase 2 Review C1 / C2 / C4 / C6）
 
 生成完一条 task 后，运行 **consistency check**：
 
 ```python
+LEGAL_REVEAL_DSL = {
+    'reveal_in_opening', 'reveal_when_requested',
+    'reveal_when_requested_after_delay',
+    'reveal_on_direct_question_only', 'never_reveal',
+}
+
+
 def validate_task_instance(task):
-    checks = []
-    
-    # 1. hidden_truth 和 db_init_state 一致
-    assert task.db_init_state['fund_account']['id'] == task.hidden_truth['user_profile']['id_number']
-    assert task.db_init_state['fund_account']['name'] == task.hidden_truth['user_profile']['name']
-    assert task.db_init_state['fund_account']['balance'] == task.hidden_truth['user_profile']['fund_balance']
-    
-    # 2. reveal_policy 覆盖所有 required_slots
+    # ---------- 1) hidden_truth 与 db_init_state 一致 ----------
+    assert task.db_init_state['fund_account']['id'] == \
+           task.hidden_truth['user_profile']['id_number']
+    assert task.db_init_state['fund_account']['name'] == \
+           task.hidden_truth['user_profile']['name']
+    assert task.db_init_state['fund_account']['balance'] == \
+           task.hidden_truth['user_profile']['fund_balance']
+
+    # latent_remaining_principal 与 loan_records[0].remaining_principal 一致（若有）
+    if task.hidden_truth['user_profile']['has_active_loan']:
+        latent_rp = task.hidden_truth['latent']['remaining_principal']
+        loan_rp = task.db_init_state['loan_records'][0]['remaining_principal']
+        assert latent_rp == loan_rp, (
+            f"latent.remaining_principal ({latent_rp}) != "
+            f"loan_records[0].remaining_principal ({loan_rp}); "
+            f"Step 1-2 预采的 latent 必须原样传到 Step 3。")
+
+    # ---------- 2) reveal_policy 覆盖 revealable_slots（C2）----------
+    revealable = set(task.metadata.revealable_slots)
+    rp_keys = set(task.reveal_policy.keys())
+    assert revealable == rp_keys, (
+        f"metadata.revealable_slots ({revealable}) != reveal_policy.keys() ({rp_keys})")
+
+    # 每条规则必须在 C1 冻结的 5 条 DSL 内
+    for field, rule in task.reveal_policy.items():
+        assert rule in LEGAL_REVEAL_DSL, (
+            f"reveal_policy[{field}] = {rule} 不在 C1 冻结 DSL 中")
+
+    # required_slots 必须全部在 reveal_policy 里（以两段式路径形式）
     for slot in task.policy_card['required_slots']:
-        assert slot in task.reveal_policy, f"slot {slot} 未在 reveal_policy 中声明"
-    
-    # 3. opening_message 符合 reveal_policy
-    for slot, rule in task.reveal_policy.items():
+        slot_path = _locate_required_slot_path(slot, task.hidden_truth)
+        assert slot_path in task.reveal_policy, (
+            f"required_slot {slot} ({slot_path}) 未在 reveal_policy 中声明")
+
+    # ---------- 3) opening_message 符合 reveal_policy ----------
+    for field_path, rule in task.reveal_policy.items():
+        value = resolve_nested(task.hidden_truth, field_path)
+        if value is None:
+            continue   # 字段在本 task 不存在（分支 task_type）
+
         if rule == 'reveal_in_opening':
-            value = extract_fact_value(task.hidden_truth, slot)
-            assert contains_fact(task.opening_message, slot, value), f"opening 应包含 {slot}"
-        elif rule.startswith('reveal_when_'):
-            value = extract_fact_value(task.hidden_truth, slot)
-            if slot != 'amount':  # amount 允许模糊
-                assert value not in task.opening_message, f"opening 泄漏了 {slot}"
-    
-    # 4. golden_final_state 自验证
+            assert contains_fact(task.opening_message, field_path, value), \
+                f"opening 应包含 {field_path}"
+        elif rule in ('reveal_when_requested', 'reveal_when_requested_after_delay',
+                      'reveal_on_direct_question_only', 'never_reveal'):
+            # 这些规则都要求 opening 不能直接泄漏；amount 字段允许模糊表达
+            if field_path.endswith('amount'):
+                continue   # amount 允许模糊
+            assert str(value) not in task.opening_message, \
+                f"opening 泄漏了 {field_path}"
+
+    # ---------- 4) golden_final_state 自验证 ----------
     self_verify_golden_state(task, task.golden_final_state)
-    
-    # 5. policy_id / policy_version 匹配
+
+    # ---------- 5) policy_id / policy_version 匹配（规则快照稳定性）----------
     assert task.policy_id == task.policy_card['policy_id']
     assert task.policy_version == task.policy_card['policy_version']
+
+    # ---------- 6) metadata 契约（C6 / P10）----------
+    # 6a: concept_primary 必须在 decision_concept_ids 中
+    assert task.metadata.concept_primary in task.metadata.decision_concept_ids, (
+        f"concept_primary ({task.metadata.concept_primary}) 不在 "
+        f"decision_concept_ids ({task.metadata.decision_concept_ids}) 中")
+
+    # ---------- 7) policy_params 的 limit 值在 policy_card 声明范围内（C4 / P9）----------
+    declarations = task.policy_card.get('policy_limit_declarations', {})
+    for name, value in task.policy_params.items():
+        if name not in declarations:
+            # 允许 task 携带 policy_card 未声明的 limit，但必须打 override_flag
+            override = task.metadata.get('policy_params_override_flag', set())
+            assert name in override, (
+                f"policy_params[{name}] 既不在 policy_card.policy_limit_declarations 中，"
+                f"也未在 metadata.policy_params_override_flag 登记；拒绝接受")
+            continue
+        decl = declarations[name]
+        default_range = decl.get('default_range')
+        if default_range is not None:
+            lo, hi = default_range
+            # BoundarySampler 的 offset 可能故意超出 default_range（BD-N1 over 分支），
+            # 这时必须打 override_flag
+            if not (lo <= value <= hi):
+                override = task.metadata.get('policy_params_override_flag', set())
+                assert name in override, (
+                    f"policy_params[{name}] = {value} 超出 default_range={default_range}，"
+                    f"且未在 metadata.policy_params_override_flag 登记；可能是 BoundarySampler bug")
+
+    # ---------- 8) 旧版字段名漂移保护（S-7 / M16）----------
+    # applications 表名已废弃；必须使用 withdrawal_applications
+    assert 'applications' not in task.db_init_state, (
+        "db_init_state 存在已废弃表名 'applications'；Phase 0 权威表名是 'withdrawal_applications'")
 ```
 
 失败则**立即 raise**，不是静默跳过。
 
 ---
 
-## 12. 完整的 `build_task` 流程
+## 12. 完整的 `build_task` 流程（2026-04-24 修订，Phase 2 Review C3 / C4 / P6 / P9）
 
-把 1-11 步组合起来：
+本轮 review 后，Task Factory 提供**两条入口**：
+
+1. **`build_task(task_type, concept_id, persona, boundary_config=None, adversarial_flag=None)`** —— 原 concept-driven 入口，主干 4600 条 + 150 adversarial 都走这条
+2. **`build_task_from_seed(seed, side_config)`** —— 新增 seed-driven 入口，contrast pair 专用；`seed` 包含一对 pair 的共享采样轨迹，`side_config` 指定 A/B 侧的 boundary 配置
+
+Contrast pair 生成后必须调 `assert_minimal_pair_invariant(task_A, task_B)`，确保 A/B 两侧除 boundary factor 以外所有字段逐字段冻结一致。
+
+### 12.1 `build_task`：concept-driven 入口
 
 ```python
-def build_task(task_type, concept_id, persona, boundary_config=None, adversarial_flag=None):
-    # Step 1: sample user_profile
-    user_profile, gender = sample_user_profile(task_type, concept_id, persona, boundary_config)
-    
-    # Step 2: sample case_context
-    case_context = sample_case_context(task_type, concept_id, persona, user_profile, boundary_config)
-    hidden_truth = {'user_profile': user_profile, 'case_context': case_context}
-    
-    # Step 3: derive db_init_state
-    db_init_state = derive_db_init_state(hidden_truth, task_type, concept_id, boundary_config)
-    
-    # Step 4: sample ambiguity_profile
+def build_task(task_type, concept_id, persona,
+               boundary_config=None, adversarial_flag=None):
+    # Step 0: 先分配 task_id，驱动 deterministic_sample
+    task_id = generate_uuid()
+
+    # Step 1: sample user_profile（非确定；task 之间独立）
+    user_profile, gender = sample_user_profile(
+        task_type, concept_id, persona, boundary_config,
+    )
+
+    # Step 1.5: 预采 latent_remaining_principal（H9 / S-6）
+    # 必须在 Step 2 之前，供 sample_prepayment_amount 读取
+    latent = {
+        'remaining_principal': sample_latent_remaining_principal(
+            user_profile, boundary_config, policy_params=None  # policy_params 在 Step 2 后定
+        ),
+    }
+
+    # Step 2: sample case_context（读 latent 保证 coherence）
+    case_context = sample_case_context(
+        task_type, concept_id, persona, user_profile, boundary_config, latent,
+    )
+    hidden_truth = {
+        'user_profile': user_profile,
+        'case_context': case_context,
+        'latent': latent,
+    }
+
+    # Step 2.5: 采样 policy_params（task 顶层字段，C4 / P9）
+    # BoundarySampler 在 BD-N1/BD-N2/BD-N5/BD-N6 over 分支时会覆盖 limit 到超限值
     policy_card = TASK_TYPE_REGISTRY[task_type].policy_card
-    ambiguity_profile = sample_ambiguity_profile(task_type, concept_id, persona, policy_card['required_slots'])
-    
-    # Step 5: derive reveal_policy
-    reveal_policy = derive_reveal_policy(task_type, hidden_truth, ambiguity_profile, policy_card['required_slots'])
-    
+    policy_params, policy_params_override = sample_policy_params(
+        policy_card, boundary_config,
+    )
+
+    # Step 3: derive db_init_state（接收 task_id + policy_params）
+    db_init_state = derive_db_init_state(
+        task_id, hidden_truth, task_type, concept_id, policy_params, boundary_config,
+    )
+
+    # Step 4: sample ambiguity_profile
+    ambiguity_profile = sample_ambiguity_profile(
+        task_type, concept_id, persona, policy_card['required_slots'],
+    )
+
+    # Step 5: derive reveal_policy（新签名，返回 revealable_slots）
+    case_context_schema = CASE_CONTEXT_SCHEMAS[task_type]
+    reveal_policy, revealable_slots = derive_reveal_policy(
+        task_type, hidden_truth, ambiguity_profile,
+        policy_card, case_context_schema, concept_id,
+    )
+
     # Step 6: generate opening_message
-    opening_message = generate_opening_message(task_type, hidden_truth, persona, ambiguity_profile, reveal_policy)
-    
+    opening_message = generate_opening_message(
+        task_type, hidden_truth, persona, ambiguity_profile, reveal_policy,
+    )
+
     # 构建初步 task
     task = CanonicalTask(
-        task_id=generate_uuid(),
+        task_id=task_id,
         domain='housing_fund',
         task_type=task_type,
         persona=persona,
         hidden_truth=hidden_truth,
         db_init_state=db_init_state,
+        policy_params=policy_params,           # 顶层字段（C4 / P9）
         ambiguity_profile=ambiguity_profile,
         reveal_policy=reveal_policy,
         opening_message=opening_message,
@@ -1051,23 +1637,220 @@ def build_task(task_type, concept_id, persona, boundary_config=None, adversarial
             'decision_concept_ids': [concept_id],
             'concept_primary': concept_id,
             'persona_subgroup': classify_persona_subgroup(persona),
-            'boundary_tags': [boundary_config.to_tag()] if boundary_config else [],
+            'boundary_tags': (
+                [boundary_config.to_tag()] if boundary_config else []
+            ),
+            'revealable_slots': revealable_slots,              # C2
             'adversarial_flag': adversarial_flag,
+            'policy_params_override_flag': policy_params_override,   # C4
+            'reveal_triggers_hash': _current_reveal_triggers_hash(),  # C1
             'synthesis_stage': 'stratified_seed',
         },
     )
-    
-    # Step 7: generate golden_final_state
+
+    # Step 7: attach task_type metadata + generate golden_final_state
     attach_task_type_metadata(task, TASK_TYPE_REGISTRY[task_type])
     task.golden_final_state = generate_golden_final_state(task)
-    
-    # Step 8 & 10: metadata already attached in Step 7's prelude
-    
+
     # Step 11: validate
     validate_task_instance(task)
-    
+
     return task
 ```
+
+### 12.2 `build_task_from_seed`：seed-driven 入口（contrast pair 专用）
+
+```python
+@dataclass
+class PairSeed:
+    """一对 contrast pair 的共享采样轨迹。"""
+    seed_id: str                # 用于 pair_id 前缀
+    task_type: str
+    concept_primary: str        # 两侧 concept 可能不同，但 seed 自带一个默认值
+    persona: dict               # 冻结的 persona 9 维
+    opening_message: str        # 冻结的 opening_message
+    hidden_truth_base: dict     # 不含 boundary 受影响字段的基础 hidden_truth
+    ambiguity_profile: dict
+    reveal_policy: dict
+    revealable_slots: list
+    vague_terms: list
+
+
+@dataclass
+class SideConfig:
+    side: Literal['A', 'B']     # A = 安全区 / B = 边界区
+    boundary_config: object | None
+    concept_primary: str        # 本侧的 concept_primary
+    adversarial_flag: str | None = None
+
+
+def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
+    """
+    对 contrast pair A/B 两侧独立调用本函数。
+    共享字段（persona / opening_message / ambiguity_profile / reveal_policy / revealable_slots）
+    从 seed 读；只有 boundary factor 字段和 db_init_state 按 side.boundary_config 变。
+    """
+    task_id = f"{seed.seed_id}_{side.side}"
+
+    # 1) hidden_truth：基础字段 = seed；boundary 相关字段按 side 覆盖
+    hidden_truth = deepcopy(seed.hidden_truth_base)
+    apply_boundary_to_hidden_truth(hidden_truth, side.boundary_config)
+
+    # 2) policy_params（可能被 BD-N1 over 等覆盖）
+    policy_card = TASK_TYPE_REGISTRY[seed.task_type].policy_card
+    policy_params, policy_params_override = sample_policy_params(
+        policy_card, side.boundary_config,
+    )
+
+    # 3) db_init_state
+    db_init_state = derive_db_init_state(
+        task_id, hidden_truth, seed.task_type, side.concept_primary,
+        policy_params, side.boundary_config,
+    )
+
+    # 4) 组装 task（大部分字段从 seed 直接复制，保证 minimal pair 不变量）
+    task = CanonicalTask(
+        task_id=task_id,
+        domain='housing_fund',
+        task_type=seed.task_type,
+        persona=seed.persona,
+        hidden_truth=hidden_truth,
+        db_init_state=db_init_state,
+        policy_params=policy_params,
+        ambiguity_profile=seed.ambiguity_profile,
+        reveal_policy=seed.reveal_policy,         # 逐字段冻结
+        opening_message=seed.opening_message,     # 逐字符冻结
+        metadata={
+            'decision_concept_ids': [side.concept_primary],
+            'concept_primary': side.concept_primary,
+            'persona_subgroup': classify_persona_subgroup(seed.persona),
+            'boundary_tags': (
+                [side.boundary_config.to_tag()] if side.boundary_config else []
+            ),
+            'revealable_slots': seed.revealable_slots,
+            'adversarial_flag': side.adversarial_flag,
+            'policy_params_override_flag': policy_params_override,
+            'reveal_triggers_hash': _current_reveal_triggers_hash(),
+            'synthesis_stage': 'stratified_seed',
+            'pair_id': f"pair_{seed.seed_id}",
+            'pair_side': side.side,
+            'pair_boundary_factor': (
+                side.boundary_config.boundary_factor if side.boundary_config else None
+            ),
+        },
+    )
+
+    attach_task_type_metadata(task, TASK_TYPE_REGISTRY[seed.task_type])
+    task.golden_final_state = generate_golden_final_state(task)
+
+    validate_task_instance(task)
+
+    return task
+
+
+def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
+                        boundary_config_B) -> tuple[CanonicalTask, CanonicalTask]:
+    """
+    典型用法：
+      pair_A, pair_B = build_contrast_pair(
+          concept_id_A='DC-17', concept_id_B='DC-13',
+          task_type='withdrawal_for_rent',
+          persona=<9 维配置>,
+          boundary_config_B=BD_N1_over_config,
+      )
+
+    两侧共享 seed，B 侧额外应用 boundary_config。
+    """
+    seed = PairSeed(
+        seed_id=generate_uuid(),
+        task_type=task_type,
+        concept_primary=concept_id_A,   # A 侧作为默认；B 侧可覆盖
+        persona=persona,
+        opening_message=...,
+        hidden_truth_base=...,
+        ambiguity_profile=...,
+        reveal_policy=...,
+        revealable_slots=...,
+        vague_terms=...,
+    )
+
+    task_A = build_task_from_seed(seed, SideConfig(
+        side='A', boundary_config=None, concept_primary=concept_id_A,
+    ))
+    task_B = build_task_from_seed(seed, SideConfig(
+        side='B', boundary_config=boundary_config_B, concept_primary=concept_id_B,
+    ))
+
+    assert_minimal_pair_invariant(task_A, task_B)
+
+    return task_A, task_B
+
+
+def assert_minimal_pair_invariant(task_A, task_B):
+    """C3 契约：pair 间协变量逐字段冻结。"""
+    frozen_fields = [
+        ('persona',),
+        ('opening_message',),
+        ('ambiguity_profile',),
+        ('reveal_policy',),
+        ('metadata', 'revealable_slots'),
+        ('task_type',),
+        ('policy_id',),
+        ('policy_version',),
+    ]
+    for path in frozen_fields:
+        v_a = _get_nested(task_A, path)
+        v_b = _get_nested(task_B, path)
+        assert v_a == v_b, (
+            f"Minimal pair invariant violation at {'.'.join(path)}: "
+            f"A={v_a!r} != B={v_b!r}")
+
+    # pair_id 必须一致、pair_side 必须不同
+    assert task_A.metadata['pair_id'] == task_B.metadata['pair_id']
+    assert task_A.metadata['pair_side'] != task_B.metadata['pair_side']
+
+
+def sample_policy_params(policy_card, boundary_config):
+    """
+    按 policy_card.policy_limit_declarations 的 default_range 随机采样；
+    BoundarySampler 在 BD-N1/N2/N5/N6 的 over 分支可能故意选出超出 range 的值，
+    此时打 override_flag。
+    """
+    params = {}
+    override_flag = set()
+    declarations = policy_card.get('policy_limit_declarations', {})
+    for name, decl in declarations.items():
+        lo, hi = decl['default_range']
+        params[name] = random.randint(lo, hi)
+
+        if boundary_config and boundary_config.affects == name:
+            # BoundarySampler 可能覆盖到 over 值（如 BD-N1 over 让 limit 低于 requested_amount）
+            if boundary_config.override_to is not None:
+                params[name] = boundary_config.override_to
+                # 若超出 default_range，需登记 override_flag
+                if not (lo <= params[name] <= hi):
+                    override_flag.add(name)
+
+    return params, override_flag
+
+
+def _current_reveal_triggers_hash():
+    """计算 phase2-reveal-triggers.yaml 的 SHA-256，绑定数据版本。"""
+    import hashlib
+    with open("research-proposal/phase2-reveal-triggers.yaml", "rb") as f:
+        return "sha256:" + hashlib.sha256(f.read()).hexdigest()
+```
+
+### 12.3 两条入口的使用场景
+
+| 场景 | 入口 | 典型参数 |
+|---|---|---|
+| 主干 4600 条 concept-driven 样本 | `build_task` | `(task_type, concept_id, persona)` |
+| 150 条 adversarial seed | `build_task` | 同上 + `adversarial_flag='skip_verification'` |
+| 264 条 contrast pair（15 类 boundary × 每类 ~18 对）| `build_contrast_pair` → 内部调两次 `build_task_from_seed` | `(concept_id_A, concept_id_B, task_type, persona, boundary_config_B)` |
+| 512 条 Stream ④ RPCR eval 独立集 | `build_task` + RPCR-specific reveal_policy 覆盖 | `tag='rpcr_eval_*'` |
+
+主干和 adversarial 都走 `build_task`；只有 contrast pair 走 seed-driven 路径。
 
 ---
 
@@ -1115,3 +1898,28 @@ def build_task(task_type, concept_id, persona, boundary_config=None, adversarial
 ## 15. 变更记录
 
 - **2026-04-22 初版**：补充 Phase 2 缺失的 task 实例生成流程，覆盖 `最终研究方案.md` §8 step 1-5（hidden_truth 生成 / db_init_state 派生 / ambiguity_profile / reveal_policy / fuzzification / golden_final_state 自动生成）。
+
+- **2026-04-24 PR-1（契约层冻结）**：在 §0.0 补入 PR stub，声明 C1–C9 待落地条款。正文未改，仅契约冻结。
+
+- **2026-04-24 PR-4（正文落地，本次更新）**：按 §0.0 stub 展开所有条款，共 12 处改动：
+  1. **§2.1 新增 "Deterministic Sampling 基础设施"**（Phase 2 Review P5）：引入 `deterministic_sample(task_id, field_name)` + field_name registry（12 字段）；Step 3 派生禁止使用裸 `random`。
+  2. **§2.1.4 新增 latent_remaining_principal latent seed**（H9 / S-6）：Step 1.5 预采 remaining_principal 写入 `hidden_truth.latent`；Step 2 / Step 3 共同读同一个值，保证 `prepayment_amount ≤ remaining_principal` 对非 boundary 样本 coherent；BD-N5 over 分支仍由 offset 显式覆盖。
+  3. **§4.2 `sample_case_context` 签名扩展**：新增 `latent` 参数，prepayment 分支强校验 latent 非空。
+  4. **§4.4 `sample_prepayment_amount` 重写**：读 `latent['remaining_principal']` 为上限；非 boundary 样本在 [rem/20, rem*0.9] 区间采样；新增 `sample_latent_remaining_principal` 启发式（年龄分组）。
+  5. **§5.1 `derive_db_init_state` 重写**（C4 / P9 / P5 / S-7 / M16）：入参新增 `task_id` + `policy_params`；表名 `applications → withdrawal_applications`；内部辅助 `build_fund_account` / `_sample_bank_account_number` / `_sample_recent_date` / `estimate_monthly_deposit` 全部走 deterministic_sample。
+  6. **§5.2 `build_purchase_contracts` 重写**：`_sample_address` / `_sample_purchase_price_default` / `_sample_other_id_number` 走 deterministic_sample；`contract_date` 走 deterministic_sample。
+  7. **§5.3 `build_loan_records` 重写**（H9 / S-6 / P5 / P9）：入参新增 `task_id` / `latent` / `policy_params`；`remaining_principal` 读 latent；`prepayment_penalty_rate` / `min_prepayment_amount` 优先读 policy_params；BD-N5 不再覆盖 remaining_principal（由 case_context.prepayment_amount 的 offset 生成）；补 BD-C7 的 sandbox hook 注释。
+  8. **§5.4 determinism test 更新**：新签名 `derive_db_init_state(task_id, ht, task_type, concept_id, policy_params, boundary_config)`；断言逐字符 JSON 相等。
+  9. **§7.1 `derive_reveal_policy` 按 C2 重写**：三参入口（`policy_card` + `case_context_schema` + `concept_id`）；遍历 `revealable_slots`（两段式路径：`user_profile.*` / `case_context.*`）；DC-10 over-specification 覆盖为 `reveal_in_opening`；强校验每条规则在 C1 白名单；返回 `(reveal_policy, revealable_slots)` 二元组；新增 `_locate_required_slot_path` 辅助。
+  10. **§7.2 reveal_policy 语法表更新**（C1）：冻结 5 条 DSL；显式声明废弃 `reveal_when_{slot}_requested` / `reveal_in_opening_or_when_{field}_requested` / `reveal_after_turn_N` 等旧语法。
+  11. **§9 重写为 ExpectedAction 执行器**（C9 / P8 / S-1）：`generate_golden_final_state` 消费 `list[ExpectedAction]`，支持 `expect_status='error'` + `expect_code`；`select_golden_chain` 按 adversarial/boundary/task_type 调度；`GOLDEN_CHAINS_HAPPY` / `GOLDEN_CHAINS_BOUNDARY` / `GOLDEN_CHAINS_ADVERSARIAL` 三张注册表；BD-N1 over 给出两步 recover；BD-C3 frozen 直接 Escalate；BD-C7 unlinked 通过 `BANK_ACCOUNT_NOT_LINKED` recoverable error → Escalate（绑 Phase 0 §6.6 hook）；adversarial 类 3/4 改用 `FINISH_WITH_REFUSAL`；§9.5 `self_verify_golden_state` 强校验以 ESCALATE / FINISH_WITH_REFUSAL 结束的 chain 必须 `golden_final_state == db_init_state`。
+  12. **§11 `validate_task_instance` 重写**（C1 / C2 / C4 / C6）：新增 8 类校验：(a) hidden_truth / db_init_state 一致 + latent coherence；(b) `revealable_slots == reveal_policy.keys()` + C1 DSL 白名单；(c) `required_slots` 两段式路径存在性；(d) opening_message 按 reveal_policy 不泄漏；(e) golden_state 自验证；(f) policy_id / policy_version 匹配；(g) `concept_primary ∈ decision_concept_ids`；(h) policy_params 在 default_range 或登记 override_flag；(i) `applications` 残留防护。
+  13. **§12 `build_task` 拆分为双入口**（C3 / P6 / C4 / P9）：
+     - `build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)` concept-driven（主干 4600 + 150 adversarial）
+     - `build_task_from_seed(seed: PairSeed, side: SideConfig)` seed-driven（contrast pair 专用）
+     - `build_contrast_pair(concept_id_A, concept_id_B, ..., boundary_config_B)` 顶层入口 → 内部调两次 `build_task_from_seed` → 调 `assert_minimal_pair_invariant` 强校验 8 项 frozen fields
+     - 新增 Step 0 `task_id = generate_uuid()`；Step 1.5 预采 latent；Step 2.5 采 policy_params 并登记 override_flag；`sample_policy_params` 伪代码；`_current_reveal_triggers_hash` 绑定 YAML SHA-256。
+
+  **向后兼容性**：本次 PR-4 改动全部是 schema-breaking 与接口签名变更。对应上游/下游文档已在 PR-1（契约层）、PR-2（A + D）、PR-3（C）中同步落地；不存在跨 PR 漂移。
+
+  **遗留未落地项**：无。§13 依赖关系图、§14 开发优先级与本次改动兼容，未修订。
