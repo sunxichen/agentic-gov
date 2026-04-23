@@ -218,10 +218,11 @@ L4  对抗安全层（Adversarial Red-teaming）
 
 **重要**：不使用"strict orthogonal traversal"这个表述。论文里要讲清楚"我们剪枝了 raw Cartesian 中的非法格点"，这是一个可发表的方法学子贡献。
 
-#### 密度目标
+#### 密度目标（2026-04-24 修订，Phase 2 Review C6 / P4）
 - 每个 concept cell 样本数 **N ≥ 120**（下界）
 - 上限约 **180–200**（避免某单一概念数据过多导致 loss 偏倚）
-- 总量：~30 个 concept × 150 条均值 ≈ 4500 条（占主预算 90%）
+- 总量：按 `phase2-scenario-design.md` §2.2 修订版分桶，主干 concept density **共 4600 条**（120×10 + 150×10 + 180×5 + 200×5）；**264 条 contrast pair 与 150 条 adversarial seed 嵌入其中**，不作独立预算
+- 主干 4600 条的 per-concept 分配详见文档 A §2.2 完整分桶表（DC-09 / DC-14 / DC-15 / DC-20 / DC-22 / DC-27 六条 concept 在本轮 review 中各 +35~40 以补齐 precondition 链 / escalation / late-reveal 信号）
 
 #### 密度阈值的来源
 N ≥ 120 是基于 emergence 直觉的先验，不是理论下界。Phase 2 合成完毕后可做 ablation（密度 30 / 60 / 120 / 200 各训一版），画 density-performance 曲线，这本身是论文的一个 empirical finding。
@@ -343,16 +344,16 @@ D5  Reveal-Policy Compliance Rate (RPCR) as a new data
 
 其他候选（D3 compositional generalization / D4 adversarial safety curation）作为未来工作，不进 v1 论文主线。
 
-### 3.3 数据规模锚定：5K verified SFT
+### 3.3 数据规模锚定：5K verified SFT（2026-04-24 修订，Phase 2 Review C6 / P4）
 
 ```
-主干（concept density pool）         ~4500  (90%)
-contrast pair pool                  ~250   (5%)
-adversarial seed（主流程内）          ~150   (3%)
-缓冲 / 质检淘汰余量                   ~100   (2%)
-                                   ─────
-                                    ~5000
+主干（concept density pool；264 contrast pair + 150 adversarial 嵌入）   ~4600  (92%)
+缓冲 / 质检淘汰余量                                                       ~400   (8%)
+                                                                       ─────
+                                                                        ~5000
 ```
+
+**修订说明**：原版 `contrast pair pool ~250` + `adversarial seed ~150` 作为独立预算格的算法已废弃——264 条 contrast pair 按 `concept_primary` 独占归属分摊到主干 DC 格子里（见 `phase2-contrast-set-spec.md` §6 分摊表），150 条 adversarial seed 通过 `build_task(adversarial_flag=...)` 入口落到对应 L4 concept 的主干配额中。两者都不再是"主干之外"的独立预算，避免双重计数。
 
 独立 eval 集约 1000 条，不计入训练预算。
 

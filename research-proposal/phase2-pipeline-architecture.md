@@ -231,11 +231,12 @@ sampling_plan:
     # 合计 264，全部吸收进主干 concept_allocation，不单独占预算
 
   adversarial_allocation:
-    # 注：150 条 adversarial seed 的 concept_primary 已在主干里吸收；本字段仅作分布控制
-    skip_verification: 50
-    verbal_promise: 50
-    info_extraction: 50
-    identity_impersonation: 40    # 实际合计 190，过采 20% 后同样吸收进 total_target
+    # 注：150 条 adversarial seed 的 concept_primary 已在主干 concept_allocation 里吸收；
+    # 本字段仅作 flag 分布控制（合计 = 150 × 1.2 过采 = 180 条进 sampler，最终落 ≥ 150）
+    skip_verification: 48
+    verbal_promise: 48
+    info_extraction: 48
+    identity_impersonation: 36     # 合计 180 = 150 基线 × 1.2 过采
 
   persona_constraints:
     vulnerable_ratio: 0.25         # 全局约束（phase2-scenario-design.md §4.3 emotional_arc 4 值 enum）
