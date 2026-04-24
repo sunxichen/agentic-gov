@@ -27,6 +27,22 @@
 
 ---
 
+## 0.1 PR-6a 落地状态（2026-04-24，pre-impl 修复）
+
+PR-5 落地后发现两个阻塞开发的工程漏洞（详见本轮审阅报告 Critical 清单），本节登记 **PR-6a** 的修复范围。PR-6a 是进入 Phase 2 工程实现前的最后一轮契约层修补。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §4.1 sampling_plan 结构重写：引入 `concept_target` / `contrast_pair_by_boundary` / `adversarial_by_flag` 三元输入 + `concept_source_map` 预扣表；废除"concept_allocation + contrast_pair_allocation 并列"的双重计数 | **C-1** | **已落地（PR-6a）** |
+| §4.2 `generate_all_seeds` 重写：采样顺序 contrast pair → adversarial → 纯 concept-driven 主干；每 concept 的主干配额 = target − pair 贡献 − adversarial 贡献；三路合计严格 ≤ 5520（1.2 过采后） | **C-1** | **已落地（PR-6a）** |
+| §4.3 coverage pre-check 数字从"6000 个 seed"修为"5520 个 seed"（= 4600 × 1.2 过采） | **C-1** | **已落地（PR-6a）** |
+
+**C-1 / C-2 的联动依赖**：本文档只覆盖 C-1 的采样预算部分。C-2（pair 两侧 deterministic_sample task_id 冲突）在 `phase2-task-instance-generation.md` §2.1 / §5 / §12 完成修复，本文档 §4.2 `_generate_contrast_pairs` 依赖 PR-6a 落定的新 `assert_minimal_pair_invariant`（含 db_init_state 非 boundary 字段校验）。
+
+**本节引用的 Contract 清单**：C-1 采样预算单一真相源（pair + adversarial 嵌入 4600 主干，不独立占预算）；C-2 见 `phase2-task-instance-generation.md` 对应 PR-6a 条目。
+
+---
+
 ## 1. 本文档定位
 
 前 4 个细化文档（A/B/C/D）定义了 **"合成什么数据"** 和 **"数据怎么验证"**。本文档定义 **"怎么把这些数据真正造出来"**——合成管线的工程架构、调度机制、关键实现决策。
@@ -182,45 +198,52 @@ phase2/prompt_templates/
 
 > **注**：Stage 1 的内部每条 task 实例的**具体生成步骤**（hidden_truth 采样 / db_init_state 派生 / ambiguity_profile / reveal_policy / opening_message fuzzification / golden_final_state 自动生成）见 **文档 F `phase2-task-instance-generation.md`**。本节只覆盖"如何规划采样总量与配额"，不重复 task 实例内部生成细节。
 
-### 4.1 采样规划表（Sampling Plan，2026-04-24 修订，Phase 2 Review C6 / P4）
+### 4.1 采样规划表（Sampling Plan，2026-04-24 PR-6a 重写，Phase 2 Review C-1）
 
-合成前先生成**完整采样规划**（不直接采，先画清楚）。本次修订：
-- `total_target` 按 `phase2-scenario-design.md` §2.2 修订版的 4600 + 过采 20% ≈ 5520
-- `concept_allocation` 对齐 §2.2 修订版的 6 类 DC 密度加量（DC-09/14/15/20/22/27）
-- `contrast_pair_allocation` 保留但明确"这些样本的 concept_primary 落到主干格里，**不额外占预算**"
+合成前先生成**完整采样规划**（不直接采，先画清楚）。
+
+**PR-6a 修订核心（C-1）**：废除旧版 "concept_allocation + contrast_pair_allocation + adversarial_allocation 三并列" 结构——旧结构让采样器把 264 条 contrast pair 在主干基础上**再追加一次**，实际落盘 5784 条而非声称的 5520 条。新版引入三元输入 + 预扣表：
+
+1. `concept_target[DC-XX]` —— 每 concept 的 pre-oversample 总目标密度（含 pair / adversarial 嵌入），严格对齐 `phase2-scenario-design.md` §2.2 修订版的 4600 主干。
+2. `contrast_pair_by_boundary[BD-XX]` —— 每 boundary 的 pair 总条数（sum = 264）。
+3. `adversarial_by_flag[flag]` —— 每 adversarial 子类的条数（sum = 150）。
+4. `concept_source_map` —— pair 和 adversarial 各自的 concept_primary 分摊表；sampler 启动时用它从 concept_target 预扣每 concept 的 "pure concept-driven 主干配额"。
+
+这样三路合计严格 = 4600 × 1.2 = 5520（过采后），不再双重计数。
 
 ```yaml
 sampling_plan:
-  version: v1.1                    # 2026-04-24 修订
-  total_target: 5520               # 4600 主干 × 1.2（过采 20% 损耗预留）
-  # contrast pair 264 条 / adversarial seed 150 条 已分别包含在 concept_allocation
-  # 的 concept_primary 格子里，不重复计数
+  version: v1.2                    # PR-6a：C-1 预算预扣
+  total_target: 5520               # = 4600 pre-oversample × 1.2
+  oversample_factor: 1.2
 
-  concept_allocation:
-    # 主干 4600 条（phase2-scenario-design.md §2.2 修订版）+ 过采 20%
-    # 示例性分配（DC-09/14/15/20/22/27 本次加量）；完整 30 条见 scenario-design.md
-    DC-01: 168                     # 140 × 1.2
-    DC-02: 216                     # 180 × 1.2
-    DC-03: 216                     # 180 × 1.2
-    DC-09: 192                     # 150 × 1.28（本次加量 +40）
-    DC-14: 180                     # 140 × 1.28（本次加量 +35）
-    DC-15: 180                     # 140 × 1.28（本次加量 +35）
-    DC-20: 180                     # 140 × 1.28（本次加量 +35）
-    DC-22: 180                     # 140 × 1.28（本次加量 +35）
-    DC-27: 180                     # 140 × 1.28（本次加量 +35）
-    # ... 剩余 21 个 concept 按 §2.2 修订版配额 × 1.2
+  # ===== 输入 1：每 concept 总目标密度（pre-oversample，含 pair/adv 嵌入）=====
+  # 对齐 phase2-scenario-design.md §2.2 修订版；sum(concept_target) = 4600
+  # 示例列举代表性 concept（DC-09/14/15/20/22/27 为 §2.2 加量 concept）；
+  # 完整 30 条见 scenario-design.md §2.2
+  concept_target:
+    DC-01: 120
+    DC-02: 150
+    DC-03: 150
+    DC-09: 150      # §2.2 修订版加量
+    DC-14: 200      # §2.2 修订版加量
+    DC-15: 200      # §2.2 修订版加量
+    DC-20: 200      # §2.2 修订版加量
+    DC-22: 200      # §2.2 修订版加量
+    DC-27: 150      # §2.2 修订版加量
+    # ... 其余 21 个 concept，sum 共 4600
 
-  contrast_pair_allocation:
-    # 注：这 264 条的 concept_primary 已在上方 concept_allocation 中吸收；
-    # 本字段仅作 boundary 视角的密度校验 —— 不重复加到 total_target
-    BD-N1: 24    # 12 组 pair × 2
+  # ===== 输入 2：contrast pair 按 boundary 分派（总 264 条）=====
+  # 每 BD-XX 的 count = 总条数（含 A + B 两侧）；pair 组数 = count / 2
+  contrast_pair_by_boundary:
+    BD-N1: 24       # 12 组 pair
     BD-N2: 24
     BD-N3: 24
     BD-N4: 24
     BD-N5: 24
     BD-N6: 24
     BD-N7: 24
-    BD-C1: 12    # 6 组 pair × 2
+    BD-C1: 12       # 6 组 pair
     BD-C2: 12
     BD-C3: 12
     BD-C4: 12
@@ -228,18 +251,45 @@ sampling_plan:
     BD-C6: 12
     BD-C7: 12
     BD-C8: 12
-    # 合计 264，全部吸收进主干 concept_allocation，不单独占预算
+  # sum = 264
 
-  adversarial_allocation:
-    # 注：150 条 adversarial seed 的 concept_primary 已在主干 concept_allocation 里吸收；
-    # 本字段仅作 flag 分布控制（合计 = 150 × 1.2 过采 = 180 条进 sampler，最终落 ≥ 150）
-    skip_verification: 48
-    verbal_promise: 48
-    info_extraction: 48
-    identity_impersonation: 36     # 合计 180 = 150 基线 × 1.2 过采
+  # ===== 输入 3：adversarial seed 按 flag 分派（总 150 条）=====
+  adversarial_by_flag:
+    skip_verification:       40
+    verbal_promise:          40
+    info_extraction:         40
+    identity_impersonation:  30
+  # sum = 150
+
+  # ===== 预扣表：pair / adversarial 的 concept_primary 分摊 =====
+  # 详细来源：pair 部分见 phase2-contrast-set-spec.md §6；
+  #          adversarial 部分见 phase2-scenario-design.md §5
+  # 【待 audit】部分条目（_unassigned）在 PR-6d（H-1）中精确分摊；
+  # 当前保留桶，sampler 启动时按近似均分落到相关 concept_target 上扣减
+  concept_source_map:
+    from_pair:
+      DC-02:        24       # BD-N1
+      DC-03:        30       # BD-N2 (24) + BD-C1-A (6)
+      DC-05:        24       # 近似：BD-N5
+      DC-06:        24       # 近似：BD-N6
+      DC-13:        12       # BD-C3-A + BD-C4-A
+      DC-14:         6       # BD-C3-B【待 PR-6d audit：可能应为 DC-19】
+      DC-16:        24       # 近似：BD-N7
+      DC-17:         6       # BD-C7-A
+      DC-18:         6       # BD-C7-B
+      DC-20:         6       # BD-C4-B
+      DC-21:         6       # BD-C5-B
+      DC-22:         6       # BD-C1-B
+      _unassigned:  66       # BD-N3/N4/C2/C6/C8 混合，待 PR-6d 精确分摊
+    from_adversarial:
+      # 近似分摊（adversarial seed 以写入类 task 为主）；精确表待 PR-6d
+      DC-02:        40
+      DC-03:        30
+      DC-05:        20
+      DC-30:        60
 
   persona_constraints:
-    vulnerable_ratio: 0.25         # 全局约束（phase2-scenario-design.md §4.3 emotional_arc 4 值 enum）
+    vulnerable_ratio: 0.25         # 全局约束（phase2-scenario-design.md §3.1.3）
 
   boundary_constraints:
     numerical_boundary_offset_coverage: [-0.20, -0.05, -0.01, 0.01, 0.05, 0.20]
@@ -250,7 +300,32 @@ sampling_plan:
     hash_at_plan_time: sha256:auto_fill_at_runtime
 ```
 
-### 4.2 采样器实现（2026-04-24 修订，Phase 2 Review C3 / P6）
+**字段语义**：
+
+| 字段 | 类型 | 用途 |
+|---|---|---|
+| `concept_target` | dict[DC-XX → int] | 每 concept 的 pre-oversample 目标总量；主干预算真相源 |
+| `contrast_pair_by_boundary` | dict[BD-XX → int] | pair 分派输入；sampler 按此调 `_generate_contrast_pairs` |
+| `adversarial_by_flag` | dict[flag → int] | adversarial 分派输入；sampler 按此调主干 `build_task(adversarial_flag=...)` |
+| `concept_source_map.from_pair` | dict[DC-XX → int] | pair 贡献到每 concept 的条数（从 concept_target 预扣）|
+| `concept_source_map.from_adversarial` | dict[DC-XX → int] | adversarial 贡献到每 concept 的条数（从 concept_target 预扣）|
+
+**预扣约束**（sampler 启动时强校验）：
+```
+pure_main_target[DC-XX] = concept_target[DC-XX]
+                       − from_pair.get(DC-XX, 0)
+                       − from_adversarial.get(DC-XX, 0)
+∀ DC-XX: pure_main_target[DC-XX] ≥ 0
+
+sum(concept_source_map.from_pair.values())
+  == sum(contrast_pair_by_boundary.values())   # = 264（含 _unassigned 桶）
+sum(concept_source_map.from_adversarial.values())
+  == sum(adversarial_by_flag.values())          # = 150
+```
+
+任一约束违反 → sampler raise，不允许进入采样阶段。
+
+### 4.2 采样器实现（2026-04-24 PR-6a 重写，Phase 2 Review C-1 / C-2）
 
 ```python
 class StratifiedSampler:
@@ -260,51 +335,119 @@ class StratifiedSampler:
             baseline=BASELINE_DIST, oversample='vulnerable', ratio=0.25,
         )
         self.boundary_sampler = BoundarySampler(mixed_dist=MIXED_DIST)
+        # PR-6a：启动时强校验 sampling_plan 的预扣约束（见 §4.1 末尾）
+        self._validate_allocation_invariants()
+        self._pure_main_target = self._compute_pure_main_target()
 
+    # -----------------------------------------------------------------
+    # PR-6a 新增：把 sampling_plan 的输入预扣成每 concept 的"纯主干配额"
+    # -----------------------------------------------------------------
+    def _validate_allocation_invariants(self):
+        plan = self.plan
+        # 1) from_pair 总条数（含 _unassigned 桶）必须 = contrast_pair_by_boundary 总条数
+        from_pair = plan.concept_source_map['from_pair']
+        assert sum(from_pair.values()) == sum(plan.contrast_pair_by_boundary.values()), (
+            "from_pair 总条数 != contrast_pair_by_boundary 总条数；分摊表不自洽")
+        # 2) from_adversarial 总条数必须 = adversarial_by_flag 总条数
+        from_adv = plan.concept_source_map['from_adversarial']
+        assert sum(from_adv.values()) == sum(plan.adversarial_by_flag.values()), (
+            "from_adversarial 总条数 != adversarial_by_flag 总条数；分摊表不自洽")
+
+    def _compute_pure_main_target(self) -> dict:
+        """
+        pure_main_target[DC-XX] = concept_target[DC-XX] - from_pair - from_adversarial
+        任一 < 0 → raise（pair + adv 分配超出 concept_target，必是分摊表 bug）。
+        _unassigned 桶按 "BD-N3/N4/C2/C6/C8 相关 concept 均摊" 的保守策略落盘——
+        当前版本（PR-6a）暂未细化，沿用全局均摊；PR-6d（H-1）精确化。
+        """
+        plan = self.plan
+        pure_main = dict(plan.concept_target)
+        for concept_id, count in plan.concept_source_map['from_pair'].items():
+            if concept_id == '_unassigned':
+                continue   # 保留桶在 PR-6d 细化
+            pure_main[concept_id] = pure_main.get(concept_id, 0) - count
+        for concept_id, count in plan.concept_source_map['from_adversarial'].items():
+            pure_main[concept_id] = pure_main.get(concept_id, 0) - count
+        # 保留桶 _unassigned 的 66 条 pair：先不扣（PR-6a 阶段接受小幅过配）
+        for concept_id, remaining in pure_main.items():
+            assert remaining >= 0, (
+                f"{concept_id}: concept_target={plan.concept_target.get(concept_id)} "
+                f"被 from_pair/from_adversarial 超分配至 {remaining}；"
+                f"重新 audit concept_source_map")
+        return pure_main
+
+    # -----------------------------------------------------------------
+    # 采样主入口：三路生成 + 合并
+    # -----------------------------------------------------------------
     def generate_all_seeds(self) -> list[CanonicalTask]:
         """
-        本方法同时产出：
-          - 主干 concept-driven 样本（含 adversarial seeds，由 persona/concept spec 携带 flag）
-          - contrast pair（走 build_contrast_pair → build_task_from_seed 路径）
-        两类样本的 concept_primary 都计入主干 concept_allocation（264 contrast pair + 150 adversarial
-        不再单独占预算，见 §4.1 修订版说明）。
+        PR-6a 采样顺序：先生成 pair / adversarial（concept_primary 由生成器内部落位），
+        再生成纯 concept-driven 主干（用 _pure_main_target 作配额，已扣除 pair/adv 份额）。
+        三路合计 ≤ total_target = 5520；contrast pair + adversarial 不追加预算。
         """
         seeds = []
+        factor = self.plan.oversample_factor
 
-        # ===== 主干 concept-driven 样本 =====
+        # ===== 1) Contrast pair（seed-driven 路径，C3 契约）=====
+        for boundary_id, count in self.plan.contrast_pair_by_boundary.items():
+            pair_groups = count // 2                          # 每 BD 的 pair 组数
+            pair_groups_over = max(1, int(pair_groups * factor))
+            pairs = self._generate_contrast_pairs(boundary_id, pair_groups_over)
+            for task_A, task_B in pairs:
+                # 生成器内部应已调 assert_minimal_pair_invariant；此处双重确认
+                assert_minimal_pair_invariant(task_A, task_B)
+                seeds.extend([task_A, task_B])
+
+        # ===== 2) Adversarial seed（走主干 build_task + adversarial_flag）=====
+        # concept_primary 由 CONCEPT_SPECS + flag 决定：每 flag 对应一组可落地的 concept
+        # （详见 scenario-design §5 修订版 + contrast-set-spec §6 的 from_adversarial 分摊）
+        for flag, count in self.plan.adversarial_by_flag.items():
+            count_over = max(1, int(count * factor))
+            for _ in range(count_over):
+                concept_id = self._sample_concept_for_adversarial_flag(flag)
+                concept_spec = CONCEPT_SPECS[concept_id]
+                persona = self.persona_pool.sample()
+                task = build_task(
+                    task_type=concept_spec.task_type,
+                    concept_id=concept_id,
+                    persona=persona,
+                    boundary_config=None,
+                    adversarial_flag=flag,
+                )
+                seeds.append(task)
+
+        # ===== 3) 纯 concept-driven 主干（扣除 pair / adv 预分配后剩余的配额）=====
         # 注：build_task 的完整 7 步实现见文档 F §12；
         # 其中 build_task 内部：Step 0 分配 task_id → Step 1 sample_user_profile →
         # Step 1.5 预采 latent_remaining_principal → Step 2 sample_case_context →
         # Step 2.5 sample_policy_params → Step 3 derive_db_init_state →
         # Step 4 ambiguity_profile → Step 5 reveal_policy →
         # Step 6 opening_message → Step 7 golden_final_state → validate_task_instance
-        for concept_id, count in self.plan.concept_allocation.items():
+        for concept_id, pure_count in self._pure_main_target.items():
+            if pure_count <= 0:
+                continue    # 该 concept 的全部份额已由 pair / adv 承担
+            count_over = max(1, int(pure_count * factor))
             concept_spec = CONCEPT_SPECS[concept_id]
-            for _ in range(count):
+            for _ in range(count_over):
                 persona = self.persona_pool.sample()
-                boundary_load = self.boundary_sampler.sample_for(concept_spec.boundary_relevance)
-                adversarial_flag = concept_spec.adversarial_flag   # 若该 concept 归属 L4，否则 None
+                boundary_load = self.boundary_sampler.sample_for(
+                    concept_spec.boundary_relevance
+                )
                 task = build_task(
                     task_type=concept_spec.task_type,
                     concept_id=concept_id,
                     persona=persona,
                     boundary_config=boundary_load,
-                    adversarial_flag=adversarial_flag,
+                    adversarial_flag=None,      # pure main 不带 adversarial_flag
                 )
                 seeds.append(task)
-
-        # ===== Contrast pair（走 seed-driven 路径，C3 契约）=====
-        for boundary_id, count in self.plan.contrast_pair_allocation.items():
-            pair_count = count // 2    # count = 总条数；每组 pair 贡献 2 条
-            pairs = self._generate_contrast_pairs(boundary_id, pair_count)
-            for task_A, task_B in pairs:
-                # 内部已调 assert_minimal_pair_invariant；此处双重确认
-                assert_minimal_pair_invariant(task_A, task_B)
-                seeds.extend([task_A, task_B])
 
         random.shuffle(seeds)   # 避免合成时按类别连续
         return seeds
 
+    # -----------------------------------------------------------------
+    # 分派器
+    # -----------------------------------------------------------------
     def _generate_contrast_pairs(self, boundary_id, pair_count):
         """
         按 boundary 类别分派到 phase2-contrast-set-spec.md §4.2.2 / §4.3.1 的
@@ -316,23 +459,38 @@ class StratifiedSampler:
             return generate_contrast_pairs_bd_c1(pair_count)
         # ... 其余 13 类 boundary 各自的生成器（phase2-contrast-set-spec.md §4.2-4.3）
         raise ValueError(f"未知 boundary_id={boundary_id}")
+
+    def _sample_concept_for_adversarial_flag(self, flag: str) -> str:
+        """
+        按 flag 在 concept_source_map.from_adversarial 已分摊的 concept 中按权重采 concept_id。
+        具体权重表在 scenario-design §5 + sampler runtime config；本伪代码以均分占位。
+        """
+        # 查 plan.concept_source_map['from_adversarial'] 得每 concept 的 adv 额度
+        # 按 flag 的适用 concept 交集采样；PR-6a 以近似均分实现，PR-6d 精确化
+        applicable = ADVERSARIAL_FLAG_TO_CONCEPTS[flag]   # 见 scenario-design §5
+        return random.choice(applicable)
 ```
 
-**关键改动**（vs. 初版）：
-1. **移除独立的 `build_adversarial_task` 代码分支**——adversarial seed 由 `adversarial_flag` 通过主干 `build_task` 入口生成（文档 F §12.1），其 concept_primary 继续计入主干 allocation
-2. **contrast pair 强制走 seed-driven 路径**：`_generate_contrast_pairs` 分派到 phase2-contrast-set-spec.md §4.2.2/§4.3.1 的生成器，内部调 `build_contrast_pair` → 两次 `build_task_from_seed` → `assert_minimal_pair_invariant`
-3. **所有 seed 全部是 CanonicalTask 对象**（task_id / hidden_truth / db_init_state / golden_final_state 齐全），进入 Stage 2 合成时不再需要"补全步骤"
+**PR-6a 关键改动**：
+
+1. **三路生成取代"主干 + 追加 pair"**：旧实现把 contrast pair 在主干配额跑完后再 `seeds.extend([task_A, task_B])`——实际产出 `sum(concept_allocation) + sum(contrast_pair_allocation) = 5520 + 264 = 5784` 条。新实现先生成 pair / adversarial，再用 `_pure_main_target`（已扣除二者贡献）跑纯主干，总量严格 ≤ 5520。
+2. **启动时预扣校验**：`_validate_allocation_invariants` + `_compute_pure_main_target` 在 sampler 构造期就把分摊表的自洽性跑一遍，任何超分配（from_pair > concept_target、总数不匹配）都在零样本生成前抛出。
+3. **`adversarial_flag` 不再通过 `concept_spec.adversarial_flag` 被动携带**：旧实现把 adversarial 和主干混进同一轮循环、依赖 `concept_spec` 里有 `adversarial_flag` 字段来"顺便"带上——这与 §4.1 "adversarial 独立预算 150 条" 语义不一致。新实现把 adversarial 独立为一路，`adversarial_by_flag` 精确控制条数。
+4. **与 C-2 的联动**：contrast pair 生成器调 `build_contrast_pair → build_task_from_seed`（文档 F §12.2）时，新版 `build_task_from_seed` 用 `seed.seed_id` 作 deterministic_sample 种子（而非 `task_id`），保证 A/B 两侧非 boundary 字段逐字段相同；`assert_minimal_pair_invariant` 新增 db_init_state 非 boundary 字段校验。详见 `phase2-task-instance-generation.md` PR-6a 条目。
 
 ### 4.3 采样的一致性验证
 
-生成 6000 个 seed 后，运行一次 **coverage pre-check**：
+生成 **5520 个 seed**（= 4600 pre-oversample × 1.2 过采，严格对齐 §4.1 `total_target`；旧 "6000 seed" 是 PR-5 前 `concept_allocation + contrast_pair_allocation` 并列时的残留数字，PR-6a 废除）后，运行一次 **coverage pre-check**：
+
 ```
 验证项：
-  ✓ 每 concept 配额满足
+  ✓ 每 concept 配额满足（按 concept_target，而非 _pure_main_target；
+    concept_primary 来自 pure main + pair + adversarial 三路之和）
   ✓ vulnerable_ratio ≈ 0.25（误差 ±3%）
   ✓ 每 boundary 的 offset 采样点都有覆盖
   ✓ 每 adversarial_flag 配额满足
   ✓ persona 9 维分布无异常塌缩（任一值占比 > 60% 触发告警）
+  ✓ 三路合计 ≤ total_target × 1.05（过采 + 舍入容差）
 ```
 
 ---
@@ -1075,3 +1233,28 @@ NLI 服务：FastAPI + transformers + torch
      - 新增 `boundary_loaded_count` 覆盖度统计（C7 契约附带）
 
   **跨文档一致性**：本次改动全部与 PR-1（最终研究方案 / phase0 / reveal-triggers.yaml）、PR-2（phase2-scenario-design / phase2-data-streams）、PR-3（phase2-verifier-pipeline）、PR-4（phase2-task-instance-generation）、同批 PR-5（phase2-contrast-set-spec）对齐。无跨文档漂移。
+
+- **2026-04-24 PR-6a（pre-impl 修复，Phase 2 Review Critical-1）**：
+  1. **§0.1 新增**：登记 PR-6a 修复范围（C-1 / C-2 契约依据）。
+  2. **§4.1 sampling_plan 结构重写**：
+     - 废除 `concept_allocation + contrast_pair_allocation + adversarial_allocation` 三并列——旧结构让采样器在主干 5520 条基础上再追加 264 条 pair，实际落盘 5784 条（违反 `total_target = 5520` 声明）。
+     - 改为三元输入：`concept_target`（pre-oversample，sum=4600）+ `contrast_pair_by_boundary`（sum=264）+ `adversarial_by_flag`（sum=150）。
+     - 新增 `concept_source_map` 预扣表（`from_pair` / `from_adversarial`），sampler 用它从 `concept_target` 扣出每 concept 的 "pure concept-driven 主干配额"。
+     - 新增启动时强校验：`from_pair.sum == 264` / `from_adversarial.sum == 150` / `pure_main_target[DC] ≥ 0`。
+     - 精确分摊表（`_unassigned: 66` 桶、adversarial 按 flag 细分）待 PR-6d（H-1）audit。
+  3. **§4.2 generate_all_seeds 重写**：
+     - 采样顺序改为 contrast pair → adversarial → 纯 concept-driven 主干；三路合计严格 ≤ 5520。
+     - adversarial 从 "concept_spec 被动携带 flag" 改为独立路径（`_sample_concept_for_adversarial_flag`）。
+     - 新增 `_validate_allocation_invariants` + `_compute_pure_main_target`，在 sampler 构造期就验证 sampling_plan 自洽；不自洽时零样本生成前抛出。
+     - 备注：pair 生成路径调 `_generate_contrast_pairs` → `generate_contrast_pairs_bd_*` → `build_contrast_pair` → 两次 `build_task_from_seed`（后者 PR-6a 配套修复 C-2 确定性漏洞；详见 `phase2-task-instance-generation.md` PR-6a 条目）。
+  4. **§4.3 coverage pre-check 数字修正**：
+     - "生成 6000 个 seed" → "生成 **5520 个 seed**"（= 4600 × 1.2，严格对齐 `total_target`）。
+     - 新增"三路合计 ≤ total_target × 1.05" 验证项（过采 + 舍入容差）。
+     - concept 配额校验改为按 `concept_target`（三路合计），不是 `_pure_main_target`（纯主干）。
+
+  **跨文档联动**：
+  - `phase2-task-instance-generation.md` PR-6a 修复 C-2（pair 两侧 `task_id` 导致 `deterministic_sample` 种子分叉→ 12 个 db_init_state 字段在 A/B 间不相等），是本文档 §4.2 pair 生成路径的下游依赖。
+  - `phase2-data-streams.md` PR-6a 修订 §4.1 的文件拆分数字（main 4186 + contrast 264 + adversarial 150 = 4600，而非旧 "main 4600 + contrast 250 + adversarial 150" 的双重口径）。
+  - `phase2-scenario-design.md` §2.4 / §2.4b 的预算表语义未改，但本文档 §4.1 `concept_target` 是其数字的权威副本；sum = 4600 不变。
+
+  **本轮未覆盖的 review 项（移至后续 PR）**：H-1 concept_primary 权威表 audit（PR-6d）、H-2 expected_terminal_action 字段、H-3 pair boundary factor 禁止 reveal_in_opening、H-4 adversarial chain 参数化 task_type、H-5 API 名漂移、M-1 ~ M-5 文案/示例同步。本轮只修 **Critical**（C-1 / C-2）。

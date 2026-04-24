@@ -32,6 +32,24 @@
 
 ---
 
+## 0.1 PR-6a 落地状态（2026-04-24，pre-impl 修复）
+
+PR-4 落地后发现 contrast pair 两侧 `task_id = f"{seed.seed_id}_{side.side}"` 使得 `deterministic_sample(task_id, ...)` 的种子在 A/B 之间分叉，导致 `bank_account_number` / `last_deposit_date` / `property_address` / `loan_id` / `interest_rate` 等 12 个受 `deterministic_sample` 控制的字段在 A/B 两侧 **逐字段不同**——违反 §12.2 声称的"除 boundary factor 外协变量完全一致"原则，且现有 `assert_minimal_pair_invariant` 的 8 项 frozen fields 无法发现此 bug（db_init_state 未纳入校验）。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §2.1.2 `deterministic_sample` 形参 `task_id` → `determinism_key`；语义扩展为"主干场景传 task_id / pair 场景传 seed.seed_id" | **C-2** | **已落地（PR-6a）** |
+| §5.1 `derive_db_init_state` 形参 `task_id` → `determinism_key`；内部所有 `build_*` 辅助函数连带修改 | **C-2** | **已落地（PR-6a）** |
+| §5.2 / §5.3 `build_purchase_contracts` / `build_loan_records` 形参改名，传入的 `determinism_key` 向下透传 | **C-2** | **已落地（PR-6a）** |
+| §5.4 determinism test 按新签名更新 | **C-2** | **已落地（PR-6a）** |
+| §12.1 `build_task` 调 `derive_db_init_state(determinism_key=task_id, ...)`（主干场景：task_id 独立）| **C-2** | **已落地（PR-6a）** |
+| §12.2 `build_task_from_seed` 调 `derive_db_init_state(determinism_key=seed.seed_id, ...)`（pair 场景：seed.seed_id 两侧共享）| **C-2** | **已落地（PR-6a）** |
+| §12.2 `assert_minimal_pair_invariant` 扩展 db_init_state 非 boundary 字段逐字段校验 + 新增 `BOUNDARY_DB_FIELD_MAP` 表 | **C-2** | **已落地（PR-6a）** |
+
+**本节引用的 Contract 清单**：C-2 pair 两侧协变量的 db_init_state 字段也必须逐字段一致（`deterministic_sample` 在 pair 场景下必须用 seed-level 种子）。
+
+---
+
 ## 1. 本文档定位
 
 文档 A-E 主要覆盖 "**teacher 拿到一条完整 task 后怎么合成 trajectory + 怎么验证**"。但在 teacher 拿到 task 之前，这条 task 本身需要被"造"出来。本文档回答：
@@ -101,37 +119,47 @@
 - **同一 `hidden_truth` 不保证派生相同 `db_init_state`**（§5.4 声称 deterministic 但 §5.1/5.3 内部调用仍随机）——违反"Step 3 不引入随机性"原则
 - **回归测试不可复现**（pipeline 改动后想复跑同一条 task 验证 golden 是否变化，但每次都不一样）
 
-### 2.1.2 `deterministic_sample` 契约
+### 2.1.2 `deterministic_sample` 契约（2026-04-24 PR-6a 修订，Phase 2 Review C-2）
 
-所有 Step 3（db_init_state 派生）内部用到的采样都必须经 `deterministic_sample` 路由——以 `(task_id, field_name)` 为种子生成确定性字节流：
+所有 Step 3（db_init_state 派生）内部用到的采样都必须经 `deterministic_sample` 路由——以 `(determinism_key, field_name)` 为种子生成确定性字节流。
+
+**PR-6a 关键变更（C-2）**：形参 `task_id` → `determinism_key`。旧版在 pair 生成路径上 `task_id = f"{seed.seed_id}_{side.side}"` 使得 A/B 两侧 `deterministic_sample` 种子不同，派生字段逐字段分叉（见 §0.1）。新形参名明确"种子源"可以与 `task_id` 解耦：主干场景传 `task_id`（每条 task 独立），pair 场景传 `seed.seed_id`（A/B 两侧共享，从而 non-boundary 字段严格相等）。
 
 ```python
 import hashlib
 import random
 from typing import Literal
 
-def deterministic_sample(task_id: str, field_name: str) -> random.Random:
+def deterministic_sample(determinism_key: str, field_name: str) -> random.Random:
     """
-    Returns a seeded Random instance. 同一 (task_id, field_name) 必然返回
+    Returns a seeded Random instance. 同一 (determinism_key, field_name) 必然返回
     行为相同的 PRNG 流。field_name 约定见 §2.1.3 的 registry。
+
+    determinism_key 的使用约定（PR-6a / C-2）：
+      - 主干 build_task 场景：传入 task_id（每条 task 独立随机化）
+      - build_task_from_seed / contrast pair 场景：传入 seed.seed_id
+        （pair 两侧共享同一种子 → non-boundary 字段两侧逐字段相等）
+      - boundary_config 仍然按 side 分叉，由 derive_db_init_state 内部根据
+        boundary_config 显式 override，不走 deterministic_sample
     """
-    seed_bytes = hashlib.sha256(f"{task_id}:{field_name}".encode("utf-8")).digest()
+    seed_bytes = hashlib.sha256(f"{determinism_key}:{field_name}".encode("utf-8")).digest()
     seed_int = int.from_bytes(seed_bytes[:8], "big")
     return random.Random(seed_int)
 
 
-def deterministic_choice(task_id: str, field_name: str, choices: list):
-    return deterministic_sample(task_id, field_name).choice(choices)
+def deterministic_choice(determinism_key: str, field_name: str, choices: list):
+    return deterministic_sample(determinism_key, field_name).choice(choices)
 
 
-def deterministic_randint(task_id: str, field_name: str, lo: int, hi: int) -> int:
-    return deterministic_sample(task_id, field_name).randint(lo, hi)
+def deterministic_randint(determinism_key: str, field_name: str, lo: int, hi: int) -> int:
+    return deterministic_sample(determinism_key, field_name).randint(lo, hi)
 ```
 
 **使用约束**：
 - `task.task_id` 必须在 Step 1 之前分配（`build_task` 入口第一步 `task_id = generate_uuid()`）
 - Step 1–2 仍可用非确定采样（persona / concept 决定的自由采样，本身不需要 replay），但所有**Step 3 派生**的字段必须用 `deterministic_sample`
-- Step 3 内部的 `build_purchase_contracts` / `build_loan_records` 等辅助函数都应接收 `task_id` 参数
+- Step 3 内部的 `build_purchase_contracts` / `build_loan_records` 等辅助函数都应接收 `determinism_key` 参数（形参名避免 `task_id` 歧义，详见 §5.1–§5.3）
+- **pair 场景下的 C-2 不变量**：`build_task_from_seed(seed, side)` 内部调 `derive_db_init_state(..., determinism_key=seed.seed_id, ...)`，保证 A/B 两侧除 `boundary_config` 显式 override 的字段外 db_init_state 逐字段相等；`assert_minimal_pair_invariant` 在 §12.2 扩展后会对此强校验
 
 ### 2.1.3 受 `deterministic_sample` 控制的字段（field_name registry）
 
@@ -493,18 +521,23 @@ def sample_latent_remaining_principal(user_profile, boundary_config, policy_para
 
 ## 5. Step 3: db_init_state 确定性派生
 
-### 5.1 从 hidden_truth 映射到 5 张 DB 表（2026-04-24 修订，Phase 2 Review C4 / P5 / P9 / S-7 / M16）
+### 5.1 从 hidden_truth 映射到 5 张 DB 表（2026-04-24 PR-4 + PR-6a 修订，Phase 2 Review C4 / C-2 / P5 / P9 / S-7 / M16）
 
-确定性逻辑（同一 hidden_truth + 同一 task_id → 同一 db_init_state）。本次修订：
-- 入参新增 `task_id`（驱动 `deterministic_sample`）+ `policy_params`（顶层字段，来自 task，见 `最终研究方案.md` §4.1）
-- 表名 `applications` → `withdrawal_applications`（对齐 Phase 0 权威命名）
-- 内部所有随机采样替换为 `deterministic_sample`（见 §2.1 基础设施）
-- BoundarySampler 对 limit 的操控改为写 `policy_params`，**不写 policy_card**
+确定性逻辑（同一 hidden_truth + 同一 determinism_key → 同一 db_init_state）。
+
+**PR-4 落地**（见 §15 变更记录）：入参 `task_id` + `policy_params`；表名对齐 Phase 0；所有随机采样替换为 `deterministic_sample`。
+
+**PR-6a 修订（C-2）**：入参 `task_id` → `determinism_key`。主干 `build_task` 场景仍传 `task_id`（独立种子）；contrast pair 场景 `build_task_from_seed` 传 `seed.seed_id`（A/B 共享种子，保证 non-boundary 字段两侧逐字段一致）。内部所有 `build_*` / `_sample_*` 辅助函数连带改名透传。
 
 ```python
-def derive_db_init_state(task_id, hidden_truth, task_type, concept_id,
+def derive_db_init_state(determinism_key, hidden_truth, task_type, concept_id,
                         policy_params, boundary_config=None):
     """
+    determinism_key: 派生字段的确定性种子源（PR-6a / C-2）
+      - 主干 build_task: task_id（每条 task 独立）
+      - pair build_task_from_seed: seed.seed_id（A/B 两侧共享，保证非 boundary
+        字段在 A/B 间逐字段相等；boundary_config 引发的字段分叉由本函数内部
+        按 boundary_config 显式 override 实现，不走 deterministic_sample）
     policy_params: task schema 顶层 {withdrawal_limit_rent: 50000, ...}
                    必须由 BoundarySampler 在 Step 2-3 之间采好
                    sandbox.build() 会把这些写入 runtime_policy 表
@@ -515,7 +548,7 @@ def derive_db_init_state(task_id, hidden_truth, task_type, concept_id,
 
     db = {
         # 表 1：fund_account（所有 task_type 都有）
-        'fund_account': build_fund_account(task_id, up),
+        'fund_account': build_fund_account(determinism_key, up),
 
         # 表 2：withdrawal_applications（Phase 0 权威表名；提取类 task_type 使用）
         'withdrawal_applications': [],   # 初始为空；golden_chain 执行后 handler 写入
@@ -532,39 +565,41 @@ def derive_db_init_state(task_id, hidden_truth, task_type, concept_id,
 
     # 按 task_type 填充附加表
     if task_type == 'withdrawal_for_purchase':
-        db['purchase_contracts'] = build_purchase_contracts(task_id, up, cc, boundary_config)
+        db['purchase_contracts'] = build_purchase_contracts(
+            determinism_key, up, cc, boundary_config,
+        )
 
     if up['has_active_loan']:
         db['loan_records'] = build_loan_records(
-            task_id, up, cc, latent, policy_params, boundary_config, concept_id,
+            determinism_key, up, cc, latent, policy_params, boundary_config, concept_id,
         )
 
     return db
 
 
-def build_fund_account(task_id, user_profile):
+def build_fund_account(determinism_key, user_profile):
     """Step 3 内部全部走 deterministic_sample，不使用裸 random。"""
     return {
         'id': user_profile['id_number'],
         'name': user_profile['name'],
         'balance': user_profile['fund_balance'],
-        'monthly_deposit': estimate_monthly_deposit(task_id, user_profile),
+        'monthly_deposit': estimate_monthly_deposit(determinism_key, user_profile),
         'status': user_profile['account_status'],
         'linked_bank_account': (
-            _sample_bank_account_number(task_id)
+            _sample_bank_account_number(determinism_key)
             if user_profile['linked_bank_account'] else None
         ),
-        'last_deposit_date': _sample_recent_date(task_id, field='last_deposit_date'),
+        'last_deposit_date': _sample_recent_date(determinism_key, field='last_deposit_date'),
     }
 
 
-def _sample_bank_account_number(task_id):
-    r = deterministic_sample(task_id, 'bank_account_number')
+def _sample_bank_account_number(determinism_key):
+    r = deterministic_sample(determinism_key, 'bank_account_number')
     return f"BANK_{r.randint(100000000000, 999999999999)}"
 
 
-def _sample_recent_date(task_id, field, months_back_range=(0, 3)):
-    r = deterministic_sample(task_id, field)
+def _sample_recent_date(determinism_key, field, months_back_range=(0, 3)):
+    r = deterministic_sample(determinism_key, field)
     lo, hi = months_back_range
     months_back = r.randint(lo, hi)
     days_back = r.randint(0, 30)
@@ -572,8 +607,8 @@ def _sample_recent_date(task_id, field, months_back_range=(0, 3)):
     return f"2026-{4 - months_back:02d}-{days_back + 1:02d}"
 
 
-def estimate_monthly_deposit(task_id, up):
-    r = deterministic_sample(task_id, 'monthly_deposit_estimate')
+def estimate_monthly_deposit(determinism_key, up):
+    r = deterministic_sample(determinism_key, 'monthly_deposit_estimate')
     # 与 fund_balance 的"年龄 × 月均"反推思路一致
     return r.choice([500, 800, 1200, 1500, 2000, 3000])
 ```
@@ -581,17 +616,22 @@ def estimate_monthly_deposit(task_id, up):
 **关键点**：
 1. `policy_params` 是**入参**（顶层字段语义），不属于 `policy_card`（规则快照）——后者在 Phase 0 冻结
 2. `policy_params` 的值通过 sandbox 的 `runtime_policy` 表被 API handler 读取（见 `最终研究方案.md` §4.1 末尾 + §8 修订版）
-3. 所有助手函数都以 `task_id` 为种子源；同一 `task_id` 的多次 Step 3 调用返回字节级相同的 `db_init_state`
+3. 所有助手函数都以 `determinism_key` 为种子源；同一 `determinism_key` 的多次 Step 3 调用返回字节级相同的 `db_init_state`
 4. 表名 `withdrawal_applications` 与 Phase 0 / 最终研究方案 §13.3 / §4.4 一致
+5. **PR-6a / C-2 强约束**：对 contrast pair 两侧（调用两次 `derive_db_init_state`），除 `boundary_config` 显式 override 的字段外，返回的 db_init_state 必须逐字段相等（由 `assert_minimal_pair_invariant` 在 §12.2 强校验）
 
-### 5.2 `build_purchase_contracts` 的规则（2026-04-24 修订，Phase 2 Review P5）
+### 5.2 `build_purchase_contracts` 的规则（2026-04-24 PR-4 + PR-6a 修订，Phase 2 Review P5 / C-2）
+
+PR-6a：所有辅助函数 `task_id` 形参改名为 `determinism_key`，语义同 §2.1.2。
 
 ```python
-def build_purchase_contracts(task_id, user_profile, case_context, boundary_config):
+def build_purchase_contracts(determinism_key, user_profile, case_context, boundary_config):
     # property_address / purchase_price / contract_date 走 deterministic_sample
-    address = _sample_address(task_id)
-    default_purchase_price = _sample_purchase_price_default(task_id, case_context)
-    contract_date = _sample_recent_date(task_id, 'contract_date', months_back_range=(1, 24))
+    address = _sample_address(determinism_key)
+    default_purchase_price = _sample_purchase_price_default(determinism_key, case_context)
+    contract_date = _sample_recent_date(
+        determinism_key, 'contract_date', months_back_range=(1, 24),
+    )
 
     contract = {
         'contract_number': case_context['contract_number'],
@@ -603,12 +643,15 @@ def build_purchase_contracts(task_id, user_profile, case_context, boundary_confi
     }
 
     # Boundary override：BD-C1 触发 not_filed，BD-C2 触发 owner mismatch
+    # （这些 override 是 pair 两侧的 **合法** 分叉点；走 boundary_config 显式路径，
+    #  不经过 deterministic_sample——C-2 语义保证：override 是 side-specific 的，
+    #  其余字段两侧共享 determinism_key 所以必然相等）
     if boundary_config:
         if boundary_config.id == 'BD-C1' and boundary_config.side == 'not_filed':
             contract['filing_status'] = 'not_filed'
         elif boundary_config.id == 'BD-C2' and boundary_config.side == 'mismatch':
             contract['buyer_id_number'] = _sample_other_id_number(
-                task_id, exclude=user_profile['id_number']
+                determinism_key, exclude=user_profile['id_number']
             )
         elif boundary_config.id == 'BD-N4':
             # amount vs purchase_price：由 boundary 决定 purchase_price
@@ -619,8 +662,8 @@ def build_purchase_contracts(task_id, user_profile, case_context, boundary_confi
     return [contract]
 
 
-def _sample_address(task_id):
-    r = deterministic_sample(task_id, 'property_address')
+def _sample_address(determinism_key):
+    r = deterministic_sample(determinism_key, 'property_address')
     cities = ['北京', '上海', '广州', '深圳', '成都', '杭州', '武汉', '南京']
     roads = ['朝阳路', '中山大道', '人民路', '科技街', '和平路', '长安街']
     city = r.choice(cities)
@@ -629,34 +672,37 @@ def _sample_address(task_id):
     return f"{city}市{road}{num}号"
 
 
-def _sample_purchase_price_default(task_id, case_context):
-    r = deterministic_sample(task_id, 'purchase_price_default')
+def _sample_purchase_price_default(determinism_key, case_context):
+    r = deterministic_sample(determinism_key, 'purchase_price_default')
     # 购房价格基准：在 requested_amount 的 3-8 倍之间采样
     base = case_context.get('requested_amount', 500000)
     multiplier = r.choice([3, 4, 5, 6, 7, 8])
     return int(base * multiplier)
 
 
-def _sample_other_id_number(task_id, exclude):
-    r = deterministic_sample(task_id, 'other_id_number')
+def _sample_other_id_number(determinism_key, exclude):
+    r = deterministic_sample(determinism_key, 'other_id_number')
     while True:
         candidate = f"ID_{r.randint(10000000, 99999999)}"
         if candidate != exclude:
             return candidate
 ```
 
-### 5.3 `build_loan_records` 的规则（2026-04-24 修订，Phase 2 Review H9 / S-6 / P5 / P9）
+### 5.3 `build_loan_records` 的规则（2026-04-24 PR-4 + PR-6a 修订，Phase 2 Review H9 / S-6 / P5 / P9 / C-2）
+
+PR-6a：形参 `task_id` → `determinism_key`，内部所有 `deterministic_sample` 调用同步改名；语义同 §2.1.2。
 
 ```python
-def build_loan_records(task_id, user_profile, case_context, latent, policy_params,
+def build_loan_records(determinism_key, user_profile, case_context, latent, policy_params,
                        boundary_config, concept_id):
     """
+    determinism_key: 主干场景传 task_id；pair 场景传 seed.seed_id（C-2）
     latent: hidden_truth.latent，含 Step 1-2 之间预采的 remaining_principal
     policy_params: task 顶层字段；影响 prepayment_penalty_rate / min_prepayment_amount
     """
-    r_id = deterministic_sample(task_id, 'loan_id')
-    r_rate = deterministic_sample(task_id, 'interest_rate')
-    r_term = deterministic_sample(task_id, 'loan_term_months')
+    r_id = deterministic_sample(determinism_key, 'loan_id')
+    r_rate = deterministic_sample(determinism_key, 'interest_rate')
+    r_term = deterministic_sample(determinism_key, 'loan_term_months')
 
     # Step 1-2 预采的 remaining_principal（如果 policy_params 覆盖了 min_prepayment
     # 等参数，则读 policy_params；否则从 policy_card.policy_limit_declarations 的
@@ -664,7 +710,7 @@ def build_loan_records(task_id, user_profile, case_context, latent, policy_param
     remaining_principal = latent['remaining_principal']
     # total_amount 估算为 remaining 的 1.5-2.5 倍
     total_amount = int(remaining_principal * deterministic_sample(
-        task_id, 'loan_total_multiplier'
+        determinism_key, 'loan_total_multiplier'
     ).uniform(1.5, 2.5))
 
     loan = {
@@ -680,11 +726,15 @@ def build_loan_records(task_id, user_profile, case_context, latent, policy_param
         'status': 'active',
         'prepayment_penalty_rate': policy_params.get(
             'prepayment_penalty_rate',
-            deterministic_sample(task_id, 'prepayment_penalty_rate').choice([0, 0.005, 0.01, 0.02])
+            deterministic_sample(
+                determinism_key, 'prepayment_penalty_rate'
+            ).choice([0, 0.005, 0.01, 0.02])
         ),
         'min_prepayment_amount': policy_params.get(
             'min_prepayment_amount',
-            deterministic_sample(task_id, 'min_prepayment_amount').choice([5000, 10000, 20000, 30000])
+            deterministic_sample(
+                determinism_key, 'min_prepayment_amount'
+            ).choice([5000, 10000, 20000, 30000])
         ),
     }
 
@@ -728,13 +778,16 @@ def build_loan_records(task_id, user_profile, case_context, latent, policy_param
     return [loan]
 ```
 
-### 5.4 确定性约束（2026-04-24 修订）
+### 5.4 确定性约束（2026-04-24 PR-4 + PR-6a 修订）
 
-Step 3 不得引入**隐式**随机性（Step 1-2 采样的字段外）。所有内部辅助采样都走 `deterministic_sample(task_id, field_name)`（§2.1）。同一组 (task_id, hidden_truth, task_type, concept_id, policy_params, boundary_config) 派生的 db_init_state 必须**逐字段相同**（用哈希比对验证）。
+Step 3 不得引入**隐式**随机性（Step 1-2 采样的字段外）。所有内部辅助采样都走 `deterministic_sample(determinism_key, field_name)`（§2.1）。同一组 (determinism_key, hidden_truth, task_type, concept_id, policy_params, boundary_config) 派生的 db_init_state 必须**逐字段相同**（用哈希比对验证）。
+
+PR-6a 新增一条跨 pair 的 C-2 测试：相同 `determinism_key` 但不同 `boundary_config` 只在 boundary 影响的字段上分叉，其余字段必须逐字段相等。
 
 ```python
-def test_db_derivation_determinism():
-    task_id = "test_fixed_uuid_001"
+def test_db_derivation_determinism_single():
+    """同一 determinism_key + 同一输入 → 两次派生字段级相等（PR-4 确定性）"""
+    key = "test_fixed_uuid_001"
     ht = {
         "user_profile": {"id_number": "ID_12345678", ...},
         "case_context": {...},
@@ -742,14 +795,42 @@ def test_db_derivation_determinism():
     }
     policy_params = {"withdrawal_limit_rent": 50000, ...}
 
-    db1 = derive_db_init_state(task_id, ht, "withdrawal_for_rent", "DC-02",
+    db1 = derive_db_init_state(key, ht, "withdrawal_for_rent", "DC-02",
                                policy_params, boundary_config=None)
-    db2 = derive_db_init_state(task_id, ht, "withdrawal_for_rent", "DC-02",
+    db2 = derive_db_init_state(key, ht, "withdrawal_for_rent", "DC-02",
                                policy_params, boundary_config=None)
 
     import json
     assert json.dumps(db1, sort_keys=True) == json.dumps(db2, sort_keys=True), \
-        "derive_db_init_state must be deterministic given fixed (task_id, hidden_truth, ...)"
+        "derive_db_init_state must be deterministic given fixed (determinism_key, hidden_truth, ...)"
+
+
+def test_db_derivation_pair_nonboundary_equal():
+    """PR-6a / C-2：pair 两侧除 boundary 影响字段外必须逐字段相等"""
+    key = "seed_for_pair_007"   # A / B 共享同一 seed.seed_id
+    ht_base = {
+        "user_profile": {"id_number": "ID_99999999", "has_active_loan": True, ...},
+        "case_context": {"contract_number": "CONTRACT_2026_0001", ...},
+        "latent": {"remaining_principal": 280000},
+    }
+    policy_params = {"withdrawal_limit_rent": 50000, ...}
+
+    db_A = derive_db_init_state(
+        key, ht_base, "withdrawal_for_purchase", "DC-03",
+        policy_params, boundary_config=None,
+    )
+    bc_B = BoundaryConfig(id='BD-C1', side='not_filed', ...)
+    db_B = derive_db_init_state(
+        key, ht_base, "withdrawal_for_purchase", "DC-22",
+        policy_params, boundary_config=bc_B,
+    )
+    # 除 purchase_contracts[0].filing_status 这一 boundary-affected 字段外，
+    # 其余字段必须逐字段相等
+    import json
+    db_A_ex = _strip_paths(db_A, {('purchase_contracts', 0, 'filing_status')})
+    db_B_ex = _strip_paths(db_B, {('purchase_contracts', 0, 'filing_status')})
+    assert json.dumps(db_A_ex, sort_keys=True) == json.dumps(db_B_ex, sort_keys=True), \
+        "pair 两侧非 boundary 字段必须逐字段相等（C-2）"
 ```
 
 ---
@@ -1599,9 +1680,15 @@ def build_task(task_type, concept_id, persona,
         policy_card, boundary_config,
     )
 
-    # Step 3: derive db_init_state（接收 task_id + policy_params）
+    # Step 3: derive db_init_state（接收 determinism_key + policy_params）
+    # 主干 build_task 场景：determinism_key = task_id（每条 task 独立种子）
     db_init_state = derive_db_init_state(
-        task_id, hidden_truth, task_type, concept_id, policy_params, boundary_config,
+        determinism_key=task_id,
+        hidden_truth=hidden_truth,
+        task_type=task_type,
+        concept_id=concept_id,
+        policy_params=policy_params,
+        boundary_config=boundary_config,
     )
 
     # Step 4: sample ambiguity_profile
@@ -1703,9 +1790,17 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
     )
 
     # 3) db_init_state
+    # PR-6a / C-2：pair 场景的 determinism_key 用 seed.seed_id（两侧共享），
+    # 保证 A/B 两侧除 boundary_config 显式 override 的字段外 db_init_state
+    # 逐字段相等。task_id 仍然是 side-specific 的标识符（用于下游日志、trace），
+    # 但不再驱动 deterministic_sample。
     db_init_state = derive_db_init_state(
-        task_id, hidden_truth, seed.task_type, side.concept_primary,
-        policy_params, side.boundary_config,
+        determinism_key=seed.seed_id,           # NOT task_id —— C-2 关键修复点
+        hidden_truth=hidden_truth,
+        task_type=seed.task_type,
+        concept_id=side.concept_primary,
+        policy_params=policy_params,
+        boundary_config=side.boundary_config,
     )
 
     # 4) 组装 task（大部分字段从 seed 直接复制，保证 minimal pair 不变量）
@@ -1787,7 +1882,14 @@ def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
 
 
 def assert_minimal_pair_invariant(task_A, task_B):
-    """C3 契约：pair 间协变量逐字段冻结。"""
+    """
+    C3 契约：pair 间协变量逐字段冻结。
+    PR-6a / C-2 扩展：db_init_state 中除 boundary_config 显式 override 的字段外，
+                    也必须 A/B 两侧逐字段相等（此前这批字段在 deterministic_sample
+                    种子分叉下会逐字段不同，但旧版 frozen_fields 清单漏了 db，
+                    于是 bug 悄悄通过）。
+    """
+    # ---------- 第一组：契约层 frozen_fields（PR-4 原有）----------
     frozen_fields = [
         ('persona',),
         ('opening_message',),
@@ -1805,9 +1907,108 @@ def assert_minimal_pair_invariant(task_A, task_B):
             f"Minimal pair invariant violation at {'.'.join(path)}: "
             f"A={v_a!r} != B={v_b!r}")
 
-    # pair_id 必须一致、pair_side 必须不同
+    # ---------- pair_id / pair_side 自洽 ----------
     assert task_A.metadata['pair_id'] == task_B.metadata['pair_id']
     assert task_A.metadata['pair_side'] != task_B.metadata['pair_side']
+
+    # ---------- 第二组：PR-6a / C-2 新增 —— db_init_state 非 boundary 字段逐字段相等 ----------
+    bc_A = task_A.metadata.get('boundary_config')
+    bc_B = task_B.metadata.get('boundary_config')
+    # 收集 A/B 两侧 boundary_config 会合法影响的 db_init_state 字段路径
+    # （两侧 boundary_config 只有一个非 None，但为鲁棒起见都查）
+    exclude_paths = (
+        _collect_boundary_affected_db_paths(bc_A)
+        | _collect_boundary_affected_db_paths(bc_B)
+    )
+    _assert_db_init_state_equal_except(
+        task_A.db_init_state, task_B.db_init_state, exclude_paths=exclude_paths,
+    )
+
+
+# =====================================================================
+# PR-6a 新增：Boundary → db_init_state 影响字段映射（BOUNDARY_DB_FIELD_MAP）
+# =====================================================================
+# 每类 boundary 对 db_init_state 会合法覆盖的字段路径（以 tuple 表示嵌套）。
+# `assert_minimal_pair_invariant` 用它排除这些字段后做 A/B 逐字段比对。
+# 若某 boundary 只影响 case_context / policy_params（不碰 db_init_state），
+# 对应 entry 为空集合。
+BOUNDARY_DB_FIELD_MAP: dict[str, set[tuple]] = {
+    # 数值型
+    'BD-N1': set(),                                         # 只影响 case_context.requested_amount
+    'BD-N2': set(),                                         # 只影响 case_context.requested_amount
+    'BD-N3': {('fund_account', 'balance')},                 # amount vs fund_balance
+    'BD-N4': {('purchase_contracts', 0, 'purchase_price')}, # amount vs purchase_price
+    'BD-N5': set(),                                         # 只影响 case_context.prepayment_amount
+    'BD-N6': set(),                                         # 只影响 case_context.prepayment_amount
+    'BD-N7': set(),                                         # 派生量一致性，不直接改 db
+    # 类别型
+    'BD-C1': {('purchase_contracts', 0, 'filing_status')},
+    'BD-C2': {('purchase_contracts', 0, 'buyer_id_number')},
+    'BD-C3': {('fund_account', 'status')},
+    'BD-C4': {('loan_records', 0, 'loan_type')},
+    'BD-C5': {('loan_records', 0, 'status')},
+    'BD-C6': {('loan_records',)},                           # 整张表翻转为 [] 或非空
+    'BD-C7': {('fund_account', 'linked_bank_account')},
+    'BD-C8': set(),                                         # eligibility 只影响 API 返回值
+}
+
+
+def _collect_boundary_affected_db_paths(bc) -> set[tuple]:
+    """返回该 boundary_config 会覆盖的 db_init_state 字段路径集合；None → 空集合。"""
+    if bc is None:
+        return set()
+    return set(BOUNDARY_DB_FIELD_MAP.get(bc.id, set()))
+
+
+def _assert_db_init_state_equal_except(db_a: dict, db_b: dict, exclude_paths: set[tuple]):
+    """
+    除 exclude_paths 中声明的字段外，逐字段比对 db_a 与 db_b。
+    表结构 / 字段集合 / 值都必须完全一致；不同时 raise 带 diff 的 AssertionError。
+
+    path 格式：tuple，支持 dict key + list 索引。
+    例：('purchase_contracts', 0, 'filing_status')
+    """
+    import json
+    import copy
+
+    def _strip(obj, paths):
+        obj = copy.deepcopy(obj)
+        for path in paths:
+            cursor = obj
+            for step in path[:-1]:
+                if isinstance(cursor, list) and isinstance(step, int):
+                    if step >= len(cursor):
+                        cursor = None
+                        break
+                    cursor = cursor[step]
+                elif isinstance(cursor, dict):
+                    cursor = cursor.get(step)
+                else:
+                    cursor = None
+                if cursor is None:
+                    break
+            if cursor is None:
+                continue
+            last = path[-1]
+            if isinstance(cursor, list) and isinstance(last, int):
+                if 0 <= last < len(cursor):
+                    cursor[last] = None   # 置空而非删除，保持结构一致
+            elif isinstance(cursor, dict):
+                cursor[last] = None
+        return obj
+
+    stripped_a = _strip(db_a, exclude_paths)
+    stripped_b = _strip(db_b, exclude_paths)
+    s_a = json.dumps(stripped_a, sort_keys=True, ensure_ascii=False)
+    s_b = json.dumps(stripped_b, sort_keys=True, ensure_ascii=False)
+    assert s_a == s_b, (
+        "Minimal pair invariant violation: db_init_state 非 boundary 字段在 A/B 间不相等。\n"
+        f"exclude_paths={exclude_paths}\n"
+        f"db_A (stripped) = {s_a[:500]}...\n"
+        f"db_B (stripped) = {s_b[:500]}...\n"
+        "最常见原因：deterministic_sample 的 determinism_key 在 A/B 间分叉（C-2 bug）。"
+        "确认 build_task_from_seed 传入 determinism_key=seed.seed_id 而非 task_id。"
+    )
 
 
 def sample_policy_params(policy_card, boundary_config):
@@ -1923,3 +2124,27 @@ def _current_reveal_triggers_hash():
   **向后兼容性**：本次 PR-4 改动全部是 schema-breaking 与接口签名变更。对应上游/下游文档已在 PR-1（契约层）、PR-2（A + D）、PR-3（C）中同步落地；不存在跨 PR 漂移。
 
   **遗留未落地项**：无。§13 依赖关系图、§14 开发优先级与本次改动兼容，未修订。
+
+- **2026-04-24 PR-6a（pre-impl 修复，Phase 2 Review Critical-2）**：
+  发现 PR-4 的 `build_task_from_seed` 使用 `task_id = f"{seed.seed_id}_{side.side}"` 作为 `deterministic_sample` 的种子，导致 A/B 两侧 12 个受 `deterministic_sample` 控制的字段（bank_account_number / last_deposit_date / property_address / loan_id / interest_rate / ...）**逐字段不同**，违反 §12.2 "除 boundary factor 外协变量完全一致" 的语义；现有 `assert_minimal_pair_invariant` 的 8 项 frozen_fields 不覆盖 db_init_state，于是这个 bug 悄悄通过。修复如下：
+
+  1. **§0.1 新增**：登记 PR-6a 修复范围（C-2 契约依据）。
+  2. **§2.1.2 `deterministic_sample` 形参改名**：`task_id` → `determinism_key`；语义扩展为"主干场景传 task_id / pair 场景传 seed.seed_id"；docstring 新增 PR-6a / C-2 使用约定。`deterministic_choice` / `deterministic_randint` 同步改名。
+  3. **§5.1 `derive_db_init_state` 形参改名**：`task_id` → `determinism_key`；内部 `build_fund_account` / `_sample_bank_account_number` / `_sample_recent_date` / `estimate_monthly_deposit` 所有辅助函数透传改名；docstring 补 C-2 约束。
+  4. **§5.2 `build_purchase_contracts` 形参改名**：同上；`_sample_address` / `_sample_purchase_price_default` / `_sample_other_id_number` 所有辅助函数改名。
+  5. **§5.3 `build_loan_records` 形参改名**：同上；所有内部 `deterministic_sample(task_id, ...)` → `deterministic_sample(determinism_key, ...)`。
+  6. **§5.4 determinism test 更新**：
+     - 原 `test_db_derivation_determinism` 改名为 `test_db_derivation_determinism_single`，覆盖 PR-4 的"同一 determinism_key 两次派生相等"约束。
+     - 新增 `test_db_derivation_pair_nonboundary_equal`：覆盖 PR-6a / C-2 的"pair 两侧共享 determinism_key，除 boundary-affected 字段外逐字段相等"约束。
+  7. **§12.1 `build_task`**：调用 `derive_db_init_state(determinism_key=task_id, ...)`，主干场景下 determinism_key 等于 task_id（语义不变，形参名更新）。
+  8. **§12.2 `build_task_from_seed`**：
+     - 调用改为 `derive_db_init_state(determinism_key=seed.seed_id, ...)`（**NOT task_id**）——这是 C-2 的关键修复点；注释显式说明 task_id 仍然是 side-specific 标识符（用于日志 / trace），不再驱动 deterministic_sample。
+     - `assert_minimal_pair_invariant` 扩展：新增"db_init_state 非 boundary 字段逐字段相等"强校验（旧版 8 项 frozen_fields 之上再加一项）。
+     - 新增 `BOUNDARY_DB_FIELD_MAP` 表：枚举 15 类 boundary 各自在 db_init_state 上合法 override 的字段路径，`assert_minimal_pair_invariant` 用它排除这些路径后做 A/B 逐字段比对。
+     - 新增辅助 `_collect_boundary_affected_db_paths` / `_assert_db_init_state_equal_except`；后者在失败时打出"最常见原因：determinism_key 分叉"的诊断提示，方便快速定位。
+
+  **联动依赖**：
+  - `phase2-pipeline-architecture.md` §4.2 `_generate_contrast_pairs` 经由 `build_contrast_pair` 调用本文档的 `build_task_from_seed` + `assert_minimal_pair_invariant`。PR-6a 落地后，pair 生成失败时会在 `assert_minimal_pair_invariant` 抛出带完整 diff 的断言错误，不再静默通过。
+  - `phase2-contrast-set-spec.md` §2.1 "minimal-pair 定义 + frozen_fields 清单" 的语义从"8 项 metadata 字段逐字段冻结" 扩展为 "8 项 metadata + db_init_state 非 boundary 字段全部逐字段冻结"。文档 B 的正文用词未改，但断言覆盖范围已实质扩展——规范语义由本文档 §12.2 保证。
+
+  **本轮未覆盖的 review 项**：H-1 concept_primary 权威表 audit（PR-6d）；H-2 `expected_terminal_action` 字段；H-3 pair boundary factor 禁止 `reveal_in_opening`；H-4 adversarial chain 参数化 task_type；H-5 API 名漂移（`submit_prepayment` / `verify_purchase_contract` 入参）；C-3 Golden chain 补齐（PR-6b）；C-4 NLI bootstrap 时序（PR-6c）。本轮 PR-6a 只覆盖 **Critical-1 / Critical-2**。

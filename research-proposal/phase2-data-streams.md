@@ -28,6 +28,18 @@
 
 ---
 
+## 0.1 PR-6a 落地状态（2026-04-24，pre-impl 修复）
+
+PR-2 落地后发现 §4.1 的文件拆分数字（main ~4600 + contrast ~250 + adversarial ~150）与 `phase2-scenario-design.md` §2.4 "contrast pair 264 / adversarial 150 嵌入 4600 主干内"语义冲突——按 §4.1 数字加总 = 5000，但按 scenario-design 的"嵌入"语义应为 4600（主干含嵌入）+ 400 缓冲 = 5000 且三个文件互斥且不重叠。PR-6a 对齐数字口径。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §4.1 文件拆分数字按"互斥 split + 嵌入语义"对齐：main ≈ 4186（= 4600 − 264 pair − 150 adv）+ contrast 264 + adversarial 150 = 4600 主干；+ 400 缓冲放入 main | **C-1** | **已落地（PR-6a）** |
+
+**本节引用的 Contract 清单**：C-1 采样预算单一真相源（pair + adversarial 嵌入主干 4600，不独立占预算）。完整契约见 `phase2-pipeline-architecture.md` §4.1 / §0.1。
+
+---
+
 ## 1. 本文档定位
 
 Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：
@@ -266,15 +278,29 @@ def upgrade_persona_enum_v1_to_v2(task: dict) -> dict:
 
 ## 4. Stream ①：Agent SFT Trajectories
 
-### 4.1 形态与规模
+### 4.1 形态与规模（2026-04-24 PR-6a 修订，C-1）
 
 ```
-规模：5000 条 (task, trajectory) 对
+规模：~5000 条 (task, trajectory) 对（= 4600 主干 + 400 缓冲）
+
+主干 4600 条 = 4186 pure concept-driven + 264 contrast pair + 150 adversarial seed
+  （pair 和 adversarial 的 concept_primary 已嵌入 concept_target，
+   不独立占预算；详见 phase2-pipeline-architecture.md §4.1 修订版 +
+   phase2-scenario-design.md §2.4）
+
 存储格式：每条 task 一个 JSON Lines 行，trajectory 附在同一行
-文件拆分：
-  agent_sft_main.jsonl             主干 (~4600 条)
-  agent_sft_contrast_pairs.jsonl    contrast pair (~250 条)
-  agent_sft_adversarial.jsonl       adversarial seed (~150 条)
+文件拆分（互斥 split；三个文件加起来 = 4600 主干）：
+  agent_sft_main.jsonl             纯 concept-driven 主干 (~4186 条)
+                                    + 400 缓冲 → 实际 ~4586 条
+  agent_sft_contrast_pairs.jsonl    contrast pair (264 条 = 132 组 A/B)
+  agent_sft_adversarial.jsonl       adversarial seed (150 条)
+                                    ────────────────────
+                                    共 ~5000 条 Stream ①
+
+旧版口径（PR-2 及之前）：main ~4600 + contrast ~250 + adversarial ~150 = 5000
+  —— 与 scenario-design §2.4 "嵌入 4600" 语义冲突（若 main 已含 pair/adv
+     则三文件是重叠 split，总和只有 4600；若 main 不含则双重计数）。
+     PR-6a 按"互斥 split + 嵌入语义"统一为上述新口径。
 ```
 
 ### 4.2 每条数据的内容
@@ -730,3 +756,11 @@ Phase 2 输出目录结构：
   - §6.3 存储组织：P-01..P-12 收缩到 P-01..P-08；每 hypothesis 从 400 改为 200；L_2 NLI 不再维护"全局 P 表"、从 `task.mandatory_disclosures` 动态派生 P-hypothesis 子集——修正 C5 / P3
   - §6.4 规模与成本表重算：V1 合计 6400 → 2400，成本下降 ~60%——修正 C5 / S-3
   - §7.3 Phase D 代码：`reveal_after_turn_3` / `reveal_after_field_A` 参数化语法替换为 C1 合法组合（`reveal_on_direct_question_only` / `reveal_when_requested_after_delay` / `never_reveal` 混搭）——修正 C1 / P1
+
+- **2026-04-24 PR-6a（pre-impl 修复，Phase 2 Review Critical-1）**：
+  - §0.1 新增：登记 PR-6a 修复范围（C-1 契约依据）。
+  - §4.1 文件拆分数字重写：
+    - 旧版 "main ~4600 + contrast ~250 + adversarial ~150 = 5000" 口径与 scenario-design §2.4 "pair/adv 嵌入 4600 主干" 语义冲突（三文件若互斥则总和 4600，若不互斥则双重计数）。
+    - 新版按"互斥 split + 嵌入语义"统一：main ~4186（纯 concept-driven）+ contrast 264 + adversarial 150 = 4600 主干；+ 400 缓冲放入 main → 实际 main 文件 ~4586 条。
+    - 三文件合计严格 = ~5000 条 Stream ①。
+  - **联动**：对应 `phase2-pipeline-architecture.md` PR-6a §4.1（sampling_plan 重写）和 §4.2（generate_all_seeds 三路生成 + 预扣）。
