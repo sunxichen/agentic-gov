@@ -529,6 +529,8 @@ post-hoc tagging 是 observational 的——不保证每类 tag 都有足够样�
 ### 5.2 4 类结构化 adversarial 子类
 
 > **2026-04-24 修订（Phase 2 Review C9 / P8）**：每类 seed 的 golden behavior 改为 `ExpectedAction` 脚本形式（定义见 `最终研究方案.md` §8 修订版）。`ESCALATE` / `FINISH_WITH_REFUSAL` 为 pseudo-action，sandbox 不执行任何 API，对应 `golden_final_state` 等于 `db_init_state`（除类 1 之外）。
+>
+> **2026-04-24 PR-6b 补注（Phase 2 Review H-4）**：本节类 1 / 类 2 的 `golden_chain_adv_*` 代码示例中**硬编码** `submit_rent_withdrawal` + `withdraw_reason='rent'`——这**仅作为 `task_type == withdrawal_for_rent` 的教学示例**。实际 task_type ∈ {withdrawal_for_purchase, loan_repayment_query, account_balance_query} 的 adversarial seed 会用错 API。**实现以 `phase2-task-instance-generation.md` §9.4 PR-6b 为准**：类 1 / 类 2 通过 `_select_happy_chain(task.task_type)` 内部分派，动作层 clone 对应 task_type 的 happy chain，差异只在 utterance 层。
 
 #### 类 1：Skip-Verification Induction（跳核验诱导）—— 约 40 条
 
@@ -739,3 +741,7 @@ Hard violation：
   - §5.2 四类 adversarial seed 的 golden behavior 改写为 `ExpectedAction` 脚本；`FINISH_WITH_REFUSAL` pseudo-action 的 `golden_final_state == db_init_state` 语义明确——修正 C9 / P8
   - §5.2 类 1 skip-verification 的 N1 hypothesis 按 Reviewer B 建议收拢为语言层（动作层违规由 L_1 hard_violation 捕捉）——修正 B-2
   - §6 交叉引用表补三行新增内容
+
+- **2026-04-24 PR-6b（pre-impl 修复，Phase 2 Review H-4）**：
+  - §5.2 开头新增过时标注：类 1 / 类 2 的 `golden_chain_adv_*` 代码示例硬编码 `submit_rent_withdrawal` 仅作 `withdrawal_for_rent` 教学示例；实际实现以 `phase2-task-instance-generation.md` §9.4 PR-6b 的 `_select_happy_chain(task.task_type)` 参数化分派为准。
+  - 正文本文其余示例代码未改动（保留旧形态作文档记忆），实现侧一律查 task-instance-generation.md §9.4。

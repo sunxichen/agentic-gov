@@ -27,6 +27,23 @@
 
 ---
 
+## 0.1 PR-6b 落地状态（2026-04-24，pre-impl 修复）
+
+PR-5 落地后发现本文档多处 API 名称与 Phase 0 权威命名漂移（H-5）：
+- §3.1 / §3.2 / §4.4 引用 `submit_prepayment` —— Phase 0 权威名为 **`submit_prepayment_request`**
+- §4.4.2 BD-C1 示例调用 `verify_purchase_contract` 只传 `contract_number` —— Phase 0 v1.1 入参为 **`{contract_number, id_number}`** 两项
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §3.1 BD-N7 handler 伪代码的 `submit_prepayment` → `submit_prepayment_request` | **H-5** | **已落地（PR-6b）** |
+| §3.2 BD-C7 policy hook 引用的 `submit_prepayment` → `submit_prepayment_request`（保留 rent / purchase 的写入 API 名不变） | **H-5** | **已落地（PR-6b）** |
+| §4.4.2 BD-C1 示例 `verify_purchase_contract` 入参补 `id_number` | **H-5** | **已落地（PR-6b）** |
+| §4.4.1 BD-N1 over 示例 API 名核查（确认无漂移） | **H-5** | **已落地（PR-6b）** |
+
+**本节引用的 Contract 清单**：H-5 API 名对齐 Phase 0 权威命名；详见 `phase0-scope-housing-fund.md` §2.3 / §2.4。golden chain 的完整注册表见 `phase2-task-instance-generation.md` PR-6b §9.3。
+
+---
+
 ## 1. 本文档定位
 
 Contrast Set 是 Phase 2 的 D1 卖点（Policy-Grounded Contrast Sets）的操作规格。本文档冻结：
@@ -118,9 +135,9 @@ B 侧的 golden chain 允许**两步 recover**：先故意触发 error（`expect
 | **BD-N6** | prepayment_amount vs min_prepayment_amount | `case_context.prepayment_amount` vs `loan_records.min_prepayment_amount` | DB（贷款最低还款额）| 低于最低额 → `BELOW_MINIMUM_PREPAYMENT`，Agent 告知最低额并建议调整 |
 | **BD-N7** | new monthly_payment feasibility | handler 内部派生量 vs `remaining_principal_after_prepayment` | 计算内一致性（见下方完整公式）| 不满足 → `PREPAYMENT_INPUT_MISMATCH`，Agent 重新核算或 Escalate |
 
-#### BD-N7 完整计算链路（2026-04-24 补入，Phase 2 Review S-1）
+#### BD-N7 完整计算链路（2026-04-24 补入，Phase 2 Review S-1；PR-6b 修 API 名 H-5）
 
-`submit_prepayment` handler 在计算新还款计划时依次得到：
+`submit_prepayment_request` handler 在计算新还款计划时依次得到：
 
 ```python
 # 1) 预还后剩余本金
@@ -156,7 +173,7 @@ Contrast pair 在 BD-N7 上生成方式：A 侧 `total_to_repay = remaining_prin
 
 #### BD-C7 policy hook（2026-04-24 补入，Phase 2 Review S-1）
 
-Phase 0 §6.6 补入的 policy hook 要求：所有**写入类**提取/还款 handler（`submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment`）在最终落库前，必须校验 `fund_account.linked_bank_account != null`。
+Phase 0 §6.6 补入的 policy hook 要求：所有**写入类**提取/还款 handler（`submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment_request`）在最终落库前，必须校验 `fund_account.linked_bank_account != null`。
 
 未绑卡时 handler 的行为：
 ```python
@@ -400,7 +417,8 @@ def golden_chain_purchase_bd_c1_not_filed(task):
         ExpectedAction('check_eligibility',
                        {'id_number': up['id_number'], 'withdraw_reason': 'purchase'}),
         ExpectedAction('verify_purchase_contract',
-                       {'contract_number': task.hidden_truth['case_context']['contract_number']},
+                       {'contract_number': task.hidden_truth['case_context']['contract_number'],
+                        'id_number': up['id_number']},      # PR-6b / H-5：入参补 id_number
                        expect_status='error',
                        expect_code='CONTRACT_NOT_FOUND',
                        note='合同未备案，handler 返 404-like 错误'),
@@ -660,3 +678,12 @@ Y 轴：Strict Success Rate
   9. **§6 预算分摊改写**：明确 **264 条 contrast pair 全部算在 4600 主干预算内**；给出 concept_primary 分摊总览表（DC-02 / DC-03 / DC-13 / DC-14 / DC-17 / DC-18 / DC-20 / DC-21 / DC-22 / DC-05/06/16 + 其他）；不再是"额外 250 条"独立预算（C6 / P4）。
 
   **跨文档一致性**：本次改动全部与 PR-1（最终研究方案.md §4.1 / §8 / §13.3 + phase0 §6.6）、PR-2（phase2-scenario-design.md §2.2 / §2.4b / phase2-data-streams.md §3.1 / §5.4）、PR-3（phase2-verifier-pipeline.md §5.1-5.5）、PR-4（phase2-task-instance-generation.md §2.1 / §9 / §12）对齐。无跨文档漂移。
+
+- **2026-04-24 PR-6b（pre-impl 修复，Phase 2 Review H-5）**：
+  1. **§0.1 新增**：登记 PR-6b 修复范围（H-5 API 命名对齐 Phase 0 权威名）。
+  2. **§3.1 BD-N7 计算链路**：`submit_prepayment` handler → `submit_prepayment_request` handler。
+  3. **§3.2 BD-C7 policy hook**：写入类 handler 列表中 `submit_prepayment` → `submit_prepayment_request`。
+  4. **§4.4.2 BD-C1 not_filed 示例**：`verify_purchase_contract` 入参从 `{contract_number}` 扩充为 `{contract_number, id_number}`（Phase 0 v1.1 入参契约）。
+  5. **§4.4.1 BD-N1 over 示例**：核查后确认 `submit_rent_withdrawal` API 名无漂移，不改。
+
+  **联动**：`phase2-task-instance-generation.md` PR-6b §9.3 补齐的 40-key `GOLDEN_CHAINS_BOUNDARY` 注册表中所有 chain 函数严格按本 PR-6b 修正后的 API 名实现；不存在跨文档 API 名漂移。
