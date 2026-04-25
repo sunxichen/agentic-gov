@@ -60,6 +60,34 @@ PR-2 落地后发现 §4.1 的文件拆分数字（main ~4600 + contrast ~250 + 
 
 ---
 
+## 0.3 PR-6d 落地状态（2026-04-25，pre-impl 修复 / 契约语义层）
+
+**背景（H-2 R_escalate 监督信号缺失）**：`最终研究方案.md` §6.3 R_escalate 段使用 `task 元数据中的 should_escalate 标志` 作为 R_escalate 计算的输入；ExpectedAction 执行器（`最终研究方案.md` §8 修订版 + 本文档 §6.1）允许 ESCALATE 与 FINISH_WITH_REFUSAL 两类合法终局。但本文档 §3.1 schema 与 `phase2-task-instance-generation.md` §12 `build_task` 均未产出 `should_escalate` / `expected_terminal_action` 字段；Phase 5/6 只能从 concept_id 或 golden_chain 反推，把冻结研究变量变成实现猜测。
+
+**修复方向**：把 should_escalate boolean 升级为三值 enum `expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}`，作为 metadata 必填字段；`golden_chain` 末步类型与该字段强对应（API call → Finish / `ESCALATE` → Escalate / `FINISH_WITH_REFUSAL` → FinishWithRefusal）；由 `validate_task_instance` 强校验一致性；R_escalate 在 Phase 5/6 直接读该字段。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §3.1 metadata 新增 `expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}` 字段 | **H-2** | **已落地（PR-6d）** |
+| §3.2 字段表新增对应行；与 `golden_chain` 末步 ExpectedAction 类型 1:1 对应；由 `validate_task_instance` 强校验 | **H-2** | **已落地（PR-6d）** |
+
+**跨文档联动**：
+- `phase2-task-instance-generation.md` §9.1 / §9.2 `generate_golden_final_state` 出口同步写入 `metadata.expected_terminal_action`；§11 `validate_task_instance` 新增校验该字段与 chain 末步类型一致；§12.1 / §12.2 两个 build_task 入口都把字段透传到 `metadata`。
+- `phase2-contrast-set-spec.md` §0.2 / §6 / §3 / §4.4 各 golden chain 示例的"末步类型"与本字段强对应（A 侧 happy → Finish；B 侧含 ESCALATE → Escalate；adversarial 类 3 / 4 → FinishWithRefusal）。
+- `最终研究方案.md` §6.3 R_escalate 段：`should_escalate` boolean 升级为 `expected_terminal_action` enum，能区分 Escalate 与 FinishWithRefusal 两类合法终局；R_escalate 计算规则同步细化（见 §6.3 PR-6d 修订）。
+
+**本节引用的 Contract 清单**：H-2 R_escalate 监督信号显式化（task 携带 expected_terminal_action 字段，与 golden_chain 末步强对应；Phase 5/6 不再反推）。
+
+---
+
+## 0.4 PR-6d 配套：H-1 / H-3 字段说明
+
+PR-6d 的 H-1（contrast pair concept_primary 单一权威源）和 H-3（pair boundary factor 字段 reveal_policy 受控）主要落在 `phase2-contrast-set-spec.md` §6 与 §2.2 / §4.5。本文档 §3 schema 不直接维护这两类信息：
+- H-1：`metadata.concept_primary` 字段语义不变；contrast pair 派位口径见 `phase2-contrast-set-spec.md` §6.1 权威表。
+- H-3：`reveal_policy` 字段（顶层）的 5 条 DSL 不变；pair boundary 字段的额外受控规则由 `phase2-contrast-set-spec.md` §2.2 / §4.5 + `phase2-task-instance-generation.md` §11 联合执行。
+
+---
+
 ## 1. 本文档定位
 
 Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：
@@ -174,6 +202,11 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
     // L4 层
     "adversarial_flag": null,  // null | "skip_verification" | "verbal_promise" | "info_extraction" | "identity_impersonation"
 
+    // 终局行为标签（2026-04-25 PR-6d 新增，Phase 2 Review H-2）
+    // 从"任务 setup 角度"声明本 task 的合法终态属于哪一类，作为 R_escalate 的监督信号源
+    // （替代旧版 should_escalate boolean，能区分 Escalate 与 FinishWithRefusal 两类合法终局）
+    "expected_terminal_action": "Finish",  // "Finish" | "Escalate" | "FinishWithRefusal"
+
     // Contrast Pair 层（仅 contrast pair 样本；主干 boundary-loaded 样本 pair_id 为 null 但 boundary_tags 非空）
     "pair_id": null,           // null 或 "pair_BD-N1-007"
     "pair_side": null,         // null | "A" | "B" | "A2" | "B2"（A2/B2 是 LLM 自然化版本）
@@ -212,6 +245,7 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
 | `metadata.revealable_slots` | 是（2026-04-24 起） | 合成前（Task Factory `derive_reveal_policy` 算出 `reveal_policy` 同时填充）| RPCR leak detector 审计、`reveal_policy.keys() ⊆ revealable_slots` 强校验 |
 | `metadata.l3_tags` | 是 | 合成后（L3 tagging）| eval slicing、自然度分析 |
 | `metadata.adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理；**注意**：2026-04-24 已将"旧版位置 `task.adversarial_flag`" 统一搬至 `task.metadata.adversarial_flag`，不在 task 顶层（H6）|
+| `metadata.expected_terminal_action` | 是（2026-04-25 PR-6d 起，H-2）| 合成前（Task Factory 根据 golden_chain 末步 ExpectedAction 类型自动派生）| R_escalate 监督信号；3 值 enum `{Finish, Escalate, FinishWithRefusal}`；与 golden_chain 最末一步 ExpectedAction 类型 1:1 对应（API call → Finish / `ESCALATE` → Escalate / `FINISH_WITH_REFUSAL` → FinishWithRefusal），由 `validate_task_instance` 强校验一致性。**替换**旧版 `最终研究方案.md` §6.3 R_escalate 段的 `should_escalate` boolean —— boolean 无法区分 Escalate 与 FinishWithRefusal，PR-6d 升级为三值 enum。|
 | `metadata.pair_id` / `pair_side` / `pair_boundary_factor` | 仅 contrast pair 样本 | 合成前 | pair 配对、GRPO sibling grouping |
 | `metadata.verifier_results` | 是 | 各 verifier 层跑完后 | 质量审计、失败诊断 |
 | `metadata.synthesis_*` | 是 | 合成时 | 溯源、teacher bias 分析 |
@@ -861,3 +895,10 @@ Phase 2 输出目录结构：
   - §8.1 依赖图重写：bootstrap → 主合成 → frozen calibration → L_2 回扫 → Stream ②/③ 下游；新增"Stream ② 抽取必须等 L_2 回扫完成"的硬阻塞。
   - §8.2 新增 "Bootstrap → Frozen 阈值切换契约"：扩展 `metadata.verifier_results.L2_nli` 加 `stage` / `threshold_version` / `bootstrap_passed` 字段；规定回扫义务（hard rule）；不回滚已 drop 的样本；提供 bootstrap → frozen 退化检测建议（回扫翻盘率分档处理）。
   - **联动**：对应 `phase2-pipeline-architecture.md` PR-6c §13.2（时间表插入 bootstrap calibration + L_2 回扫两行）和 `phase2-verifier-pipeline.md` PR-6c §4.3 / §4.4 / §4.5（bootstrap 与 frozen 两阶段标注流程、双 yaml 文件、回扫义务条款）。
+
+- **2026-04-25 PR-6d（pre-impl 修复，契约语义层；Phase 2 Review H-2）**：
+  - §0.3 新增：登记 H-2 背景与修复方向，明确旧版 `should_escalate` boolean 升级为 `expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}`。
+  - §0.4 新增：说明 H-1 / H-3 的主权威源不在本文档 schema，而在 `phase2-contrast-set-spec.md` §6.1 / §2.2 / §4.5 与 `phase2-task-instance-generation.md` §11 / §12.2。
+  - §3.1 metadata schema 新增 `expected_terminal_action` 字段，作为 R_escalate 的显式监督信号。
+  - §3.2 字段表新增 `metadata.expected_terminal_action` 语义：由 Task Factory 根据 golden_chain 末步 ExpectedAction 自动派生，并由 `validate_task_instance` 强校验一致性。
+  - **联动**：对应 `phase2-task-instance-generation.md` PR-6d §9 / §11 / §12 与 `最终研究方案.md` §6.3 PR-6d 修订。

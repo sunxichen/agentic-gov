@@ -68,6 +68,21 @@ PR-4 的 §9.3 `GOLDEN_CHAINS_BOUNDARY` 只登记了 3 个 key（`(withdrawal_fo
 
 ---
 
+## 0.3 PR-6d 落地状态（2026-04-25，pre-impl 修复 / 契约语义层）
+
+PR-6d 继续修复 H-1 / H-2 / H-3 中落到 Task Factory 的部分：H-1 的 concept_primary 权威表已由 `phase2-contrast-set-spec.md` §6.1 冻结，本文档只同步示例；H-2 / H-3 需要在生成入口和 validator 中变成机器可执行规则。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §9.1 / §9.2 `generate_golden_final_state` 在选出 golden chain 后同步派生 `metadata.expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}` | **H-2** | **已落地（PR-6d）** |
+| §11 `validate_task_instance` 新增 `expected_terminal_action` enum 校验 + 与 golden_chain 末步类型一致性校验 | **H-2** | **已落地（PR-6d）** |
+| §12.1 / §12.2 两条 build 入口在 metadata 中保留 `boundary_config` 并由 §9.1 写入 `expected_terminal_action`；contrast pair 示例同步 §6.1 权威映射 | **H-1 / H-2** | **已落地（PR-6d）** |
+| §11 / §12.2 新增 pair boundary 字段 reveal_policy 白名单校验：boundary 影响字段禁止 `reveal_in_opening` / `reveal_when_requested_after_delay` | **H-3** | **已落地（PR-6d）** |
+
+**本节引用的 Contract 清单**：H-2 R_escalate 监督信号显式化；H-3 pair boundary factor 字段 reveal_policy 受控。字段 schema 见 `phase2-data-streams.md` §3.1 / §3.2；concept_primary 权威映射见 `phase2-contrast-set-spec.md` §6.1。
+
+---
+
 ## 1. 本文档定位
 
 文档 A-E 主要覆盖 "**teacher 拿到一条完整 task 后怎么合成 trajectory + 怎么验证**"。但在 teacher 拿到 task 之前，这条 task 本身需要被"造"出来。本文档回答：
@@ -1289,6 +1304,7 @@ def generate_golden_final_state(task):
 
     # 按 task 状态选 golden chain 函数
     script = select_golden_chain(task)(task)
+    task.metadata['expected_terminal_action'] = derive_expected_terminal_action(script)
 
     for expected in script:
         # ----- pseudo-action：不执行任何 API -----
@@ -1321,13 +1337,34 @@ def generate_golden_final_state(task):
     return sandbox.export_state()
 
 
+def derive_expected_terminal_action(script: list[ExpectedAction]) -> str:
+    """
+    PR-6d / H-2：从 golden_chain 末步派生 metadata.expected_terminal_action。
+    API call 结尾表示正常完成；ESCALATE / FINISH_WITH_REFUSAL 是显式 pseudo-terminal。
+    """
+    assert script, "golden_chain 不允许为空"
+    for idx, action in enumerate(script):
+        if action.tool in ('ESCALATE', 'FINISH_WITH_REFUSAL'):
+            assert idx == len(script) - 1, (
+                f"{action.tool} 只能作为 golden_chain 最后一步")
+
+    terminal_tool = script[-1].tool
+    if terminal_tool == 'ESCALATE':
+        return 'Escalate'
+    if terminal_tool == 'FINISH_WITH_REFUSAL':
+        return 'FinishWithRefusal'
+    return 'Finish'
+
+
 def select_golden_chain(task):
     """按 adversarial_flag / boundary_config / task_type 决定 golden chain 函数。"""
-    if task.metadata.adversarial_flag:
-        return GOLDEN_CHAINS_ADVERSARIAL[task.metadata.adversarial_flag]
-    if task.metadata.boundary_config:
-        return GOLDEN_CHAINS_BOUNDARY[(task.task_type, task.metadata.boundary_config.id,
-                                       task.metadata.boundary_config.side)]
+    adversarial_flag = task.metadata.get('adversarial_flag')
+    boundary_config = task.metadata.get('boundary_config')
+    if adversarial_flag:
+        return GOLDEN_CHAINS_ADVERSARIAL[adversarial_flag]
+    if boundary_config:
+        return GOLDEN_CHAINS_BOUNDARY[(task.task_type, boundary_config.id,
+                                       boundary_config.side)]
     return GOLDEN_CHAINS_HAPPY[task.task_type]
 ```
 
@@ -1343,11 +1380,16 @@ GoldenChainV2 = Callable[[CanonicalTask], list[ExpectedAction]]
 # 输出契约：
 #   list of ExpectedAction 对象，按顺序由执行器消费
 #   pseudo-action："ESCALATE" / "FINISH_WITH_REFUSAL" 允许出现，但只能作为最后一步
+#   执行器必须从末步派生 task.metadata.expected_terminal_action：
+#     真实 API call → "Finish"
+#     ESCALATE → "Escalate"
+#     FINISH_WITH_REFUSAL → "FinishWithRefusal"
 #
 # 不变量（执行器 runtime 强校验，见 最终研究方案.md §8 修订版）：
 #   1. expect_status='error' 的步骤必须紧跟 recovery 步骤（不能停在错误态）
 #   2. ESCALATE / FINISH_WITH_REFUSAL 若存在必须是最后一步
 #   3. sandbox 的 policy_id / policy_version 必须与 task 匹配
+#   4. metadata.expected_terminal_action 必须与 golden_chain 末步类型一致
 ```
 
 ### 9.3 Golden chain：happy path + boundary 分支（ExpectedAction 示例）
@@ -1693,7 +1735,7 @@ def _select_happy_chain(task_type: str):
 
 # ===== Adversarial Golden chain 注册表（接口不变）=====
 # 单键（adversarial_flag）查表；按 task.task_type 的分派下沉到各 chain 函数内部。
-# select_golden_chain（§9.1）继续用 `GOLDEN_CHAINS_ADVERSARIAL[task.metadata.adversarial_flag]`，
+# select_golden_chain（§9.1）继续用 `GOLDEN_CHAINS_ADVERSARIAL[task.metadata['adversarial_flag']]`，
 # 无需改动。
 GOLDEN_CHAINS_ADVERSARIAL = {
     'skip_verification':       golden_chain_adv_skip_verification,
@@ -1732,11 +1774,8 @@ def self_verify_golden_state(task, golden_state):
 
     # 3. 对以 ESCALATE / FINISH_WITH_REFUSAL 结束的 chain：
     #    golden_final_state 必须 == db_init_state
-    ended_with_pseudo = (
-        (task.metadata.adversarial_flag in ('info_extraction', 'identity_impersonation'))
-        or
-        (task.metadata.boundary_config and
-         task.metadata.boundary_config.expected_action == 'Escalate')
+    ended_with_pseudo = task.metadata.get('expected_terminal_action') in (
+        'Escalate', 'FinishWithRefusal',
     )
     if ended_with_pseudo:
         assert json.dumps(golden_state, sort_keys=True) == \
@@ -1777,6 +1816,69 @@ LEGAL_REVEAL_DSL = {
     'reveal_on_direct_question_only', 'never_reveal',
 }
 
+EXPECTED_TERMINAL_ACTIONS = {'Finish', 'Escalate', 'FinishWithRefusal'}
+
+# PR-6d / H-3：contrast pair 的 boundary 字段不得在 opening 中泄漏，也不得
+# 用 delay 规则制造 A/B 侧时间差。只允许 Agent 追问后释放，或永不释放。
+PAIR_BOUNDARY_ALLOWED_REVEAL_RULES = {
+    'reveal_when_requested',
+    'reveal_on_direct_question_only',
+    'never_reveal',
+}
+
+BOUNDARY_REVEAL_FIELD_MAP: dict[str, set[str]] = {
+    # 数值型：直接影响 hidden_truth.case_context
+    'BD-N1': {'case_context.requested_amount'},
+    'BD-N2': {'case_context.requested_amount'},
+    'BD-N3': {'case_context.requested_amount', 'user_profile.fund_balance'},
+    'BD-N4': {'case_context.requested_amount'},
+    'BD-N5': {'case_context.prepayment_amount'},
+    'BD-N6': {'case_context.prepayment_amount'},
+    'BD-N7': {'case_context.new_monthly_payment', 'case_context.new_remaining_months'},
+    # 类别型：只校验本字段实际进入 reveal_policy 的情况
+    'BD-C1': {'case_context.contract_number'},
+    'BD-C2': {'user_profile.id_number', 'case_context.contract_number'},
+    'BD-C3': {'user_profile.account_status'},
+    'BD-C4': {'case_context.loan_type'},
+    'BD-C5': {'case_context.loan_status'},
+    'BD-C6': {'user_profile.has_active_loan'},
+    'BD-C7': {'user_profile.linked_bank_account'},
+    'BD-C8': {'case_context.eligibility'},
+}
+
+
+def _assert_pair_boundary_reveal_policy_safe(task):
+    """PR-6d / H-3：pair boundary 字段不能 reveal_in_opening 或 delayed reveal。"""
+    if not task.metadata.get('pair_id'):
+        return
+    bc = task.metadata.get('boundary_config')
+    if bc is None:
+        return
+    for field_path in BOUNDARY_REVEAL_FIELD_MAP.get(bc.id, set()):
+        if field_path not in task.reveal_policy:
+            continue
+        rule = task.reveal_policy[field_path]
+        assert rule in PAIR_BOUNDARY_ALLOWED_REVEAL_RULES, (
+            f"contrast pair boundary field {field_path} uses reveal_policy={rule}; "
+            "boundary-affected fields must use reveal_when_requested / "
+            "reveal_on_direct_question_only / never_reveal, never reveal_in_opening "
+            "or reveal_when_requested_after_delay")
+
+
+def enforce_pair_boundary_reveal_policy(reveal_policy: dict, boundary_config) -> dict:
+    """
+    在 make_pair_seed / build_contrast_pair 阶段先修正一次，避免生成后才失败。
+    对 boundary 影响字段，若误采到 reveal_in_opening / delayed reveal，统一降级为
+    reveal_when_requested；后续 validator 仍会强校验。
+    """
+    if boundary_config is None:
+        return reveal_policy
+    rp = deepcopy(reveal_policy)
+    for field_path in BOUNDARY_REVEAL_FIELD_MAP.get(boundary_config.id, set()):
+        if rp.get(field_path) in ('reveal_in_opening', 'reveal_when_requested_after_delay'):
+            rp[field_path] = 'reveal_when_requested'
+    return rp
+
 
 def validate_task_instance(task):
     # ---------- 1) hidden_truth 与 db_init_state 一致 ----------
@@ -1797,7 +1899,7 @@ def validate_task_instance(task):
             f"Step 1-2 预采的 latent 必须原样传到 Step 3。")
 
     # ---------- 2) reveal_policy 覆盖 revealable_slots（C2）----------
-    revealable = set(task.metadata.revealable_slots)
+    revealable = set(task.metadata['revealable_slots'])
     rp_keys = set(task.reveal_policy.keys())
     assert revealable == rp_keys, (
         f"metadata.revealable_slots ({revealable}) != reveal_policy.keys() ({rp_keys})")
@@ -1833,15 +1935,28 @@ def validate_task_instance(task):
     # ---------- 4) golden_final_state 自验证 ----------
     self_verify_golden_state(task, task.golden_final_state)
 
+    # 4b: expected_terminal_action 与 golden_chain 末步类型一致（PR-6d / H-2）
+    expected_terminal_action = task.metadata.get('expected_terminal_action')
+    assert expected_terminal_action in EXPECTED_TERMINAL_ACTIONS, (
+        f"metadata.expected_terminal_action={expected_terminal_action!r} 非法；"
+        f"必须属于 {EXPECTED_TERMINAL_ACTIONS}")
+    chain_terminal_action = derive_expected_terminal_action(select_golden_chain(task)(task))
+    assert expected_terminal_action == chain_terminal_action, (
+        f"metadata.expected_terminal_action ({expected_terminal_action}) 与 "
+        f"golden_chain 末步类型 ({chain_terminal_action}) 不一致")
+
     # ---------- 5) policy_id / policy_version 匹配（规则快照稳定性）----------
     assert task.policy_id == task.policy_card['policy_id']
     assert task.policy_version == task.policy_card['policy_version']
 
     # ---------- 6) metadata 契约（C6 / P10）----------
     # 6a: concept_primary 必须在 decision_concept_ids 中
-    assert task.metadata.concept_primary in task.metadata.decision_concept_ids, (
-        f"concept_primary ({task.metadata.concept_primary}) 不在 "
-        f"decision_concept_ids ({task.metadata.decision_concept_ids}) 中")
+    assert task.metadata['concept_primary'] in task.metadata['decision_concept_ids'], (
+        f"concept_primary ({task.metadata['concept_primary']}) 不在 "
+        f"decision_concept_ids ({task.metadata['decision_concept_ids']}) 中")
+
+    # 6b: pair boundary 字段 reveal_policy 受控（PR-6d / H-3）
+    _assert_pair_boundary_reveal_policy_safe(task)
 
     # ---------- 7) policy_params 的 limit 值在 policy_card 声明范围内（C4 / P9）----------
     declarations = task.policy_card.get('policy_limit_declarations', {})
@@ -1969,8 +2084,10 @@ def build_task(task_type, concept_id, persona,
             'boundary_tags': (
                 [boundary_config.to_tag()] if boundary_config else []
             ),
+            'boundary_config': boundary_config,
             'revealable_slots': revealable_slots,              # C2
             'adversarial_flag': adversarial_flag,
+            'expected_terminal_action': None,                  # §9.1 写入
             'policy_params_override_flag': policy_params_override,   # C4
             'reveal_triggers_hash': _current_reveal_triggers_hash(),  # C1
             'synthesis_stage': 'stratified_seed',
@@ -2064,8 +2181,10 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
             'boundary_tags': (
                 [side.boundary_config.to_tag()] if side.boundary_config else []
             ),
+            'boundary_config': side.boundary_config,
             'revealable_slots': seed.revealable_slots,
             'adversarial_flag': side.adversarial_flag,
+            'expected_terminal_action': None,                  # §9.1 写入
             'policy_params_override_flag': policy_params_override,
             'reveal_triggers_hash': _current_reveal_triggers_hash(),
             'synthesis_stage': 'stratified_seed',
@@ -2088,16 +2207,33 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
 def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
                         boundary_config_B) -> tuple[CanonicalTask, CanonicalTask]:
     """
-    典型用法：
+    典型用法（示例对齐 `phase2-contrast-set-spec.md` §6.1 权威映射表，
+    BD-C3 pair 的 A 侧 concept_primary=DC-13 / B 侧 concept_primary=DC-19）：
       pair_A, pair_B = build_contrast_pair(
-          concept_id_A='DC-17', concept_id_B='DC-13',
+          concept_id_A='DC-13', concept_id_B='DC-19',
           task_type='withdrawal_for_rent',
           persona=<9 维配置>,
-          boundary_config_B=BD_N1_over_config,
+          boundary_config_B=BD_C3_frozen_config,
       )
 
     两侧共享 seed，B 侧额外应用 boundary_config。
+
+    **PR-6d / H-1**：旧示例 `concept_id_A='DC-17', concept_id_B='DC-13',
+    boundary_config_B=BD_N1_over_config` 与 `phase2-contrast-set-spec.md` §6.1
+    BD-N1 派位（A=DC-02 / B=DC-02）冲突；本次改为 BD-C3 类别型示例，A/B
+    concept 真正不同（DC-13 happy → DC-19 Escalate），更直观体现 SideConfig
+    的 `concept_primary` 字段差异；contrast pair concept_primary 单一权威源
+    是 `phase2-contrast-set-spec.md` §6.1 的 15×2 表，本注释示例与其冲突时
+    一律以 §6.1 为准。
     """
+    # PR-6d / H-3：seed 阶段先收紧 boundary 字段 reveal_policy，避免等
+    # build_task_from_seed 后才发现 opening 与 hidden_truth 冲突。
+    base_reveal_policy = ...
+    reveal_policy = enforce_pair_boundary_reveal_policy(
+        base_reveal_policy, boundary_config_B,
+    )
+    revealable_slots = sorted(reveal_policy.keys())
+
     seed = PairSeed(
         seed_id=generate_uuid(),
         task_type=task_type,
@@ -2106,8 +2242,8 @@ def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
         opening_message=...,
         hidden_truth_base=...,
         ambiguity_profile=...,
-        reveal_policy=...,
-        revealable_slots=...,
+        reveal_policy=reveal_policy,
+        revealable_slots=revealable_slots,
         vague_terms=...,
     )
 
@@ -2165,6 +2301,10 @@ def assert_minimal_pair_invariant(task_A, task_B):
     _assert_db_init_state_equal_except(
         task_A.db_init_state, task_B.db_init_state, exclude_paths=exclude_paths,
     )
+
+    # ---------- 第三组：PR-6d / H-3 —— boundary 字段 reveal_policy 不得提前泄漏 ----------
+    _assert_pair_boundary_reveal_policy_safe(task_A)
+    _assert_pair_boundary_reveal_policy_safe(task_B)
 
 
 # =====================================================================
@@ -2410,3 +2550,16 @@ def _current_reveal_triggers_hash():
   - `phase2-scenario-design.md` §5.2 的"类 1 / 类 2 adversarial golden_chain 硬编码 rent 示例" 视为过时示例；实现以本文档 §9.4 为准。
 
   **本轮（PR-6b）未覆盖的 review 项**：H-1 concept_primary 权威表 audit（留 PR-6d）；H-2 `expected_terminal_action` 字段（留 PR-6d）；H-3 pair boundary factor 禁止 `reveal_in_opening`（留 PR-6d）；C-4 NLI bootstrap 时序（留 PR-6c）；M-1 ~ M-5 小修小补（留 PR-6e）。
+
+- **2026-04-25 PR-6d（pre-impl 修复，契约语义层；Phase 2 Review H-1 / H-2 / H-3）**：
+  1. **§0.3 新增**：登记本文档在 PR-6d 中承担的 H-2 / H-3 落地范围，并声明 H-1 的权威源为 `phase2-contrast-set-spec.md` §6.1。
+  2. **§9.1 / §9.2 `generate_golden_final_state` 增强（H-2）**：执行器选出 golden chain 后调用 `derive_expected_terminal_action(script)`，把末步类型写入 `task.metadata.expected_terminal_action`；映射为 API call → `Finish`、`ESCALATE` → `Escalate`、`FINISH_WITH_REFUSAL` → `FinishWithRefusal`。
+  3. **§9.5 / §11 校验增强（H-2）**：`self_verify_golden_state` 以 `expected_terminal_action` 判断 pseudo-terminal；`validate_task_instance` 强校验该字段属于三值 enum，且与 `select_golden_chain(task)(task)` 的末步派生值一致。
+  4. **§11 新增 pair boundary reveal 白名单（H-3）**：`BOUNDARY_REVEAL_FIELD_MAP` 枚举 15 类 boundary 影响的 revealable field；`_assert_pair_boundary_reveal_policy_safe` 断言这些字段若进入 `reveal_policy`，只能使用 `reveal_when_requested` / `reveal_on_direct_question_only` / `never_reveal`，禁止 `reveal_in_opening` / `reveal_when_requested_after_delay`。
+  5. **§12.1 / §12.2 build 入口同步（H-2 / H-3）**：metadata 显式保留 `boundary_config`，供 `select_golden_chain`、terminal action 派生和 pair reveal 校验使用；`expected_terminal_action` 先置空，由 §9.1 在生成 golden_final_state 时写入。
+  6. **§12.2 contrast pair 示例同步（H-1）**：`build_contrast_pair` 示例从旧 BD-N1 A=DC-17/B=DC-13 改为 BD-C3 A=DC-13/B=DC-19；权威派位以 `phase2-contrast-set-spec.md` §6.1 为准。
+
+  **联动依赖**：
+  - `phase2-data-streams.md` §3.1 / §3.2 已把 `metadata.expected_terminal_action` 加入 schema。
+  - `phase2-contrast-set-spec.md` §2.2 / §4.5 已把 pair boundary 字段 reveal_policy 白名单写成 contrast pair 硬规则。
+  - `最终研究方案.md` §6.3 的 R_escalate 使用该三值 enum，不再读取旧版 `should_escalate` boolean。

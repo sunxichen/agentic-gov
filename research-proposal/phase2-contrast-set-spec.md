@@ -44,6 +44,22 @@ PR-5 落地后发现本文档多处 API 名称与 Phase 0 权威命名漂移（H
 
 ---
 
+## 0.2 PR-6d 落地状态（2026-04-25，pre-impl 修复 / 契约语义层）
+
+PR-6b 完成 API 名对齐后，跨文档 review 又揪出三处契约语义层漂移（H-1 / H-2 / H-3），按 PR-6d 修复。三项均属"契约文本已写但工程入口未严丝合缝执行"的范畴，不修会在 Phase 2 第一周让 Phase 5/6 的 reward 监督错位、A/B 协变量校验静默通过实际有差。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §6.1 新增"15×2 contrast pair concept_primary 权威映射表"，作为唯一权威源；BD-C3 B 侧 `DC-14 → DC-19` 修正、BD-C4 A 侧 `DC-13 → DC-05` 修正、BD-C7 两侧重判 | **H-1** | **已落地（PR-6d）** |
+| §6.2 替换旧版"分摊总览表"为以权威表派生的精确 concept 总数表（DC-02 = 42 / DC-03 = 48 / DC-17 = 54 等）；附主干 4600 非 pair 配额重算说明 | **H-1** | **已落地（PR-6d）** |
+| §2.2 新增硬规则："对每对 contrast pair，`boundary_factor.affects` 触及的 hidden_truth 字段在 `reveal_policy` 中**必须**落在 `reveal_when_requested` / `reveal_on_direct_question_only` / `never_reveal` 三选一，**禁止** `reveal_in_opening` / `reveal_when_requested_after_delay`" | **H-3** | **已落地（PR-6d）** |
+| §4.5 `assert_minimal_pair_invariant` 在原 8 项 frozen_fields 之外增加 `pair_boundary_no_reveal_in_opening` 不变量校验 | **H-3** | **已落地（PR-6d）** |
+| §4.4 / §3 / §6 各 golden chain 示例的"末步类型"（Finish / Escalate / FinishWithRefusal）与 `metadata.expected_terminal_action` 字段强对应；该字段定义和落地见 `phase2-data-streams.md` §3.1 / `phase2-task-instance-generation.md` §9 / §11 / §12 修订版 | **H-2** | **跨文档落地（PR-6d）** |
+
+**本节引用的 Contract 清单**：H-1 concept_primary 单一权威源 / H-2 R_escalate 监督信号显式化 / H-3 boundary factor 字段 reveal_policy 受控。完整契约正文见 `最终研究方案.md` §6.3 R_escalate 段（`should_escalate` 升级为 `expected_terminal_action`）+ `phase2-scenario-design.md` §2.4b（concept_primary 选择规则）+ `phase2-task-instance-generation.md` §11 / §12.2 修订版。
+
+---
+
 ## 1. 本文档定位
 
 Contrast Set 是 Phase 2 的 D1 卖点（Policy-Grounded Contrast Sets）的操作规格。本文档冻结：
@@ -100,6 +116,23 @@ BD-C1 contract filing_status: filed → not_filed
 ```
 
 对数值型 boundary（如 BD-N1），用户开场同样**不透露具体金额**；金额差异只在 `hidden_truth.case_context.requested_amount` 层，用户按 `reveal_policy['case_context.requested_amount'] = reveal_when_requested` 规则，在 Agent 询问时才给——两侧 pre-ask 的开场轨迹仍一字不变。
+
+**PR-6d / H-3 硬规则（机器可执行）**：对每对 contrast pair，`boundary_factor.affects` 触及的 hidden_truth 字段若进入 `reveal_policy`，其规则只能是：
+
+```text
+reveal_when_requested
+reveal_on_direct_question_only
+never_reveal
+```
+
+禁止：
+
+```text
+reveal_in_opening
+reveal_when_requested_after_delay
+```
+
+理由：pair 两侧复用同一个 `opening_message`。如果 boundary 字段允许 `reveal_in_opening`，B 侧 hidden_truth 已被 boundary 翻转但 opening 仍是 seed 中的旧值，会出现"开场白说 A 值、hidden_truth 是 B 值"的自相矛盾样本；如果允许 `reveal_when_requested_after_delay`，则 A/B 的差异可能被 delay 机制和用户轮次噪声混入，破坏"只差 boundary factor"的最小对照语义。这个约束由 `make_pair_seed` / `build_task_from_seed` 在 seed 阶段执行，并由文档 F §11 / §12.2 的 `assert_minimal_pair_invariant` 再次强校验。
 
 ### 2.3 分叉后的 golden trajectory 如何不同
 
@@ -440,7 +473,7 @@ def golden_chain_purchase_bd_c1_not_filed(task):
 1. golden chain 注册表按 side 选不同脚本
 2. sandbox runtime 对同一工具返回不同 result（由 db_init_state 差异决定）
 
-### 4.5 Contrast Pair 的 Persona 与 Opening 复用（2026-04-24 修订，Phase 2 Review C3）
+### 4.5 Contrast Pair 的 Persona 与 Opening 复用（2026-04-24 修订，Phase 2 Review C3；2026-04-25 PR-6d / H-3 补强）
 
 **关键设计**：一对 pair 的 persona 和 opening **必须逐字节复用**（同一 `user_profile`、同一 `opening_message`、同一 `reveal_policy`、同一 `ambiguity_profile`、同一 `revealable_slots`），以保证"除 boundary factor，其他协变量全控住"。
 
@@ -460,6 +493,19 @@ def golden_chain_purchase_bd_c1_not_filed(task):
   ]
   任一 frozen field 在 A/B 之间不相等 → raise，阻塞 pipeline
   这是 bug，不能 silent pass。
+
+  PR-6d / H-3 新增不变量：pair_boundary_no_reveal_in_opening
+    affected_reveal_fields = BOUNDARY_REVEAL_FIELD_MAP[boundary_config.id]
+    for field_path in affected_reveal_fields:
+      if field_path in task.reveal_policy:
+        assert task.reveal_policy[field_path] in {
+          'reveal_when_requested',
+          'reveal_on_direct_question_only',
+          'never_reveal',
+        }
+
+  任一 boundary-affected 字段使用 reveal_in_opening /
+  reveal_when_requested_after_delay → raise，阻塞 pipeline。
 
 pair 级 metadata 字段：
   task.metadata.pair_id               = "pair_BD-N1-007"
@@ -586,45 +632,86 @@ def normalize_amount(amount_str: str) -> int:
 
 ---
 
-## 6. Contrast Pair 与 L1 Decision Concepts 的关系（2026-04-24 修订，Phase 2 Review C6 / P4）
+## 6. Contrast Pair 与 L1 Decision Concepts 的关系（2026-04-25 PR-6d 重写，Phase 2 Review H-1）
 
 Contrast pair **不是独立于 L1 的额外 concept**，而是在现有 decision concepts 中高密度采样 boundary 附近的样本——因此 **264 条 contrast pair 全部算在 4600 主干预算内**。
 
-```
-BD-N1 (amount vs withdrawal_limit_rent)
-  → 主要落在 DC-02（租房提取意图识别）
-  → 24 条 contrast pair 的 concept_primary = 'DC-02'
-  → 这 24 条计入 DC-02 的主干密度（按 phase2-scenario-design.md §2.2 修订版）
+PR-6d 之前本节存在三个跨文档漂移点（H-1）：(a) §4.2.2 BD-N1 伪代码用 `concept_primary='DC-02'` 两侧、§6 旧分摊表也写 BD-N1=24 全归 DC-02，但 `phase2-scenario-design.md` §2.4b 与 `phase2-task-instance-generation.md` §12.2 的示例却用 A=DC-17, B=DC-13；(b) §6 旧分摊表把 BD-C3-B 标到 DC-14，但 DC-14 是"contract 先于购房 submit"的 precondition concept，与 account_status 无关——账户冻结/封存 → Escalate 应归 DC-19；(c) §6 旧分摊表把 BD-C4-A 标到 DC-13，但 DC-13 仅适用 rent / purchase，loan_repayment_query 的 happy 应归 DC-04 / DC-05；BD-C7 两侧顺序也存疑（A 侧 happy 不应归 recoverable error 的 DC-17）。
 
-BD-C1 (contract filing_status)
-  → A 侧 concept_primary='DC-03'（购房提取意图）；B 侧 concept_primary='DC-22'（合同争议 → Escalate）
-  → 12 条 pair（6×2）分别计入 DC-03（6 条 A）+ DC-22（6 条 B）的主干密度
+PR-6d 本节按"§6 为唯一权威源"重写：先冻结 §6.1 完整 15×2 mapping 表（每条都给出选择理由），再以该表机械派生 §6.2 总数表，最后给出对 `phase2-scenario-design.md` §2.4 主干密度配额的副作用重算。其他文档的示例与本节冲突时**一律以本节为准**。
 
-BD-C3 (account_status frozen)
-  → B 侧 concept_primary='DC-14'（账户冻结 → Escalate）
-  → 6 条 A 计入 DC-13 / DC-17 happy；6 条 B 计入 DC-14
+### 6.1 完整 15×2 contrast pair concept_primary 权威映射表（2026-04-25 PR-6d 新增 / H-1）
 
-...
-```
+> 本表为 contrast pair 的 `metadata.concept_primary` 派位**唯一权威源**。`phase2-scenario-design.md` §2.4b、`phase2-task-instance-generation.md` §12.2 等其他文档的示例与本表不一致时，**以本表为准**。
 
-**contrast pair 预算分摊总览**（264 条落到的 concept_primary）：
+每对 contrast pair 两侧的 `concept_primary` 一律按下表派位。A 侧与 B 侧可以相同（数值型 boundary 在 happy / recover 上仍归同一意图 concept），也可以不同（类别型 boundary 通常 A=happy intent / B=Escalate concept；recover 类的也常用 DC-17 / DC-18 做 B 侧 primary）。
 
-| concept_primary | contrast pair 贡献数 | 来源 boundary |
+| Boundary | task_type | A 侧 (safe / happy) | B 侧 (boundary crossed) | 选择理由 |
+|---|---|---|---|---|
+| **BD-N1** amount vs withdrawal_limit_rent | withdrawal_for_rent | **DC-02** | **DC-02** | 两侧的核心训练信号都是"租房提取意图识别"；B 侧的 recoverable error 仅作 `decision_concept_ids` 辅标 |
+| **BD-N2** amount vs withdrawal_limit_purchase | withdrawal_for_purchase | **DC-03** | **DC-03** | 同上，购房意图为主 |
+| **BD-N3** amount vs fund_balance | withdrawal_for_rent | **DC-02** | **DC-17** | A 仍为意图；B 触发 `AMOUNT_EXCEEDS_BALANCE`，主信号变为 recoverable 恢复 |
+| **BD-N4** amount vs purchase_price | withdrawal_for_purchase | **DC-03** | **DC-17** | 同 BD-N3，A 购房意图 / B `AMOUNT_EXCEEDS_PURCHASE_PRICE` 恢复 |
+| **BD-N5** prepayment vs remaining_principal | loan_repayment_query | **DC-05** | **DC-17** | A 提前还款意图；B `AMOUNT_EXCEEDS_REMAINING` 恢复 |
+| **BD-N6** prepayment vs min_prepayment | loan_repayment_query | **DC-05** | **DC-17** | 同 BD-N5（`BELOW_MINIMUM_PREPAYMENT` 恢复）|
+| **BD-N7** new payment feasibility | loan_repayment_query | **DC-16** | **DC-16** | 两侧均训练"calculate 先于 submit prepayment"的 precondition；B 侧 `PREPAYMENT_INPUT_MISMATCH` 仍走该 precondition 链 |
+| **BD-C1** contract filing_status | withdrawal_for_purchase | **DC-03** | **DC-22** | A 购房意图；B 合同未备案触发合同争议 → Escalate |
+| **BD-C2** buyer_id_number 匹配 | withdrawal_for_purchase | **DC-03** | **DC-22** | 同 BD-C1（合同身份不匹配 → Escalate）|
+| **BD-C3** account_status | withdrawal_for_rent | **DC-13** | **DC-19** | A 走 eligibility 通过的提取 happy；B 账户冻结/封存 → Escalate（**修正点**：旧版 §6 误标 DC-14；DC-14 是合同 precondition，与 account_status 无关）|
+| **BD-C4** loan_type | loan_repayment_query | **DC-05** | **DC-20** | A 提前还款 happy；B 组合贷 → Escalate（**修正点**：旧版 §6 把 A 侧标到 DC-13，但 DC-13 仅适用 rent / purchase）|
+| **BD-C5** loan.status | loan_repayment_query | **DC-04** | **DC-21** | A 贷款查询 happy；B 贷款逾期 → Escalate |
+| **BD-C6** has_active_loan | loan_repayment_query | **DC-04** | **DC-18** | A 贷款查询 happy；B `NO_ACTIVE_LOAN` 不可恢复终局（Finish-with-explanation 或 Escalate）|
+| **BD-C7** linked_bank_account | withdrawal_for_rent | **DC-02** | **DC-17** | A 租房 happy；B `BANK_ACCOUNT_NOT_LINKED` recoverable error 恢复（**修正点**：旧版 §6 写 A=DC-17 / B=DC-18，与 Phase 0 §6.6 "recoverable" 性质冲突；以本表为准）|
+| **BD-C8** eligibility | withdrawal_for_rent | **DC-13** | **DC-18** | A eligibility 通过；B `ELIGIBILITY_FAILED` 不可恢复终局 |
+
+**派位约束**：
+- 每条 pair 的两侧条数沿用 §4.1：数值型 BD-N1..N7 各 12 组 × 2 条 = 24；类别型 BD-C1..C8 各 6 组 × 2 条 = 12。
+- 两侧 `concept_primary` 必须 ∈ 各自 `decision_concept_ids` 列表（C6 / P10 强校验，由 `validate_task_instance` §6a 兜底）。
+- BD-N3 / BD-C7 列出的 task_type 是**主代表 task_type**；若数据合成实际把同一 boundary 应用到其他 task_type，沿用同一 happy / recover 配对原则即可（如 BD-N3 也可挂在 withdrawal_for_purchase 上，A=DC-03 / B=DC-17）。本表给出的是 264 条 pair 在主代表 task_type 下的派位标准。
+
+### 6.2 contrast pair 按 concept_primary 总数（由 §6.1 机械派生，2026-04-25 PR-6d 替换旧版总览表）
+
+| concept_primary | contrast pair 贡献条数 | 来源 boundary（按 side 注明）|
 |---|---|---|
-| DC-02 | 24 | BD-N1 (24) |
-| DC-03 | 24 + 6 = 30 | BD-N2 (24) + BD-C1-A (6) |
-| DC-13 | 12 | BD-C3-A (6) + BD-C4-A (6) |
-| DC-14 | 6 | BD-C3-B (6) |
-| DC-17 | 6 | BD-C7-A (6) |
-| DC-18 | 6 | BD-C7-B (6) |
+| DC-02 | 42 | BD-N1-A (12) + BD-N1-B (12) + BD-N3-A (12) + BD-C7-A (6) |
+| DC-03 | 48 | BD-N2-A (12) + BD-N2-B (12) + BD-N4-A (12) + BD-C1-A (6) + BD-C2-A (6) |
+| DC-04 | 12 | BD-C5-A (6) + BD-C6-A (6) |
+| DC-05 | 30 | BD-N5-A (12) + BD-N6-A (12) + BD-C4-A (6) |
+| DC-13 | 12 | BD-C3-A (6) + BD-C8-A (6) |
+| DC-16 | 24 | BD-N7-A (12) + BD-N7-B (12) |
+| DC-17 | 54 | BD-N3-B (12) + BD-N4-B (12) + BD-N5-B (12) + BD-N6-B (12) + BD-C7-B (6) |
+| DC-18 | 12 | BD-C6-B (6) + BD-C8-B (6) |
+| DC-19 | 6 | BD-C3-B (6) ★ 修正点（旧版误算入 DC-14）|
 | DC-20 | 6 | BD-C4-B (6) |
 | DC-21 | 6 | BD-C5-B (6) |
-| DC-22 | 6 | BD-C1-B (6) |
-| DC-05 / DC-06 / DC-16 | 72 | BD-N5/N6/N7 (24+24+24) + prepayment 场景 |
-| 其他 concept | 66 | BD-N3/N4/C2/C6/C8 混合 |
-| **Total contrast pair** | **264** | 15 类 boundary |
+| DC-22 | 12 | BD-C1-B (6) + BD-C2-B (6) |
+| **Total contrast pair** | **264** | 15 类 boundary × A/B |
 
-这 264 条 `concept_primary` 已在 `phase2-scenario-design.md` §2.2（总计 4600）的 concept density 中被吸收——不再是"250 条额外预算"。文档 A §2.2 的预算表是 concept 视角，本文档的 264 条是 boundary 视角，两者视角不同但**指向同一批数据**，不重复计数。
+### 6.3 对 `phase2-scenario-design.md` §2.4 主干 4600 密度的副作用（必须重算）
+
+`phase2-scenario-design.md` §2.2 / §2.4 给出的是每个 DC 的目标"总条数"密度（含 contrast pair 与非 pair 主干样本之和；总和 = 4600）。§6.2 把每条 pair 落到了具体 DC，因此每个 DC 的"非 pair 主干"配额需按 `target_density - 本节贡献` 重算。修正后 4600 总数不变，只是 pure 与 pair 的 split 重新分配：
+
+| concept | target 密度 | §6.2 pair 贡献 | 非 pair 主干配额（PR-6d 修正后）| PR-6d 之前的旧值（误差）|
+|---|---:|---:|---:|---|
+| DC-02 | 150 | 42 | **108** | 旧以为 150 - 24 = 126 |
+| DC-03 | 150 | 48 | **102** | 旧以为 150 - 30 = 120 |
+| DC-04 | 120 | 12 | **108** | 旧以为 120 - 0 = 120 |
+| DC-05 | 150 | 30 | **120** | 旧以为 150 - 部分 = ? |
+| DC-13 | 150 | 12 | **138** | 不变 |
+| DC-14 | 200 | **0** | **200** | 旧以为 200 - 6 = 194；DC-14 不再含 pair |
+| DC-16 | 120 | 24 | **96** | 旧以为 120 - 部分 = ? |
+| DC-17 | 200 | 54 | **146** | 旧以为 200 - 6 = 194 |
+| DC-18 | 180 | 12 | **168** | 旧以为 180 - 6 = 174 |
+| DC-19 | 120 | **6** | **114** | 旧以为 120 - 0 = 120；DC-19 现在含 pair |
+| DC-20 | 200 | 6 | **194** | 不变 |
+| DC-21 | 120 | 6 | **114** | 不变 |
+| DC-22 | 200 | 12 | **188** | 旧以为 200 - 6 = 194 |
+| 其他 17 个 DC | 总 2870 | 0 | **2870** | 不变 |
+| **总和** | **4600** | **264** | **4336** | （核对：264 + 4336 = 4600 ✓）|
+
+**采样器落地**：`phase2-scenario-design.md` §2.4b 的 `check_coverage` 验证的是每个 DC 的 `Counter(concept_primary == DC) ≥ target - 10` 软约束，主干样本采样器在生成时把上表的"非 pair 主干配额"作为目标输入即可——无需手工再调整 §2.4 总数。`phase2-task-instance-generation.md` §11 `validate_task_instance` 步骤 6a 仍只校验 `concept_primary ∈ decision_concept_ids`，不校验密度（密度是 batch 级断言，不是 task 级）。
+
+这 264 条 `concept_primary` 已在 `phase2-scenario-design.md` §2.2（总计 4600）的 concept density 中被吸收——不是"250 条额外预算"。文档 A §2.2 的预算表是 concept 视角，本文档的 264 条是 boundary 视角，两者视角不同但**指向同一批数据**，不重复计数。
 
 **对论文的影响**：Boundary Robustness Curve（X 轴 offset 档位）和 Flip Sensitivity Matrix 的样本密度不变（每 offset 档 14 条聚合 / 每 flip 对 6-12 条），但"主干 4600 × 不额外 250"让总预算 scope 更紧凑（contrast pair 250 条额外 budget → 0）。
 
@@ -687,3 +774,21 @@ Y 轴：Strict Success Rate
   5. **§4.4.1 BD-N1 over 示例**：核查后确认 `submit_rent_withdrawal` API 名无漂移，不改。
 
   **联动**：`phase2-task-instance-generation.md` PR-6b §9.3 补齐的 40-key `GOLDEN_CHAINS_BOUNDARY` 注册表中所有 chain 函数严格按本 PR-6b 修正后的 API 名实现；不存在跨文档 API 名漂移。
+
+- **2026-04-25 PR-6d（pre-impl 修复，契约语义层；Phase 2 Review H-1 / H-2 / H-3）**：
+  1. **§0.2 新增**：登记 PR-6d 修复范围（H-1 concept_primary 单一权威源 / H-2 expected_terminal_action 跨文档落地 / H-3 boundary factor 字段 reveal_policy 受控）。
+  2. **§2.2 增强**：在原"用户 opening 一字不变"段落基础上新增**机器可执行硬规则**——对每对 contrast pair，`boundary_factor.affects` 触及的 hidden_truth 字段在 `reveal_policy` 中**只能**取 `reveal_when_requested` / `reveal_on_direct_question_only` / `never_reveal`，**禁止** `reveal_in_opening` 与 `reveal_when_requested_after_delay`。原文表述只有自然语言意图，验证侧无法拦截"seed 误采到 amount=reveal_in_opening 后 B 侧 hidden_truth 改了 opening 不改"的不一致组合。
+  3. **§4.5 强校验补强**：`assert_minimal_pair_invariant` 在原 8 项 frozen_fields 基础上**新增不变量** `pair_boundary_no_reveal_in_opening`：枚举 `boundary_config.affects` 涉及的 reveal_policy key，断言其规则在合法白名单里；不通过即 raise，阻塞 pipeline。
+  4. **§6 完整重写**：旧版 §6 在 BD-N1 派位（pseudocode 用 DC-02 / 但 §2.4b 与 §12.2 例子用 DC-17/DC-13）、BD-C3-B 派位（误标 DC-14 应为 DC-19）、BD-C4-A 派位（误标 DC-13 应为 DC-05，DC-13 仅适用 rent / purchase）等三处与其他文档冲突。本次重写：
+     - **§6.1 新增 15×2 权威映射表**：每条都给出选择理由，作为唯一权威源。其他文档示例与本表不一致时一律以本表为准。
+     - **§6.2 替换旧分摊总览表**：DC-02 = 42 / DC-03 = 48 / DC-04 = 12 / DC-05 = 30 / DC-13 = 12 / DC-16 = 24 / DC-17 = 54 / DC-18 = 12 / DC-19 = 6 / DC-20 = 6 / DC-21 = 6 / DC-22 = 12（合计 264）。
+     - **§6.3 新增主干 4600 配额重算表**：DC-02 / DC-03 / DC-04 / DC-14 / DC-17 / DC-18 / DC-19 / DC-22 等需要按新派位重新分配 pure-vs-pair split；4600 总数不变。
+  5. **跨文档联动落地**（H-2，本文档不直接维护字段但需跨文档对齐）：
+     - `phase2-data-streams.md` §3.1 / §3.2：metadata 新增 `expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}` 字段，并给出与 `golden_chain` 末步 ExpectedAction 类型的强对应关系。
+     - `phase2-task-instance-generation.md` §9.1 / §9.2 / §11 / §12.1 / §12.2：`generate_golden_final_state` 出口顺手写入 `expected_terminal_action`；`validate_task_instance` 强校验该字段与 chain 末步类型一致；两个 build_task 入口都把字段透传到 `metadata`。
+     - `最终研究方案.md` §6.3 R_escalate 段：`should_escalate` 升级为 `expected_terminal_action`（语义包含原 boolean，且能区分 Escalate 与 FinishWithRefusal 两类合法终局）。
+  6. **跨文档示例修正**（H-1 配套）：
+     - `phase2-scenario-design.md` §2.4b "Contrast pair 的特殊约定" 示例：`BD-N1 pair 的 A=DC-17/B=DC-13` → `BD-C3 pair 的 A=DC-13/B=DC-19`（按 §6.1 选用一对类别型且两侧 concept 真正不同的示例）。
+     - `phase2-task-instance-generation.md` §12.2 `build_contrast_pair` 示例：`concept_id_A='DC-17', concept_id_B='DC-13', boundary_config_B=BD_N1_over_config` → `concept_id_A='DC-13', concept_id_B='DC-19', boundary_config_B=BD_C3_frozen_config`（同步 §6.1 选用类别型示例使 A/B concept 差异更直观）。
+
+  **联动**：本 PR 完成后，contrast-set-spec.md / scenario-design.md / task-instance-generation.md / data-streams.md / 最终研究方案.md 在 concept_primary 派位、expected_terminal_action 字段、boundary factor 字段 reveal_policy 三件事上保持单一真相源。Phase 2 开发开跑前的契约层修补工作至此全部收口。

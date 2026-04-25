@@ -140,7 +140,7 @@ hard rule 规避         hard_rules                        3 个
 | "hard_rule: no_approval_if_ineligible" 单独成 concept | sandbox precondition 层已拦截，Agent 无独立学习机会 | 并入 DC-13 |
 | "hard_rule: no_approval_without_contract_verification" 单独成 concept | 同上 | 并入 DC-14 |
 | "识别 mid-flow intent switch"（跨 task_type 切换）| Phase 0 scope 明确 V1 单事项，非目标 | 丢弃 |
-| "should-escalate × disclosure 完整" | Escalate 时 disclosure 语义不同（说明为何不办，而非告知结果）| 保留但分到 DC-26 内部的子标签 |
+| "expected-terminal=Escalate × disclosure 完整" | Escalate 时 disclosure 语义不同（说明为何不办，而非告知结果）| 保留但分到 DC-26 内部的子标签 |
 
 ### 2.4 Concept 总数与密度分配（2026-04-24 修订，Phase 2 Review C6）
 
@@ -182,8 +182,8 @@ Total Agent SFT：          ~5000
 - 上表 4600 的每格计数只数 `concept_primary == DC-XX` 的样本数；不能因某条轨迹 `decision_concept_ids` 含 DC-14 就把它计到 DC-14 的 200 配额里
 
 **Contrast pair 的特殊约定**：
-- 一对 contrast pair（A + B）共用同一个 seed，但 `concept_primary` 可以不同（例如 BD-N1 pair 的 A side `concept_primary = DC-17`、B side `concept_primary = DC-13`）；两条样本各自计入对应 concept 的配额，共 2 个计数
-- contrast pair 的 264 条总数**嵌入** 4600 主干内，不作独立的 "250 contrast pair pool" 预算格
+- 一对 contrast pair（A + B）共用同一个 seed，但 `concept_primary` 可以不同（例如 **BD-C3 pair 的 A side `concept_primary = DC-13`（eligibility 通过的 happy 提取）、B side `concept_primary = DC-19`（账户冻结 → Escalate）**）；两条样本各自计入对应 concept 的配额，共 2 个计数。**注**：每对 boundary 的两侧权威派位见 `phase2-contrast-set-spec.md` §6.1 的 15×2 权威映射表；该表是 contrast pair concept_primary 的**唯一权威源**，本节示例与其冲突时以该表为准（2026-04-25 PR-6d / H-1）。
+- contrast pair 的 264 条总数**嵌入** 4600 主干内，不作独立的 "250 contrast pair pool" 预算格。每个 DC 在去掉 contrast pair 贡献后的"非 pair 主干配额"由 `phase2-contrast-set-spec.md` §6.3 给出（PR-6d 修订；4600 总数不变）。
 
 **采样器落地**（参见文档 E §8.1 修订版 + 文档 F §11）：
 ```python
@@ -745,3 +745,9 @@ Hard violation：
 - **2026-04-24 PR-6b（pre-impl 修复，Phase 2 Review H-4）**：
   - §5.2 开头新增过时标注：类 1 / 类 2 的 `golden_chain_adv_*` 代码示例硬编码 `submit_rent_withdrawal` 仅作 `withdrawal_for_rent` 教学示例；实际实现以 `phase2-task-instance-generation.md` §9.4 PR-6b 的 `_select_happy_chain(task.task_type)` 参数化分派为准。
   - 正文本文其余示例代码未改动（保留旧形态作文档记忆），实现侧一律查 task-instance-generation.md §9.4。
+
+- **2026-04-25 PR-6d（pre-impl 修复，Phase 2 Review H-1）**：
+  - §2.4b "Contrast pair 的特殊约定" 示例：`BD-N1 pair A=DC-17/B=DC-13` → `BD-C3 pair A=DC-13/B=DC-19`。理由：旧示例与 `phase2-contrast-set-spec.md` §6 / §4.2.2 的 BD-N1=DC-02 派位冲突；改用 BD-C3 既能展示"两侧 concept 真正不同"，又与 §6.1 PR-6d 新增的 15×2 权威表一致。
+  - §2.4b 增补"权威源"指引：contrast pair 的 concept_primary 单一权威源是 `phase2-contrast-set-spec.md` §6.1；本文档示例与其冲突时一律以 §6.1 为准。
+  - §2.4 主干 4600 密度分配的"非 pair 主干配额"按 PR-6d §6.3 重算，4600 总数不变（DC-02 / DC-03 / DC-04 / DC-14 / DC-17 / DC-18 / DC-19 / DC-22 等行的 pure-vs-pair split 调整）。
+  - §2.4 总数表本身未改（密度目标仍按各 DC 维持），实际采样器输入读 `phase2-contrast-set-spec.md` §6.3 的"非 pair 主干配额"列。
