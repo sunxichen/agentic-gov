@@ -40,6 +40,26 @@ PR-2 落地后发现 §4.1 的文件拆分数字（main ~4600 + contrast ~250 + 
 
 ---
 
+## 0.2 PR-6c 落地状态（2026-04-25，pre-impl 修复）
+
+**背景（C-4 NLI 校准时序循环依赖）**：PR-2 落地后 §8 的时序图把 NLI 阈值校准放在 week 5-6（主合成跑完之后），而主合成 week 3-5 的 L_2 verifier 在阈值未校准的状态下就要做过滤决策。结果是要么过严（误 drop 高质量 trajectory），要么过松（脏数据进 Stream ①），无论哪种都让 Stream ② / Stream ③ 的入池数据不可信。
+
+**修复方向**：把 NLI 校准拆成两阶段——**Week 2-3 bootstrap calibration**（每 hypothesis 手工标 ~50 条、所有 hypothesis 共用保守阈值 0.80）→ 主合成期间 L_2 用 bootstrap 阈值过滤 → **Week 5-6 frozen calibration**（完整 dev 100 / test 100，按 hypothesis 独立阈值）→ **L_2 回扫**：用 frozen 阈值在已合成 trajectory 上重跑 L_2，`metadata.verifier_results.L2_nli` 写 `stage="frozen"` 覆盖原 `stage="bootstrap"` 记录。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §8 时序表插入 week 2-3 bootstrap calibration step；明确 week 3-5 主合成 L_2 用 bootstrap 阈值；week 5-6 完整校准后插入 L_2 回扫步骤 | **C-4** | **已落地（PR-6c）** |
+| §8.1 依赖图扩展为 bootstrap → 主合成 → frozen → L_2 回扫 → Stream ②/③ 下游 | **C-4** | **已落地（PR-6c）** |
+| §8.2 新增 "Bootstrap → Frozen 阈值切换契约"，规定 verifier_results.L2_nli 必须带 `stage` 字段、Stream ② / Phase 3+ 必须读 `stage="frozen"` 样本 | **C-4** | **已落地（PR-6c）** |
+
+**跨文档联动**：
+- `phase2-verifier-pipeline.md` §4.3 / §4.4 / §4.5 同步重写：bootstrap 与 frozen 两阶段的标注流程、`nli_hypotheses.{bootstrap,frozen}.yaml` 双文件、回扫义务条款。
+- `phase2-pipeline-architecture.md` §13.2 时间表同步插入 bootstrap calibration（3 天）+ L_2 回扫（1-2 天）行。
+
+**本节引用的 Contract 清单**：C-4 NLI 阈值校准时序契约（先 bootstrap 后 frozen，frozen 后必须回扫）。
+
+---
+
 ## 1. 本文档定位
 
 Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：
@@ -644,46 +664,116 @@ def build_rpcr_eval_set():
 
 ---
 
-## 8. 4 类数据流的生产时序
+## 8. 4 类数据流的生产时序（2026-04-25 PR-6c 修订，C-4）
 
 ```
 Phase 2 时间线（参考，实际按 pipeline 调度）：
 
   week 1-2  ── 合成管线搭建，teacher 选型（文档 E）
               NLI 模型部署，hypothesis 清单冻结
-  
+
+  week 2-3  ── NLI **Bootstrap Calibration**（PR-6c 新增；详见文档 C §4.3 Bootstrap 阶段）
+              dry-run 出 ~100 条 trajectory 作为 premise pilot 池
+              每 hypothesis 人工标 ~50 条 → 产出 bootstrap 阈值
+              全部 hypothesis 共用保守起步阈值 **0.80**（宁可过严，避免脏数据放过）
+              产出物：`nli_hypotheses.bootstrap.yaml`（带 `stage: bootstrap`）
+              用途：让 week 3-5 主合成的 L_2 verifier 有"虽不精但保守"的过滤阈值
+
   week 3-5  ── 主干合成（Stream ① 的 stratified seed 阶段）
-              每日合成 ~500 条，7 层 verifier 跑全
+              每日合成 ~500 条，7 层 verifier 跑全（**L_2 用 bootstrap 阈值**）
               人工抽检同步进行
-  
-  week 5-6  ── Stream ③ 产生：抽取 assistant message → LLM pseudo-label
-              → 人工审核 → hypothesis 阈值校准
-  
-  week 6    ── Stream ② 抽取：从 Stream ① 收割 user turn → 按 exit criteria 筛选
+              `metadata.verifier_results.L2_nli.stage = "bootstrap"`，待 week 5-6 回扫
+
+  week 5-6  ── Stream ③ 产生（**Frozen Calibration**）：抽取 assistant message → LLM pseudo-label
+              → 人工审核 → 完整 dev 100 / test 100 标注 → 阈值精调（每 hypothesis 独立）
+              产出物：`nli_hypotheses.frozen.yaml`（带 `stage: frozen`）
+
+  week 5-6 末  ── **L_2 回扫**（PR-6c 新增）：用 frozen 阈值在 Stream ① 已合成 trajectory 上重跑 L_2
+              `metadata.verifier_results.L2_nli` rewrite 为 `stage="frozen"` + 新 fail_reasons
+              因 frozen 阈值更严而新被 drop 的样本进诊断池（不立即从盘上删除，方便 audit）
+              因 frozen 阈值更松而新被放行的样本：保留原始 bootstrap 决策为 drop（不回滚 drop——已 drop 即视作训练分布外）
+
+  week 6    ── Stream ② 抽取：从（**回扫后的**）Stream ① 收割 user turn → 按 exit criteria 筛选
               Stream ② 补充：targeted supplements A/B/C/D 合成
-  
+              **硬约束**：Stream ② 入池前 verify 来源 trajectory 的 `L2_nli.stage == "frozen"`
+
   week 7    ── Stream ④ 构造：独立 RPCR eval 500 条
-  
+
   week 7    ── Coverage-guided expansion（补漏：concept density 不足的格）
-  
+              **本阶段及以后新合成 trajectory 直接使用 frozen 阈值，不再走 bootstrap**
+
   week 7    ── Hard-case mining（可选，优先级低）
-  
+
   Total: 约 4-7 周（与 research plan 一致）
 ```
 
-### 8.1 生产顺序的关键依赖
+### 8.1 生产顺序的关键依赖（2026-04-25 PR-6c 重写，C-4）
 
 ```
-Stream ① 合成
-    ├──► 抽 assistant message → Stream ③ 原料
-    └──► 抽 user turn → Stream ② 原料
+NLI Bootstrap Calibration（week 2-3）
+  每 hypothesis ~50 条手工标 → bootstrap 阈值 0.80
+        │
+        ▼
+Stream ① 主合成（week 3-5；L_2 用 bootstrap 阈值过滤）
+  metadata.verifier_results.L2_nli.stage = "bootstrap"
+        │
+        ├──► 抽 assistant message → Stream ③ 原料
+        │       │
+        │       ▼
+        │     NLI Frozen Calibration（week 5-6；dev 100 / test 100 完整标注）
+        │       │  → nli_hypotheses.frozen.yaml
+        │       ▼
+        │     **L_2 回扫**（week 5-6 末）：用 frozen 阈值在已合成 trajectory 上重跑 L_2
+        │       │  rewrite metadata.verifier_results.L2_nli.stage = "frozen"
+        │       │  新增 drop → 进诊断池；frozen 更松而新放行的样本 → 不回滚 drop
+        │       ▼
+        └──► 抽 user turn → Stream ② 原料
+              （硬约束：来源 trajectory 必须 L2_nli.stage == "frozen"）
               │
               └──► Phase 4 Simulator SFT → (可选) 用 trained simulator 重跑 Stream ① 增量
+                  （增量合成直接走 frozen 阈值，metadata 直接写 stage="frozen"，无需回扫）
                         │
                         └──► 用 Stream ④ 做 simulator 上线门槛测试
 ```
 
 **非阻塞**：Stream ④ 的构造不依赖 Stream ① 完成（可并行），只是消费方（Phase 4）要等 simulator 训好。
+
+**新阻塞（PR-6c 引入）**：Stream ② 抽取必须等 L_2 回扫完成；Phase 3 SFT 训练消费的 Stream ① 必须是回扫后的版本。在 `version.yaml` 中 `data_version` bump 到 v1.0 之前，所有训练消费方读 `stage="frozen"` 的 trajectory 才能视为"上线版数据"。
+
+### 8.2 Bootstrap → Frozen 阈值切换契约（2026-04-25 PR-6c 新增，C-4）
+
+PR-6c 把单阶段 NLI 校准拆为 bootstrap + frozen 两阶段，需要在 schema 与下游消费方之间立硬契约，防止 bootstrap 阈值放行的样本被误当作"上线版数据"训练 simulator / Agent。
+
+**Schema 约束**（`metadata.verifier_results.L2_nli` 字段扩展）：
+
+```yaml
+metadata:
+  verifier_results:
+    L2_nli:
+      stage: "bootstrap" | "frozen"   # 必填；记录本次 L_2 决策使用的阈值快照
+      threshold_version: "bootstrap_v1" | "frozen_v1"  # 与 nli_hypotheses.{bootstrap,frozen}.yaml 中的 version 字段一致
+      passed: bool                   # 本次 L_2 决策结果
+      fail_reasons: list[str]        # 若 passed=False，列出 miss 的 hypothesis id
+      run_at: ISO-8601 timestamp     # 本次决策的时间戳
+      # 回扫后保留的历史决策（仅当回扫导致 passed 变化时才有）
+      bootstrap_passed: bool | null  # 主合成期间的原始 bootstrap 决策（仅诊断用）
+```
+
+**回扫义务（hard rule）**：
+
+1. 主合成期间所有 L_2 决策必须写 `stage="bootstrap"` + `threshold_version="bootstrap_v1"`。
+2. Frozen calibration 完成后，回扫脚本必须扫描所有 `stage="bootstrap"` 的 trajectory 并用 frozen 阈值重跑 L_2，rewrite 整个 `L2_nli` 块为 `stage="frozen"`（保留原 bootstrap 决策到 `bootstrap_passed` 字段供 audit）。
+3. 任何 `stage="bootstrap"` 的样本不允许进入 Stream ② / Stream ③ 的训练池或 Phase 3+ 的 SFT 消费；下游脚本读取时必须断言 `L2_nli.stage == "frozen"`。
+4. **不回滚 drop**：bootstrap 阶段已 drop 的 trajectory 不会因为 frozen 阈值更松而恢复。已 drop 的物理文件可保留在 `phase2_data/v0.x/dropped_at_bootstrap/`，不进 v1.0 训练目录。
+
+**bootstrap → frozen 的退化检测**（建议在 Phase 2 audit_report.yaml 中输出）：
+
+- 比较 `bootstrap_passed != passed` 的样本数占比（即"回扫翻盘率"）。
+- 如果 > 15%：bootstrap 阈值过严，应在下次 v2.0 数据生产时把 bootstrap 阈值适度调低（例如 0.75）。
+- 如果 > 30%：本批 v1.0 数据有较大召回损失，建议在 frozen 阈值下用同 prompt 补合成 ~10% 量后再发 v1.0。
+- 如果 < 5%：bootstrap 阈值与 frozen 阈值高度一致，下次可考虑跳过 bootstrap（仅当 hypothesis 集稳定且模型未换时）。
+
+**为什么不在 frozen calibration 完成前推迟主合成？** 主合成 ~3-7 天（5520 条候选），frozen calibration 的人工审核长尾 ~1 周。串行就是 2-2.5 周空转；bootstrap → frozen 并行让主合成在阈值校准的同时跑，回扫 1-2 天即可完成阈值替换。这是用 1-2 天回扫成本换 1.5 周时间收益。
 
 ---
 
@@ -764,3 +854,10 @@ Phase 2 输出目录结构：
     - 新版按"互斥 split + 嵌入语义"统一：main ~4186（纯 concept-driven）+ contrast 264 + adversarial 150 = 4600 主干；+ 400 缓冲放入 main → 实际 main 文件 ~4586 条。
     - 三文件合计严格 = ~5000 条 Stream ①。
   - **联动**：对应 `phase2-pipeline-architecture.md` PR-6a §4.1（sampling_plan 重写）和 §4.2（generate_all_seeds 三路生成 + 预扣）。
+
+- **2026-04-25 PR-6c（pre-impl 修复，Phase 2 Review Critical-4 NLI 校准时序循环依赖）**：
+  - §0.2 新增：登记 PR-6c 修复范围（C-4 契约依据）。
+  - §8 时序表重写：插入 week 2-3 **bootstrap calibration** step（每 hypothesis ~50 条手工标 + 保守阈值 0.80）；明确 week 3-5 主合成 L_2 用 bootstrap 阈值；week 5-6 末插入 **L_2 回扫** step（用 frozen 阈值重跑 Stream ① 已合成 trajectory，rewrite verifier_results.L2_nli）。
+  - §8.1 依赖图重写：bootstrap → 主合成 → frozen calibration → L_2 回扫 → Stream ②/③ 下游；新增"Stream ② 抽取必须等 L_2 回扫完成"的硬阻塞。
+  - §8.2 新增 "Bootstrap → Frozen 阈值切换契约"：扩展 `metadata.verifier_results.L2_nli` 加 `stage` / `threshold_version` / `bootstrap_passed` 字段；规定回扫义务（hard rule）；不回滚已 drop 的样本；提供 bootstrap → frozen 退化检测建议（回扫翻盘率分档处理）。
+  - **联动**：对应 `phase2-pipeline-architecture.md` PR-6c §13.2（时间表插入 bootstrap calibration + L_2 回扫两行）和 `phase2-verifier-pipeline.md` PR-6c §4.3 / §4.4 / §4.5（bootstrap 与 frozen 两阶段标注流程、双 yaml 文件、回扫义务条款）。

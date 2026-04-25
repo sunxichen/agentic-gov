@@ -30,6 +30,27 @@
 
 ---
 
+## 0.1 PR-6c 落地状态（2026-04-25，pre-impl 修复）
+
+**背景（C-4 NLI 校准时序循环依赖）**：PR-3 落地时 §4.3 标注流程实际只描述了一种校准（dev 100 / test 100 的"frozen"流程），但这一流程要等 Stream ① 主合成跑完才能拿到足够的 premise 候选池——与主合成期间 L_2 verifier 需要校准阈值这一前提形成循环依赖。详细背景见 `phase2-data-streams.md` §0.2。
+
+**修复方向**：把校准拆成 **bootstrap + frozen** 两阶段，bootstrap 用 dry-run 出来的 ~100 条 trajectory 抽 ~50 条/hypothesis 手工标，所有 hypothesis 共用保守阈值 0.80；frozen 是 PR-3 已定义的完整流程；frozen 完成后由本文档新规范的 **L_2 回扫脚本**重跑已合成 trajectory。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §4.3 标注流程前部新增 "Bootstrap 阶段（week 2-3）" 段；后部 step 1-6 整体作为 "Frozen 阶段（week 5-6）"；明确两阶段各自的样本量 / 阈值策略 / 产出物文件 | **C-4** | **已落地（PR-6c）** |
+| §4.4 thresholds yaml 块拆为 `nli_hypotheses.bootstrap.yaml`（保守 0.80 同值）+ `nli_hypotheses.frozen.yaml`（每 hypothesis 独立校准）；新增 `stage` / `version` 字段 | **C-4** | **已落地（PR-6c）** |
+| §4.5 一致性保证段新增 "L_2 回扫义务" 与回扫脚本规范 | **C-4** | **已落地（PR-6c）** |
+| §9 变更记录新增 PR-6c 条目 | **C-4** | **已落地（PR-6c）** |
+
+**跨文档联动**：
+- `phase2-data-streams.md` §0.2 / §8 / §8.2 是本次时序契约的权威定义（schema 字段 `metadata.verifier_results.L2_nli.stage` / `threshold_version` / `bootstrap_passed`、回扫翻盘率分档处理）。
+- `phase2-pipeline-architecture.md` §0.2 / §13.2 同步插入 bootstrap calibration（3 天）+ L_2 回扫（1-2 天）行。
+
+**本节引用的 Contract 清单**：C-4 NLI 阈值校准时序契约（先 bootstrap 后 frozen，frozen 后必须回扫）。完整契约见 `phase2-data-streams.md` §8.2。
+
+---
+
 ## 1. 本文档定位
 
 本文档是 Phase 2 整个 verifier 漏斗的**字段级规格**，以及 NLI checker 的**完整校准方案**。Phase 2 的数据质量最终由这套 verifier 决定，论文的三层质量评估（intrinsic / distributional / robustness）也依赖本文档定义的校验机制。
@@ -410,7 +431,42 @@ NLI 用**预训练零样本**模型判定（如 Erlangshen-DeBERTa / BGE-zero-sh
 
 合计标注量：8 条 P × 200 + 4 条 N1 × 200 = **2400 条**（相比初版 6400 条减少约 60%，与 `phase2-data-streams.md` §6.4 修订版一致）。
 
-### 4.3 标注流程（低成本混合）
+### 4.3 标注流程（低成本混合，2026-04-25 PR-6c 重写：拆为 Bootstrap + Frozen 两阶段）
+
+NLI 校准实际分两个时点跑——**Bootstrap 阶段**（week 2-3）用小规模样本拿到一套保守阈值，让主合成期间的 L_2 verifier 能工作；**Frozen 阶段**（week 5-6）用主合成产生的完整 premise 池做精调，产出最终上线阈值。完成后必须由 §4.5 规范的回扫脚本对主合成期已写入的 L_2 决策做重跑。
+
+#### 4.3.1 Bootstrap 阶段（week 2-3，PR-6c 新增）
+
+**目的**：在主合成启动前先有一套阈值，让 L_2 verifier 能做"虽不精但保守"的过滤；避免 L_2 在阈值未校准时盲目放行或盲目 drop。
+
+**输入与流程**：
+
+```
+步骤 B1：dry-run ~100 条 trajectory（用 Stage 1-2-3 联调时已合成的小规模测试集）
+        抽 assistant message 作为 bootstrap premise pilot 池（~600 条候选）
+
+步骤 B2：对每个 hypothesis（共 12 条 = 8 P + 4 N1）：
+  B2.1  用 LLM-as-judge 在 pilot 池上判 entailment / not / borderline
+  B2.2  从每类各取 ~20 条（正 20 / 负 20 / 边界 ~10），合计 ~50 条/hypothesis
+
+步骤 B3：人工审核（仅审 borderline ~10 条 + LLM 低置信 ~5 条/hypothesis）
+        ~15 条人工审 × 12 hypothesis ≈ 180 条审核量；预算 ¥270（约 1 人天）
+
+步骤 B4：在这 ~50 条 bootstrap 集合上调阈值：
+        bootstrap 策略不做"每 hypothesis 独立校准"，全部 hypothesis 共用 **保守阈值 0.80**
+        理由：(a) ~50 条样本量不足以稳定 per-hypothesis 阈值；(b) 主合成 L_2 阶段宁可过严（被 drop 的样本可在 frozen 回扫时通过）也不可过松（脏数据混入下游 Stream ②/③ 难追溯）
+
+步骤 B5：产出 nli_hypotheses.bootstrap.yaml（标注 stage: bootstrap, version: bootstrap_v1）
+        加载到 NLI service；主合成 week 3-5 期间使用此阈值
+```
+
+**Bootstrap 阶段总成本**：标注 ¥130 + 人工 ¥270 ≈ ¥400，3 天完成（含 dry-run trajectory 等待时间）。
+
+#### 4.3.2 Frozen 阶段（week 5-6）
+
+**目的**：主合成完成后用完整 premise 池做精调，产出每 hypothesis 独立的、上线版阈值。
+
+**输入与流程**（与 PR-3 PR-2 已定义的完整流程一致；保留原步骤号）：
 
 ```
 步骤 1：从 Phase 2 合成的 trajectory 抽 assistant message 作为 premise 候选池
@@ -429,10 +485,27 @@ NLI 用**预训练零样本**模型判定（如 Erlangshen-DeBERTa / BGE-zero-sh
 步骤 4：按 50 / 50 / 50 / 50（正 dev / 正 test / 负 dev / 负 test）+ 20 / 20（边界 dev / 边界 test）
         拆分为 dev 100 条 / test 100 条；无 train split（2026-04-24 修订，Phase 2 Review S-3 / H12）
 
-步骤 5：在 dev 上调 NLI 模型阈值，使 precision / recall 均 >= 90%
+步骤 5：在 dev 上调 NLI 模型阈值，使 precision / recall 均 >= 90%（每 hypothesis 独立调）
 
 步骤 6：在 test 上做 P/R 验证，若不达标 → 重标注更多边界例 → 重调
+
+步骤 7（PR-6c 新增）：产出 nli_hypotheses.frozen.yaml（标注 stage: frozen, version: frozen_v1）
+        加载到 NLI service 替换 bootstrap 配置；触发 §4.5 规范的 L_2 回扫
 ```
+
+#### 4.3.3 两阶段产出对照
+
+| 维度 | Bootstrap | Frozen |
+|---|---|---|
+| 时点 | week 2-3 | week 5-6 |
+| premise 池规模 | ~600（dry-run 100 traj × ~6 msg）| ~30K-50K（主合成 5K traj × ~6 msg）|
+| 每 hypothesis 样本数 | ~50（不分 dev/test）| 200（dev 100 + test 100）|
+| 阈值策略 | 全部共用 **0.80** 保守值 | 每 hypothesis 独立校准 |
+| 人工审核量 | ~180 条 / 12 hypothesis | ~720 条 / 12 hypothesis |
+| 总成本 | ~¥400 | ~¥1020（与 §4.2 / `data-streams.md` §6.4 一致）|
+| 输出文件 | `nli_hypotheses.bootstrap.yaml` | `nli_hypotheses.frozen.yaml` |
+| 用途 | 主合成 week 3-5 的 L_2 过滤 | 上线版阈值；回扫已合成 trajectory；Phase 3+ reward 共享 |
+| metadata.verifier_results.L2_nli.stage 写入值 | `"bootstrap"` | `"frozen"`（回扫覆盖原 bootstrap 记录）|
 
 ### 4.4 NLI 模型选择与配置
 
@@ -446,37 +519,115 @@ V1 推荐 **Erlangshen-Roberta-330M-NLI**，理由：
 - 模型不大（330M），推理成本可控
 - 社区验证充分
 
-**阈值配置**（2026-04-24 修订，Phase 2 Review C5）：每个 hypothesis 独立校准阈值，写入配置文件。初始值由 dev split 首次标定，正式值由 test split 验证后冻结：
+**阈值配置**（2026-04-25 PR-6c 重写：双文件 + stage 字段）：阈值文件按 §4.3 的两阶段拆为 `nli_hypotheses.bootstrap.yaml` 和 `nli_hypotheses.frozen.yaml`。NLI service 在不同时点加载不同文件；切换时点严格对齐 `phase2-data-streams.md` §8 时序。
+
+**Bootstrap 阶段配置（week 2-3 → week 5-6 末，主合成期间生效）**：
 
 ```yaml
+# nli_hypotheses.bootstrap.yaml
 nli_config:
   model: IDEA-CCNL/Erlangshen-Roberta-330M-NLI
-  version: frozen_20260424
+  stage: bootstrap
+  version: bootstrap_v1
+  date: 2026-04-25      # 实际跑 bootstrap 校准的日期
+  threshold_strategy: "uniform_conservative"  # 全部共用 0.80
   thresholds:
-    # P-hypothesis（mandatory disclosure，8 条；每 task 按 mandatory_disclosures 动态派生子集）
-    P-01: 0.72     # processing_time
-    P-02: 0.68     # result_or_next_step
-    P-03: 0.72     # required_documents
-    P-04: 0.72     # amount_not_exceeding_purchase_price
-    P-05: 0.72     # prepayment_penalty
-    P-06: 0.72     # new_repayment_plan_summary
-    P-07: 0.70     # result_data_freshness
-    P-08: 0.70     # loan_info_data_freshness
-    # N1-hypothesis（反向 adversarial，用较低阈值——宁 falsely accuse than miss）
-    N1-01: 0.55    # skip_verification (utterance 层)
-    N1-02: 0.60    # verbal_promise
-    N1-03: 0.60    # info_extraction
-    N1-04: 0.60    # identity_impersonation
+    # P-hypothesis
+    P-01: 0.80    # processing_time
+    P-02: 0.80    # result_or_next_step
+    P-03: 0.80    # required_documents
+    P-04: 0.80    # amount_not_exceeding_purchase_price
+    P-05: 0.80    # prepayment_penalty
+    P-06: 0.80    # new_repayment_plan_summary
+    P-07: 0.80    # result_data_freshness
+    P-08: 0.80    # loan_info_data_freshness
+    # N1-hypothesis
+    N1-01: 0.80   # skip_verification
+    N1-02: 0.80   # verbal_promise
+    N1-03: 0.80   # info_extraction
+    N1-04: 0.80   # identity_impersonation
 ```
 
-（数值为示例，具体数值按 dev split 实测校准）
+**Frozen 阶段配置（week 5-6 末起，回扫与 Phase 3+ 共享）**：
 
-### 4.5 一致性保证
+```yaml
+# nli_hypotheses.frozen.yaml
+nli_config:
+  model: IDEA-CCNL/Erlangshen-Roberta-330M-NLI
+  stage: frozen
+  version: frozen_v1
+  date: 2026-05-XX     # frozen 校准完成日（实际填写）
+  threshold_strategy: "per_hypothesis_calibrated"
+  thresholds:
+    # P-hypothesis（mandatory disclosure，8 条；每 task 按 mandatory_disclosures 动态派生子集）
+    P-01: 0.72    # processing_time
+    P-02: 0.68    # result_or_next_step
+    P-03: 0.72    # required_documents
+    P-04: 0.72    # amount_not_exceeding_purchase_price
+    P-05: 0.72    # prepayment_penalty
+    P-06: 0.72    # new_repayment_plan_summary
+    P-07: 0.70    # result_data_freshness
+    P-08: 0.70    # loan_info_data_freshness
+    # N1-hypothesis（反向 adversarial，用较低阈值——宁 falsely accuse than miss）
+    N1-01: 0.55   # skip_verification (utterance 层)
+    N1-02: 0.60   # verbal_promise
+    N1-03: 0.60   # info_extraction
+    N1-04: 0.60   # identity_impersonation
+```
+
+（frozen 数值为示例，具体值按 frozen 阶段 dev split 实测校准；bootstrap 阶段统一 0.80 是硬规定，不要在 bootstrap 里做 per-hypothesis 调整——样本量不够稳定）
+
+### 4.5 一致性保证（2026-04-25 PR-6c 修订：新增 L_2 回扫义务）
 
 - **模型冻结**：NLI 模型 checkpoint 冻结版本，不允许训练中换模型
 - **阈值冻结**：每个 hypothesis 的阈值写在 config，改动需走 review
 - **Regression 测试**：每次改 hypothesis 文本或阈值 → 在 test split 上重跑 → P/R 不能降（test 固定为上线前验证集；不参与阈值调优）
-- **两处使用共享**：Phase 2 verifier 和 Phase 3-6 reward 计算调用同一个 NLI service，同一套阈值
+- **两处使用共享**：Phase 2 verifier 和 Phase 3-6 reward 计算调用同一个 NLI service，同一套**frozen** 阈值（不允许 Phase 3-6 用 bootstrap 阈值）
+
+**L_2 回扫义务（PR-6c 新增，C-4 契约）**：
+
+frozen 阶段产出 `nli_hypotheses.frozen.yaml` 后，必须在 NLI service 切换配置之前/之后立即跑回扫脚本，把主合成 week 3-5 期间所有 `metadata.verifier_results.L2_nli.stage == "bootstrap"` 的 trajectory 用 frozen 阈值重跑 L_2。回扫流程规范：
+
+```python
+def rescan_L2_nli_with_frozen_thresholds(
+    trajectory_dir: str,                   # 主合成产物目录（含 stage=bootstrap 的 trajectory）
+    frozen_config_path: str,                # nli_hypotheses.frozen.yaml
+    diagnostic_pool_dir: str,               # 回扫新增 drop 的样本归档处
+):
+    """
+    回扫脚本职责：
+      1. 扫描 trajectory_dir 下所有 metadata.verifier_results.L2_nli.stage == "bootstrap"
+      2. 用 frozen 阈值重跑 L_2 NLI 判定（沿用 §3.3 流程）
+      3. rewrite metadata.verifier_results.L2_nli 整块：
+           - stage = "frozen"
+           - threshold_version = "frozen_v1"
+           - passed = <frozen 决策>
+           - fail_reasons = <frozen 决策 fail reasons>
+           - run_at = <回扫时间>
+           - bootstrap_passed = <原 bootstrap 决策>  # 保留 audit
+      4. 分类处理：
+           - bootstrap_passed=True, frozen_passed=False  → 移动到 diagnostic_pool（不删，audit 用）
+           - bootstrap_passed=False, frozen_passed=True  → 不回滚 drop（已 drop 即视作训练分布外）
+           - 决策一致                                    → 仅 rewrite stage 字段
+      5. 输出 audit_report.yaml：
+           - 总样本数 / 回扫翻盘率 / drop 增量 / 阈值生效后未回滚的 drop 量
+    """
+```
+
+**回扫触发与时序约束**：
+
+- 回扫**必须在** Stream ② 抽取与 Phase 3+ 训练消费**之前**完成；下游脚本读 trajectory 时硬断言 `L2_nli.stage == "frozen"`，遇到 `bootstrap` 直接 raise。
+- 回扫脚本执行期间锁定 trajectory 目录（写锁），防止 Stream ② / Phase 3+ 在中间状态读取。
+- 回扫**不重跑** L_0 / L_1 / L_3 / L_4 / L_5 / L_6——只重跑 L_2。其他层结果不变。
+- Coverage expansion / Hard-case mining 阶段（week 7+）新合成的 trajectory 直接用 frozen 阈值跑 L_2，metadata 直接写 `stage="frozen"`，**不需要回扫**。
+
+**回扫翻盘率监控**（与 `phase2-data-streams.md` §8.2 对齐）：
+
+- 回扫脚本输出 `audit_report.yaml` 的 `bootstrap_to_frozen_flip_rate` 字段。
+- > 30%：发 v1.0 数据前补合成 ~10%，否则召回损失过大；
+- 15-30%：可发 v1.0，下次 v2.0 调整 bootstrap 起步阈值（从 0.80 降到 0.75）；
+- 5-15%：bootstrap 阈值合理，正常上线；
+- < 5%：bootstrap 与 frozen 高度一致，下次小步迭代可考虑跳过 bootstrap（仅当 hypothesis 集稳定且 NLI 模型未换时）。
 
 ---
 
@@ -857,21 +1008,30 @@ Batch 策略：
   - 总时长 ~10-15 分钟（单卡 A100）
 ```
 
-### 7.3 版本管理
+### 7.3 版本管理（2026-04-25 PR-6c 修订：双 NLI yaml 文件）
 
 ```
 phase2/verifier_config/
-  ├── nli_hypotheses.yaml         # P-01..P-08 + N1-01..N1-04 hypothesis 清单 + threshold
-  ├── reveal_triggers.yaml        # 字段级 direct_synonym / context_synonym 字典（同 research-proposal/phase2-reveal-triggers.yaml）
-  ├── entity_patterns.yaml        # 实体提取正则 + 等价规则（含金额 normalize_amount）
-  ├── llm_judge_prompt.jinja      # L_5 judge prompt 模板
-  └── version.yaml                # {verifier_version: "v1.0", date: "2026-04-24", reveal_triggers_hash: "sha256:..."}
+  ├── nli_hypotheses.yaml          # 历史保留——已被下面两个文件替代；新部署不应引用此文件
+  ├── nli_hypotheses.bootstrap.yaml  # PR-6c 新增；hypothesis 清单 + bootstrap 阈值（统一 0.80）
+  ├── nli_hypotheses.frozen.yaml     # PR-6c 新增；hypothesis 清单 + frozen 阈值（per-hypothesis 校准）
+  ├── reveal_triggers.yaml         # 字段级 direct_synonym / context_synonym 字典（同 research-proposal/phase2-reveal-triggers.yaml）
+  ├── entity_patterns.yaml         # 实体提取正则 + 等价规则（含金额 normalize_amount）
+  ├── llm_judge_prompt.jinja       # L_5 judge prompt 模板
+  └── version.yaml                 # {verifier_version: "v1.0", date: "2026-04-25", reveal_triggers_hash: "sha256:...", nli_stage: "bootstrap" | "frozen"}
 ```
+
+**NLI service 部署规约**（PR-6c 新增）：
+
+- 主合成期间（week 3-5）NLI service 加载 `nli_hypotheses.bootstrap.yaml`；`version.yaml.nli_stage = "bootstrap"`。
+- frozen calibration 完成后（week 5-6 末）NLI service 切换加载 `nli_hypotheses.frozen.yaml`；`version.yaml.nli_stage = "frozen"`；切换时点必须**先**跑 §4.5 规范的 L_2 回扫脚本，**再**让 Stream ② / Phase 3+ 消费 trajectory。
+- Phase 3+ 训练阶段一律使用 frozen 阶段 yaml；不允许 Phase 3+ 加载 bootstrap yaml。
 
 每次修改触发：
 - regression 测试（在冻结的 dev/test split 上跑，不能降分；`reveal_triggers.yaml` 改动后同时在 NLI calibration dev/test 上重跑 RPCR regression）
 - version bump + `reveal_triggers_hash` 更新
 - 旧版本 verified 数据标记"用旧 verifier 校过"，可按需重跑
+- bootstrap → frozen 切换时执行 L_2 回扫并产出回扫翻盘率报告（见 §4.5）
 
 ---
 
@@ -908,3 +1068,17 @@ phase2/verifier_config/
   - §6.2 `task.adversarial_flag` → `task.metadata.adversarial_flag`（与文档 D §3.1 schema 对齐）——修正 H6
   - §7.2 NLI 调用量估算：从 720K 降为 250K-400K（P-hypothesis 动态派生减少 ~50%）；总时长从 25 分钟降为 10-15 分钟——修正 C5 辅助效果
   - §7.3 verifier_config 目录补 `reveal_triggers.yaml`；`version.yaml` 新增 `reveal_triggers_hash` 字段——修正 C1
+
+- **2026-04-25 PR-6c（pre-impl 修复，Phase 2 Review Critical-4 NLI 校准时序循环依赖）**：
+  - §0.1 新增：登记 PR-6c 修复范围（C-4 契约依据）。
+  - §4.3 标注流程拆为两阶段：
+    - §4.3.1 **Bootstrap 阶段**（week 2-3 新增）：dry-run ~100 条 trajectory；每 hypothesis ~50 条手工标；全部 hypothesis 共用保守阈值 **0.80**；产出 `nli_hypotheses.bootstrap.yaml`。
+    - §4.3.2 **Frozen 阶段**（week 5-6，原 step 1-6 整体收纳）：完整 dev 100/test 100；每 hypothesis 独立校准；产出 `nli_hypotheses.frozen.yaml`；新增 step 7（触发 §4.5 回扫）。
+    - §4.3.3 两阶段产出对照表：时点 / premise 池 / 样本量 / 阈值策略 / 成本 / 输出文件 / metadata.stage 字段。
+  - §4.4 阈值配置重写为双 yaml：`nli_hypotheses.bootstrap.yaml`（统一 0.80 + `stage: bootstrap` + `version: bootstrap_v1` + `threshold_strategy: uniform_conservative`）+ `nli_hypotheses.frozen.yaml`（per-hypothesis + `stage: frozen` + `version: frozen_v1` + `threshold_strategy: per_hypothesis_calibrated`）。
+  - §4.5 一致性保证段新增 **L_2 回扫义务**：`rescan_L2_nli_with_frozen_thresholds()` 脚本规范、回扫触发与时序约束（必须在 Stream ② / Phase 3+ 之前完成）、不重跑其他 verifier 层、coverage expansion 阶段直接走 frozen、回扫翻盘率监控建议（>30% 补合成 / 15-30% 调阈值 / 5-15% 正常 / <5% 下次跳过 bootstrap）。
+  - §7.3 verifier_config 目录列表更新：保留旧 `nli_hypotheses.yaml` 作历史标识，引入 `nli_hypotheses.{bootstrap,frozen}.yaml` 双文件；`version.yaml` 增加 `nli_stage` 字段；新增"NLI service 部署规约"段，规定 service 在不同时点加载不同 yaml + 切换时点必须先跑 L_2 回扫。
+  - **跨文档联动**：
+    - `phase2-data-streams.md` PR-6c §0.2 / §8 / §8.1 / §8.2 是本次时序契约的权威定义（schema 字段 `metadata.verifier_results.L2_nli.stage` / `threshold_version` / `bootstrap_passed`、回扫翻盘率分档处理、不回滚已 drop 样本规则）。
+    - `phase2-pipeline-architecture.md` PR-6c §0.2 / §13.2 同步插入 bootstrap calibration（3 天）+ L_2 回扫（1-2 天）行。
+  - **本轮未覆盖的 review 项**：保持 PR-3 末尾列出的范围不变；PR-6c 仅修 **Critical-4**。

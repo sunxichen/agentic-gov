@@ -43,6 +43,25 @@ PR-5 落地后发现两个阻塞开发的工程漏洞（详见本轮审阅报告
 
 ---
 
+## 0.2 PR-6c 落地状态（2026-04-25，pre-impl 修复）
+
+**背景（C-4 NLI 校准时序循环依赖）**：PR-5 落定的 §13.2 时间表把 "Verifier + NLI 校准" 整体放在 1.5 周（含人工审核长尾）的一个时段里，但实操上 NLI 阈值要等 Stream ③ 完整标注（dev 100 / test 100）才能定，而主合成 week 3-5 的 L_2 verifier 在阈值未校准的状态下就要做过滤决策。这是循环依赖：要校准 → 要先有合成 → 合成又要 L_2 过滤。结果是要么过严要么过松。详见 `phase2-data-streams.md` §0.2 PR-6c 完整背景。
+
+**本文档修复范围**：把 §13.2 时间表细化为"bootstrap calibration（3 天）→ 主合成期间 L_2 用 bootstrap 阈值（3-7 天）→ frozen calibration（1 周）→ L_2 回扫（1-2 天）"四步。
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §13.2 时间表插入 NLI Bootstrap Calibration（3 天）+ L_2 回扫（1-2 天）行；将旧 "Verifier + NLI 校准 1.5 周" 拆为"主合成期 L_2(bootstrap)" + "frozen calibration" + "L_2 回扫" 三段；同步修正"主合成 6000 条" → "5520 条"（与 PR-6a 对齐）| **C-4** | **已落地（PR-6c）** |
+| §16 变更记录新增 PR-6c 条目 | **C-4** | **已落地（PR-6c）** |
+
+**跨文档联动**：
+- `phase2-data-streams.md` §0.2 / §8 / §8.1 / §8.2 / §11 是本次时序契约的权威定义（schema 字段、回扫义务条款、bootstrap → frozen 退化检测建议都在 §8.2）。
+- `phase2-verifier-pipeline.md` §4.3 / §4.4 / §4.5 同步重写：bootstrap 与 frozen 两阶段标注流程、`nli_hypotheses.{bootstrap,frozen}.yaml` 双文件、L_2 回扫义务。
+
+**本节引用的 Contract 清单**：C-4 NLI 阈值校准时序契约（先 bootstrap 后 frozen，frozen 后必须回扫）。完整契约见 `phase2-data-streams.md` §8.2。
+
+---
+
 ## 1. 本文档定位
 
 前 4 个细化文档（A/B/C/D）定义了 **"合成什么数据"** 和 **"数据怎么验证"**。本文档定义 **"怎么把这些数据真正造出来"**——合成管线的工程架构、调度机制、关键实现决策。
@@ -1146,19 +1165,27 @@ NLI 服务：FastAPI + transformers + torch
 | 基础设施（GPU 服务器租用 1 月）| ¥3000-8000 |
 | **总计** | **~¥12K-26K** |
 
-### 13.2 时间
+### 13.2 时间（2026-04-25 PR-6c 重写，C-4）
 
-| 阶段 | 耗时 |
-|---|---|
-| 基础设施搭建 + Teacher 集成 | 1-2 周 |
-| Stage 1-2-3 联调 + 小规模测试（100 条）| 1 周 |
-| 主合成（stage 2）跑完 6000 条 | 3-7 天（含失败重试）|
-| Verifier + NLI 校准（stage 3 + §NLI 标注）| 1.5 周（人工审核是长尾）|
-| Coverage expansion | 3-5 天 |
-| 4 流拆分 + 审计报告 | 3 天 |
-| **总计** | **5-7 周** |
+| 阶段 | 耗时 | 周次 |
+|---|---|---|
+| 基础设施搭建 + Teacher 集成 | 1-2 周 | week 1-2 |
+| **NLI Bootstrap Calibration**（PR-6c 新增，C-4）：dry-run ~100 条 trajectory；每 hypothesis ~50 条手工标；保守阈值 0.80；产出 `nli_hypotheses.bootstrap.yaml` | 3 天 | week 2-3 |
+| Stage 1-2-3 联调 + 小规模测试（100 条；L_2 已使用 bootstrap 阈值）| 1 周 | week 2-3 |
+| 主合成（stage 2）跑完 5520 条候选；**L_2 用 bootstrap 阈值过滤**；`metadata.verifier_results.L2_nli.stage = "bootstrap"` | 3-7 天 | week 3-5 |
+| **NLI Frozen Calibration**：完整 dev 100 / test 100；每 hypothesis 独立阈值；产出 `nli_hypotheses.frozen.yaml`（人工审核长尾）| 1 周 | week 5-6 |
+| **L_2 回扫**（PR-6c 新增，C-4）：用 frozen 阈值在已合成 trajectory 上重跑 L_2；rewrite `verifier_results.L2_nli` 为 `stage="frozen"`；新增 drop 进诊断池 | 1-2 天 | week 5-6 末 |
+| Coverage expansion（新合成 trajectory 直接用 frozen 阈值）| 3-5 天 | week 6-7 |
+| 4 流拆分 + 审计报告（含 bootstrap → frozen 回扫翻盘率统计）| 3 天 | week 7 |
+| **总计** | **5-7 周** | — |
 
 与研究方案 Phase 2 预计 4-7 周一致。
+
+**关键约束（PR-6c 引入）**：
+- 主合成不能等 frozen calibration 完成才启动——串行会空转 1.5 周；bootstrap → frozen 并行让两者重叠。
+- Stream ② 抽取与 Phase 3+ 训练消费必须等 L_2 回扫完成才能启动——这把"用脏阈值放行的样本进训练"的风险控住。
+- 主合成中的所有 L_2 决策记录都必须可回溯到 `threshold_version`，便于回扫脚本批量处理。
+- 回扫脚本本身的实现见 `phase2-verifier-pipeline.md` §4.5 "L_2 回扫义务"段落。
 
 ---
 
@@ -1258,3 +1285,18 @@ NLI 服务：FastAPI + transformers + torch
   - `phase2-scenario-design.md` §2.4 / §2.4b 的预算表语义未改，但本文档 §4.1 `concept_target` 是其数字的权威副本；sum = 4600 不变。
 
   **本轮未覆盖的 review 项（移至后续 PR）**：H-1 concept_primary 权威表 audit（PR-6d）、H-2 expected_terminal_action 字段、H-3 pair boundary factor 禁止 reveal_in_opening、H-4 adversarial chain 参数化 task_type、H-5 API 名漂移、M-1 ~ M-5 文案/示例同步。本轮只修 **Critical**（C-1 / C-2）。
+
+- **2026-04-25 PR-6c（pre-impl 修复，Phase 2 Review Critical-4 NLI 校准时序循环依赖）**：
+  1. **§0.2 新增**：登记 PR-6c 修复范围（C-4 契约依据）。
+  2. **§13.2 时间表重写**：
+     - 旧表把"Verifier + NLI 校准"压成单行 1.5 周——掩盖了主合成期间 L_2 阈值未校准的循环依赖。
+     - 新表拆为四步：①NLI Bootstrap Calibration（3 天，week 2-3）→ ②主合成期 L_2 用 bootstrap 阈值（3-7 天，week 3-5）→ ③NLI Frozen Calibration（1 周，week 5-6）→ ④L_2 回扫（1-2 天，week 5-6 末）。
+     - 每行带"周次"列，对齐 `phase2-data-streams.md` §8 时序表。
+     - 主合成行的"6000 条" → "5520 条候选"（与 PR-6a 一致；§13.1 成本表此处不动，因成本估算精度允许）。
+     - 新增"关键约束"段：明确 Stream ② 抽取与 Phase 3+ 训练消费阻塞在 L_2 回扫之后；指向 `phase2-verifier-pipeline.md` §4.5 找回扫脚本规格。
+
+  **跨文档联动**：
+  - `phase2-data-streams.md` PR-6c §0.2 / §8 / §8.1 / §8.2 是本次时序契约的权威定义（schema 字段、回扫义务条款、bootstrap → frozen 退化检测建议）。
+  - `phase2-verifier-pipeline.md` PR-6c §4.3 / §4.4 / §4.5 同步新增 bootstrap 阶段、双 yaml 文件（`nli_hypotheses.{bootstrap,frozen}.yaml`）、回扫义务条款。
+
+  **本轮未覆盖的 review 项**：保持 PR-6a 末尾列出的 H-1 ~ H-5 / M-1 ~ M-5 不变；PR-6c 仅修 **Critical-4**。
