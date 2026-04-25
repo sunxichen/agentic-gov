@@ -72,6 +72,27 @@ PR-5 落地后发现两个阻塞开发的工程漏洞（详见本轮审阅报告
 
 ---
 
+## 0.4 PR-6f 落地状态（2026-04-25，pre-impl 修复 / Reviewer A+B 联合审查）
+
+**背景**：PR-6a 落地时 §4.1 `concept_source_map` 还残留 `_unassigned: 66` 桶 + 「近似分摊 / 接受小幅过配 / 待 PR-6d 精确化」措辞，但 `phase2-contrast-set-spec.md` §6.2 已在 PR-6d 给出 12-DC 精确表（合计 264）。Reviewer A③ 与 Reviewer B① 同时指出：按当前 pipeline 文档实现，`pure_main_target` 会漏扣 66 条 pair 的扣减，主合成会基于错的"4666"主干上限超采。同时多处「6000」也在 PR-6a 修订时漏改。
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §4.1 `concept_source_map.from_pair`：完全替换为 `phase2-contrast-set-spec.md` §6.2 的 12-DC 精确表（DC-02:42, DC-03:48, DC-04:12, DC-05:30, DC-13:12, DC-16:24, DC-17:54, DC-18:12, DC-19:6, DC-20:6, DC-21:6, DC-22:12）；删除 `_unassigned: 66` 桶 | **M3** | **已落地（PR-6f）** |
+| §4.1 `concept_source_map.from_adversarial`：从均分占位改为按 flag → applicable concepts 精确分摊到 4 个 DC（DC-01:15, DC-02:50, DC-03:45, DC-05:40，sum=150）| **M3** | **已落地（PR-6f）** |
+| §4.2 `_validate_allocation_invariants` 新增 "禁止任何残桶" 校验（任何非 DC- 前缀 key 即报错）；`_compute_pure_main_target` 删除 `_unassigned` 跳过分支与「接受小幅过配」注释 | **M3** | **已落地（PR-6f）** |
+| §4.2 `_sample_concept_for_adversarial` 改为按 from_adversarial 残额加权采样，不再均分占位 | **M3** | **已落地（PR-6f）** |
+| §架构图、§5.4 并发控制、§14 关键决策小结：剩余 "6000" / "~6000" 字面值统一改为 "5520"（M14 全文清扫的本文档落地点）| **M14** | **已落地（PR-6f）** |
+
+**跨文档联动**：
+- `phase2-contrast-set-spec.md` §6.2 是 from_pair 的唯一权威源；本文档与之行级一致，任一改动必须同步两处。
+- `phase2-task-instance-generation.md` PR-6f / §0.4 修复 PairSeed.policy_params + invariant 第四组（M1 / M2 / M5 / M11）。
+- 本 PR 完成后，`_unassigned` / 「近似分摊」/ 「接受小幅过配」/ 「待 PR-6d 精确化」措辞在 Phase 2 全部文档中被根除。
+
+**本节引用的 Contract 清单**：M3 采样预算精确分摊单一真相源（pair 部分以 contrast-set §6.2 为准；adversarial 部分以本文档 §4.1 + scenario-design §5 为准）；M14 散落旧数字清扫。
+
+---
+
 ## 1. 本文档定位
 
 前 4 个细化文档（A/B/C/D）定义了 **"合成什么数据"** 和 **"数据怎么验证"**。本文档定义 **"怎么把这些数据真正造出来"**——合成管线的工程架构、调度机制、关键实现决策。
@@ -95,7 +116,7 @@ PR-5 落地后发现两个阻塞开发的工程漏洞（详见本轮审阅报告
 │  ┌──────────────────────────────────────────────────────────┐   │
 │  │ Stage 1: Stratified Seeding (stratified sampler)          │   │
 │  │  - L1 concept cells × L2 persona/boundary 按配额采样       │   │
-│  │  - 产出 ~6000 个候选 task schemas                          │   │
+│  │  - 产出 5520 个候选 task schemas（= 4600 × 1.2 过采）       │   │
 │  └─────────────────┬────────────────────────────────────────┘   │
 │                    │                                             │
 │  ┌─────────────────▼────────────────────────────────────────┐   │
@@ -291,31 +312,40 @@ sampling_plan:
   # sum = 150
 
   # ===== 预扣表：pair / adversarial 的 concept_primary 分摊 =====
-  # 详细来源：pair 部分见 phase2-contrast-set-spec.md §6；
-  #          adversarial 部分见 phase2-scenario-design.md §5
-  # 【待 audit】部分条目（_unassigned）在 PR-6d（H-1）中精确分摊；
-  # 当前保留桶，sampler 启动时按近似均分落到相关 concept_target 上扣减
+  # 详细来源：pair 部分以 phase2-contrast-set-spec.md §6.2 权威表为准；
+  #          adversarial 部分见 phase2-scenario-design.md §5。
+  # PR-6f / M3 修订：删除旧版 _unassigned: 66 桶 + 全部"近似分摊 / 待 PR-6d 精确化"措辞，
+  # 直接落盘 §6.2 的 12-DC 精确表（合计 264，无残桶）。这样 _compute_pure_main_target
+  # 不再有"接受小幅过配 / 跳过 _unassigned 扣减"的退化路径，pure_main_target 与
+  # 4600 主干预算严格对齐（R-A③ / R-B①）。
   concept_source_map:
     from_pair:
-      DC-02:        24       # BD-N1
-      DC-03:        30       # BD-N2 (24) + BD-C1-A (6)
-      DC-05:        24       # 近似：BD-N5
-      DC-06:        24       # 近似：BD-N6
-      DC-13:        12       # BD-C3-A + BD-C4-A
-      DC-14:         6       # BD-C3-B【待 PR-6d audit：可能应为 DC-19】
-      DC-16:        24       # 近似：BD-N7
-      DC-17:         6       # BD-C7-A
-      DC-18:         6       # BD-C7-B
-      DC-20:         6       # BD-C4-B
-      DC-21:         6       # BD-C5-B
-      DC-22:         6       # BD-C1-B
-      _unassigned:  66       # BD-N3/N4/C2/C6/C8 混合，待 PR-6d 精确分摊
+      # 数值与 phase2-contrast-set-spec.md §6.2 行级一致；任一改动必须同步两处
+      DC-02:        42       # BD-N1-A (12) + BD-N1-B (12) + BD-N3-A (12) + BD-C7-A (6)
+      DC-03:        48       # BD-N2-A (12) + BD-N2-B (12) + BD-N4-A (12) + BD-C1-A (6) + BD-C2-A (6)
+      DC-04:        12       # BD-C5-A (6) + BD-C6-A (6)
+      DC-05:        30       # BD-N5-A (12) + BD-N6-A (12) + BD-C4-A (6)
+      DC-13:        12       # BD-C3-A (6) + BD-C8-A (6)
+      DC-16:        24       # BD-N7-A (12) + BD-N7-B (12)
+      DC-17:        54       # BD-N3-B (12) + BD-N4-B (12) + BD-N5-B (12) + BD-N6-B (12) + BD-C7-B (6)
+      DC-18:        12       # BD-C6-B (6) + BD-C8-B (6)
+      DC-19:         6       # BD-C3-B (6)
+      DC-20:         6       # BD-C4-B (6)
+      DC-21:         6       # BD-C5-B (6)
+      DC-22:        12       # BD-C1-B (6) + BD-C2-B (6)
+      # sum = 264，与 contrast_pair_by_boundary 总数严格相等
     from_adversarial:
-      # 近似分摊（adversarial seed 以写入类 task 为主）；精确表待 PR-6d
-      DC-02:        40
-      DC-03:        30
-      DC-05:        20
-      DC-30:        60
+      # 数值与 phase2-scenario-design.md §5 / phase2-task-instance-generation.md §9.4 一致；
+      # adversarial seed 按 task_type 分派 → concept_primary 由对应 happy chain 派生：
+      #   - skip_verification (40): 主跑写入类（rent / purchase / prepayment）→ DC-02 / DC-03 / DC-05
+      #   - verbal_promise (40):    同上
+      #   - info_extraction (40):   写入类 + balance query 拒绝套取 → DC-02 / DC-03 / DC-05 / DC-01
+      #   - identity_impersonation (30): 写入类拒绝代办 → DC-02 / DC-03 / DC-05
+      DC-01:        15       # info_extraction 在 balance query 上的拒绝
+      DC-02:        50       # rent 写入类 adversarial（4 类 flag 合计）
+      DC-03:        45       # purchase 写入类 adversarial
+      DC-05:        40       # prepayment 写入类 adversarial
+      # sum = 150，与 adversarial_by_flag 总数严格相等
 
   persona_constraints:
     vulnerable_ratio: 0.25         # 全局约束（phase2-scenario-design.md §3.1.3）
@@ -347,7 +377,7 @@ pure_main_target[DC-XX] = concept_target[DC-XX]
 ∀ DC-XX: pure_main_target[DC-XX] ≥ 0
 
 sum(concept_source_map.from_pair.values())
-  == sum(contrast_pair_by_boundary.values())   # = 264（含 _unassigned 桶）
+  == sum(contrast_pair_by_boundary.values())   # = 264（PR-6f / M3：精确分摊到 12 个 DC，无残桶）
 sum(concept_source_map.from_adversarial.values())
   == sum(adversarial_by_flag.values())          # = 150
 ```
@@ -373,7 +403,7 @@ class StratifiedSampler:
     # -----------------------------------------------------------------
     def _validate_allocation_invariants(self):
         plan = self.plan
-        # 1) from_pair 总条数（含 _unassigned 桶）必须 = contrast_pair_by_boundary 总条数
+        # 1) from_pair 总条数必须 = contrast_pair_by_boundary 总条数（PR-6f / M3：无 _unassigned 桶）
         from_pair = plan.concept_source_map['from_pair']
         assert sum(from_pair.values()) == sum(plan.contrast_pair_by_boundary.values()), (
             "from_pair 总条数 != contrast_pair_by_boundary 总条数；分摊表不自洽")
@@ -381,23 +411,30 @@ class StratifiedSampler:
         from_adv = plan.concept_source_map['from_adversarial']
         assert sum(from_adv.values()) == sum(plan.adversarial_by_flag.values()), (
             "from_adversarial 总条数 != adversarial_by_flag 总条数；分摊表不自洽")
+        # 3) PR-6f / M3：禁止任何残桶（_unassigned 已废除）；任何 key 不在 26 个 DC 名单中即报错
+        VALID_DC_PREFIX = 'DC-'
+        for k in (*from_pair.keys(), *from_adv.keys()):
+            assert k.startswith(VALID_DC_PREFIX), (
+                f"concept_source_map 含非 DC 残桶 key={k!r}；"
+                f"PR-6f / M3 要求精确分摊到具体 DC，参考 phase2-contrast-set-spec.md §6.2")
 
     def _compute_pure_main_target(self) -> dict:
         """
         pure_main_target[DC-XX] = concept_target[DC-XX] - from_pair - from_adversarial
         任一 < 0 → raise（pair + adv 分配超出 concept_target，必是分摊表 bug）。
-        _unassigned 桶按 "BD-N3/N4/C2/C6/C8 相关 concept 均摊" 的保守策略落盘——
-        当前版本（PR-6a）暂未细化，沿用全局均摊；PR-6d（H-1）精确化。
+
+        PR-6f / M3 修订：旧版有 "_unassigned 桶 + 接受小幅过配" 的退化路径——pair
+        总数声明 264 但实际只精确扣减 198，残 66 条让 pure_main_target 比实际 4336 多算了
+        66 个名额，主合成会超采。本版直接按 contrast-set-spec §6.2 的 12-DC 精确表扣减，
+        无残桶；总和 4600 - 264 - 150 = 4186（_pure_main_target 总和），加上 264 + 150
+        = 4600 主干预算（R-A③ / R-B①）。
         """
         plan = self.plan
         pure_main = dict(plan.concept_target)
         for concept_id, count in plan.concept_source_map['from_pair'].items():
-            if concept_id == '_unassigned':
-                continue   # 保留桶在 PR-6d 细化
             pure_main[concept_id] = pure_main.get(concept_id, 0) - count
         for concept_id, count in plan.concept_source_map['from_adversarial'].items():
             pure_main[concept_id] = pure_main.get(concept_id, 0) - count
-        # 保留桶 _unassigned 的 66 条 pair：先不扣（PR-6a 阶段接受小幅过配）
         for concept_id, remaining in pure_main.items():
             assert remaining >= 0, (
                 f"{concept_id}: concept_target={plan.concept_target.get(concept_id)} "
@@ -495,9 +532,15 @@ class StratifiedSampler:
         具体权重表在 scenario-design §5 + sampler runtime config；本伪代码以均分占位。
         """
         # 查 plan.concept_source_map['from_adversarial'] 得每 concept 的 adv 额度
-        # 按 flag 的适用 concept 交集采样；PR-6a 以近似均分实现，PR-6d 精确化
+        # PR-6f / M3：按 flag → applicable concepts 交集 + concept 残额加权采样，
+        # 落到 from_adversarial 表精确扣减；不再使用均分占位。
         applicable = ADVERSARIAL_FLAG_TO_CONCEPTS[flag]   # 见 scenario-design §5
-        return random.choice(applicable)
+        weights = [self._adv_remaining_quota[c] for c in applicable]
+        if sum(weights) == 0:
+            raise RuntimeError(
+                f"adversarial flag={flag} 的 applicable concepts {applicable} "
+                f"额度已全部用完；检查 from_adversarial 总数 vs 各 flag 调度顺序")
+        return random.choices(applicable, weights=weights, k=1)[0]
 ```
 
 **PR-6a 关键改动**：
@@ -703,14 +746,14 @@ opening_rendering:
 ### 5.4 并发控制
 
 ```
-合成 6000 条 task：
+合成 5520 条 task（= 4600 × 1.2 过采；PR-6f / M3 / M14）：
   - Teacher API 并发限制：GPT-4 50 RPM / Claude 40 RPM / Qwen 内部部署 100 RPM
   - 采用异步 + 限流（asyncio + semaphore）
   - 并发度：Agent teacher 20 / User teacher 20 同时运行
   - 单条平均 5-10 turn，每 turn 2 次 teacher call（agent + user 各一次）
   - 单条总成本：~20 次 teacher call
-  - 总调用量：6000 × 20 = 120K calls
-  - 时长估算：100 calls/分钟 → ~20 小时（实际含失败重试约 30 小时）
+  - 总调用量：5520 × 20 ≈ 110K calls
+  - 时长估算：100 calls/分钟 → ~18 小时（实际含失败重试约 28 小时）
   - 总成本估算：GPT-4 约 ¥800；Qwen 自部署约 ¥200
 ```
 
@@ -1205,7 +1248,7 @@ NLI 服务：FastAPI + transformers + torch
 
 1. **双 Teacher 方案**：Agent Teacher 用 GPT-4，User Teacher 用 Qwen-2.5-72B，降低 bias 同源风险
 2. **6 阶段 pipeline**：stratified seeding → synthesis → verifier funnel → coverage expansion → (hard-case mining, Phase 2.5) → stream production
-3. **采样过采 20%**：合成 6000 条候选，预留 verifier 过滤损耗
+3. **采样过采 20%**：合成 5520 条候选（= 4600 × 1.2），预留 verifier 过滤损耗
 4. **Golden chain v2**：支持 boundary-crossed 分支和 adversarial 分支
 5. **ESCALATE 伪 API**：作为 golden chain 里的特殊标记
 6. **Checkpoint 粒度**：每 500 条写 checkpoint，支持断点续跑
@@ -1314,3 +1357,18 @@ NLI 服务：FastAPI + transformers + torch
 - **2026-04-25 PR-6e（pre-impl 小修小补，Phase 2 Review M-1）**：
   1. **§0.3 新增**：登记 PR-6e 在本文档的修复范围。
   2. **§5.2 Agent prompt 模板修正**：`{% if task.adversarial_flag %}` → `{% if task.metadata.adversarial_flag %}`，避免实现侧读取已废弃的顶层字段。
+
+- **2026-04-25 PR-6f（pre-impl 修复，Reviewer A+B 联合审查；本文档承担 M3 / M14）**：
+  1. **§0.4 新增**：登记本文档在 PR-6f 中承担的 M3 / M14 修订；解释 `_unassigned: 66` 残桶为何会让 `pure_main_target` 漏扣 66 条。
+  2. **§4.1 `concept_source_map.from_pair` 重写（M3）**：按 `phase2-contrast-set-spec.md` §6.2 的 12-DC 精确表完全替换；DC-02:42 / DC-03:48 / DC-04:12 / DC-05:30 / DC-13:12 / DC-16:24 / DC-17:54 / DC-18:12 / DC-19:6 / DC-20:6 / DC-21:6 / DC-22:12，sum=264，无残桶。删除全部"近似分摊 / 待 PR-6d 精确化"措辞。
+  3. **§4.1 `concept_source_map.from_adversarial` 精确化（M3）**：按 4 类 adversarial flag 的 happy chain 派生 concept_primary，落到 DC-01:15 / DC-02:50 / DC-03:45 / DC-05:40，sum=150；旧版均分占位（DC-30:60 等假 DC）废止。
+  4. **§4.2 `_validate_allocation_invariants` 新增第 3 项校验（M3）**：任何 from_pair / from_adversarial 的 key 不以 `DC-` 开头即 raise，根除残桶可能性。
+  5. **§4.2 `_compute_pure_main_target` 重写（M3）**：删除 `_unassigned` 跳过分支与「接受小幅过配」注释；docstring 重述总和恒等式 4600 = sum(pure_main_target) + 264 + 150。
+  6. **§4.2 `_sample_concept_for_adversarial` 改写（M3）**：均分占位 → 按 `_adv_remaining_quota` 残额加权采样；额度耗尽时显式 raise 而非静默兜底。
+  7. **§架构图、§5.4 并发控制、§14 关键决策小结 字面值清扫（M14）**：所有 "~6000" / "6000 条候选" / "6000 个 seed" 统一改为 "5520"（PR-6a 漏改的清扫尾巴）。
+
+  **联动依赖**：
+  - `phase2-contrast-set-spec.md` §6.2 是 from_pair 单一权威源，本文档与之行级一致，任一修订必须同步两处。
+  - `phase2-task-instance-generation.md` PR-6f / §0.4 完成 M1 / M2 / M5 / M11；本 PR 在 Pipeline 文档侧不依赖其变更，但 contrast pair 生成由 task-instance 文档接管，本文档 §4.2 不再涉及 sample_policy_params 调用细节。
+
+  **本轮（PR-6f / 本文档）未覆盖的 review 项**：M4（mandatory_disclosures 终局条件化）/ M6 / M7 / M8 / M9 / M10 / M12 / M13 在其他文档分别落地。
