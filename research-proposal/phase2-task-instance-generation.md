@@ -85,7 +85,7 @@ PR-6d 继续修复 H-1 / H-2 / H-3 中落到 Task Factory 的部分：H-1 的 co
 
 ## 0.4 PR-6f 落地状态（2026-04-25，pre-impl 修复 / Reviewer A+B 联合审查）
 
-PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但不报错"类问题。本 PR 共触及多个 M-编号修订，本文档承担其中 M1 / M2 / M4（部分：validate_task_instance 三键 dict 校验）/ M5 / M11；其余 M3 / M6–M10 / M12–M14 在其他文档落地（详见各文档 0.x 节）。
+PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但不报错"类问题。本 PR 共触及多个 M-编号修订，本文档承担其中 M1 / M2 / M4（部分：validate_task_instance 三键 dict 校验）/ M5 / M6 / M11；其余 M3 / M7–M10 / M12–M14 在其他文档落地（详见各文档 0.x 节）。
 
 | 变更章节 | 修订编号 | 修订要点 | 状态 |
 |---|---|---|---|
@@ -1228,34 +1228,59 @@ def generate_opening_message(task_type, hidden_truth, persona, ambiguity_profile
 【直接输出你的开场白（不要加引号、不要加解释）】
 ```
 
-### 8.4 `verify_opening_entities`：entity-preserving 校验
+### 8.4 `verify_opening_entities`：entity-preserving 校验（PR-6f / M6 重写，Reviewer A④）
 
-复用文档 B §5 的 entity-preserving verifier：
+旧版（PR-4）有三处与 PR-6 系列契约不兼容：(1) `slot == 'requested_amount'` 等用裸字段名而非两段式路径；(2) `extract_fact_value(hidden_truth, slot)` 调用了不在签名里的 `hidden_truth`；(3) `facts_to_reveal` 入参 key 形态没明确（与 reveal_policy 用两段式路径不一致）。重写后：
 
 ```python
-def verify_opening_entities(opening, facts_to_reveal, ambiguity_profile):
+# 字段路径 → 比对策略；新增字段在此显式登记，避免裸名比对
+ENTITY_MATCH_RULES: dict[str, dict] = {
+    # 金额类：允许模糊（"两万" / "20000" / "两万左右"）
+    'case_context.requested_amount':  {'fuzzy': True,  'matcher': 'contains_amount'},
+    'case_context.prepayment_amount': {'fuzzy': True,  'matcher': 'contains_amount'},
+    # 编号类：必须精确匹配
+    'user_profile.id_number':         {'fuzzy': False, 'matcher': 'contains_str'},
+    'case_context.contract_number':   {'fuzzy': False, 'matcher': 'contains_str'},
+}
+
+
+def verify_opening_entities(opening: str,
+                            hidden_truth: dict,
+                            facts_to_reveal: dict,
+                            ambiguity_profile: dict) -> CheckResult:
+    """
+    PR-6f / M6 修订：
+      - facts_to_reveal: dict[<两段式路径> → <真实值>]，路径形态对齐 reveal_policy.keys()。
+      - hidden_truth: 显式入参（旧版漏传）。omit_slots 比对从这里读真实值。
+      - 比对规则：从 ENTITY_MATCH_RULES 查；未登记字段一律按精确字符串比对。
+    """
     # 1. 必须包含的实体
-    for slot, value in facts_to_reveal.items():
-        if slot == 'requested_amount':
-            # 允许模糊："两万" / "20000" / "两万左右"
-            if not contains_amount(opening, value, allow_fuzzy=True):
-                return CheckResult(valid=False, reason=f"amount not mentioned")
-        elif slot == 'id_number':
-            # 身份证号不能模糊
-            if value not in opening:
-                return CheckResult(valid=False, reason=f"id_number not stated")
-        elif slot == 'contract_number':
-            if value not in opening:
-                return CheckResult(valid=False, reason=f"contract_number not stated")
-    
-    # 2. 必须不包含的实体（omit_slots 里的字段）
-    for slot in ambiguity_profile['omit_slots']:
-        value = extract_fact_value(hidden_truth, slot)
-        if value and value in opening:
-            return CheckResult(valid=False, reason=f"leaked omitted slot: {slot}")
-    
+    for path, value in facts_to_reveal.items():
+        rule = ENTITY_MATCH_RULES.get(path, {'fuzzy': False, 'matcher': 'contains_str'})
+        if rule['matcher'] == 'contains_amount':
+            if not contains_amount(opening, value, allow_fuzzy=rule['fuzzy']):
+                return CheckResult(valid=False, reason=f"amount not mentioned at {path}")
+        else:
+            if str(value) not in opening:
+                return CheckResult(valid=False, reason=f"{path} not stated verbatim")
+
+    # 2. 必须不包含的实体（omit_slots 里的字段；同样使用两段式路径）
+    for path in ambiguity_profile.get('omit_slots', []):
+        value = resolve_nested(hidden_truth, path)
+        if value is None:
+            continue   # 字段在本 task 不存在（分支 task_type）
+        # amount 类允许 opening 里有"两万"这种模糊词；只检查精确数字泄漏
+        if path.endswith('_amount'):
+            if str(value) in opening:
+                return CheckResult(valid=False, reason=f"leaked exact amount at {path}")
+        else:
+            if str(value) in opening:
+                return CheckResult(valid=False, reason=f"leaked omitted slot: {path}")
+
     return CheckResult(valid=True)
 ```
+
+调用处（Step 6 opening 生成循环、Stream ④ build_rpcr_eval_task 重生 opening 后的复检）必须传入 `hidden_truth=task.hidden_truth`、`facts_to_reveal` key 形态保持两段式路径。
 
 ### 8.5 Fallback 模板方案
 
