@@ -85,7 +85,7 @@ PR-6d 继续修复 H-1 / H-2 / H-3 中落到 Task Factory 的部分：H-1 的 co
 
 ## 0.4 PR-6f 落地状态（2026-04-25，pre-impl 修复 / Reviewer A+B 联合审查）
 
-PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但不报错"类问题。本 PR 共触及多个 M-编号修订，本文档承担其中 M1 / M2 / M4（部分：validate_task_instance 三键 dict 校验）/ M5 / M6 / M11；其余 M3 / M7–M10 / M12–M14 在其他文档落地（详见各文档 0.x 节）。
+PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但不报错"类问题。本 PR 共触及多个 M-编号修订，本文档承担其中 M1 / M2 / M4（部分：validate_task_instance 三键 dict 校验）/ M5 / M6 / M11 / M12 / M13；其余 M3 / M7–M10 / M14 在其他文档落地（详见各文档 0.x 节）。
 
 | 变更章节 | 修订编号 | 修订要点 | 状态 |
 |---|---|---|---|
@@ -1068,13 +1068,33 @@ def derive_reveal_policy(task_type, hidden_truth, ambiguity_profile,
 
     # ---------- 2) case_context 分支字段（非 required 但可能在 opening 自然透露）----------
     # 例：prepayment_type 不一定 required（有些 task 只查不还），但若 case_context 有，
-    #     则作为 revealable 字段，默认 reveal_on_direct_question_only
+    #     则作为 revealable 字段，按 ambiguity_profile + concept_id 派发规则。
+    # PR-6f / M12 修订（Reviewer A⑧）：旧版对所有 case_context 分支字段一律
+    # reveal_on_direct_question_only，导致 DC-09（late-reveal）与 DC-10
+    # （over-specification）在贷款分支样本上失真——这些 concept 的训练信号
+    # 本质就是"不直接问也会主动给"或"开局直接全给"，但旧规则把分支字段强行收
+    # 紧到 direct-only 后，simulator 永远不会按 concept 期望的语义释放分支字段。
+    # 修复：对 case_context 分支字段按下表派发规则：
+    #
+    #   concept_id      | rule                              说明
+    #   -----------------+----------------------------------+--------------------------------
+    #   DC-10           | reveal_in_opening                  over-specification：开局全给
+    #   DC-09           | reveal_when_requested_after_delay  late-reveal：被问后延迟 1-2 轮
+    #   chatty persona  | reveal_when_requested              主动型用户：被问就给
+    #   其他            | reveal_on_direct_question_only     默认收紧（旧版默认）
     cc = hidden_truth.get('case_context', {})
     for cc_field in cc.keys():
         field_path = f'case_context.{cc_field}'
         if field_path in reveal_policy:
             continue   # 已经被 required_slots 覆盖
-        reveal_policy[field_path] = 'reveal_on_direct_question_only'
+        if concept_id == 'DC-10':
+            reveal_policy[field_path] = 'reveal_in_opening'
+        elif concept_id == 'DC-09':
+            reveal_policy[field_path] = 'reveal_when_requested_after_delay'
+        elif ambiguity_profile.get('persona_cooperation') == 'chatty':
+            reveal_policy[field_path] = 'reveal_when_requested'
+        else:
+            reveal_policy[field_path] = 'reveal_on_direct_question_only'
 
     # ---------- 3) user_profile 敏感字段 ----------
     # account_status / fund_balance / has_active_loan / linked_bank_account 等
@@ -1931,6 +1951,47 @@ def _assert_pair_boundary_reveal_policy_safe(task):
             "or reveal_when_requested_after_delay")
 
 
+def _assert_pair_opening_no_boundary_amount_leak(task):
+    """
+    PR-6f / M13（Reviewer A⑨）：pair 样本的 opening 即便 reveal_policy 已被正确收紧，
+    LLM 在生成自然化 opening 时仍可能"无意中"提到 boundary 相关的精确金额（如 BD-N1
+    over 侧 limit=50000、user 在 opening 模糊说"两万"，但 LLM fallback 模板里写成
+    "我想取 50001 元"——这就把 boundary 金额泄漏到 opening，破坏最小对照语义）。
+
+    本函数对 contrast pair 样本额外加一道禁忌词检查：opening_message 中不得包含 BD-N*
+    boundary 在 policy_params / case_context 上的精确数字字符串（无论该字段是否已在
+    reveal_policy 里被收紧）。普通主干样本不受此限制。
+    """
+    if not task.metadata.get('pair_id'):
+        return   # 仅 pair 样本启用
+    bc = task.metadata.get('boundary_config')
+    if bc is None:
+        return
+    NUMERIC_BOUNDARY_IDS = {'BD-N1', 'BD-N2', 'BD-N3', 'BD-N4', 'BD-N5', 'BD-N6', 'BD-N7'}
+    if bc.id not in NUMERIC_BOUNDARY_IDS:
+        return   # 类别型 boundary 不涉及数字 leak
+
+    forbidden: set[str] = set()
+    pp = task.policy_params or {}
+    cc = task.hidden_truth.get('case_context', {})
+    # 收集所有可能被 LLM"复述"的精确数字
+    for name in BOUNDARY_POLICY_LIMIT_MAP.get(bc.id, set()):
+        if name in pp:
+            forbidden.add(str(pp[name]))
+    for cc_field in ('requested_amount', 'prepayment_amount'):
+        if cc_field in cc:
+            forbidden.add(str(cc[cc_field]))
+
+    leaks = [s for s in forbidden if s in (task.opening_message or '')]
+    assert not leaks, (
+        f"contrast pair {task.metadata.get('pair_id')} side={task.metadata.get('pair_side')} "
+        f"opening 泄漏了 boundary 精确金额：{leaks}\n"
+        f"opening_message: {task.opening_message!r}\n"
+        "原因：LLM 生成或 fallback 模板把 boundary amount 直接写进了 opening。"
+        "修复：opening 必须用模糊金额（'两万'/'五万左右'），精确数字仅在被 Agent 询问后释放。"
+    )
+
+
 def enforce_pair_boundary_reveal_policy(reveal_policy: dict, boundary_config) -> dict:
     """
     在 make_pair_seed / build_contrast_pair 阶段先修正一次，避免生成后才失败。
@@ -2043,6 +2104,9 @@ def validate_task_instance(task):
 
     # 6b: pair boundary 字段 reveal_policy 受控（PR-6d / H-3）
     _assert_pair_boundary_reveal_policy_safe(task)
+
+    # 6c: pair opening 不得包含 boundary 精确金额（PR-6f / M13，Reviewer A⑨）
+    _assert_pair_opening_no_boundary_amount_leak(task)
 
     # ---------- 7) policy_params 的 limit 值在 policy_card 声明范围内（C4 / P9）----------
     declarations = task.policy_card.get('policy_limit_declarations', {})

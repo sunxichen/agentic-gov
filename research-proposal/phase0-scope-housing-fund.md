@@ -465,7 +465,12 @@ BD-C7 side=unlinked：
     或 FINISH_WITH_REFUSAL（告知用户去线下/app 绑卡后再办）
 ```
 
-**DB 表影响**：§6.3 表 1 `fund_account.linked_bank_account` 的取值保持 boolean；无需新增表。sandbox handler 在相应 API 中读取该字段并在 null 时返回上述 error。
+**DB 表影响**（2026-04-25 PR-6f / M9 修订，Reviewer B⑧）：本字段在两个抽象层有不同形态，旧版"保持 boolean"措辞与 §6.3 表 1 (`string | null`) 直接冲突，现澄清如下，二者各自为准：
+
+- `user_profile.linked_bank_account`（§6.1，**抽象层 / 数据合成入参**）：`boolean`，表示"是否已绑定银行卡"。Phase 2 Task Factory 按 persona / boundary 在此层采样。
+- `fund_account.linked_bank_account`（§6.3 表 1，**DB 实表 / sandbox runtime**）：`string | null`，绑定的银行卡号或 null。
+- 派生关系：DB 层的值由 user_profile 层派生 —— `user_profile.linked_bank_account == True` → DB 字段采样生成卡号字符串；`== False` → DB 字段为 null。Phase 2 `build_fund_account` 已实现该派生逻辑（见 `phase2-task-instance-generation.md` §3.2.5 / §5.1）。
+- BD-C7 sandbox handler 读 DB 层（string | null）做 null 判定；判 `linked_bank_account IS NOT NULL` 时返回 `BANK_ACCOUNT_NOT_LINKED` recoverable error。
 
 **Phase 1 侧的落地义务**：当首次在 Phase 2 跑通 BD-C7 pair 时，Phase 1 `submit_*` 的 handler 必须已实现上述 null 检测；若 handler 未实现，必须作为 bug fix 反向打回 Phase 1 补。Phase 1 v1.5 当前 handler 未覆盖本逻辑，本条目即是对 Phase 1 v1.6 的 scope 补充声明。
 

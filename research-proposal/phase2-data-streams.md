@@ -142,7 +142,7 @@ Phase 2 合成管线
        │        消费方：Phase 5 NLI checker 校准
        │        形态：(premise, hypothesis, label) 三元组
        │
-       └──► Stream ④：RPCR Eval Independent Set（~500 条）
+       └──► Stream ④：RPCR Eval Independent Set（~610 条；PR-6f / M7）
                 消费方：Phase 4 Simulator 上线门槛测试
                 形态：独立构造的 reveal-policy 极端 task 集合
 ```

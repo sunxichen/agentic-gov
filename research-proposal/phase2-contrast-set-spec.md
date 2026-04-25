@@ -616,7 +616,7 @@ def normalize_amount(amount_str: str) -> int:
 ### 5.5 Verifier 在 Pipeline 中的位置
 
 ```
-步骤 1：从 250 contrast pair 中按比例（15-20%）选出 ~40 对做 LLM 自然化
+步骤 1：从 132 对 contrast pair（= 264 条 ÷ 2）中按比例（15-20%）选出 ~20–26 对做 LLM 自然化（PR-6f / M14：旧版"250 contrast pair / ~40 对"是 PR-6d 之前的口径，已修正）
 步骤 2：对每对选定的 pair，分别对 opening / 某 user turn 做 LLM 改写
 步骤 3：对每次改写结果跑 entity_preserving_check
 步骤 4：通过 → 把改写版本也加入训练集（pair_side 改为 A2 / B2 以区分）

@@ -24,6 +24,19 @@ Phase 2 细化文档 A–F 经三方 review 后发现若干跨文档契约漂移
 
 ---
 
+## 0.1 PR-6f 落地状态（2026-04-25，pre-impl 修复 / Reviewer A+B 联合审查）
+
+本文档（顶层框架）的决策保持不变；以下数字口径修订对齐细化文档 C/D：
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §2 总览表 4 类数据流规模：Stream ① 5000 → 4600；Stream ③ 5000–8000 → ~2400；Stream ④ 500 → 610；指向权威细化文档 | **M10 / R-B⑤** | **已落地（PR-6f）** |
+| §5.5.3 NLI 校准总量估算：旧版 `场景 P: 10–12 hypothesis × 400 ≈ 4000–5000` / `Phase 2 v1 总量: 5600–7000` 废止；按 PR-3 收敛后的 8+4 hypothesis × 200 = 2400 条（frozen calibration）+ 600 条（bootstrap）口径重写 | **M10 / R-B⑤** | **已落地（PR-6f）** |
+
+**本节引用的 Contract 清单**：M10 NLI 校准集规模单一口径（权威定义在 `phase2-verifier-pipeline.md` §4 + `phase2-data-streams.md` §6；本文档仅做 dashboard 引用）。
+
+---
+
 ## 0. 文档用途与读者
 
 - **用途**：将 Phase 2 的 Position、方法结构、数据策略、质量评估体系、论文叙事角度全部冻结在一份文档里，作为后续所有细化设计的参照基准。
@@ -59,12 +72,12 @@ Phase 7   单事项验证
 
 虽然叫"数据合成"，Phase 2 实际要产出 **4 类不同的数据流**，供后续 Phase 使用：
 
-| 数据流 | 规模 | 去向 |
+| 数据流 | 规模（PR-6f / M10 对齐 C/D 后口径）| 去向 |
 |---|---|---|
-| ① **Agent SFT trajectories** | ~5000 条完整对话 | Phase 3 Agent SFT |
+| ① **Agent SFT trajectories** | ~4600 条完整对话（5520 候选 × verifier 漏斗筛选率）| Phase 3 Agent SFT |
 | ② **Simulator SFT dialogues** | ~3000–5000 条 | Phase 4 Simulator SFT |
-| ③ **NLI 校准集** | ~5000–8000 条标注 | Phase 5 NLI checker 校准 |
-| ④ **RPCR eval 独立集** | ~500 条 | Phase 4 Simulator 上线门槛测试 |
+| ③ **NLI 校准集** | ~2400 条标注（dev 100 + test 100 = 200 条 frozen calibration × 12 hypotheses；权威定义见 `phase2-verifier-pipeline.md` §4 + `phase2-data-streams.md` §6）| Phase 5 NLI checker 校准 |
+| ④ **RPCR eval 独立集** | ~610 条（PR-6f / M7 修订；权威定义见 `phase2-data-streams.md` §7）| Phase 4 Simulator 上线门槛测试 |
 
 这 4 类数据有重叠（② 大部分从 ① 收割，③ 的原料也从 ① 筛选），但各有独立的质量标准与验证方式。
 
@@ -500,14 +513,17 @@ NLI 是 verifier 漏斗中最关键的语义层组件，使用点不止一处。
 - 负例（not entailment）~40%
 - 边界例（部分覆盖 / 模糊表述）~20%
 
-总量估算：
+总量估算（PR-6f / M10 修订：以 `phase2-verifier-pipeline.md` §4 + `phase2-data-streams.md` §6 为权威，旧版 5600–7000 / 10–12 hypothesis 数字废止）：
 ```
-场景 P：10–12 hypothesis × 400 条 ≈ 4000–5000 条
-场景 N1：4–5 hypothesis × 400 条 ≈ 1600–2000 条
-场景 N2：Phase 2.5 展开时追加 ≈ 4000–6000 条
+场景 P：8 hypothesis × 200 条（dev 100 + test 100）≈ 1600 条
+场景 N1：4 hypothesis × 200 条 ≈ 800 条
                                       ─────────
-Phase 2 v1 总量：                      5600–7000 条
-Phase 2.5 追加：                       4000–6000 条
+Phase 2 v1 总量（frozen calibration）：~2400 条
+场景 N2：Phase 2.5 展开时追加（不在 V1 范围）：≈ 4000–6000 条
+
+注：Phase 2 v1 的 NLI 校准集采用 bootstrap + frozen 两阶段（PR-6c 契约）：
+  - bootstrap：每 hypothesis ~50 条 × 12 ≈ 600 条手工标，week 2-3 跑出
+  - frozen:    上述 ~2400 条，week 5-6 跑完，触发 L_2 回扫
 ```
 
 #### 5.5.4 低成本标注流程
