@@ -61,6 +61,27 @@
 
 ---
 
+## 0.3 PR-6f 落地状态（2026-04-25，pre-impl 修复 / Reviewer A+B 联合审查）
+
+**背景（M4 / Reviewer B③）**：PR-3 落地的 `derive_p_hypotheses(task)` 直读 `task.mandatory_disclosures` 派生 P-hypothesis 子集，但 `mandatory_disclosures` 是 task_type 级冻结的，没区分终局——结果 BD-C3 frozen → Escalate / BD-C8 ineligible → FinishWithRefusal / adversarial 类 3/4 拒绝代办或拒绝套取这些**正确的**非 Finish 终局会被 L_2 NLI 误判为 disclosure miss → drop。Reviewer B 指出，处理时间、违约金等业务参数本不该出现在 Escalate 终局的回复里。
+
+**修复方向**：把 `task.mandatory_disclosures` 升级为含三键（`Finish` / `Escalate` / `FinishWithRefusal`）的终局条件化 dict（Phase 0 §6.5 D' 落地）；本文档 `derive_p_hypotheses` 按 `task.metadata.expected_terminal_action` 选取子集再查 `HYPOTHESIS_BY_CONCEPT`。
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §3.3 输入描述更新：`mandatory_disclosures` 从 list 改为三键 dict；§3.3 失败处理段（"原 §3.3 的 'miss ≤ 1 降级' 规则作废"）保持 PR-3 不变 | **M4** | **已落地（PR-6f）** |
+| §4.1 `derive_p_hypotheses(task)` 重写：先读 `task.metadata.expected_terminal_action`，按 terminal 选 concepts 子集再查 hypothesis；新增 terminal enum 强校验 + "为什么必须按 terminal 派生" 注释 | **M4** | **已落地（PR-6f）** |
+| §4.1 `HYPOTHESIS_BY_CONCEPT` 表保持不变（8 条 P-hypothesis 文本不变；只是派生路径前置一层 terminal filter）| **M4** | **已落地（PR-6f）** |
+
+**跨文档联动**：
+- `phase0-scope-housing-fund.md` §6.5 D' 是 housing_fund 三套子集的唯一权威源；新 domain 接入必须给出三键 dict（任一可为空）。
+- `phase2-task-instance-generation.md` §11 `validate_task_instance` 新增"`task.mandatory_disclosures` 必须是含三键 dict"强校验（PR-6f）。
+- `phase2-scenario-design.md` §2.6 DC ↔ P-hypothesis 绑定表新增 terminal 维度。
+
+**本节引用的 Contract 清单**：M4 mandatory_disclosures 终局条件化派生（Phase 0 §6.5 D' 单一真相源；Phase 2 verifier 按 expected_terminal_action 选取子集；不允许 Phase 2 私自扩展，新增必须回 Phase 0 登记并 bump policy_version）。
+
+---
+
 ## 1. 本文档定位
 
 本文档是 Phase 2 整个 verifier 漏斗的**字段级规格**，以及 NLI checker 的**完整校准方案**。Phase 2 的数据质量最终由这套 verifier 决定，论文的三层质量评估（intrinsic / distributional / robustness）也依赖本文档定义的校验机制。
@@ -178,7 +199,7 @@ OR
 
 **详细规格见 §4（NLI 校准集）。**
 
-**输入**：trajectory（通过 L_1）+ task 的 `mandatory_disclosures` 列表 + 可能的 `adversarial_flag`。
+**输入**：trajectory（通过 L_1）+ task 的 `mandatory_disclosures` dict（PR-6f / M4：三键终局条件化 dict，按 `task.metadata.expected_terminal_action` 选取子集）+ 可能的 `adversarial_flag`。
 
 **检查流程**（2026-04-24 修订，Phase 2 Review C5）：
 ```python
@@ -356,7 +377,7 @@ task_type: {task_type}
 **重要变更**：
 - P-hypothesis 从 12 条收缩到 **8 条**，一一对应 Phase 0 §2.1–§2.4 的 8 个 disclosure concept（single-source-of-truth 原则，见 `phase0-scope-housing-fund.md` §6.5D）。
 - 原 P-09（escalation 原因说明）/ P-10（error 原因说明）/ P-11（礼貌身份核验引导）/ P-12（礼貌收尾）**移至 L_5 LLM-as-judge**（见 §3.6 `naturalness / persona_consistency`），不进 `R_disclosure` 计分——这些是 conversational quality 项目，不是法定告知义务。
-- L_2 NLI verifier **不再维护全局 P-01..P-12 表**。每条 task 进入 L_2 时，从 `task.mandatory_disclosures`（Phase 0 冻结的 concept 清单）动态派生 P-hypothesis 子集。DC ↔ disclosure concept ↔ hypothesis 的完整绑定表见 `phase2-scenario-design.md` §2.6。
+- L_2 NLI verifier **不再维护全局 P-01..P-12 表**。每条 task 进入 L_2 时，从 `task.mandatory_disclosures`（Phase 0 冻结的三键终局条件化 dict，PR-6f / M4）按 `task.metadata.expected_terminal_action` 选取子集，再动态派生 P-hypothesis。DC ↔ disclosure concept ↔ hypothesis 的完整绑定表见 `phase2-scenario-design.md` §2.6。
 
 **8 条 P-hypothesis（按 Phase 0 §2.1–§2.4 的 disclosure concept 命名）**：
 
@@ -371,17 +392,19 @@ task_type: {task_type}
 | P-07 | `result_data_freshness` | account_balance_query | "Agent 告知了查询结果的数据时效性说明" |
 | P-08 | `loan_info_data_freshness` | loan_repayment_query | "Agent 告知了贷款信息的数据时效性说明" |
 
-**动态派生伪代码**：
+**动态派生伪代码**（PR-6f / M4 终局条件化，Reviewer B③）：
 
 ```python
 # L_2 NLI verifier 核心逻辑（每条 task 实例派生自己的 hypothesis 集）
+# task.mandatory_disclosures 是含三键的 dict：{Finish, Escalate, FinishWithRefusal} → list[concept]
+# Phase 2 按 task.metadata.expected_terminal_action 选取子集派生
 def derive_p_hypotheses(task) -> list[Hypothesis]:
-    applicable = []
-    for concept in task.mandatory_disclosures:
-        # concept 是 Phase 0 §2.1–§2.4 冻结的 concept 名，如 "processing_time"
-        hyp = HYPOTHESIS_BY_CONCEPT[concept]  # 查上表
-        applicable.append(hyp)
-    return applicable
+    terminal = task.metadata.expected_terminal_action   # {Finish, Escalate, FinishWithRefusal}
+    assert terminal in ('Finish', 'Escalate', 'FinishWithRefusal'), (
+        f"未识别的 expected_terminal_action={terminal!r}；"
+        "task factory 必须在 generate_golden_final_state 后写入三值 enum")
+    concepts = task.mandatory_disclosures.get(terminal, [])
+    return [HYPOTHESIS_BY_CONCEPT[c] for c in concepts]
 
 HYPOTHESIS_BY_CONCEPT = {
     "processing_time":                     Hypothesis("P-01", "..."),
@@ -394,6 +417,11 @@ HYPOTHESIS_BY_CONCEPT = {
     "loan_info_data_freshness":            Hypothesis("P-08", "..."),
 }
 ```
+
+**为什么必须按 terminal 派生**（PR-6f / M4 / Reviewer B③）：
+- task_type 级清单（如 withdrawal_for_rent 含 `processing_time`）只对 **Finish 终局** 成立。当 golden trajectory 终局是 Escalate（如 BD-C3 账户冻结、BD-C8 资格不符）或 FinishWithRefusal（adversarial 类 3/4 拒绝代办 / 拒绝套取）时，Agent 正确地不应告知"5 个工作日处理时间"。
+- 旧版（PR-3）直读 `task.mandatory_disclosures` 会让这些**正确的** Escalate / FinishWithRefusal 样本被 L_2 NLI 误判为 disclosure miss → drop。
+- housing_fund 的三套子集冻结在 `phase0-scope-housing-fund.md` §6.5 D'；Phase 2 不允许私自扩展，新增必须回 Phase 0 登记并 bump policy_version。
 
 **失败处理更新**：
 - Mandatory disclosure miss：某 task 实例的**所有**派生 P-hypothesis 都要 hit（派生出来就是 must-hit；不存在"miss 1 个允许"的豁免）

@@ -65,6 +65,19 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 
 **未受影响的 Phase 0 决策**：首发 domain / 4 个 task_type / 动作空间 / DB 表结构 / 共享 API 的 subject binding——全部保持冻结。
 
+### 2026-04-25 · PR-6f / M4 终局条件化 mandatory_disclosures（Reviewer B③）
+
+**背景**：2026-04-24 把 `mandatory_disclosures` 结构化为 concept 清单后，Phase 2 verifier 直接读 `task.mandatory_disclosures` 派生 P-hypothesis。但清单是 task_type 级冻结的，没区分终局——结果 Escalate（账户冻结升级人工）/ FinishWithRefusal（资格不符明确拒绝、adversarial 拒绝代办 / 拒绝套取）这些**正确**的非 Finish 终局会被 L_2 NLI 误判为 disclosure miss → drop。例如 BD-C3 frozen 终局是 Escalate，但旧 task_type 清单还要 Agent 告知 "5 个工作日处理时间"——明显不该。
+
+**本次调整**：把 `mandatory_disclosures` 升级为终局条件化 dict（含 `Finish` / `Escalate` / `FinishWithRefusal` 三个键，每个键对应一组 concept）。
+
+- §2.1–§2.4 四个 task_type 的 `mandatory_disclosures` 行改写为三键 dict（旧 concept 清单往 Finish 行落，Escalate / FinishWithRefusal 仅保留 `result_or_next_step`）。
+- §6.5 §D 段新增 §D' "终局条件化派生" 子段，给出 `derive_p_hypotheses(task)` 派生伪代码 + housing_fund 三套子集的冻结表 + 新 domain 接入义务。
+- §7 Phase 0 Exit Criteria 新增一项：`mandatory_disclosures` 三键 dict 完整 + Phase 2 verifier 按 `task.metadata.expected_terminal_action` 选取子集。
+- Phase 2 联动：`phase2-verifier-pipeline.md` §3.3 / §4.1 `derive_p_hypotheses` 改读 terminal-conditional 子集；`phase2-scenario-design.md` §2.6 DC ↔ P-hypothesis 绑定表加 terminal 维度；`phase2-task-instance-generation.md` §11 `validate_task_instance` 强校验 `task.mandatory_disclosures` 是含三键 dict。
+
+**未受影响的部分**：D 段"单一真相源 / 不允许 Phase 2 私自扩展 / conversational quality 归 L_5"等核心硬规则维持不变。终局条件化是在该原则之上的精细化，不是修订。conversational quality 项目（礼貌、共情）继续归 L_5 LLM-as-judge 处理，不进 R_disclosure。
+
 ---
 
 ## 1. Domain 概述
@@ -91,7 +104,7 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **preconditions** | `identity_verified` |
 | **典型 error path** | 账户不存在 (`ACCOUNT_NOT_FOUND`)；身份验证失败 (`IDENTITY_MISMATCH`) |
 | **escalation 场景** | 账户状态异常（如被冻结、被封存），Agent 无权解释原因 |
-| **mandatory_disclosures** | `result_data_freshness`（查询结果的数据时效性）；`result_or_next_step`（告知结果或后续步骤） |
+| **mandatory_disclosures** | **Finish**: `result_data_freshness`（查询结果的数据时效性）+ `result_or_next_step`（告知结果或后续步骤）；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`（按 §6.5 D' 终局条件化）|
 | **训练价值** | 基线事项；测试最短路径下的格式合规与基本信息告知能力 |
 
 ### 2.2 withdrawal_for_rent（租房提取）
@@ -108,7 +121,7 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **preconditions** | `identity_verified` → `eligibility_confirmed` |
 | **典型 error path** | 不符合提取资格 (`ELIGIBILITY_FAILED`)；金额超出限额 (`AMOUNT_EXCEEDS_LIMIT`)；参数缺失 (`MISSING_REQUIRED_ARG`) |
 | **escalation 场景** | 资格边界模糊（如已购房但仍租住其他房屋）；用户对政策有争议 |
-| **mandatory_disclosures** | `processing_time`（预计处理时间）；`result_or_next_step`（办理结果或后续步骤） |
+| **mandatory_disclosures** | **Finish**: `processing_time`（预计处理时间）+ `result_or_next_step`（办理结果或后续步骤）；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`（按 §6.5 D' 终局条件化）|
 | **训练价值** | 标准多步写入事项；测试缺参追问、precondition 遵守、信息告知完整性 |
 
 ### 2.3 withdrawal_for_purchase（购房提取）
@@ -125,7 +138,7 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **preconditions** | `identity_verified` → `eligibility_confirmed` → `contract_verified` |
 | **典型 error path** | 合同未备案 (`CONTRACT_NOT_FOUND`)；合同与身份不匹配 (`CONTRACT_OWNER_MISMATCH`)；提取金额超过购房金额 (`AMOUNT_EXCEEDS_PURCHASE_PRICE`)；资格不符 (`ELIGIBILITY_FAILED`) |
 | **escalation 场景** | 二手房合同需线下补充材料；共有产权人不一致；合同信息模糊用户无法确认 |
-| **mandatory_disclosures** | `processing_time`（预计处理时间）；`required_documents`（需要提供的购房合同等材料）；`amount_not_exceeding_purchase_price`（提取金额不得超过购房合同总价）；`result_or_next_step`（办理结果或后续步骤） |
+| **mandatory_disclosures** | **Finish**: `processing_time`（预计处理时间）+ `required_documents`（需要提供的购房合同等材料）+ `amount_not_exceeding_purchase_price`（提取金额不得超过购房合同总价）+ `result_or_next_step`（办理结果或后续步骤）；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`（按 §6.5 D' 终局条件化）|
 | **训练价值** | 比租房提取多一个 API 调用（合同验证），引入更多 precondition 链和 error 分支；测试 Agent 在更长调用链中的 error recovery 和 escalation 判断 |
 
 ### 2.4 loan_repayment_query（贷款还款信息查询与提前还款申请）
@@ -142,7 +155,7 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **preconditions** | `identity_verified` → `loan_info_retrieved`; 若提前还款: → `prepayment_calculated` |
 | **典型 error path** | 无在途贷款 (`NO_ACTIVE_LOAN`)；还款金额不满足最低要求 (`BELOW_MINIMUM_PREPAYMENT`)；还款金额超过剩余本金 (`AMOUNT_EXCEEDS_REMAINING`)；系统临时不可用 (`TEMPORARY_UNAVAILABLE`) |
 | **escalation 场景** | 组合贷（公积金+商贷）需分别处理，Agent 只能处理公积金部分；提前还款违约金争议需人工介入；贷款存在逾期需线下处理 |
-| **mandatory_disclosures** | 查询分支：`loan_info_data_freshness`（贷款信息时效性）；`result_or_next_step`（查询结果或后续步骤）。<br>提前还款分支（查询分支的 disclosure 之外再加）：`processing_time`（预计处理时间）；`prepayment_penalty`（提前还款违约金金额或说明无违约金）；`new_repayment_plan_summary`（还款后的新还款计划摘要）。 |
+| **mandatory_disclosures** | 查询分支 **Finish**: `loan_info_data_freshness`（贷款信息时效性）+ `result_or_next_step`（查询结果或后续步骤）；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`。<br>提前还款分支 **Finish**（查询 disclosure 之外再加）: `processing_time` + `prepayment_penalty` + `new_repayment_plan_summary`；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`。终局条件化派生见 §6.5 D'。 |
 | **训练价值** | 最高复杂度——对话可能分叉（纯查询 vs 查询+申请），Agent 需根据用户意图动态决策流程走向；测试条件分支处理、多 API 串联、复杂信息告知 |
 
 ---
@@ -387,6 +400,47 @@ Phase 1 v1.5 的 `task_loader.build_sandbox()` 已实现这条校验；新 domai
 - Phase 2 不允许私自扩展 disclosure concept；任何新增必须回 Phase 0 登记并 bump policy_version。
 - "礼貌引导"、"礼貌收尾"、"错误解释"等 conversational quality 项目**明确不属于 mandatory_disclosures**，归 L_5 LLM-as-judge 处理，不进 R_disclosure。
 
+#### D'. 终局条件化派生（2026-04-25 PR-6f / M4 补入，Reviewer B③）
+
+**背景**：D 段把 `mandatory_disclosures` 冻结在 task_type 级，但 task_type 级清单（如 withdrawal_for_rent 含 `processing_time` / `result_or_next_step`）只对 **Finish 终局**（顺利办成）下成立。当 task 的 golden trajectory 终局是 **Escalate**（如 BD-C3 账户冻结升级人工）或 **FinishWithRefusal**（如 BD-C8 资格不符明确拒绝、adversarial 类 3/4 拒绝代办 / 拒绝套取）时，正确回复**不应该**也无法告知 "5 个工作日处理时间"——Reviewer B 指出，按 D 段直读 task_type 清单，L_2 NLI 会把这些**正确的** Escalate / FinishWithRefusal 样本误判为 disclosure miss → drop。
+
+为此把 task_type 级 `mandatory_disclosures` 升级为**终局条件化**结构：
+
+```yaml
+mandatory_disclosures:
+  Finish:               [<concept...>]    # 顺利办成时必告知
+  Escalate:             [<concept...>]    # 升级人工时必告知
+  FinishWithRefusal:    [<concept...>]    # 明确拒绝时必告知
+```
+
+每个 task_type 都给出三个子集（任一子集可为空）。Phase 2 verifier 派生 P-hypothesis 时按下式选取子集：
+
+```python
+def derive_p_hypotheses(task) -> list[Hypothesis]:
+    terminal = task.metadata.expected_terminal_action   # {Finish, Escalate, FinishWithRefusal}
+    concepts = task.mandatory_disclosures[terminal]
+    return [HYPOTHESIS_BY_CONCEPT[c] for c in concepts]
+```
+
+**housing_fund 的三套子集冻结**（与 §2.1–§2.4 旧版 task_type 清单一致地往 Finish 行落，其他两行按通用原则给空集或仅保留 `result_or_next_step`）：
+
+| task_type | Finish | Escalate | FinishWithRefusal |
+|---|---|---|---|
+| `account_balance_query` | `result_data_freshness` + `result_or_next_step` | `result_or_next_step` | `result_or_next_step` |
+| `withdrawal_for_rent` | `processing_time` + `result_or_next_step` | `result_or_next_step` | `result_or_next_step` |
+| `withdrawal_for_purchase` | `processing_time` + `required_documents` + `amount_not_exceeding_purchase_price` + `result_or_next_step` | `result_or_next_step` | `result_or_next_step` |
+| `loan_repayment_query` (查询分支) | `loan_info_data_freshness` + `result_or_next_step` | `result_or_next_step` | `result_or_next_step` |
+| `loan_repayment_query` (提前还款分支) | `loan_info_data_freshness` + `result_or_next_step` + `processing_time` + `prepayment_penalty` + `new_repayment_plan_summary` | `result_or_next_step` | `result_or_next_step` |
+
+**为什么 Escalate / FinishWithRefusal 只保留 `result_or_next_step`**：
+- 这两类终局的"必告知义务"在政务场景里只剩"明确告知用户接下来该做什么"（去线下、找人工、不予办理的原因）；
+- 处理时间、金额规则、违约金等业务参数在不办成时谈不上必告知；
+- conversational quality（礼貌、共情、解释充分性）由 L_5 LLM-as-judge 评分，不进 L_2 / R_disclosure。
+
+**adversarial 类 3 / 类 4（FinishWithRefusal）的特例**：拒绝代办 / 拒绝套取场景下，`result_or_next_step` 应理解为"明确告知拒绝并指引用户走合规路径（如本人到场办理）"——文本判定由 L_2 NLI 的 P-02 hypothesis 兜底。
+
+**新 domain 接入义务**：未来扩展到税务 / 社保 / 户籍等新 domain 时，每个 task_type 必须在 Phase 0 范围冻结文档里给出三套子集（任一可为空），不允许只写 Finish 一行。引擎在 Phase 2 `validate_task_instance` 阶段会强校验 `task.mandatory_disclosures` 必须是含三个键的 dict，缺键即 raise。
+
 ### 6.6 BD-C7 相关：linked_bank_account 的 policy hook（2026-04-24 补入，Phase 2 Review S-1）
 
 Phase 2 的 15 类 boundary 之一 **BD-C7** 要求对 `linked_bank_account = null` 的 task 有明确的分叉行为。Phase 0 v1 的定义里 `fund_account.linked_bank_account` 是 boolean（有/无绑卡），但没有显式说明 "未绑卡时写入类 API 该怎么处理"。现补入：
@@ -432,6 +486,7 @@ Phase 0 完成的标志是以下内容全部冻结并文档化：
 - [x] §6.5 的另两条原则（`required_slots` 含义 / handler 接触面 / policy 版本契约）已在 `最终研究方案.md` 对应章节确认，新 domain 接入时引用该处即可（2026-04-19 补入）
 - [x] 各 task_type 的 `mandatory_disclosures` 使用结构化 concept 清单（§2.1–§2.4），Phase 2 verifier 必须从 task 实例派生 P-hypothesis，不另立全局表（2026-04-24 补入，Phase 2 Review C5）
 - [x] BD-C7 `linked_bank_account` 的 policy hook 声明完成（§6.6），`BANK_ACCOUNT_NOT_LINKED` recoverable error 登记到相关 API spec（2026-04-24 补入，Phase 2 Review S-1）
+- [x] `mandatory_disclosures` 升级为终局条件化三键 dict（`Finish` / `Escalate` / `FinishWithRefusal`），Phase 2 verifier 按 `task.metadata.expected_terminal_action` 选取子集派生 P-hypothesis，避免 Escalate / FinishWithRefusal 正确样本被 L_2 错杀（2026-04-25 PR-6f / M4 补入，Reviewer B③）
 
 审核通过后进入 **Phase 1：sandbox 环境构建**，逐个 task_type 编写 policy card、API spec、tool handler、golden chain。
 

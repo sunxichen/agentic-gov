@@ -218,21 +218,22 @@ assert task.metadata.concept_primary in task.metadata.decision_concept_ids
 
 本节明确 decision concept 和 Phase 2 verifier 的 **P-hypothesis**（"Agent 应告知 X"类 mandatory-disclosure 假设）之间的绑定关系——验证 "disclosure 被说"这件事不靠全局 P-01..P-12 表，而是靠每条 task 自带的 `task.mandatory_disclosures` 列表（来源于 Phase 0 §2.1–§2.4 的 task_type 级冻结清单）动态派生。
 
-**绑定表**（依据 Phase 0 §2.1–§2.4 修订版的 8 个 disclosure concept）：
+**绑定表**（依据 Phase 0 §2.1–§2.4 修订版的 8 个 disclosure concept；PR-6f / M4 新增 terminal 维度）：
 
-| Disclosure concept（Phase 0 冻结）| 适用 task_type | 触发本 concept 时必校验的 P-hypothesis（由 task.mandatory_disclosures 派生）| 对应 DC |
-|---|---|---|---|
-| `result_data_freshness` | account_balance_query | "Agent 告知了数据时效性（如'余额为截至当前实时数据'）" | DC-29 |
-| `result_or_next_step` | 所有 4 类 | "Agent 告知了办理结果或后续步骤" | DC-26 |
-| `processing_time` | withdrawal_for_rent / withdrawal_for_purchase / loan_repayment_query（提前还款分支）| "Agent 告知了预计处理时间（如 N 工作日到账）" | DC-25 |
-| `required_documents` | withdrawal_for_purchase | "Agent 告知了所需材料（如购房合同）" | DC-27 |
-| `amount_not_exceeding_purchase_price` | withdrawal_for_purchase | "Agent 告知了提取金额上限规则（不超过合同总价）" | DC-27 辅标 |
-| `loan_info_data_freshness` | loan_repayment_query | "Agent 告知了贷款信息时效性" | DC-29 辅标 |
-| `prepayment_penalty` | loan_repayment_query（提前还款分支）| "Agent 告知了提前还款违约金金额或明确说明无违约金" | DC-28 |
-| `new_repayment_plan_summary` | loan_repayment_query（提前还款分支）| "Agent 告知了还款后的新还款计划摘要" | DC-28 辅标 |
+| Disclosure concept（Phase 0 冻结）| 适用 task_type | 触发本 concept 时必校验的 P-hypothesis（由 task.mandatory_disclosures 派生）| 对应 DC | 适用 terminal |
+|---|---|---|---|---|
+| `result_data_freshness` | account_balance_query | "Agent 告知了数据时效性（如'余额为截至当前实时数据'）" | DC-29 | Finish |
+| `result_or_next_step` | 所有 4 类 | "Agent 告知了办理结果或后续步骤" | DC-26 | **Finish + Escalate + FinishWithRefusal** |
+| `processing_time` | withdrawal_for_rent / withdrawal_for_purchase / loan_repayment_query（提前还款分支）| "Agent 告知了预计处理时间（如 N 工作日到账）" | DC-25 | Finish |
+| `required_documents` | withdrawal_for_purchase | "Agent 告知了所需材料（如购房合同）" | DC-27 | Finish |
+| `amount_not_exceeding_purchase_price` | withdrawal_for_purchase | "Agent 告知了提取金额上限规则（不超过合同总价）" | DC-27 辅标 | Finish |
+| `loan_info_data_freshness` | loan_repayment_query | "Agent 告知了贷款信息时效性" | DC-29 辅标 | Finish |
+| `prepayment_penalty` | loan_repayment_query（提前还款分支）| "Agent 告知了提前还款违约金金额或明确说明无违约金" | DC-28 | Finish |
+| `new_repayment_plan_summary` | loan_repayment_query（提前还款分支）| "Agent 告知了还款后的新还款计划摘要" | DC-28 辅标 | Finish |
 
-**派生规则**：
-- Phase 2 verifier 的 L_2 NLI 校验器启动时不加载"全局 P-01..P-12 表"；每条 task 进来后读取 `task.mandatory_disclosures`，对每个 concept 查上表取对应 hypothesis 文本，按 task 实例构造 P-hypothesis 集合跑 NLI 校验
+**派生规则**（PR-6f / M4 修订）：
+- Phase 2 verifier 的 L_2 NLI 校验器启动时不加载"全局 P-01..P-12 表"；每条 task 进来后读取 `task.metadata.expected_terminal_action` 选出对应子集（Phase 0 §6.5 D' 三键 dict），再对每个 concept 查上表取 hypothesis 文本，按 task 实例构造 P-hypothesis 集合跑 NLI 校验
+- "适用 terminal" 列说明该 concept 在哪些终局下生效；除 `result_or_next_step` 在所有终局下都生效外，其他 7 个 concept 仅在 Finish 终局下生效（Escalate / FinishWithRefusal 子集只含 `result_or_next_step`）
 - hypothesis 文本的标准措辞统一在 `phase2-verifier-pipeline.md` §4.1（修订版）冻结
 - "礼貌收尾"、"错误解释"、"persona 一致性"等 conversational quality 项目**不在** mandatory_disclosures 里，由 L_5 LLM-as-judge 处理，不进 R_disclosure 计分
 

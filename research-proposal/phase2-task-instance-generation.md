@@ -85,7 +85,7 @@ PR-6d 继续修复 H-1 / H-2 / H-3 中落到 Task Factory 的部分：H-1 的 co
 
 ## 0.4 PR-6f 落地状态（2026-04-25，pre-impl 修复 / Reviewer A+B 联合审查）
 
-PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但不报错"类问题。本 PR 共触及 6 个 M-编号修订，本文档承担其中 M1 / M2 / M5 / M11 四项；M3 / M4 / M6–M10 / M12–M14 在其他文档落地（详见各文档 0.x 节）。
+PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但不报错"类问题。本 PR 共触及多个 M-编号修订，本文档承担其中 M1 / M2 / M4（部分：validate_task_instance 三键 dict 校验）/ M5 / M11；其余 M3 / M6–M10 / M12–M14 在其他文档落地（详见各文档 0.x 节）。
 
 | 变更章节 | 修订编号 | 修订要点 | 状态 |
 |---|---|---|---|
@@ -1985,6 +1985,26 @@ def validate_task_instance(task):
     assert expected_terminal_action == chain_terminal_action, (
         f"metadata.expected_terminal_action ({expected_terminal_action}) 与 "
         f"golden_chain 末步类型 ({chain_terminal_action}) 不一致")
+
+    # ---------- 4c) mandatory_disclosures 三键 dict 校验（PR-6f / M4）----------
+    md = task.mandatory_disclosures
+    assert isinstance(md, dict), (
+        f"task.mandatory_disclosures 必须是含三键的 dict（PR-6f / M4 终局条件化）；"
+        f"实际类型 {type(md).__name__}。请检查 attach_task_type_metadata 是否复制了"
+        f"Phase 0 §6.5 D' 冻结的三键结构。")
+    assert set(md.keys()) == {'Finish', 'Escalate', 'FinishWithRefusal'}, (
+        f"task.mandatory_disclosures 必须含且仅含三键 "
+        f"{{'Finish', 'Escalate', 'FinishWithRefusal'}}；"
+        f"实际 keys={set(md.keys())}")
+    for key, lst in md.items():
+        assert isinstance(lst, list), (
+            f"task.mandatory_disclosures[{key!r}] 必须是 list[concept]；"
+            f"实际类型 {type(lst).__name__}")
+    # 与 expected_terminal_action 联动：选定子集后允许为空 list（如 Escalate / FinishWithRefusal
+    # 当前 housing_fund 三 task_type 仅含 result_or_next_step），但 Finish 子集不应为空
+    assert len(md['Finish']) >= 1, (
+        f"task.mandatory_disclosures['Finish'] 至少含 result_or_next_step；"
+        f"当前为空，检查 Phase 0 §2.x 是否漏写")
 
     # ---------- 5) policy_id / policy_version 匹配（规则快照稳定性）----------
     assert task.policy_id == task.policy_card['policy_id']
