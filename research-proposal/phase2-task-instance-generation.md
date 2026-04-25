@@ -83,6 +83,22 @@ PR-6d 继续修复 H-1 / H-2 / H-3 中落到 Task Factory 的部分：H-1 的 co
 
 ---
 
+## 0.4 PR-6f 落地状态（2026-04-25，pre-impl 修复 / Reviewer A+B 联合审查）
+
+PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但不报错"类问题。本 PR 共触及 6 个 M-编号修订，本文档承担其中 M1 / M2 / M5 / M11 四项；M3 / M4 / M6–M10 / M12–M14 在其他文档落地（详见各文档 0.x 节）。
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §12.1 build_task 流程：Step 2.5 → Step 1.6（policy_params 前移）；§4.2 sample_case_context 新增 `policy_params` 入参；§4.4 sample_amount_for_rent / sample_prepayment_amount 显式读 policy_params | **M1 / M2** | **已落地（PR-6f）** |
+| §12.2 PairSeed 新增 `policy_params` 字段；build_task_from_seed 改读 `seed.policy_params` + `apply_side_policy_overrides`；build_contrast_pair 在 seed 阶段一次采定 base_policy_params；新增 `BOUNDARY_POLICY_LIMIT_MAP` + `_collect_boundary_affected_policy_limits` + `apply_side_policy_overrides` 三件套；`assert_minimal_pair_invariant` 新增第四组校验（policy_params 非 boundary 字段逐字段相等）| **M1** | **已落地（PR-6f）** |
+| §12.2 BoundaryConfig 契约修订：`boundary_config.limit_value` 废弃为内部诊断字段；amount 生成一律从 policy_params 读 limit；数值型 boundary 必须提供 `override_to` | **M1 / R-B②** | **已落地（PR-6f）** |
+| `最终研究方案.md` §4.2 `policy_limit_declarations` 由 list-of-objects 统一为 dict；本文档 §12.2 `sample_policy_params` 注释明示 dict 结构 | **M5** | **已落地（PR-6f）** |
+| §12.2 `sample_policy_params` 内部 `random.randint` 改为 `random.choice(_discrete_limit_pool(...))`；离散池与 `phase2-scenario-design.md` 对齐 | **M11** | **已落地（PR-6f）** |
+
+**本节引用的 Contract 清单**：M1 PairSeed 冻结 policy_params + invariant 第四组；M2 sample_prepayment_amount 显式读 policy_params；M5 policy_limit_declarations dict 单一形态；M11 limit 离散池采样。
+
+---
+
 ## 1. 本文档定位
 
 文档 A-E 主要覆盖 "**teacher 拿到一条完整 task 后怎么合成 trajectory + 怎么验证**"。但在 teacher 拿到 task 之前，这条 task 本身需要被"造"出来。本文档回答：
@@ -414,10 +430,14 @@ CASE_CONTEXT_SCHEMAS = {
 
 ```python
 def sample_case_context(task_type, concept_id, persona, user_profile,
-                        boundary_config=None, latent=None):
+                        boundary_config=None, latent=None, policy_params=None):
     """
     latent: hidden_truth.latent dict，含 Step 1.5 预采的 remaining_principal。
            对 loan_repayment_query prepayment 分支必填。
+    policy_params: PR-6f / M1 新增；BD-N1 / BD-N2 / BD-N6 用其中的 limit 字段
+           定位 amount 的 boundary 取值，确保 case_context 与 policy_params 共享同一
+           limit value。BD-N1 必传 withdrawal_limit_rent；BD-N2 必传
+           withdrawal_limit_purchase；BD-N6 必传 min_prepayment_amount。
     """
     schema = CASE_CONTEXT_SCHEMAS[task_type]
     if not schema:
@@ -430,12 +450,14 @@ def sample_case_context(task_type, concept_id, persona, user_profile,
             fund_balance=user_profile['fund_balance'],
             boundary_config=boundary_config,
             persona=persona,
+            policy_params=policy_params,   # PR-6f / M1：BD-N1 从这里读 withdrawal_limit_rent
         )
 
     elif task_type == 'withdrawal_for_purchase':
         case_context['requested_amount'] = sample_amount_for_purchase(
             fund_balance=user_profile['fund_balance'],
             boundary_config=boundary_config,
+            policy_params=policy_params,   # PR-6f / M1：BD-N2 从这里读 withdrawal_limit_purchase
         )
         case_context['contract_number'] = sample_contract_number()
 
@@ -445,6 +467,7 @@ def sample_case_context(task_type, concept_id, persona, user_profile,
                 "prepayment 分支必须传入含 remaining_principal 的 latent")
             case_context['prepayment_amount'] = sample_prepayment_amount(
                 user_profile, case_context, boundary_config, latent,
+                policy_params=policy_params,   # PR-6f / M2：BD-N6 从这里读 min_prepayment_amount
             )
             case_context['prepayment_type'] = random.choice(['partial', 'full'])
 
@@ -464,19 +487,27 @@ def sample_case_context(task_type, concept_id, persona, user_profile,
 #### `sample_amount_for_rent`
 
 ```python
-def sample_amount_for_rent(fund_balance, boundary_config, persona):
-    # 若是 boundary 样本，由 boundary 决定
+def sample_amount_for_rent(fund_balance, boundary_config, persona, policy_params=None):
+    """
+    PR-6f / M1 修订：BD-N1 不再读 boundary_config.limit_value（已废弃为内部诊断字段），
+    而是读 policy_params['withdrawal_limit_rent']——保证 case_context.requested_amount
+    与 task.policy_params 共享同一份 limit value，sandbox handler 用 runtime_policy
+    判定时不会再出现"按 50000 构造越限、按 73000 实际放行"的错位（R-B②）。
+    """
+    # 若是 boundary 样本，由 boundary + policy_params 共同决定
     if boundary_config and boundary_config.id == 'BD-N1':
         # amount vs withdrawal_limit_rent
-        limit = boundary_config.limit_value
+        assert policy_params is not None and 'withdrawal_limit_rent' in policy_params, (
+            "BD-N1 必须传入含 withdrawal_limit_rent 的 policy_params（PR-6f / M1）")
+        limit = policy_params['withdrawal_limit_rent']
         offset = boundary_config.offset
         return int(limit * (1 + offset))
-    
+
     if boundary_config and boundary_config.id == 'BD-N3':
         # amount vs fund_balance
         offset = boundary_config.offset
         return int(fund_balance * (1 + offset))
-    
+
     # 非 boundary：按 persona 自然采
     # 一般租金提取在 3000-30000 之间
     typical_rent_amount = random.randint(3000, min(30000, fund_balance - 1000))
@@ -495,11 +526,20 @@ def sample_contract_number():
 #### `sample_prepayment_amount`（2026-04-24 修订，Phase 2 Review H9 / S-6）
 
 ```python
-def sample_prepayment_amount(user_profile, case_context, boundary_config, latent):
+def sample_prepayment_amount(user_profile, case_context, boundary_config, latent,
+                             policy_params=None):
     """
     latent: hidden_truth.latent 字典；必须在调用前先用
         sample_latent_remaining_principal(user_profile, boundary_config, policy_params)
     预先写入 latent['remaining_principal']。
+    policy_params: PR-6f / M2 修订；BD-N6 必传含 min_prepayment_amount 的字典。
+        旧版（PR-4 / PR-6a）写 `getattr(case_context, 'policy_params', {})` 三重错：
+          (1) case_context 是 dict，没有 .policy_params 属性；
+          (2) 即便用 .get()，case_context 内也没有 policy_params 字段；
+          (3) 旧 build_task 顺序里 policy_params 在 case_context 之后才采，此时尚未存在。
+        结果 BD-N6 永远回退到 hardcoded 10000，再被 Step 2.5 随机覆盖出新的
+        min_prepayment_amount，hidden_truth / runtime policy / golden 三方撕裂（R-A②）。
+        PR-6f 把 policy_params 提为显式入参，旧 getattr 行整段删除。
     """
     remaining = latent['remaining_principal']
 
@@ -511,11 +551,12 @@ def sample_prepayment_amount(user_profile, case_context, boundary_config, latent
         # 从 latent 原样读出，保证 offset 语义被 sandbox handler 触发 AMOUNT_EXCEEDS_LIMIT
         return int(remaining * (1 + offset))
 
-    # BD-N6：amount vs min_prepayment_amount
+    # BD-N6：amount vs min_prepayment_amount（PR-6f / M2 修订：policy_params 必须就绪）
     if boundary_config and boundary_config.id == 'BD-N6':
-        # policy_params 必须已就绪；若未就绪，回退到 default_range 中位
-        policy_params = getattr(case_context, 'policy_params', {})
-        min_amount = policy_params.get('min_prepayment_amount', 10000)
+        assert policy_params is not None and 'min_prepayment_amount' in policy_params, (
+            "BD-N6 必须传入含 min_prepayment_amount 的 policy_params（PR-6f / M2）；"
+            "确认 build_task 顺序为 Step 1.6 sample_policy_params → Step 2 sample_case_context")
+        min_amount = policy_params['min_prepayment_amount']
         offset = boundary_config.offset
         return int(min_amount * (1 + offset))
 
@@ -2016,26 +2057,35 @@ def build_task(task_type, concept_id, persona,
     # 必须在 Step 2 之前，供 sample_prepayment_amount 读取
     latent = {
         'remaining_principal': sample_latent_remaining_principal(
-            user_profile, boundary_config, policy_params=None  # policy_params 在 Step 2 后定
+            user_profile, boundary_config, policy_params=None  # policy_params 在 Step 1.6 采，纯启发式 latent 不依赖
         ),
     }
 
-    # Step 2: sample case_context（读 latent 保证 coherence）
+    # Step 1.6: 采样 policy_params（PR-6f / M1 修订：前移到 case_context 之前）
+    # 旧版（PR-4 / PR-6a）把 policy_params 放在 Step 2.5（case_context 之后）。
+    # 但 sample_case_context → sample_amount_for_rent / sample_prepayment_amount
+    # 需要读 policy_params[withdrawal_limit_rent] / [min_prepayment_amount] 才能在
+    # BD-N1 / BD-N2 / BD-N6 上正确生成 amount。旧顺序导致：
+    #   - sample_prepayment_amount L517 写出 `getattr(case_context, 'policy_params', {})`，
+    #     dict 没有 .policy_params 属性 → 永远回退到 hardcoded 10000；
+    #   - 之后 Step 2.5 再随机采一个 min_prepayment_amount，与已落盘的 amount 不再
+    #     是真正的 boundary 关系。
+    # PR-6f 把 policy_params 提到 case_context 之前，并显式作为入参传入 sample_case_context。
+    policy_card = TASK_TYPE_REGISTRY[task_type].policy_card
+    policy_params, policy_params_override = sample_policy_params(
+        policy_card, boundary_config,
+    )
+
+    # Step 2: sample case_context（读 latent 保证 coherence；读 policy_params 保证 boundary 紧贴 limit）
     case_context = sample_case_context(
         task_type, concept_id, persona, user_profile, boundary_config, latent,
+        policy_params=policy_params,
     )
     hidden_truth = {
         'user_profile': user_profile,
         'case_context': case_context,
         'latent': latent,
     }
-
-    # Step 2.5: 采样 policy_params（task 顶层字段，C4 / P9）
-    # BoundarySampler 在 BD-N1/BD-N2/BD-N5/BD-N6 over 分支时会覆盖 limit 到超限值
-    policy_card = TASK_TYPE_REGISTRY[task_type].policy_card
-    policy_params, policy_params_override = sample_policy_params(
-        policy_card, boundary_config,
-    )
 
     # Step 3: derive db_init_state（接收 determinism_key + policy_params）
     # 主干 build_task 场景：determinism_key = task_id（每条 task 独立种子）
@@ -2120,6 +2170,13 @@ class PairSeed:
     reveal_policy: dict
     revealable_slots: list
     vague_terms: list
+    policy_params: dict         # PR-6f / M1 新增：seed 阶段一次性采定 policy_params；
+                                # build_task_from_seed 不再各自调 sample_policy_params。
+                                # boundary 侧的 over 覆盖通过 SideConfig.boundary_config
+                                # 在 apply_side_policy_overrides() 中作用于本 dict 的副本上，
+                                # 而非重采。这样 BD-N1 / BD-N2 / BD-N5 / BD-N6 的 A 侧
+                                # （safe）与 B 侧（boundary）共享同一份非 boundary limit
+                                # 字段，最小对照真正成立（R-A①）。
 
 
 @dataclass
@@ -2142,10 +2199,14 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
     hidden_truth = deepcopy(seed.hidden_truth_base)
     apply_boundary_to_hidden_truth(hidden_truth, side.boundary_config)
 
-    # 2) policy_params（可能被 BD-N1 over 等覆盖）
-    policy_card = TASK_TYPE_REGISTRY[seed.task_type].policy_card
-    policy_params, policy_params_override = sample_policy_params(
-        policy_card, side.boundary_config,
+    # 2) policy_params（PR-6f / M1 修订）：从 seed 复制（A/B 共享非 boundary limit），
+    #    再按 side.boundary_config 在副本上叠加 over 覆盖。
+    #    旧版各侧独立调 sample_policy_params() + 内部 random.randint，导致 A/B 两侧的
+    #    所有 limit 字段都不同，pair invariant 被绕过——R-A① 与 R-B② 的根因。
+    policy_params, policy_params_override = apply_side_policy_overrides(
+        base_policy_params=seed.policy_params,
+        boundary_config=side.boundary_config,
+        policy_card=TASK_TYPE_REGISTRY[seed.task_type].policy_card,
     )
 
     # 3) db_init_state
@@ -2234,6 +2295,11 @@ def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
     )
     revealable_slots = sorted(reveal_policy.keys())
 
+    # PR-6f / M1：seed 阶段采一次 policy_params（不带 boundary 的 base 版）。
+    # A 侧直接用；B 侧通过 apply_side_policy_overrides 在副本上叠加 over 覆盖。
+    policy_card = TASK_TYPE_REGISTRY[task_type].policy_card
+    base_policy_params, _ = sample_policy_params(policy_card, boundary_config=None)
+
     seed = PairSeed(
         seed_id=generate_uuid(),
         task_type=task_type,
@@ -2245,6 +2311,7 @@ def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
         reveal_policy=reveal_policy,
         revealable_slots=revealable_slots,
         vague_terms=...,
+        policy_params=base_policy_params,   # PR-6f / M1
     )
 
     task_A = build_task_from_seed(seed, SideConfig(
@@ -2305,6 +2372,29 @@ def assert_minimal_pair_invariant(task_A, task_B):
     # ---------- 第三组：PR-6d / H-3 —— boundary 字段 reveal_policy 不得提前泄漏 ----------
     _assert_pair_boundary_reveal_policy_safe(task_A)
     _assert_pair_boundary_reveal_policy_safe(task_B)
+
+    # ---------- 第四组：PR-6f / M1 新增 —— policy_params 非 boundary 字段逐字段相等 ----------
+    # 旧版 frozen_fields 不含 policy_params，且 build_task_from_seed 各侧独立采，
+    # 导致 BD-N1/N2/N5/N6 的 A/B 两侧除 over limit 之外其他 limit 字段也都不同——
+    # 这就把"最小对照"从 1 个变量退化为多变量，污染 D1 卖点和 GRPO 信号（R-A①）。
+    # 修复后：seed 一次采定 base_policy_params；boundary 侧仅在受影响 limit 上叠加
+    # over 覆盖，此处校验"除受影响 limit 外，其他 limit 字段在 A/B 间逐字段相等"。
+    exclude_limit_names = (
+        _collect_boundary_affected_policy_limits(bc_A)
+        | _collect_boundary_affected_policy_limits(bc_B)
+    )
+    pp_a = {k: v for k, v in task_A.policy_params.items() if k not in exclude_limit_names}
+    pp_b = {k: v for k, v in task_B.policy_params.items() if k not in exclude_limit_names}
+    assert pp_a == pp_b, (
+        "Minimal pair invariant violation: policy_params 非 boundary 字段在 A/B 间不相等。\n"
+        f"exclude_limit_names={exclude_limit_names}\n"
+        f"pp_A (filtered) = {pp_a}\n"
+        f"pp_B (filtered) = {pp_b}\n"
+        "最常见原因：seed 阶段未一次采定 policy_params，或 build_task_from_seed 内部"
+        "仍调 sample_policy_params() 导致两侧分叉。"
+        "确认 build_contrast_pair 写入 seed.policy_params，build_task_from_seed 通过"
+        "apply_side_policy_overrides 仅在受影响 limit 上叠加 over 覆盖。"
+    )
 
 
 # =====================================================================
@@ -2395,16 +2485,29 @@ def _assert_db_init_state_equal_except(db_a: dict, db_b: dict, exclude_paths: se
 
 def sample_policy_params(policy_card, boundary_config):
     """
-    按 policy_card.policy_limit_declarations 的 default_range 随机采样；
+    按 policy_card.policy_limit_declarations 的 default_range 离散池采样
+    （PR-6f / M11 修订：从 random.randint 改为离散池，避免 53482 这类非典型值）；
     BoundarySampler 在 BD-N1/N2/N5/N6 的 over 分支可能故意选出超出 range 的值，
     此时打 override_flag。
+
+    declarations 数据结构（PR-6f / M5 统一为 dict）：
+      {
+        "withdrawal_limit_rent": {"unit": "CNY", "default_range": [30000, 80000]},
+        "min_prepayment_amount": {"unit": "CNY", "default_range": [5000, 20000]},
+        ...
+      }
+
+    注：本函数主干 build_task 仍可直接调；contrast pair 路径走 PairSeed.policy_params +
+    apply_side_policy_overrides，不再各侧独立调本函数（R-A① / R-B② 修复点）。
     """
     params = {}
     override_flag = set()
     declarations = policy_card.get('policy_limit_declarations', {})
     for name, decl in declarations.items():
         lo, hi = decl['default_range']
-        params[name] = random.randint(lo, hi)
+        # PR-6f / M11：离散池 = [lo, lo+step, ..., hi]，step 由 limit 量级决定
+        pool = _discrete_limit_pool(name, lo, hi)
+        params[name] = random.choice(pool)
 
         if boundary_config and boundary_config.affects == name:
             # BoundarySampler 可能覆盖到 over 值（如 BD-N1 over 让 limit 低于 requested_amount）
@@ -2414,6 +2517,90 @@ def sample_policy_params(policy_card, boundary_config):
                 if not (lo <= params[name] <= hi):
                     override_flag.add(name)
 
+    return params, override_flag
+
+
+def _discrete_limit_pool(name: str, lo: int, hi: int) -> list[int]:
+    """
+    PR-6f / M11 新增：返回 limit 字段的离散候选池。
+    步长按 limit 量级取整；与 phase2-scenario-design.md 的 limit pool 对齐：
+      withdrawal_limit_rent:    {30000, 45000, 60000, 80000}
+      withdrawal_limit_purchase:{500000, 800000, 1200000, 2000000}
+      min_prepayment_amount:    {5000, 10000, 15000, 20000}
+    其他未登记 limit 退化为 [lo, hi] 间 step=1/4 区间的 5 档采样。
+    """
+    KNOWN_POOLS = {
+        'withdrawal_limit_rent':     [30000, 45000, 60000, 80000],
+        'withdrawal_limit_purchase': [500000, 800000, 1200000, 2000000],
+        'min_prepayment_amount':     [5000, 10000, 15000, 20000],
+    }
+    if name in KNOWN_POOLS:
+        return [v for v in KNOWN_POOLS[name] if lo <= v <= hi] or [lo, hi]
+    step = max(1, (hi - lo) // 4)
+    return list(range(lo, hi + 1, step))
+
+
+# =====================================================================
+# PR-6f / M1 新增：Boundary → policy_params 影响字段映射 + side override
+# =====================================================================
+# 每类数值型 boundary 在 policy_params 上合法 override 的 limit 字段名。
+# `assert_minimal_pair_invariant` 第四组校验用它把"被该 boundary 合法分叉"的 limit
+# 排除在 A/B 等值断言之外。类别型 boundary（BD-C*）不影响 policy_params，对应 set 为空。
+BOUNDARY_POLICY_LIMIT_MAP: dict[str, set[str]] = {
+    'BD-N1': {'withdrawal_limit_rent'},      # over 让 limit 落在 requested_amount 之下
+    'BD-N2': {'withdrawal_limit_purchase'},
+    'BD-N3': set(),    # 仅影响 fund_balance
+    'BD-N4': set(),    # 仅影响 purchase_price
+    'BD-N5': set(),    # 仅影响 case_context.prepayment_amount（amount > remaining_principal）
+    'BD-N6': {'min_prepayment_amount'},      # under 让 amount 落在 min 之下
+    'BD-N7': set(),    # 派生量一致性，不直接改 policy_params
+    'BD-C1': set(), 'BD-C2': set(), 'BD-C3': set(), 'BD-C4': set(),
+    'BD-C5': set(), 'BD-C6': set(), 'BD-C7': set(), 'BD-C8': set(),
+}
+
+
+def _collect_boundary_affected_policy_limits(bc) -> set[str]:
+    """返回该 boundary_config 在 policy_params 上合法 override 的 limit 字段名集合。"""
+    if bc is None:
+        return set()
+    return set(BOUNDARY_POLICY_LIMIT_MAP.get(bc.id, set()))
+
+
+def apply_side_policy_overrides(base_policy_params: dict, boundary_config,
+                                policy_card: dict) -> tuple[dict, set]:
+    """
+    PR-6f / M1 新增：在 seed 共享的 base_policy_params 副本上，按 side.boundary_config
+    叠加 over 覆盖。返回 (policy_params, override_flag)。
+
+    与 sample_policy_params 的关系：
+      - sample_policy_params: 从 declarations 起步采样（base 含全部 limit 字段）；
+        主干 build_task 路径直接调用。
+      - apply_side_policy_overrides: 输入是已采定的 base_policy_params，仅在 boundary
+        指定的 limit 字段上 override；A/B 两侧除该字段外完全相等。
+
+    BoundaryConfig 契约修订（PR-6f）：
+      - boundary_config.limit_value 字段已废弃为内部诊断字段（不再用于驱动 amount 生成）；
+        sample_amount_for_rent / sample_amount_for_purchase / sample_prepayment_amount 一律
+        从 policy_params 读 limit value——保证 case_context 与 policy_params 共享同一份
+        limit value，sandbox handler runtime_policy 判定不再错位（R-B②）。
+      - 数值型 boundary（BD-N1/N2/N6）必须显式提供 override_to；下游 amount 生成器
+        基于 policy_params[name] = override_to 派生 amount，二者天然 coherent。
+    """
+    params = dict(base_policy_params)   # 浅拷贝即可（value 都是 int/str）
+    override_flag = set()
+    if boundary_config is None:
+        return params, override_flag
+
+    declarations = policy_card.get('policy_limit_declarations', {})
+    affected = BOUNDARY_POLICY_LIMIT_MAP.get(boundary_config.id, set())
+    for name in affected:
+        if boundary_config.override_to is None:
+            continue
+        params[name] = boundary_config.override_to
+        decl = declarations.get(name, {})
+        lo, hi = decl.get('default_range', (None, None))
+        if lo is not None and not (lo <= params[name] <= hi):
+            override_flag.add(name)
     return params, override_flag
 
 
@@ -2563,3 +2750,24 @@ def _current_reveal_triggers_hash():
   - `phase2-data-streams.md` §3.1 / §3.2 已把 `metadata.expected_terminal_action` 加入 schema。
   - `phase2-contrast-set-spec.md` §2.2 / §4.5 已把 pair boundary 字段 reveal_policy 白名单写成 contrast pair 硬规则。
   - `最终研究方案.md` §6.3 的 R_escalate 使用该三值 enum，不再读取旧版 `should_escalate` boolean。
+
+- **2026-04-25 PR-6f（pre-impl 修复，Reviewer A+B 联合审查；本文档承担 M1 / M2 / M5 / M11）**：
+  1. **§0.4 新增**：登记本文档在 PR-6f 中承担的 M1 / M2 / M5 / M11 四项修订。
+  2. **§4.2 `sample_case_context` 签名扩展（M1）**：新增 `policy_params: dict | None` 入参，传给下游 amount 生成函数；prepayment 分支必传含 `min_prepayment_amount` 的 policy_params。
+  3. **§4.4 `sample_amount_for_rent` 重写（M1 / R-B②）**：BD-N1 不再读 `boundary_config.limit_value`（已废弃为内部诊断字段），改读 `policy_params['withdrawal_limit_rent']`，保证 case_context 与 task.policy_params 共享同一份 limit value，sandbox handler 用 runtime_policy 判定时不再错位。
+  4. **§4.4 `sample_prepayment_amount` 重写（M2 / R-A②）**：新增 `policy_params` 显式入参；删除旧版 `getattr(case_context, 'policy_params', {})` 三重错（dict 没属性 / case_context 不含字段 / 此时 policy_params 还未采）；BD-N6 必传含 `min_prepayment_amount` 的 policy_params。
+  5. **§12.1 `build_task` 流程顺序调整（M1 / M2）**：Step 2.5 → **Step 1.6**（采 policy_params 前移到 sample_case_context 之前）；显式作为 `policy_params=` 关键字传入 sample_case_context，从根本上消除"先采 case_context 再随机覆盖 limit"的失配。
+  6. **§12.2 `PairSeed` 新增 `policy_params` 字段（M1 / R-A①）**：seed 阶段一次性采定，A/B 两侧共享；docstring 解释最小对照重新成立的语义路径。
+  7. **§12.2 `build_task_from_seed` 改写（M1 / R-B②）**：第 (2) 步 `sample_policy_params(...)` → `apply_side_policy_overrides(seed.policy_params, side.boundary_config, policy_card)`；boundary 仅在受影响 limit 上叠加 `override_to`，其他 limit 字段 A/B 严格相等。
+  8. **§12.2 `build_contrast_pair` 改写（M1）**：新增"seed 阶段调用一次 `sample_policy_params(policy_card, boundary_config=None)`"步骤；产出的 base_policy_params 写入 PairSeed。
+  9. **§12.2 `BoundaryConfig` 契约修订（M1 / R-B②）**：`limit_value` 字段降级为内部诊断字段；数值型 boundary 必须显式提供 `override_to`；下游 amount 生成器一律基于 `policy_params[name] = override_to` 派生 amount，二者天然 coherent。
+  10. **§12.2 `assert_minimal_pair_invariant` 新增第四组校验（M1）**：除受影响 limit 字段外，policy_params 在 A/B 间逐字段相等；失败诊断指向"seed 未一次采定 / build_task_from_seed 仍调旧 sample_policy_params"两条最常见原因。
+  11. **§12.2 `BOUNDARY_POLICY_LIMIT_MAP` + `_collect_boundary_affected_policy_limits` + `apply_side_policy_overrides` 三件套新增（M1）**：与 `BOUNDARY_DB_FIELD_MAP` 同等地位，列出 15 类 boundary 各自在 policy_params 上的合法 override 集合。
+  12. **§12.2 `sample_policy_params` 重写（M5 / M11）**：`declarations` 一律按 dict 处理，docstring 注明数据结构对齐 `最终研究方案.md` §4.2；`random.randint(lo, hi)` → `random.choice(_discrete_limit_pool(name, lo, hi))`，离散池与 `phase2-scenario-design.md` limit pool 对齐（withdrawal_limit_rent / withdrawal_limit_purchase / min_prepayment_amount 共三池）；未登记 limit 退化为 5 档均分。
+
+  **联动依赖**：
+  - `最终研究方案.md` §4.2 `policy_limit_declarations` 由 list-of-objects 统一为 dict（PR-6f / M5）。
+  - `phase2-pipeline-architecture.md` `_generate_contrast_pairs` 经由 `build_contrast_pair` 调用本文档新增的 seed.policy_params 路径；旧版"两侧独立调 sample_policy_params" 的实现被废止，但因 contrast pair 主入口集中在本文档，无需 pipeline 文档配合改动。
+  - `phase2-contrast-set-spec.md` §2.1 minimal-pair 定义 + frozen_fields 清单的语义从"8 项 metadata + db_init_state 非 boundary 字段" 扩展为"8 项 metadata + db_init_state + policy_params 非 boundary 字段"。文档 B 的正文用词未改，规范语义由本文档 §12.2 第四组校验保证。
+
+  **本轮（PR-6f / 本文档）未覆盖的 review 项**：M3（pipeline 采样预算 _unassigned 清理）/ M4（mandatory_disclosures 终局条件化）/ M6（verify_opening_entities 重写）/ M7（Stream ④ RPCR eval 可执行化）/ M8（verifier_results schema 单一形态）/ M9（linked_bank_account 类型澄清）/ M10（framework Stream ③ 数字）/ M12（reveal_policy DC-09/10 分布）/ M13（pair opening 禁忌词）/ M14（散落旧数字清扫）—— 这些在其他文档分别落地。
