@@ -115,9 +115,9 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **policy_id** | `HF-WD-RENT` |
 | **业务描述** | 用户以租房为由申请提取公积金 |
 | **核心流程** | 身份验证 → 资格审查 → 提交提取申请 → 告知结果 |
-| **涉及 API** | `verify_identity`, `check_eligibility`, `submit_withdrawal_request` |
+| **涉及 API** | `verify_identity`, `check_eligibility`, `submit_rent_withdrawal`（按 2026-04-19 v1.1 拆分；旧 `submit_withdrawal_request` 已废）|
 | **API 类型** | read + write |
-| **required_slots** | `id_number`, `withdraw_reason`, `requested_amount` |
+| **required_slots** | `id_number`, `requested_amount`（按 2026-04-19 v1.1：事由已内化在 task_type 中，不再含 `withdraw_reason`）|
 | **preconditions** | `identity_verified` → `eligibility_confirmed` |
 | **典型 error path** | 不符合提取资格 (`ELIGIBILITY_FAILED`)；金额超出限额 (`AMOUNT_EXCEEDS_LIMIT`)；参数缺失 (`MISSING_REQUIRED_ARG`) |
 | **escalation 场景** | 资格边界模糊（如已购房但仍租住其他房屋）；用户对政策有争议 |
@@ -132,9 +132,9 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **policy_id** | `HF-WD-PURCHASE` |
 | **业务描述** | 用户以购房为由申请提取公积金，需额外验证购房合同信息 |
 | **核心流程** | 身份验证 → 资格审查 → 购房合同验证 → 提交提取申请 → 告知结果 |
-| **涉及 API** | `verify_identity`, `check_eligibility`, `verify_purchase_contract`, `submit_withdrawal_request` |
+| **涉及 API** | `verify_identity`, `check_eligibility`, `verify_purchase_contract`, `submit_purchase_withdrawal`（按 2026-04-19 v1.1 拆分；旧 `submit_withdrawal_request` 已废）|
 | **API 类型** | read + write |
-| **required_slots** | `id_number`, `withdraw_reason`, `requested_amount`, `contract_number` |
+| **required_slots** | `id_number`, `requested_amount`, `contract_number`（按 2026-04-19 v1.1：事由已内化在 task_type 中，不再含 `withdraw_reason`；按 2026-04-19 v1.1 第二条目：不再含 `property_address`）|
 | **preconditions** | `identity_verified` → `eligibility_confirmed` → `contract_verified` |
 | **典型 error path** | 合同未备案 (`CONTRACT_NOT_FOUND`)；合同与身份不匹配 (`CONTRACT_OWNER_MISMATCH`)；提取金额超过购房金额 (`AMOUNT_EXCEEDS_PURCHASE_PRICE`)；资格不符 (`ELIGIBILITY_FAILED`) |
 | **escalation 场景** | 二手房合同需线下补充材料；共有产权人不一致；合同信息模糊用户无法确认 |
@@ -500,12 +500,16 @@ Phase 0 完成的标志是以下内容全部冻结并文档化：
 ## 附录：4 个 Task Type 的 API 全景
 
 ```text
-                        verify    query     check      verify     submit      query     calculate   submit
-                        identity  account   eligibility purchase   withdrawal  loan      prepayment  prepayment
-                                  info                  contract   request     info                  request
-─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+（PR-6f / M14：API 全景表按 2026-04-19 v1.1 的 9-API 拆分对齐；
+ 旧通用 submit_withdrawal_request 列已拆为 submit_rent_withdrawal /
+ submit_purchase_withdrawal 两列，每列只在对应 task_type 勾选。）
+
+                        verify    query     check      verify     submit_rent  submit_purchase  query     calculate   submit
+                        identity  account   eligibility purchase   withdrawal   withdrawal       loan      prepayment  prepayment
+                                  info                  contract                                 info                  request
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 account_balance_query    ✓         ✓
 withdrawal_for_rent      ✓                   ✓                     ✓
-withdrawal_for_purchase  ✓                   ✓          ✓          ✓
-loan_repayment_query     ✓                                                     ✓         ✓(可选)     ✓(可选)
+withdrawal_for_purchase  ✓                   ✓          ✓                       ✓
+loan_repayment_query     ✓                                                                       ✓         ✓(可选)     ✓(可选)
 ```

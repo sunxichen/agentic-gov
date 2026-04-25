@@ -484,9 +484,12 @@ class StratifiedSampler:
 
         # ===== 3) 纯 concept-driven 主干（扣除 pair / adv 预分配后剩余的配额）=====
         # 注：build_task 的完整 7 步实现见文档 F §12；
-        # 其中 build_task 内部：Step 0 分配 task_id → Step 1 sample_user_profile →
-        # Step 1.5 预采 latent_remaining_principal → Step 2 sample_case_context →
-        # Step 2.5 sample_policy_params → Step 3 derive_db_init_state →
+        # 其中 build_task 内部（PR-6f / M1 后的新顺序）：
+        # Step 0 分配 task_id → Step 1 sample_user_profile →
+        # Step 1.5 预采 latent_remaining_principal →
+        # Step 1.6 sample_policy_params（前移到 case_context 之前）→
+        # Step 2 sample_case_context（消费 policy_params 让 BD-N1/N2/N6 紧贴 limit）→
+        # Step 3 derive_db_init_state →
         # Step 4 ambiguity_profile → Step 5 reveal_policy →
         # Step 6 opening_message → Step 7 golden_final_state → validate_task_instance
         for concept_id, pure_count in self._pure_main_target.items():

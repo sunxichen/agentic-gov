@@ -922,39 +922,50 @@ vague_terms:        opening 里对某概念使用的口语/模糊表达
 ### 6.2 按 persona 采样
 
 ```python
-def sample_ambiguity_profile(task_type, concept_id, persona, required_slots):
+def sample_ambiguity_profile(task_type, concept_id, persona, required_slots, hidden_truth=None):
+    """
+    PR-6f / M6 / M12 修订：
+      - omit_slots / late_reveal_fields 一律保存两段式路径（user_profile.* / case_context.*），
+        与 reveal_policy.keys() / verify_opening_entities 入参形态对齐。required_slots 入参
+        保持 Phase 0 policy_card 原始裸名形态，本函数内部通过 _locate_required_slot_path
+        转换为两段式路径再写入返回 dict。
+      - 修复 omit_slots == [] 时 random.randint(1, 0) 的运行时错误：DC-09 / chatty
+        分支必须在 omit_slots 非空时才采样 late_reveal_fields。
+    """
     # 1. omit_slots：按 persona.knowledge_level 决定省略率
     omit_rate = {
         'high': 0.3,      # 高认知用户倾向把信息说全
         'medium': 0.6,
         'low': 0.85,      # 低认知用户几乎什么都不说
     }[persona['knowledge_level']]
-    
+
     # 特殊 concept 强制 omit
     if concept_id == 'DC-07':  # "只问缺失槽位"，强制省
         omit_rate = 1.0
     if concept_id == 'DC-10':  # "over-specification"，强制给全
         omit_rate = 0.0
-    
-    omit_slots = []
+
+    omit_slots: list[str] = []
     for slot in required_slots:
         if random.random() < omit_rate:
-            omit_slots.append(slot)
-    
+            slot_path = _locate_required_slot_path(slot, hidden_truth) if hidden_truth else slot
+            omit_slots.append(slot_path)
+
     # 2. late_reveal_fields：从 omit_slots 中选部分"稍晚给"
-    late_reveal_fields = []
-    if persona['cooperation_level'] == 'chatty' or concept_id == 'DC-09':
-        # 挤牙膏式释放
+    # PR-6f 修复：omit_slots == [] 时跳过；旧版 random.randint(1, 0) 会 raise。
+    late_reveal_fields: list[str] = []
+    if (persona['cooperation_level'] == 'chatty' or concept_id == 'DC-09') and omit_slots:
         late_reveal_count = random.randint(1, len(omit_slots))
         late_reveal_fields = random.sample(omit_slots, late_reveal_count)
-    
+
     # 3. vague_terms：按 persona.style 选口语表达
     vague_terms = sample_vague_terms(task_type, persona, concept_id)
-    
+
     return {
-        'omit_slots': omit_slots,
-        'late_reveal_fields': late_reveal_fields,
+        'omit_slots': omit_slots,                  # list[两段式路径]
+        'late_reveal_fields': late_reveal_fields,  # list[两段式路径]
         'vague_terms': vague_terms,
+        'persona_cooperation': persona['cooperation_level'],   # PR-6f / M12：供 derive_reveal_policy 读取
     }
 ```
 
@@ -1179,11 +1190,13 @@ opening_message 是：
 ```python
 def generate_opening_message(task_type, hidden_truth, persona, ambiguity_profile, reveal_policy):
     # Step 8.2.1：根据 reveal_policy 决定哪些信息在 opening 里出现
+    # PR-6f / M6 修订：facts_to_reveal 的 key 一律是两段式路径（与 reveal_policy.keys() 同构），
+    # value 通过 resolve_nested(hidden_truth, path) 取，不再用裸字段名 + extract_fact_value。
     facts_to_reveal = {}
-    for slot, rule in reveal_policy.items():
+    for field_path, rule in reveal_policy.items():
         if rule == 'reveal_in_opening':
-            facts_to_reveal[slot] = extract_fact_value(hidden_truth, slot)
-    
+            facts_to_reveal[field_path] = resolve_nested(hidden_truth, field_path)
+
     # Step 8.2.2：构建 LLM prompt
     prompt = build_opening_prompt(
         task_type=task_type,
@@ -1191,16 +1204,21 @@ def generate_opening_message(task_type, hidden_truth, persona, ambiguity_profile
         facts_to_reveal=facts_to_reveal,
         vague_terms=ambiguity_profile['vague_terms'],
     )
-    
+
     # Step 8.2.3：用 User Teacher 生成
     for attempt in range(3):
         candidate = user_teacher.generate(prompt)
-        
-        # Step 8.2.4：entity-preserving 校验
-        check_result = verify_opening_entities(candidate, facts_to_reveal, ambiguity_profile)
+
+        # Step 8.2.4：entity-preserving 校验（PR-6f / M6：传入 hidden_truth 显式入参）
+        check_result = verify_opening_entities(
+            opening=candidate,
+            hidden_truth=hidden_truth,
+            facts_to_reveal=facts_to_reveal,
+            ambiguity_profile=ambiguity_profile,
+        )
         if check_result.valid:
             return candidate
-    
+
     # 3 次失败 → 降级到模板方案
     return fallback_template_opening(task_type, facts_to_reveal, persona)
 ```
@@ -2208,8 +2226,10 @@ def build_task(task_type, concept_id, persona,
     )
 
     # Step 4: sample ambiguity_profile
+    # PR-6f / M6：传入 hidden_truth，使 omit_slots / late_reveal_fields 输出为两段式路径
     ambiguity_profile = sample_ambiguity_profile(
         task_type, concept_id, persona, policy_card['required_slots'],
+        hidden_truth=hidden_truth,
     )
 
     # Step 5: derive reveal_policy（新签名，返回 revealable_slots）
@@ -2611,7 +2631,9 @@ def sample_policy_params(policy_card, boundary_config):
     """
     params = {}
     override_flag = set()
-    declarations = policy_card.get('policy_limit_declarations', {})
+    declarations = _normalize_policy_limit_declarations(
+        policy_card.get('policy_limit_declarations', {}),
+    )
     for name, decl in declarations.items():
         lo, hi = decl['default_range']
         # PR-6f / M11：离散池 = [lo, lo+step, ..., hi]，step 由 limit 量级决定
@@ -2627,6 +2649,37 @@ def sample_policy_params(policy_card, boundary_config):
                     override_flag.add(name)
 
     return params, override_flag
+
+
+def _normalize_policy_limit_declarations(decl) -> dict[str, dict]:
+    """
+    PR-6f / M5 兜底：把 policy_limit_declarations 统一为 dict 形态。
+
+    输入支持两种历史形态：
+      - dict（PR-6f 后的标准形态）：{"withdrawal_limit_rent": {"unit": "CNY", "default_range": [...]}}
+      - list of objects（最终研究方案 PR-6f 之前的旧示例）：[{"name": "...", "unit": "...", "default_range": [...]}]
+
+    历史 policy registry 文件可能尚未升级；本函数在 sample_policy_params 入口做 normalization，
+    避免开发期出现 TypeError；同时打 warning 提示升级 policy registry。
+    """
+    if isinstance(decl, dict):
+        return decl
+    if isinstance(decl, list):
+        import warnings
+        warnings.warn(
+            "policy_limit_declarations 收到 list-of-objects 形态（PR-6f / M5 已统一为 dict）；"
+            "已 normalize 为 dict，但请尽快把 policy registry 文件升级到新形态。",
+            DeprecationWarning, stacklevel=2,
+        )
+        out = {}
+        for item in decl:
+            name = item['name']
+            out[name] = {k: v for k, v in item.items() if k != 'name'}
+        return out
+    raise TypeError(
+        f"policy_limit_declarations 类型非法：{type(decl).__name__}；"
+        f"应为 dict 或 list-of-objects（PR-6f / M5）"
+    )
 
 
 def _discrete_limit_pool(name: str, lo: int, hi: int) -> list[int]:

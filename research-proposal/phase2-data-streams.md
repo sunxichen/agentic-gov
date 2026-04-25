@@ -835,7 +835,7 @@ Phase 2 时间线（参考，实际按 pipeline 调度）：
               Stream ② 补充：targeted supplements A/B/C/D 合成
               **硬约束**：Stream ② 入池前 verify 来源 trajectory 的 `L2_nli.stage == "frozen"`
 
-  week 7    ── Stream ④ 构造：独立 RPCR eval 500 条
+  week 7    ── Stream ④ 构造：独立 RPCR eval ~610 条（PR-6f / M7）
 
   week 7    ── Coverage-guided expansion（补漏：concept density 不足的格）
               **本阶段及以后新合成 trajectory 直接使用 frozen 阈值，不再走 bootstrap**
