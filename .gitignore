@@ -23,6 +23,7 @@ coverage.xml
 .vscode/
 .idea/
 .DS_Store
+.factory/
 
 # uv / pip
 pip-wheel-metadata/
