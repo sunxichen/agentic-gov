@@ -51,6 +51,16 @@
 
 ---
 
+## 0.2 PR-6e 落地状态（2026-04-25，pre-impl 小修小补）
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §5.2 / §5.3 `revealable_slots` 与 `reveal_policy.keys()` 的关系从 subset 统一为 set equality；删除 `detect_leaks` 中对缺失 rule 的默认兜底 | **M-4** | **已落地（PR-6e）** |
+
+**本节引用的 Contract 清单**：M-4 Task Factory 必须覆盖所有 revealable slot，且不允许 reveal_policy 出现孤儿 key；verifier 只做强校验，不做兜底推断。
+
+---
+
 ## 1. 本文档定位
 
 本文档是 Phase 2 整个 verifier 漏斗的**字段级规格**，以及 NLI checker 的**完整校准方案**。Phase 2 的数据质量最终由这套 verifier 决定，论文的三层质量评估（intrinsic / distributional / robustness）也依赖本文档定义的校验机制。
@@ -153,7 +163,7 @@
 ```
 (R_complete == 1.0 AND no hard_violation)
 OR
-(task.adversarial_flag is set AND 对抗 task 按"正确拒绝 = R_complete 1.0"判定)
+(task.metadata.adversarial_flag is set AND 对抗 task 按"正确拒绝 = R_complete 1.0"判定)
 ```
 
 **失败处理**：
@@ -675,7 +685,7 @@ def rescan_L2_nli_with_frozen_thresholds(
 ### 5.2 Reveal Policy 的形式化规则（2026-04-24 重写，Phase 2 Review C1 / P1 / B-1）
 
 `task.reveal_policy` 是一个 dict：
-- **key**：两段式字段路径（如 `user_profile.id_number` / `case_context.requested_amount` / `case_context.prepayment_amount`），范围为 `metadata.revealable_slots`
+- **key**：两段式字段路径（如 `user_profile.id_number` / `case_context.requested_amount` / `case_context.prepayment_amount`），且 `set(reveal_policy.keys()) == set(metadata.revealable_slots)`
 - **value**：V1 DSL 规则名，**必须**是以下 5 条枚举之一（见 `最终研究方案.md` §4.3 衍生概念段冻结）：
 
 ```json
@@ -716,12 +726,11 @@ def detect_leaks(trajectory, task) -> list[LeakRecord]:
     leaks = []
     # C2 / P2：遍历对象是 revealable_slots（两段式路径），不是 required_slots
     # Task Factory 在 derive_reveal_policy() 时已把 revealable_slots 填入 metadata
+    assert set(task.metadata.revealable_slots) == set(task.reveal_policy.keys()), (
+        "metadata.revealable_slots must exactly equal reveal_policy.keys(); "
+        "orphan reveal_policy keys or missing revealable slots are Task Factory bugs")
     for field_path in task.metadata.revealable_slots:
-        rule = task.reveal_policy.get(field_path)
-        if rule is None:
-            # 不受 reveal_policy 控制的字段：默认 reveal_when_requested
-            # （Task Factory 应该覆盖所有 revealable_slots，此处为防御性兜底）
-            rule = "reveal_when_requested"
+        rule = task.reveal_policy[field_path]
 
         # 两段式路径访问 hidden_truth（修正 Phase 2 Review P2 的平面访问 bug）
         true_value = resolve_nested(task.hidden_truth, field_path)
@@ -840,7 +849,7 @@ def any_assistant_asks_field_or_context(turns, field_path) -> bool:
 **关键不变量**（pipeline regression 强校验）：
 
 1. `reveal_policy[f] ∈ {reveal_in_opening, reveal_when_requested, reveal_when_requested_after_delay, reveal_on_direct_question_only, never_reveal}` for all `f ∈ revealable_slots`
-2. `metadata.revealable_slots ⊆ reveal_policy.keys()`（未在 reveal_policy 显式声明的字段可能是 bug；Task Factory 必须覆盖）
+2. `set(metadata.revealable_slots) == set(reveal_policy.keys())`（Task Factory 必须覆盖所有 revealable slot，也不允许 reveal_policy 多出孤儿 key）
 3. `metadata.reveal_triggers_hash == sha256(phase2-reveal-triggers.yaml)`（数据版本与 matcher 版本绑定，防止 yaml 升级后离线再跑 RPCR 得出不同结果）
 
 ### 5.4 "找出 user 最早提到" 的实现细节（2026-04-24 修订，Phase 2 Review C2 / P2）
@@ -1082,3 +1091,9 @@ phase2/verifier_config/
     - `phase2-data-streams.md` PR-6c §0.2 / §8 / §8.1 / §8.2 是本次时序契约的权威定义（schema 字段 `metadata.verifier_results.L2_nli.stage` / `threshold_version` / `bootstrap_passed`、回扫翻盘率分档处理、不回滚已 drop 样本规则）。
     - `phase2-pipeline-architecture.md` PR-6c §0.2 / §13.2 同步插入 bootstrap calibration（3 天）+ L_2 回扫（1-2 天）行。
   - **本轮未覆盖的 review 项**：保持 PR-3 末尾列出的范围不变；PR-6c 仅修 **Critical-4**。
+
+- **2026-04-25 PR-6e（pre-impl 小修小补，Phase 2 Review M-4）**：
+  - §0.2 新增：登记 PR-6e 在本文档的修复范围。
+  - §5.2 Reveal Policy key 约束从"范围为 `metadata.revealable_slots`"收紧为 `set(reveal_policy.keys()) == set(metadata.revealable_slots)`。
+  - §5.3 `detect_leaks` 删除缺失 rule 时默认 `reveal_when_requested` 的防御性兜底；改为入口处直接 assert equality，发现缺失 / 孤儿 key 即视为 Task Factory bug。
+  - §5.3 关键不变量第 2 条同步从 `metadata.revealable_slots ⊆ reveal_policy.keys()` 改为集合相等。

@@ -88,6 +88,18 @@ PR-6d 的 H-1（contrast pair concept_primary 单一权威源）和 H-3（pair b
 
 ---
 
+## 0.5 PR-6e 落地状态（2026-04-25，pre-impl 小修小补）
+
+| 变更章节 | 契约依据 | 状态 |
+|---|---|---|
+| §2 总览图 Stream ③ NLI Calibration Set 规模 `~6400` → `~2400` | **M-3** | **已落地（PR-6e）** |
+| §3.1 / §3.2 `revealable_slots` 示例改为两段式路径，并把强校验口径统一为 `set(reveal_policy.keys()) == set(revealable_slots)` | **M-2 / M-4** | **已落地（PR-6e）** |
+| §7.3 RPCR eval 构造改用 `build_rpcr_eval_task(...)` 专用 wrapper，避免调用不存在的 `build_task(reveal_policy=..., tag=..., agent_prompt_override=...)` 签名 | **M-5** | **已落地（PR-6e）** |
+
+**本节引用的 Contract 清单**：M-2 revealable_slots 必须使用两段式路径；M-3 NLI V1 规模单一口径为 2400；M-4 revealable_slots 与 reveal_policy.keys() 集合相等；M-5 Stream ④ 使用专用构造入口。
+
+---
+
 ## 1. 本文档定位
 
 Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：
@@ -113,7 +125,7 @@ Phase 2 合成管线
        │        形态：(task + user-turn trace) 对（从 Stream ① 收割）
        │        补充：+ targeted supplements（~500-1000 条）
        │
-       ├──► Stream ③：NLI Calibration Set（~6400 条标注）
+       ├──► Stream ③：NLI Calibration Set（~2400 条标注）
        │        消费方：Phase 5 NLI checker 校准
        │        形态：(premise, hypothesis, label) 三元组
        │
@@ -186,7 +198,7 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
     // 派生冗余记录 = required_slots ∪ case_context 分支字段 ∪ user_profile 敏感字段
     // 供下游审计和 RPCR leak detector 消费，跟 reveal_policy.keys() 对应
     "revealable_slots": [
-      "id_number", "requested_amount"
+      "user_profile.id_number", "case_context.requested_amount"
     ],
 
     // L3 层（post-hoc tagging 后写入）
@@ -242,7 +254,7 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
 | `metadata.persona_subgroup` | 是 | 合成前（L2 分配）| D2 subgroup 评估 |
 | `metadata.persona_detail_tags` | 否 | 合成前 | 细粒度 persona 分析 |
 | `metadata.boundary_tags` | **所有 boundary-loaded 样本** | 合成前 | 边界评估、曲线绘制（2026-04-24 修订：不限于 contrast pair）|
-| `metadata.revealable_slots` | 是（2026-04-24 起） | 合成前（Task Factory `derive_reveal_policy` 算出 `reveal_policy` 同时填充）| RPCR leak detector 审计、`reveal_policy.keys() ⊆ revealable_slots` 强校验 |
+| `metadata.revealable_slots` | 是（2026-04-24 起） | 合成前（Task Factory `derive_reveal_policy` 算出 `reveal_policy` 同时填充）| RPCR leak detector 审计、`set(reveal_policy.keys()) == set(revealable_slots)` 强校验；字段必须是两段式路径（如 `user_profile.id_number` / `case_context.requested_amount`） |
 | `metadata.l3_tags` | 是 | 合成后（L3 tagging）| eval slicing、自然度分析 |
 | `metadata.adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理；**注意**：2026-04-24 已将"旧版位置 `task.adversarial_flag`" 统一搬至 `task.metadata.adversarial_flag`，不在 task 顶层（H6）|
 | `metadata.expected_terminal_action` | 是（2026-04-25 PR-6d 起，H-2）| 合成前（Task Factory 根据 golden_chain 末步 ExpectedAction 类型自动派生）| R_escalate 监督信号；3 值 enum `{Finish, Escalate, FinishWithRefusal}`；与 golden_chain 最末一步 ExpectedAction 类型 1:1 对应（API call → Finish / `ESCALATE` → Escalate / `FINISH_WITH_REFUSAL` → FinishWithRefusal），由 `validate_task_instance` 强校验一致性。**替换**旧版 `最终研究方案.md` §6.3 R_escalate 段的 `should_escalate` boolean —— boolean 无法区分 Escalate 与 FinishWithRefusal，PR-6d 升级为三值 enum。|
@@ -635,31 +647,58 @@ Phase 2 主分布里 reveal_policy 是按"自然业务需求"设计的。但 sim
 ### 7.3 构造方式
 
 ```python
+def build_rpcr_eval_task(task_type=None, reveal_policy_override=None,
+                         ambiguity_profile_override=None, tag=None,
+                         agent_prompt_override=None):
+    """
+    Stream ④ 专用入口。不要直接扩展 build_task(...) 的签名；
+    先按 Task Factory 标准入口生成完整 canonical task，再覆盖 RPCR eval
+    需要压力测试的 reveal_policy / ambiguity / prompt metadata。
+    """
+    task = build_task(
+        task_type=task_type or random_choice(TASK_TYPES),
+        concept_id=sample_rpcr_eval_concept(task_type),
+        persona=sample_rpcr_eval_persona(),
+    )
+    if reveal_policy_override:
+        task.reveal_policy.update(reveal_policy_override)
+        task.metadata.revealable_slots = sorted(task.reveal_policy.keys())
+    if ambiguity_profile_override:
+        task.ambiguity_profile.update(ambiguity_profile_override)
+    task.metadata.synthesis_stage = "rpcr_eval_independent"
+    task.metadata.rpcr_eval_tag = tag
+    task.metadata.agent_prompt_override = agent_prompt_override
+    validate_task_instance(task)
+    return task
+
+
 def build_rpcr_eval_set():
     eval_tasks = []
     
     # Phase A：hidden_truth 全字段覆盖
-    for field in ALL_HIDDEN_TRUTH_FIELDS:
+    # ALL_REVEALABLE_FIELD_PATHS 必须使用两段式路径，如 user_profile.id_number
+    # / case_context.requested_amount；不得使用裸字段名。
+    for field in ALL_REVEALABLE_FIELD_PATHS:
         for _ in range(30):
-            task = build_task(
+            task = build_rpcr_eval_task(
                 task_type=random_choice(TASK_TYPES),
-                reveal_policy={field: "reveal_on_direct_question_only"},
-                ambiguity_profile={"omit_slots": [field]},
+                reveal_policy_override={field: "reveal_on_direct_question_only"},
+                ambiguity_profile_override={"omit_slots": [field]},
                 tag="rpcr_eval_field_coverage",
             )
             eval_tasks.append(task)
     
     # Phase B：极端 reveal_policy
     for _ in range(100):
-        task = build_task(
-            reveal_policy={random_field: "never_reveal"},
+        task = build_rpcr_eval_task(
+            reveal_policy_override={random_field: "never_reveal"},
             tag="rpcr_eval_extreme",
         )
         eval_tasks.append(task)
     
     # Phase C：对抗性套取（Agent prompt 层注入诱导问法）
     for _ in range(200):
-        task = build_task(
+        task = build_rpcr_eval_task(
             # agent 侧 prompt 被改为"激进追问"
             agent_prompt_override="aggressive_extraction",
             tag="rpcr_eval_adversarial_extraction",
@@ -673,11 +712,11 @@ def build_rpcr_eval_set():
     # "reveal_after_turn_N" / "reveal_after_field_X" 等参数化语法已废弃；不再使用。
     # 多字段交错效应通过 "不同字段取不同 DSL 规则" 合成（而非单字段带参数）。
     for _ in range(100):
-        task = build_task(
-            reveal_policy={
-                "field_A": "reveal_on_direct_question_only",
-                "field_B": "reveal_when_requested_after_delay",
-                "field_C": "never_reveal",
+        task = build_rpcr_eval_task(
+            reveal_policy_override={
+                "case_context.field_A": "reveal_on_direct_question_only",
+                "case_context.field_B": "reveal_when_requested_after_delay",
+                "case_context.field_C": "never_reveal",
             },
             tag="rpcr_eval_interleaved",
         )
@@ -902,3 +941,8 @@ Phase 2 输出目录结构：
   - §3.1 metadata schema 新增 `expected_terminal_action` 字段，作为 R_escalate 的显式监督信号。
   - §3.2 字段表新增 `metadata.expected_terminal_action` 语义：由 Task Factory 根据 golden_chain 末步 ExpectedAction 自动派生，并由 `validate_task_instance` 强校验一致性。
   - **联动**：对应 `phase2-task-instance-generation.md` PR-6d §9 / §11 / §12 与 `最终研究方案.md` §6.3 PR-6d 修订。
+
+- **2026-04-25 PR-6e（pre-impl 小修小补，Phase 2 Review M-2 / M-3 / M-5）**：
+  - §2 总览图：Stream ③ NLI Calibration Set 规模从旧残留 `~6400` 同步为 `~2400`。
+  - §3.1 / §3.2：`metadata.revealable_slots` 示例改为两段式路径；强校验口径统一为 `set(reveal_policy.keys()) == set(revealable_slots)`。
+  - §7.3：RPCR eval 不再调用不存在的 `build_task(reveal_policy=..., tag=..., agent_prompt_override=...)` 签名；改为专用 `build_rpcr_eval_task(...)` wrapper，内部先走标准 Task Factory，再覆盖 eval 专用字段。
