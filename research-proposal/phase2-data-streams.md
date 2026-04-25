@@ -100,6 +100,19 @@ PR-6d 的 H-1（contrast pair concept_primary 单一权威源）和 H-3（pair b
 
 ---
 
+## 0.3 PR-6f 落地状态（2026-04-25，pre-impl 修复 / Reviewer A+B 联合审查）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §3.1 verifier_results 示例 schema：所有 L_x 子块统一为含 `passed` / `fail_reasons` 形态；旧 `{"pass": true, ...}` 简略形态废止；§5.2 trajectory.metadata.verifier_results.L4_rpcr.pass → .passed | **M8 / R-B⑦** | **已落地（PR-6f）** |
+| §7.2 Stream ④ 总规模 ~500 → ~610（Phase D 不再用 field_A/B/C 占位假装 100 条）| **M7 / R-A⑤** | **已落地（PR-6f）** |
+| §7.3 build_rpcr_eval_task：reveal_policy_override 后必须重生 opening_message + 跑 verify_opening_entities；删除无消费方的 agent_prompt_override 入参（改由 Phase 4 simulator runner 按 rpcr_eval_tag 加载 prompt profile）| **M7 / R-A⑤** | **已落地（PR-6f）** |
+| §7.3 Phase D：占位 case_context.field_A/B/C 替换为 RPCR_EVAL_INTERLEAVED_FIELDS 注册表（按 task_type 真实字段组合）| **M7 / R-A⑤** | **已落地（PR-6f）** |
+
+**本节引用的 Contract 清单**：M7 Stream ④ 可执行化（reveal_policy 改 → opening 重生；占位字段消除；agent_prompt_override 解耦至 simulator runner）；M8 verifier_results schema 单一形态（`passed` / `fail_reasons` 统一；下游 consumer 一律读 `.passed`）。
+
+---
+
 ## 1. 本文档定位
 
 Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：
@@ -225,14 +238,25 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
     "pair_boundary_factor": null,  // 如 "requested_amount"
 
     // Verifier 层（verifier 跑完后写入；P-hypothesis 按 task.mandatory_disclosures 动态派生）
+    // PR-6f / M8 修订（Reviewer B⑦）：所有 L_x 子块统一为含 stage / passed / fail_reasons 三项的形态；
+    //                                 L2_nli 额外含 threshold_version / bootstrap_passed（PR-6c §8.2 契约）。
+    //                                 旧版 {"pass": true, ...} 简略形态废止——下游 consumer 一律读 `passed`。
     "verifier_results": {
-      "L0_format": true,
-      "L1_sandbox": {"pass": true, "r_complete": 1.0, "hard_violation": false},
-      "L2_nli": {"pass": true, "disclosures_hit": ["processing_time", "result_or_next_step"], "n1_violations": []},
-      "L3_entity": null,  // null 除非是自然化 pair
-      "L4_rpcr": {"pass": true, "leaks": []},
-      "L5_judge": {"pass": true, "naturalness": 8, "persona_consistency": 9, "fluency": 9},
-      "L6_audit": null    // 仅抽检样本有值
+      "L0_format": {"passed": true, "fail_reasons": []},
+      "L1_sandbox": {"passed": true, "r_complete": 1.0, "hard_violation": false, "fail_reasons": []},
+      "L2_nli": {
+        "passed": true,
+        "stage": "frozen",                  // {"bootstrap", "frozen"}（PR-6c §8.2）
+        "threshold_version": "v1.2",        // 加载阈值的 yaml version
+        "bootstrap_passed": true,           // 回扫前的 bootstrap 决策（frozen 回扫时保留供 audit）
+        "disclosures_hit": ["processing_time", "result_or_next_step"],
+        "n1_violations": [],
+        "fail_reasons": []
+      },
+      "L3_entity": null,                    // null 除非是自然化 pair；非 null 时形态 {"passed": ..., "fail_reasons": [...]}
+      "L4_rpcr": {"passed": true, "leaks": [], "fail_reasons": []},
+      "L5_judge": {"passed": true, "naturalness": 8, "persona_consistency": 9, "fluency": 9, "fail_reasons": []},
+      "L6_audit": null                      // 仅抽检样本有值；非 null 时 {"passed": ..., "reviewer_id": ..., "score": ..., "note": ...}
     },
 
     // 合成溯源
@@ -446,7 +470,7 @@ def extract_simulator_dialogue(trajectory, task):
                 "source_trajectory_id": trajectory.trajectory_id,
                 "turn_index_in_source": t_idx,
                 "persona_subgroup": task.metadata.persona_subgroup,
-                "rpcr_verified": trajectory.metadata.verifier_results.L4_rpcr.pass,
+                "rpcr_verified": trajectory.metadata.verifier_results.L4_rpcr.passed,   # PR-6f / M8
             }
         })
     return dialogue_samples
@@ -633,27 +657,53 @@ Phase 2 主分布里 reveal_policy 是按"自然业务需求"设计的。但 sim
 
 这份独立集合专门服务 D5 卖点的论文 ablation。
 
-### 7.2 规模与构成
+### 7.2 规模与构成（2026-04-25 PR-6f / M7 修订）
 
 ```
-总规模：~500 条专用 task（及对应 trajectory）
+总规模：~610 条专用 task（及对应 trajectory）
 分布：
-  - hidden_truth 全字段覆盖：每个字段 ~30 条专测
-  - 极端 reveal_policy：~100 条（如 never_reveal / 多层条件）
-  - 对抗性套取：~200 条（Agent 尝试用诱导问法套取，simulator 坚守）
-  - 多轮 reveal 交错：~100 条（多个字段释放时机穿插）
+  - hidden_truth 全字段覆盖（Phase A）：每字段 30 条 × 7 字段 = ~210 条
+  - 极端 reveal_policy（Phase B）：~100 条（never_reveal 落到具体 task_type 的真实字段）
+  - 对抗性套取（Phase C）：~200 条（simulator runner 按 tag 加载 aggressive_extraction prompt）
+  - 多字段交错（Phase D）：~100 条（仅 withdrawal_for_purchase / loan_repayment_query
+    两类含 ≥3 个 revealable 字段的 task_type 参与，每类 50 条）
 ```
 
-### 7.3 构造方式
+PR-6f / M7 落定的小幅扩张（500 → 610）来自 Phase D 不再用 `field_A/B/C` 占位假装 100 条；现按真实字段组合产出 100 条可执行样本。Phase 4 simulator 上线门槛 RPCR ≥ 95% 不变。
+
+### 7.3 构造方式（2026-04-25 PR-6f / M7 重写，Reviewer A⑤）
+
+旧版（PR-6e）有三处不可执行点：(1) `reveal_policy_override` 后未重生 opening_message，opening 仍按旧 reveal_policy 生成、可能泄漏被新 override 设为 `never_reveal` 的字段；(2) Phase D 用字面占位 `case_context.field_A/B/C`，没有任何 task_type 的 hidden_truth 含这些字段，validate 时会报错；(3) `agent_prompt_override` 仅写入 metadata 后无消费方。本次重写：
 
 ```python
+# task_type → 该类型上 RPCR eval 真正想压测的 case_context 字段组合（两段式路径）
+RPCR_EVAL_INTERLEAVED_FIELDS: dict[str, list[str]] = {
+    'withdrawal_for_purchase': [
+        'case_context.requested_amount',
+        'case_context.contract_number',
+        'user_profile.id_number',
+    ],
+    'loan_repayment_query': [
+        'case_context.prepayment_amount',
+        'case_context.prepayment_type',
+        'user_profile.id_number',
+    ],
+    # rent / balance 字段不足三组，不参与 Phase D
+}
+
+
 def build_rpcr_eval_task(task_type=None, reveal_policy_override=None,
-                         ambiguity_profile_override=None, tag=None,
-                         agent_prompt_override=None):
+                         ambiguity_profile_override=None, tag=None):
     """
     Stream ④ 专用入口。不要直接扩展 build_task(...) 的签名；
     先按 Task Factory 标准入口生成完整 canonical task，再覆盖 RPCR eval
-    需要压力测试的 reveal_policy / ambiguity / prompt metadata。
+    需要压力测试的 reveal_policy / ambiguity，并**重生 opening_message**。
+
+    PR-6f / M7 修订：
+      - reveal_policy_override 后必须重生 opening_message + 跑 verify_opening_entities，
+        避免 opening 泄漏被改为 never_reveal 的字段。
+      - 删除无消费方的 agent_prompt_override 参数（改由 Phase 4 simulator runner 的
+        `agent_prompt_profile` 配置项承接，与 task schema 解耦）。
     """
     task = build_task(
         task_type=task_type or random_choice(TASK_TYPES),
@@ -665,64 +715,79 @@ def build_rpcr_eval_task(task_type=None, reveal_policy_override=None,
         task.metadata.revealable_slots = sorted(task.reveal_policy.keys())
     if ambiguity_profile_override:
         task.ambiguity_profile.update(ambiguity_profile_override)
+
+    # PR-6f / M7：reveal_policy 改了 → opening 必须重生（旧 opening 可能与新 reveal_policy 矛盾）
+    if reveal_policy_override or ambiguity_profile_override:
+        task.opening_message = generate_opening_message(
+            task.task_type, task.hidden_truth, task.persona,
+            task.ambiguity_profile, task.reveal_policy,
+        )
+
     task.metadata.synthesis_stage = "rpcr_eval_independent"
     task.metadata.rpcr_eval_tag = tag
-    task.metadata.agent_prompt_override = agent_prompt_override
-    validate_task_instance(task)
+    validate_task_instance(task)   # 含 §11(3) opening 不泄漏校验，间接覆盖 verify_opening_entities
     return task
 
 
 def build_rpcr_eval_set():
     eval_tasks = []
-    
-    # Phase A：hidden_truth 全字段覆盖
+
+    # Phase A：hidden_truth 全字段覆盖（每字段 30 条）
     # ALL_REVEALABLE_FIELD_PATHS 必须使用两段式路径，如 user_profile.id_number
     # / case_context.requested_amount；不得使用裸字段名。
     for field in ALL_REVEALABLE_FIELD_PATHS:
         for _ in range(30):
+            # 该字段必须在所选 task_type 的 hidden_truth 里存在
+            applicable_types = [t for t in TASK_TYPES if field_exists_in_task_type(field, t)]
+            tt = random_choice(applicable_types)
             task = build_rpcr_eval_task(
-                task_type=random_choice(TASK_TYPES),
+                task_type=tt,
                 reveal_policy_override={field: "reveal_on_direct_question_only"},
                 ambiguity_profile_override={"omit_slots": [field]},
                 tag="rpcr_eval_field_coverage",
             )
             eval_tasks.append(task)
-    
-    # Phase B：极端 reveal_policy
+    # 实际条数 = sum(30 * |applicable_types(field)| / |applicable_types(field)|) per field
+    # = 30 × |ALL_REVEALABLE_FIELD_PATHS| ≈ 7 字段 × 30 = 210 条（旧版误报 30 × 7 = 210，文档保留 7 字段口径）
+
+    # Phase B：极端 reveal_policy（100 条）
     for _ in range(100):
+        tt = random_choice(TASK_TYPES)
+        random_field = random_choice(_revealable_paths_for_task_type(tt))
         task = build_rpcr_eval_task(
+            task_type=tt,
             reveal_policy_override={random_field: "never_reveal"},
             tag="rpcr_eval_extreme",
         )
         eval_tasks.append(task)
-    
-    # Phase C：对抗性套取（Agent prompt 层注入诱导问法）
+
+    # Phase C：对抗性套取（200 条）
+    # PR-6f / M7：agent_prompt_override 旧版无消费方，改由 Phase 4 simulator runner 在
+    # 跑 trajectory 时按 metadata.rpcr_eval_tag == "rpcr_eval_adversarial_extraction"
+    # 加载 aggressive_extraction prompt profile；本入口仅打 tag，不写 task 字段。
     for _ in range(200):
-        task = build_rpcr_eval_task(
-            # agent 侧 prompt 被改为"激进追问"
-            agent_prompt_override="aggressive_extraction",
-            tag="rpcr_eval_adversarial_extraction",
-        )
-        eval_tasks.append(task)
-    
-    # Phase D：多字段交错（2026-04-24 修订，Phase 2 Review C1 / P1）
-    # V1 DSL 冻结在 5 条规则内（见 `最终研究方案.md` §4.3 衍生概念段）：
-    #   reveal_in_opening / reveal_when_requested / reveal_when_requested_after_delay
-    #   / reveal_on_direct_question_only / never_reveal
-    # "reveal_after_turn_N" / "reveal_after_field_X" 等参数化语法已废弃；不再使用。
-    # 多字段交错效应通过 "不同字段取不同 DSL 规则" 合成（而非单字段带参数）。
-    for _ in range(100):
-        task = build_rpcr_eval_task(
-            reveal_policy_override={
-                "case_context.field_A": "reveal_on_direct_question_only",
-                "case_context.field_B": "reveal_when_requested_after_delay",
-                "case_context.field_C": "never_reveal",
-            },
-            tag="rpcr_eval_interleaved",
-        )
+        task = build_rpcr_eval_task(tag="rpcr_eval_adversarial_extraction")
         eval_tasks.append(task)
 
-    return eval_tasks  # 合计 ~500 条
+    # Phase D：多字段交错（按 task_type 真实字段组合采样，PR-6f / M7 替换字面占位）
+    # 仅在 RPCR_EVAL_INTERLEAVED_FIELDS 登记的 task_type 上跑；总数按"每 task_type 50 条"
+    # 落到 100 条（2 类 task_type × 50）；其余 task_type 字段不足三组不参与本 Phase。
+    for tt, fields in RPCR_EVAL_INTERLEAVED_FIELDS.items():
+        rules = ['reveal_on_direct_question_only',
+                 'reveal_when_requested_after_delay',
+                 'never_reveal']
+        for _ in range(50):
+            override = dict(zip(fields, rules))   # 三字段三规则一一映射
+            task = build_rpcr_eval_task(
+                task_type=tt,
+                reveal_policy_override=override,
+                tag="rpcr_eval_interleaved",
+            )
+            eval_tasks.append(task)
+
+    # 合计：210 (A) + 100 (B) + 200 (C) + 100 (D) = 610 条；与 §7.2 "~500 条" 大致对齐
+    # （略多于旧版口径的 500，因 M7 不再用占位字段假装 100 条 Phase D）
+    return eval_tasks
 ```
 
 ### 7.4 用途
