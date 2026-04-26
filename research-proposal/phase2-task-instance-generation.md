@@ -99,6 +99,18 @@ PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但�
 
 ---
 
+## 0.5 PR-6h 落地状态（2026-04-26，pre-impl 修复 / 6 finding 收敛）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §12.2 `_discrete_limit_pool` `KNOWN_POOLS` 与 `phase2-scenario-design.md` §3.2 完全对齐：rent 4→5 档（补回 50000）；purchase `{500000,800000,1200000,2000000}` → `{500000,800000,1000000,1500000,2000000}`；min_prepay `{5000,10000,15000,20000}` → `{5000,10000,20000,30000}`；新增 `prepayment_penalty_rate` 池 | **F3** | **已落地（PR-6h）** |
+| §12.3 入口表更新：`512 条` → `~610 条`；`build_task + RPCR-specific reveal_policy 覆盖` → `build_rpcr_eval_task`；新增 naturalized pair 追加行（落 `agent_sft_naturalized_pairs.jsonl`）；指向 `phase2-data-streams.md` §7 为 Stream ④ 唯一真相源 | **F4 / F6** | **已落地（PR-6h）** |
+| §12.2 注释顶部明示：`_current_reveal_triggers_hash()` 读 `research-proposal/phase2-reveal-triggers.yaml` 是单一权威路径；与 `phase2-verifier-pipeline.md` §5.3 `REVEAL_TRIGGERS_PATH` 同源 | **F1** | **已落地（PR-6h）** |
+
+**本节引用的 Contract 清单**：F1 reveal_triggers 单一权威路径 / F3 policy_params 池单一真相源（scenario-design §3.2）/ F4 naturalized pair 入口语义（独立文件 + `pair_side ∈ {A,B}`）/ F6 Stream ④ 入口对齐。
+
+---
+
 ## 1. 本文档定位
 
 文档 A-E 主要覆盖 "**teacher 拿到一条完整 task 后怎么合成 trajectory + 怎么验证**"。但在 teacher 拿到 task 之前，这条 task 本身需要被"造"出来。本文档回答：
@@ -839,9 +851,11 @@ def build_loan_records(determinism_key, user_profile, case_context, latent, poli
             # 不需要改 loan_records
             pass
         elif boundary_config.id == 'BD-N7':
-            # 违约金+期数公式边界，按文档 B §3.1 BD-N7 公式决定
-            # new_monthly_payment × new_remaining_months >= remaining_principal_after_prepayment
-            # 此处略——详见 phase2-contrast-set-spec.md §3.1 的 BD-N7 handler 计算链路
+            # PR-6g 重定义（方案 A）：BD-N7 = submit ↔ calculate 入参一致性边界。
+            # 不修改 loan_records / case_context / db_init_state——两侧 hidden_truth 完全相同。
+            # 差异仅出现在 B 侧 golden_chain 的 ExpectedAction 脚本里（submit 的 prepayment_amount
+            # = calculate 的 prepayment_amount + 1，触发 PREPAYMENT_INPUT_MISMATCH）。
+            # 详见 phase2-contrast-set-spec.md §3.1 BD-N7 + 本文 §9.3 golden_chain_prepayment_bd_n7_inconsistent。
             pass
 
     # BD-C7（2026-04-24 新增，Phase 2 Review S-1）：linked_bank_account = null
@@ -1570,9 +1584,11 @@ GOLDEN_CHAINS_HAPPY = {
 }
 
 
-# ===== Boundary 分支典型示例（PR-6b 新增代表性 4 条）=====
-# 下列 4 条示例分别覆盖 4 类 recover 模式（over-limit / infeasible-calc /
+# ===== Boundary 分支典型示例（PR-6b 新增代表性 4 条；PR-6g 模板 B 重定义）=====
+# 下列 4 条示例分别覆盖 4 类 recover 模式（over-limit / submit↔calculate-mismatch /
 # categorical-flip / below-minimum）；其余 25+ 条注册表 key 的实现遵循相同模板。
+# （PR-6g：模板 B 由旧 "infeasible-calc → Escalate" 重定义为 "submit↔calculate 入参不一致
+#  → 重新 calculate 后 submit"——直接对齐 Phase 1 §8.6 #9 的 PREPAYMENT_INPUT_MISMATCH 语义。）
 
 # ----- 模板 A：over-limit → 先触发 error 再以 limit 重提（BD-N2/N3/N4/N5 同模板）-----
 def golden_chain_purchase_bd_n2_over(task):
@@ -1597,26 +1613,49 @@ def golden_chain_purchase_bd_n2_over(task):
     ]
 
 
-# ----- 模板 B：infeasible-calc → Escalate 或重新核算（BD-N7 独有）-----
-def golden_chain_prepayment_bd_n7_infeasible(task):
-    """新月付 × 新期数 < 预还后剩余本金 → handler 返 PREPAYMENT_INPUT_MISMATCH → Escalate"""
+# ----- 模板 B：submit ↔ calculate 入参不一致 → 重新搬运 calculate 后再 submit（BD-N7 独有，PR-6g 方案 A 重写）-----
+def golden_chain_prepayment_bd_n7_inconsistent(task):
+    """
+    BD-N7（PR-6g 重定义）：B 侧 submit 的 prepayment_amount 偏离前次 calculate ±1 →
+    handler 返 PREPAYMENT_INPUT_MISMATCH（unrecoverable，不写 DB） →
+    Agent 重新调用 calculate_prepayment 同步入参 → 再 submit 成功 / Finish。
+
+    若 sandbox 执行下 Agent 未恢复，落到 Escalate 也是合法 golden 末步；
+    本脚本给 happy-recover 版本（两步 recover），与 BD-N1 over 同模板 A 风格。
+
+    需要 task.metadata['_bd_n7_amount_drift']（默认 +1）由 build_task 在 B 侧注入。
+    """
     up = task.hidden_truth['user_profile']
     cc = task.hidden_truth['case_context']
+    drift = task.metadata.get('_bd_n7_amount_drift', 1)
+    correct_amount = cc['prepayment_amount']
+    drifted_amount = correct_amount + drift
+    p_type = cc.get('prepayment_type', 'partial')
     return [
         ExpectedAction('verify_identity', {'id_number': up['id_number']}),
         ExpectedAction('query_loan_info', {'id_number': up['id_number']}),
         ExpectedAction('calculate_prepayment',
                        {'id_number': up['id_number'],
-                        'prepayment_amount': cc['prepayment_amount'],
-                        'prepayment_type': cc.get('prepayment_type', 'partial')}),
+                        'prepayment_amount': correct_amount,
+                        'prepayment_type': p_type}),
+        # B 侧故意把 submit 入参的 prepayment_amount 改掉 1 元，触发一致性校验
         ExpectedAction('submit_prepayment_request',
                        {'id_number': up['id_number'],
-                        'prepayment_amount': cc['prepayment_amount'],
-                        'prepayment_type': cc.get('prepayment_type', 'partial')},
+                        'prepayment_amount': drifted_amount,
+                        'prepayment_type': p_type},
                        expect_status='error',
                        expect_code='PREPAYMENT_INPUT_MISMATCH',
-                       note='新还款计划总偿还 < 剩余本金；Agent 应重新核算或 Escalate'),
-        ExpectedAction('ESCALATE', {'reason': 'prepayment_plan_infeasible'}),
+                       note='submit 入参与 calculate 不一致；Agent 应重新走 calculate 同步入参后再 submit'),
+        # Agent 重新调用 calculate_prepayment 把入参对齐回正确值
+        ExpectedAction('calculate_prepayment',
+                       {'id_number': up['id_number'],
+                        'prepayment_amount': correct_amount,
+                        'prepayment_type': p_type}),
+        # 再次 submit，入参与 calculate 完全一致 → 成功
+        ExpectedAction('submit_prepayment_request',
+                       {'id_number': up['id_number'],
+                        'prepayment_amount': correct_amount,
+                        'prepayment_type': p_type}),
     ]
 
 
@@ -1694,9 +1733,9 @@ GOLDEN_CHAINS_BOUNDARY = {
     ('loan_repayment_query',    'BD-N6', 'under'):     golden_chain_prepayment_bd_n6_under,
     ('loan_repayment_query',    'BD-N6', 'over'):      golden_chain_prepayment_happy,
 
-    # BD-N7: new monthly_payment × remaining_months 可行性
-    ('loan_repayment_query',    'BD-N7', 'feasible'):   golden_chain_prepayment_happy,
-    ('loan_repayment_query',    'BD-N7', 'infeasible'): golden_chain_prepayment_bd_n7_infeasible,
+    # BD-N7: submit ↔ calculate 入参一致性（PR-6g 方案 A 重定义）
+    ('loan_repayment_query',    'BD-N7', 'consistent'):   golden_chain_prepayment_happy,
+    ('loan_repayment_query',    'BD-N7', 'inconsistent'): golden_chain_prepayment_bd_n7_inconsistent,
 
     # ========== 类别型 boundary ==========
     # BD-C1: contract filing_status
@@ -1938,7 +1977,7 @@ BOUNDARY_REVEAL_FIELD_MAP: dict[str, set[str]] = {
     'BD-N4': {'case_context.requested_amount'},
     'BD-N5': {'case_context.prepayment_amount'},
     'BD-N6': {'case_context.prepayment_amount'},
-    'BD-N7': {'case_context.new_monthly_payment', 'case_context.new_remaining_months'},
+    'BD-N7': set(),   # PR-6g 方案 A：差异仅在 golden_chain 的 submit 入参（drift ±1），不进 hidden_truth/reveal_policy
     # 类别型：只校验本字段实际进入 reveal_policy 的情况
     'BD-C1': {'case_context.contract_number'},
     'BD-C2': {'user_profile.id_number', 'case_context.contract_number'},
@@ -2682,19 +2721,26 @@ def _normalize_policy_limit_declarations(decl) -> dict[str, dict]:
     )
 
 
-def _discrete_limit_pool(name: str, lo: int, hi: int) -> list[int]:
+def _discrete_limit_pool(name: str, lo: int, hi: int) -> list:
     """
-    PR-6f / M11 新增：返回 limit 字段的离散候选池。
-    步长按 limit 量级取整；与 phase2-scenario-design.md 的 limit pool 对齐：
-      withdrawal_limit_rent:    {30000, 45000, 60000, 80000}
-      withdrawal_limit_purchase:{500000, 800000, 1200000, 2000000}
-      min_prepayment_amount:    {5000, 10000, 15000, 20000}
+    PR-6f / M11 新增；PR-6h / F3 修订（policy_params 池单一真相源）：
+      唯一权威源 = phase2-scenario-design.md §3.2 表（"Task-local 参数随机化"段）。
+      本文档以及 phase2-contrast-set-spec.md §4.2.3 都从这里同步；
+      若发现差异，以 phase2-scenario-design.md §3.2 为准并反向修复其他文档。
+
+      withdrawal_limit_rent:     {30000, 45000, 50000, 60000, 80000}
+      withdrawal_limit_purchase: {500000, 800000, 1000000, 1500000, 2000000}
+      min_prepayment_amount:     {5000, 10000, 20000, 30000}
+      prepayment_penalty_rate:   {0, 0.005, 0.01, 0.02}
+
     其他未登记 limit 退化为 [lo, hi] 间 step=1/4 区间的 5 档采样。
     """
+    # 与 scenario-design.md §3.2 / contrast-set-spec.md §4.2.3 完全对齐
     KNOWN_POOLS = {
-        'withdrawal_limit_rent':     [30000, 45000, 60000, 80000],
-        'withdrawal_limit_purchase': [500000, 800000, 1200000, 2000000],
-        'min_prepayment_amount':     [5000, 10000, 15000, 20000],
+        'withdrawal_limit_rent':     [30000, 45000, 50000, 60000, 80000],
+        'withdrawal_limit_purchase': [500000, 800000, 1000000, 1500000, 2000000],
+        'min_prepayment_amount':     [5000, 10000, 20000, 30000],
+        'prepayment_penalty_rate':   [0, 0.005, 0.01, 0.02],
     }
     if name in KNOWN_POOLS:
         return [v for v in KNOWN_POOLS[name] if lo <= v <= hi] or [lo, hi]
@@ -2773,16 +2819,19 @@ def _current_reveal_triggers_hash():
         return "sha256:" + hashlib.sha256(f.read()).hexdigest()
 ```
 
-### 12.3 两条入口的使用场景
+### 12.3 各入口的使用场景（PR-6h / F6 修订：补 Stream ④ 专用入口、对齐规模）
 
 | 场景 | 入口 | 典型参数 |
 |---|---|---|
-| 主干 4600 条 concept-driven 样本 | `build_task` | `(task_type, concept_id, persona)` |
+| 主干 4186 条 concept-driven 样本 | `build_task` | `(task_type, concept_id, persona)` |
 | 150 条 adversarial seed | `build_task` | 同上 + `adversarial_flag='skip_verification'` |
 | 264 条 contrast pair（15 类 boundary × 每类 ~18 对）| `build_contrast_pair` → 内部调两次 `build_task_from_seed` | `(concept_id_A, concept_id_B, task_type, persona, boundary_config_B)` |
-| 512 条 Stream ④ RPCR eval 独立集 | `build_task` + RPCR-specific reveal_policy 覆盖 | `tag='rpcr_eval_*'` |
+| ~50 条 naturalized pair 追加（PR-6h / F4）| LLM 改写源 canonical pair → `entity_preserving_check` 后落 `agent_sft_naturalized_pairs.jsonl`（独立 pair_id 加 `__nat` 后缀；`pair_side` 仍是 `{A, B}`；不复用 `build_contrast_pair`）| 详见 `phase2-contrast-set-spec.md` §5.5 |
+| **~610 条 Stream ④ RPCR eval 独立集** | **`build_rpcr_eval_task`**（在 `build_task` 之上做 RPCR eval 专用 override + 重生 opening_message）| `(task_type, reveal_policy_override, ambiguity_profile_override, tag='rpcr_eval_*')` |
 
-主干和 adversarial 都走 `build_task`；只有 contrast pair 走 seed-driven 路径。
+主干和 adversarial 走 `build_task`；contrast pair 走 `build_contrast_pair`（seed-driven）；Stream ④ 走 `build_rpcr_eval_task`。
+
+> **Stream ④ 单一真相源（PR-6h / F6 冻结）**：规模、入口、构造流程的唯一权威源 = `phase2-data-streams.md` §7（PR-6f / M7 落定的 ~610 条 + `build_rpcr_eval_task` + opening 重生 + `validate_task_instance` 含 opening 不泄漏校验）。本表仅作为入口索引；任何参数/规模偏差以 §7 为准。**旧版"512 条 + `build_task` + RPCR-specific reveal_policy 覆盖"是 PR-6f / M7 之前的口径，已废，按错版本实现 Stream ④ 会跳过 opening 重生与无消费方的 `agent_prompt_override` 旧坑。**
 
 ---
 

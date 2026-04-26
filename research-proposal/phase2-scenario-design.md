@@ -28,6 +28,16 @@
 
 ---
 
+## 0.1 PR-6h 落地状态（2026-04-26，pre-impl 修复 / 6 finding 收敛）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §3.2 Task-local 参数随机化表：`withdrawal_limit_purchase` 由 4 档（缺 2000000）补齐为 5 档 `{500000,800000,1000000,1500000,2000000}`；本节明示为"4 个 policy_limit 离散池单一权威源"；`phase2-contrast-set-spec.md` §4.2.3 / `phase2-task-instance-generation.md` `_discrete_limit_pool` 反向同步 | **F3** | **已落地（PR-6h）** |
+
+**本节引用的 Contract 清单**：F3 policy_params 池单一真相源（本节 §3.2）。
+
+---
+
 ## 1. 本文档定位
 
 本文档是 Phase 2 四层合成拓扑（L1 / L2 / L3 / L4）的**实施级细化**，回答以下可操作问题：
@@ -372,10 +382,12 @@ OR vulnerability_flag ∈ {elderly, disability, low_literacy}
 ```
 task.policy_params:
   withdrawal_limit_rent:      随机 ∈ {30000, 45000, 50000, 60000, 80000}
-  withdrawal_limit_purchase:  随机 ∈ {500000, 800000, 1000000, 1500000}
+  withdrawal_limit_purchase:  随机 ∈ {500000, 800000, 1000000, 1500000, 2000000}
   min_prepayment_amount:      随机 ∈ {5000, 10000, 20000, 30000}
   prepayment_penalty_rate:    随机 ∈ {0, 0.005, 0.01, 0.02}
 ```
+
+> **policy_params 离散池单一真相源（PR-6h / F3 冻结）**：本表是 4 个 policy_limit 离散池的**唯一权威源**。`phase2-contrast-set-spec.md` §4.2.3、`phase2-task-instance-generation.md` `_discrete_limit_pool` 必须与此完全对齐；任何文档偏差都按"以本节为准、反向修复其他文档"处理。`withdrawal_limit_purchase` 的第 5 档 `2000000` 是与 BD-N2 contrast pair（`phase2-contrast-set-spec.md` §4.2.3）保持一致而补齐——旧版 4 档（缺 2000000）已修。修改本表 = bump `policy_version`，触发跨文档回扫。新 limit 字段加入时必须三方文档同步落地，并登记到本节。
 
 **`policy_card` 侧**只冻结"该 policy 下有哪些 policy_limit 存在"（字段级 schema，即 `policy_limit_declarations`），不冻结具体数值；`BoundarySampler` 在合成 contrast pair B 侧（如 BD-N1 over 要求 `requested_amount > withdrawal_limit_rent`）时写 `policy_params`，**不修改** `policy_card`。
 

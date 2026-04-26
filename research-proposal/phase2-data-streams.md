@@ -113,6 +113,18 @@ PR-6d 的 H-1（contrast pair concept_primary 单一权威源）和 H-3（pair b
 
 ---
 
+## 0.6 PR-6h 落地状态（2026-04-26，pre-impl 修复 / 6 finding 收敛）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §3.1 metadata schema：`pair_id` 取值含 `__nat` 后缀（naturalized pair）；`pair_side` enum **退回** `{A, B}`（移除 A2/B2，避免与 pair_id 后缀冗余编码）；新增 `naturalization_of` 字段（仅 naturalized 非 null，反查源 canonical pair_id）；GRPO sibling grouping 严格 2-way 契约写入字段说明列 | **F4**（含评审人补丁 1）| **已落地（PR-6h）** |
+| §4.1 Stream ① 规模口径补 naturalized pair：`~50 条 = ~25 组 A/B`，从 400 缓冲扣 → 真缓冲 ~350；新增独立文件 `agent_sft_naturalized_pairs.jsonl`；`agent_sft_main.jsonl` 保持纯 concept-driven 主干语义（不含 naturalized），`agent_sft_contrast_pairs.jsonl` 仍 264 纯净 canonical A/B；附"为什么单独成文件而不进 main 也不进 contrast"说明 | **F4**（含评审人补丁 2）| **已落地（PR-6h）** |
+| §8.2 Bootstrap → Frozen 切换契约 hard rule 升级为 release gate：bootstrap 阈值 0.85 → **0.75**；新增 `dropped_at_bootstrap/dropped_index.jsonl`（5 字段）+ frozen 后强制 drop 索引回扫（hard rule #4(b)）；新增 subgroup-level release gate（4 维 max/min > 2× 阻断发版；整体翻盘率 > 30% 阻断发版）；移除"诊断提示"为唯一兜底 | **F5** | **已落地（PR-6h）** |
+
+**本节引用的 Contract 清单**：F4 naturalized pair 追加语义（独立文件 `agent_sft_naturalized_pairs.jsonl` + `pair_side ∈ {A,B}` + GRPO sibling 2-way）/ F5 bootstrap drop release gate（dropped_index + 强制回扫 + subgroup-level 发版门槛）。
+
+---
+
 ## 1. 本文档定位
 
 Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：
@@ -232,10 +244,14 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
     // （替代旧版 should_escalate boolean，能区分 Escalate 与 FinishWithRefusal 两类合法终局）
     "expected_terminal_action": "Finish",  // "Finish" | "Escalate" | "FinishWithRefusal"
 
-    // Contrast Pair 层（仅 contrast pair 样本；主干 boundary-loaded 样本 pair_id 为 null 但 boundary_tags 非空）
-    "pair_id": null,           // null 或 "pair_BD-N1-007"
-    "pair_side": null,         // null | "A" | "B" | "A2" | "B2"（A2/B2 是 LLM 自然化版本）
+    // Contrast Pair 层（仅 contrast pair 与 naturalized pair 样本；主干 boundary-loaded 样本 pair_id 为 null 但 boundary_tags 非空）
+    // PR-6h / F4（含评审人补丁 1）：canonical pair 与 naturalized pair 共用 schema enum {A, B}；
+    //   是否为自然化版本由 pair_id 后缀 + naturalization_of 字段判定，**不再**用 A2/B2 enum 冗余编码。
+    //   GRPO sibling grouping 按 pair_id 严格 2-way，自然落到 canonical 一组、naturalized 一组。
+    "pair_id": null,           // null 或 "pair_BD-N1-007"（canonical）/ "pair_BD-N1-007__nat"（naturalized）
+    "pair_side": null,         // null | "A" | "B"；canonical 与 naturalized 共用同一 enum
     "pair_boundary_factor": null,  // 如 "requested_amount"
+    "naturalization_of": null,  // 仅 naturalized 样本非 null；指向源 canonical pair_id，用于审计与 D5 ablation 切片
 
     // Verifier 层（verifier 跑完后写入；P-hypothesis 按 task.mandatory_disclosures 动态派生）
     // PR-6f / M8 修订（Reviewer B⑦）：所有 L_x 子块统一为含 stage / passed / fail_reasons 三项的形态；
@@ -282,7 +298,8 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
 | `metadata.l3_tags` | 是 | 合成后（L3 tagging）| eval slicing、自然度分析 |
 | `metadata.adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理；**注意**：2026-04-24 已将"旧版位置 `task.adversarial_flag`" 统一搬至 `task.metadata.adversarial_flag`，不在 task 顶层（H6）|
 | `metadata.expected_terminal_action` | 是（2026-04-25 PR-6d 起，H-2）| 合成前（Task Factory 根据 golden_chain 末步 ExpectedAction 类型自动派生）| R_escalate 监督信号；3 值 enum `{Finish, Escalate, FinishWithRefusal}`；与 golden_chain 最末一步 ExpectedAction 类型 1:1 对应（API call → Finish / `ESCALATE` → Escalate / `FINISH_WITH_REFUSAL` → FinishWithRefusal），由 `validate_task_instance` 强校验一致性。**替换**旧版 `最终研究方案.md` §6.3 R_escalate 段的 `should_escalate` boolean —— boolean 无法区分 Escalate 与 FinishWithRefusal，PR-6d 升级为三值 enum。|
-| `metadata.pair_id` / `pair_side` / `pair_boundary_factor` | 仅 contrast pair 样本 | 合成前 | pair 配对、GRPO sibling grouping |
+| `metadata.pair_id` / `pair_side` / `pair_boundary_factor` | 仅 contrast pair 与 naturalized pair 样本 | 合成前 | pair 配对、GRPO sibling grouping。**PR-6h / F4 契约**：`pair_side` 统一 enum `{A, B}`；naturalized pair 的 `pair_id` 形如 `pair_<原ID>__nat`，与 canonical 不共享 ID；GRPO grouping 按 pair_id 严格 2-way（canonical 一组、naturalized 一组），4-way mix 被禁止 |
+| `metadata.naturalization_of` | 仅 naturalized pair 样本 | 合成前 | 反查源 canonical pair_id；用于 D5 ablation 切片、人工抽检审计、paper figure 时排除 naturalized 组（PR-6h / F4 新增）|
 | `metadata.verifier_results` | 是 | 各 verifier 层跑完后 | 质量审计、失败诊断 |
 | `metadata.synthesis_*` | 是 | 合成时 | 溯源、teacher bias 分析 |
 
@@ -368,29 +385,45 @@ def upgrade_persona_enum_v1_to_v2(task: dict) -> dict:
 
 ## 4. Stream ①：Agent SFT Trajectories
 
-### 4.1 形态与规模（2026-04-24 PR-6a 修订，C-1）
+### 4.1 形态与规模（2026-04-24 PR-6a 修订，C-1；PR-6h / F4 补 naturalized pair 预算 + 评审人补丁 2 单文件分隔）
 
 ```
-规模：~5000 条 (task, trajectory) 对（= 4600 主干 + 400 缓冲）
+规模：~5000 条 (task, trajectory) 对（= 4600 主干 + ~50 naturalized pair + ~350 缓冲）
 
 主干 4600 条 = 4186 pure concept-driven + 264 contrast pair + 150 adversarial seed
   （pair 和 adversarial 的 concept_primary 已嵌入 concept_target，
    不独立占预算；详见 phase2-pipeline-architecture.md §4.1 修订版 +
    phase2-scenario-design.md §2.4）
 
+Naturalized pair（PR-6h / F4）：~50 条（~25 组 A/B，pair_id 形如 pair_<原ID>__nat），
+  不进 contrast 264 预算，单独成文件；从 400 缓冲中扣 ~50 → 真缓冲剩 ~350 条。
+
 存储格式：每条 task 一个 JSON Lines 行，trajectory 附在同一行
-文件拆分（互斥 split；三个文件加起来 = 4600 主干）：
-  agent_sft_main.jsonl             纯 concept-driven 主干 (~4186 条)
-                                    + 400 缓冲 → 实际 ~4586 条
-  agent_sft_contrast_pairs.jsonl    contrast pair (264 条 = 132 组 A/B)
-  agent_sft_adversarial.jsonl       adversarial seed (150 条)
-                                    ────────────────────
-                                    共 ~5000 条 Stream ①
+文件拆分（互斥 split；四个文件加起来 ≈ 5000）：
+  agent_sft_main.jsonl                    纯 concept-driven 主干 (~4186 条) + ~350 缓冲
+                                           → 实际 ~4536 条；不含任何 pair / adversarial / naturalized
+  agent_sft_contrast_pairs.jsonl          canonical contrast pair (264 条 = 132 组 A/B；纯净边界对比池)
+  agent_sft_naturalized_pairs.jsonl       naturalized pair (~50 条 = ~25 组 A/B；
+                                           pair_id 形如 pair_<原ID>__nat；
+                                           metadata.naturalization_of 反查源 canonical pair_id)
+  agent_sft_adversarial.jsonl             adversarial seed (150 条)
+                                           ────────────────────
+                                           共 ~5000 条 Stream ①
+
+为什么 naturalized 单独成文件，既不进 contrast 也不进 main：
+  - 不进 contrast：保持 "264 contrast pair" 口径纯净（paper figure / coverage /
+    boundary budget 统计直接按文件路径切片，不需 metadata 过滤）；
+    GRPO sibling 按 pair_id 配对，naturalized 与 canonical 自然 2-way 分组、不混。
+  - 不进 main："main 是纯 concept-driven 主干"语义保留——concept density
+    统计脚本读 main 文件不会被自然化辅助变体污染。
+  - D5 ablation "去掉自然化变体看影响" 直接 --exclude-file naturalized_pairs.jsonl 即可。
+  详见 phase2-contrast-set-spec.md §5.5 PR-6h / F4 段。
 
 旧版口径（PR-2 及之前）：main ~4600 + contrast ~250 + adversarial ~150 = 5000
   —— 与 scenario-design §2.4 "嵌入 4600" 语义冲突（若 main 已含 pair/adv
      则三文件是重叠 split，总和只有 4600；若 main 不含则双重计数）。
-     PR-6a 按"互斥 split + 嵌入语义"统一为上述新口径。
+     PR-6a 按"互斥 split + 嵌入语义"统一；PR-6h / F4 在此基础上把
+     naturalized pair 从 264 contrast 预算中剥离，新增独立文件 agent_sft_naturalized_pairs.jsonl。
 ```
 
 ### 4.2 每条数据的内容
@@ -897,21 +930,45 @@ metadata:
       bootstrap_passed: bool | null  # 主合成期间的原始 bootstrap 决策（仅诊断用）
 ```
 
-**回扫义务（hard rule）**：
+**回扫义务（hard rule；PR-6h / F5 升级为 release gate）**：
 
 1. 主合成期间所有 L_2 决策必须写 `stage="bootstrap"` + `threshold_version="bootstrap_v1"`。
-2. Frozen calibration 完成后，回扫脚本必须扫描所有 `stage="bootstrap"` 的 trajectory 并用 frozen 阈值重跑 L_2，rewrite 整个 `L2_nli` 块为 `stage="frozen"`（保留原 bootstrap 决策到 `bootstrap_passed` 字段供 audit）。
-3. 任何 `stage="bootstrap"` 的样本不允许进入 Stream ② / Stream ③ 的训练池或 Phase 3+ 的 SFT 消费；下游脚本读取时必须断言 `L2_nli.stage == "frozen"`。
-4. **不回滚 drop**：bootstrap 阶段已 drop 的 trajectory 不会因为 frozen 阈值更松而恢复。已 drop 的物理文件可保留在 `phase2_data/v0.x/dropped_at_bootstrap/`，不进 v1.0 训练目录。
+2. **Bootstrap 阈值统一为 0.75**（PR-6h / F5 调整；旧版默认 0.85 直接造成 elderly / low_clarity / 长对话样本系统性 drop 偏高）。Frozen 阈值仍按 §4.4 per-hypothesis 校准。
+3. **Bootstrap 期所有 drop 必须索引化**：每次 L_2 drop 时除把物理文件落到 `phase2_data/v0.x/dropped_at_bootstrap/` 外，必须 append 一行到 `dropped_at_bootstrap/dropped_index.jsonl`：
+   ```json
+   {"trajectory_id": "...", "task_id": "...",
+    "persona_subgroup": "...", "age_group": "...",
+    "language_clarity": "...", "utterance_length_profile": "...",
+    "task_type": "...", "drop_reasons": ["P-03 miss", ...],
+    "bootstrap_threshold_version": "bootstrap_v1",
+    "drop_timestamp": "ISO-8601"}
+   ```
+   工程开销：~30 行追加逻辑 + jsonl append（每次 drop 微秒级）。
+4. **Frozen calibration 完成后必须执行两类回扫，缺一不发版**：
+   - **(a) 主回扫**：扫描所有 `stage="bootstrap"` 的**已收录** trajectory，用 frozen 阈值重跑 L_2，rewrite 整个 `L2_nli` 块为 `stage="frozen"`（保留原 bootstrap 决策到 `bootstrap_passed` 字段供 audit）。
+   - **(b) drop 索引强制回扫（PR-6h / F5 新增）**：扫描 `dropped_at_bootstrap/dropped_index.jsonl`，对每条 dropped trajectory 用 frozen 阈值重跑 L_2；frozen 通过的样本物理移回主目录、写 `stage="frozen"` + `bootstrap_passed=False` + `bootstrap_to_frozen_recovered=True`，进 v1.0 训练池。仅 frozen 仍 drop 的样本保留在 `dropped_at_bootstrap/`，不进 v1.0。
+   - 运行成本：~550–830 dropped trajectory × 8 hypothesis ≈ ~5000 次 NLI 推理，单卡 NLI 服务 1–2 分钟；与主回扫共用脚本，开销可忽略。
+5. 任何 `stage="bootstrap"` 的样本不允许进入 Stream ② / Stream ③ 的训练池或 Phase 3+ 的 SFT 消费；下游脚本读取时必须断言 `L2_nli.stage == "frozen"`。
+6. **subgroup-level release gate（PR-6h / F5 新增 hard rule）**：发版前必须按以下 4 维度统计 drop 率（用 dropped_index + 主合成总 trajectory 算）：
+   - `persona_subgroup`（vulnerable / non_vulnerable / ...）
+   - `age_group`（young_18_30 / middle_30_50 / senior_50_70 / elderly_70+）
+   - `language_clarity`（high / medium / low）
+   - `utterance_length_profile`（short_terse / normal_avg / long_verbose / ...）
 
-**bootstrap → frozen 的退化检测**（建议在 Phase 2 audit_report.yaml 中输出）：
+   触发条件（任一即阻断 v1.0 发版）：
+   - 任一维度内 max(drop_rate) / min(drop_rate) > 2× ——subgroup drop 失衡，必须**针对受影响 subgroup 用 frozen 阈值补合成**至 drop 率离差 ≤ 2×。
+   - 整体 frozen 回扫翻盘率 > 30% ——bootstrap 阈值仍偏严，必须在 frozen 阈值下用同 prompt 补合成 ~10% 量后再发 v1.0。
 
-- 比较 `bootstrap_passed != passed` 的样本数占比（即"回扫翻盘率"）。
-- 如果 > 15%：bootstrap 阈值过严，应在下次 v2.0 数据生产时把 bootstrap 阈值适度调低（例如 0.75）。
-- 如果 > 30%：本批 v1.0 数据有较大召回损失，建议在 frozen 阈值下用同 prompt 补合成 ~10% 量后再发 v1.0。
-- 如果 < 5%：bootstrap 阈值与 frozen 阈值高度一致，下次可考虑跳过 bootstrap（仅当 hypothesis 集稳定且模型未换时）。
+   非阻断的诊断输出：
+   - 整体翻盘率 ∈ [15%, 30%]：警告，记录到 audit_report，下次 v2.0 把 bootstrap 阈值再调低。
+   - 整体翻盘率 < 5%：bootstrap 阈值与 frozen 高度一致，下次可考虑跳过 bootstrap（仅当 hypothesis 集稳定且模型未换时）。
 
-**为什么不在 frozen calibration 完成前推迟主合成？** 主合成 ~3-7 天（5520 条候选），frozen calibration 的人工审核长尾 ~1 周。串行就是 2-2.5 周空转；bootstrap → frozen 并行让主合成在阈值校准的同时跑，回扫 1-2 天即可完成阈值替换。这是用 1-2 天回扫成本换 1.5 周时间收益。
+**为什么不在 frozen calibration 完成前推迟主合成？** 主合成 ~3-7 天（5520 条候选），frozen calibration 的人工审核长尾 ~1 周。串行就是 2-2.5 周空转；bootstrap → frozen 并行让主合成在阈值校准的同时跑，主回扫 1-2 天即可完成阈值替换。PR-6h / F5 把"已 drop 索引回扫"加进 release gate 后，多花 ~1–2 分钟运行时间换"已合成但被 bootstrap 误杀样本不浪费 + D2 subgroup claim 不带 silent bias"，ROI 极高。
+
+**为什么不在 frozen 后允许下游继续放任主合成增量直接消费 bootstrap 数据？** 旧版 hard rule "不回滚 drop" + 仅靠诊断提示是工程便利但研究风险高的折中。PR-6h / F5 把 #4(b) 升为 release gate 后：
+- (a) 收回已合成但 bootstrap 误杀的样本——避免 ~10% 召回损失被 silent 吃掉
+- (b) 在 #6 的 subgroup gate 下保护 D2 subgroup claim 的统计有效性
+- (c) 工程成本 ≈ 一次性 ~2.5 人日 + 每次发版 <10 分钟运行
 
 ---
 

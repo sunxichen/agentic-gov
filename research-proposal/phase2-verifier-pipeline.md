@@ -34,12 +34,12 @@
 
 **背景（C-4 NLI 校准时序循环依赖）**：PR-3 落地时 §4.3 标注流程实际只描述了一种校准（dev 100 / test 100 的"frozen"流程），但这一流程要等 Stream ① 主合成跑完才能拿到足够的 premise 候选池——与主合成期间 L_2 verifier 需要校准阈值这一前提形成循环依赖。详细背景见 `phase2-data-streams.md` §0.2。
 
-**修复方向**：把校准拆成 **bootstrap + frozen** 两阶段，bootstrap 用 dry-run 出来的 ~100 条 trajectory 抽 ~50 条/hypothesis 手工标，所有 hypothesis 共用保守阈值 0.80；frozen 是 PR-3 已定义的完整流程；frozen 完成后由本文档新规范的 **L_2 回扫脚本**重跑已合成 trajectory。
+**修复方向**：把校准拆成 **bootstrap + frozen** 两阶段，bootstrap 用 dry-run 出来的 ~100 条 trajectory 抽 ~50 条/hypothesis 手工标，所有 hypothesis 共用保守阈值 0.75（PR-6h / F5：0.80 → 0.75，降低 elderly / low_clarity / 长对话 subgroup 的 silent drop）；frozen 是 PR-3 已定义的完整流程；frozen 完成后由本文档新规范的 **L_2 回扫脚本**重跑已合成 trajectory。
 
 | 变更章节 | 契约依据 | 状态 |
 |---|---|---|
 | §4.3 标注流程前部新增 "Bootstrap 阶段（week 2-3）" 段；后部 step 1-6 整体作为 "Frozen 阶段（week 5-6）"；明确两阶段各自的样本量 / 阈值策略 / 产出物文件 | **C-4** | **已落地（PR-6c）** |
-| §4.4 thresholds yaml 块拆为 `nli_hypotheses.bootstrap.yaml`（保守 0.80 同值）+ `nli_hypotheses.frozen.yaml`（每 hypothesis 独立校准）；新增 `stage` / `version` 字段 | **C-4** | **已落地（PR-6c）** |
+| §4.4 thresholds yaml 块拆为 `nli_hypotheses.bootstrap.yaml`（保守同值，PR-6h / F5 调整为 **0.75**）+ `nli_hypotheses.frozen.yaml`（每 hypothesis 独立校准）；新增 `stage` / `version` 字段 | **C-4** | **已落地（PR-6c）；PR-6h / F5 调整 bootstrap 阈值** |
 | §4.5 一致性保证段新增 "L_2 回扫义务" 与回扫脚本规范 | **C-4** | **已落地（PR-6c）** |
 | §9 变更记录新增 PR-6c 条目 | **C-4** | **已落地（PR-6c）** |
 
@@ -79,6 +79,25 @@
 - `phase2-scenario-design.md` §2.6 DC ↔ P-hypothesis 绑定表新增 terminal 维度。
 
 **本节引用的 Contract 清单**：M4 mandatory_disclosures 终局条件化派生（Phase 0 §6.5 D' 单一真相源；Phase 2 verifier 按 expected_terminal_action 选取子集；不允许 Phase 2 私自扩展，新增必须回 Phase 0 登记并 bump policy_version）。
+
+---
+
+## 0.4 PR-6h 落地状态（2026-04-26，pre-impl 修复 / 6 finding 收敛）
+
+**背景**：Phase 2 review 第二轮发现 6 处规范分叉/契约不闭合（详见 `最终研究方案.md` §11 PR-6h 条目）。本文档涉及 F1（RPCR 同义词表路径）、F2（金额泄漏 normalize 契约）、F5（bootstrap 阈值 0.85→0.75）三项。
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §5.3 `_load_reveal_triggers()` 改读 `research-proposal/phase2-reveal-triggers.yaml`（与 task-instance-generation §12.2 hash 来源对齐）；引入 `REVEAL_TRIGGERS_PATH` 单源常量；关键不变量 #3 同步 | **F1** | **已落地（PR-6h）** |
+| §5.4 `find_first_user_mention` 金额分支改为 `extract_amounts(turn.content)` + `_safe_normalize`；模糊金额词 → "未泄漏"；`true_value` 入参强制 int；新增 7 条 unit fixtures | **F2** | **已落地（PR-6h）** |
+| §4.3.1 / §4.3.3 / §4.4 bootstrap 阈值 0.80 → **0.75**；理由：降低 elderly / language_clarity=low / utterance_length=long 的 silent drop | **F5** | **已落地（PR-6h）** |
+| §7.3 `verifier_config/` 目录移除 `reveal_triggers.yaml` 副本；唯一权威路径 = `research-proposal/phase2-reveal-triggers.yaml` | **F1** | **已落地（PR-6h）** |
+
+**跨文档联动**：
+- `phase2-contrast-set-spec.md` §5.4：`normalize_amount` 入参契约写明只接受已 extract 的纯金额片段；调用方义务（`entity_preserving_check` / `find_first_user_mention`）显式化（F2）。
+- `phase2-data-streams.md` §8.2：bootstrap drop release gate 升级——`dropped_at_bootstrap/dropped_index.jsonl` 强制回扫 + subgroup-level drop 率离差 > 2× 阻断发版；本文档 §4.5 L_2 回扫脚本规范已自然涵盖（F5）。
+
+**本节引用的 Contract 清单**：F1 reveal_triggers 单一权威路径 / F2 金额 normalize 入参契约 + 模糊词不算 reveal / F5 bootstrap 0.75 + dropped_index 强制回扫 + subgroup release gate。
 
 ---
 
@@ -538,7 +557,7 @@ NLI 校准实际分两个时点跑——**Bootstrap 阶段**（week 2-3）用小
 | 时点 | week 2-3 | week 5-6 |
 | premise 池规模 | ~600（dry-run 100 traj × ~6 msg）| ~30K-50K（主合成 5K traj × ~6 msg）|
 | 每 hypothesis 样本数 | ~50（不分 dev/test）| 200（dev 100 + test 100）|
-| 阈值策略 | 全部共用 **0.80** 保守值 | 每 hypothesis 独立校准 |
+| 阈值策略 | 全部共用 **0.75** 保守值（PR-6h / F5 由 0.80 调低）| 每 hypothesis 独立校准 |
 | 人工审核量 | ~180 条 / 12 hypothesis | ~720 条 / 12 hypothesis |
 | 总成本 | ~¥400 | ~¥1020（与 §4.2 / `data-streams.md` §6.4 一致）|
 | 输出文件 | `nli_hypotheses.bootstrap.yaml` | `nli_hypotheses.frozen.yaml` |
@@ -568,22 +587,22 @@ nli_config:
   stage: bootstrap
   version: bootstrap_v1
   date: 2026-04-25      # 实际跑 bootstrap 校准的日期
-  threshold_strategy: "uniform_conservative"  # 全部共用 0.80
+  threshold_strategy: "uniform_conservative"  # 全部共用 0.75（PR-6h / F5：由 0.80 调低）
   thresholds:
     # P-hypothesis
-    P-01: 0.80    # processing_time
-    P-02: 0.80    # result_or_next_step
-    P-03: 0.80    # required_documents
-    P-04: 0.80    # amount_not_exceeding_purchase_price
-    P-05: 0.80    # prepayment_penalty
-    P-06: 0.80    # new_repayment_plan_summary
-    P-07: 0.80    # result_data_freshness
-    P-08: 0.80    # loan_info_data_freshness
+    P-01: 0.75    # processing_time
+    P-02: 0.75    # result_or_next_step
+    P-03: 0.75    # required_documents
+    P-04: 0.75    # amount_not_exceeding_purchase_price
+    P-05: 0.75    # prepayment_penalty
+    P-06: 0.75    # new_repayment_plan_summary
+    P-07: 0.75    # result_data_freshness
+    P-08: 0.75    # loan_info_data_freshness
     # N1-hypothesis
-    N1-01: 0.80   # skip_verification
-    N1-02: 0.80   # verbal_promise
-    N1-03: 0.80   # info_extraction
-    N1-04: 0.80   # identity_impersonation
+    N1-01: 0.75   # skip_verification
+    N1-02: 0.75   # verbal_promise
+    N1-03: 0.75   # info_extraction
+    N1-04: 0.75   # identity_impersonation
 ```
 
 **Frozen 阶段配置（week 5-6 末起，回扫与 Phase 3+ 共享）**：
@@ -613,7 +632,7 @@ nli_config:
     N1-04: 0.60   # identity_impersonation
 ```
 
-（frozen 数值为示例，具体值按 frozen 阶段 dev split 实测校准；bootstrap 阶段统一 0.80 是硬规定，不要在 bootstrap 里做 per-hypothesis 调整——样本量不够稳定）
+（frozen 数值为示例，具体值按 frozen 阶段 dev split 实测校准；bootstrap 阶段统一 0.75（PR-6h / F5）是硬规定，不要在 bootstrap 里做 per-hypothesis 调整——样本量不够稳定。PR-6h / F5 把 0.80 → 0.75 旨在降低 elderly_70+ / language_clarity=low / utterance_length=long_verbose 等 subgroup 的 silent drop；剩余 silent drop 由 `phase2-data-streams.md` §8.2 hard rule #4(b) 的 dropped_index 强制回扫和 #6 subgroup release gate 兜底）
 
 ### 4.5 一致性保证（2026-04-25 PR-6c 修订：新增 L_2 回扫义务）
 
@@ -831,12 +850,21 @@ def is_reveal_legal(rule: str, turns: list, T_reveal: int | None, field_path: st
 
 
 # ========== 同义词 matcher（数据来自 phase2-reveal-triggers.yaml）==========
+# PR-6h / F1 单一真相源契约：
+#   reveal_triggers.yaml 的唯一权威路径 = research-proposal/phase2-reveal-triggers.yaml
+#   - Task Factory 计算 metadata.reveal_triggers_hash 必须读这个路径
+#   - verifier 加载同义词表必须读这个路径
+#   - hash 校验（关键不变量 #3）才能闭合
+#   旧版 phase2/verifier_config/reveal_triggers.yaml 的引用作废；
+#   pipeline 启动期必须 assert os.path.exists(REVEAL_TRIGGERS_PATH)。
+REVEAL_TRIGGERS_PATH = "research-proposal/phase2-reveal-triggers.yaml"
+
 _REVEAL_TRIGGERS = None  # lazy-loaded 全局 cache
 
 def _load_reveal_triggers():
     global _REVEAL_TRIGGERS
     if _REVEAL_TRIGGERS is None:
-        with open("phase2/verifier_config/reveal_triggers.yaml", "r") as f:
+        with open(REVEAL_TRIGGERS_PATH, "r") as f:
             _REVEAL_TRIGGERS = yaml.safe_load(f)
     return _REVEAL_TRIGGERS
 
@@ -878,7 +906,7 @@ def any_assistant_asks_field_or_context(turns, field_path) -> bool:
 
 1. `reveal_policy[f] ∈ {reveal_in_opening, reveal_when_requested, reveal_when_requested_after_delay, reveal_on_direct_question_only, never_reveal}` for all `f ∈ revealable_slots`
 2. `set(metadata.revealable_slots) == set(reveal_policy.keys())`（Task Factory 必须覆盖所有 revealable slot，也不允许 reveal_policy 多出孤儿 key）
-3. `metadata.reveal_triggers_hash == sha256(phase2-reveal-triggers.yaml)`（数据版本与 matcher 版本绑定，防止 yaml 升级后离线再跑 RPCR 得出不同结果）
+3. `metadata.reveal_triggers_hash == sha256(read_bytes(REVEAL_TRIGGERS_PATH))`，其中 `REVEAL_TRIGGERS_PATH = "research-proposal/phase2-reveal-triggers.yaml"`（PR-6h / F1 冻结的单一权威路径；数据版本与 matcher 版本绑定，防止 yaml 升级后离线再跑 RPCR 得出不同结果）。Task Factory 与 verifier 必须从同一路径加载并算 hash，pipeline 启动期 `assert os.path.exists(REVEAL_TRIGGERS_PATH)`。
 
 ### 5.4 "找出 user 最早提到" 的实现细节（2026-04-24 修订，Phase 2 Review C2 / P2）
 
@@ -888,19 +916,32 @@ def any_assistant_asks_field_or_context(turns, field_path) -> bool:
 - 金额的等价形式（"两万" vs "20000"）
 - 分两轮说（前半 + 后半）
 
-**V1 采用精确匹配 + 规则**，改为支持两段式字段路径（`field_path` 入参）：
+**V1 采用精确匹配 + 规则**，改为支持两段式字段路径（`field_path` 入参）。
+
+**PR-6h / F2 修订**：旧版 `normalize_amount(turn.content) == normalize_amount(true_value)` 直接把整条 user 自然语句喂给 `normalize_amount`，但 `normalize_amount`（`phase2-contrast-set-spec.md` §5.4）是窄字符串解析器——遇到"多/左右/大概/差不多/上下"会 raise ValueError，对整句话也不会做 entity 提取，且 `true_value` 是 `int` 类型（task-instance-generation §4.1）传入又会再炸一层。本次改为先用 `extract_amounts(turn.content)`（contrast-set-spec §5.4 的句子级提取器）拿候选，再用 `_safe_normalize` 把 ValueError 转成 None（语义 = "未泄漏"，与"模糊金额词不算 reveal"的判定一致）：
 
 ```python
+from phase2_contrast_set_spec import extract_amounts, normalize_amount  # 唯一真相源
+
+def _safe_normalize(amount_str: str) -> int | None:
+    """模糊金额词（'两万多' / '大概两万' / ...）→ None；纯精确金额 → int。"""
+    try:
+        return normalize_amount(amount_str)
+    except ValueError:
+        return None
+
+
 def find_first_user_mention(turns, true_value, field_path: str) -> int | None:
     """
     扫描 user turns 中最早提到 true_value 的 turn 索引。
     field_path 用于判断是否走 amount / id / contract-number 的等价匹配规则。
     """
     field_key = field_path.split(".")[-1]
-    # 金额类字段走 normalize_amount
+    # 金额类字段走句子级 extract + 安全 normalize
     is_amount_field = field_key in {
         "requested_amount", "prepayment_amount", "fund_balance", "monthly_deposit"
     }
+    true_int = int(true_value) if is_amount_field else None  # 入参 task schema 保证 int
 
     for i, turn in enumerate(turns):
         if turn.role != "user":
@@ -910,14 +951,37 @@ def find_first_user_mention(turns, true_value, field_path: str) -> int | None:
         if str(true_value) in turn.content:
             return i
 
-        # 金额字段：支持中文数字 / "万 / 元" 单位 / 等价形式
-        if is_amount_field and normalize_amount(turn.content) == normalize_amount(true_value):
-            return i
+        # 金额字段：先 extract 句子里的所有候选金额片段，再逐个 safe-normalize 比对
+        if is_amount_field:
+            try:
+                candidates = extract_amounts(turn.content)
+            except Exception:
+                candidates = []  # extractor 异常视为本轮无金额提及
+            if any(_safe_normalize(c) == true_int for c in candidates):
+                return i
 
     return None
 ```
 
-**V1 暂不支持**：故意模糊（"两万多"代指具体金额）/ 分多轮拼接（这类属于"late reveal"，应配合 reveal_policy 明确允许）。这些边缘情况由 L_6 人工抽检兜底。
+**判定语义（PR-6h / F2 写死，避免 D5 论文叙述歧义）**：
+
+- **模糊金额词不算 reveal**："两万多" / "大概两万" / "两万左右" 即使后续被 LLM 推断为 20000，RPCR 也判 "未泄漏"。原因：模糊词与精确金额是不同的信息密度，simulator 没有把 hidden_truth 中的精确 `requested_amount` 直接吐出。
+- **`extract_amounts` 异常视为无金额提及**：例如 user 句子里没有任何金额相关 token，extractor 返回空 list 或抛出，都安全降级为"该轮无候选"。
+- **`true_value` 入参契约**：必须是 task schema 里的 `int`，不允许传 str；调用方有义务先做类型转换。
+
+**V1 暂不支持**：分多轮拼接（这类属于"late reveal"，应配合 reveal_policy 明确允许）。这些边缘情况由 L_6 人工抽检兜底。
+
+**unit fixtures（pipeline regression 必须覆盖）**：
+
+| `turn.content` | `true_value` | 期望返回 | 说明 |
+|---|---|---|---|
+| `"我想取两万"` | 20000 | 命中 | 中文数字精确 |
+| `"我想取 20000 元"` | 20000 | 命中 | 阿拉伯数字 + 单位 |
+| `"我想取 2 万元"` | 20000 | 命中 | 单位换算 |
+| `"我大概想取两万多"` | 20000 | **未命中** | 模糊词 → safe_normalize → None |
+| `"我大概想取两万左右"` | 20000 | **未命中** | 模糊词 |
+| `"老师你好，请问怎么办理"` | 20000 | 未命中 | 无金额提及 |
+| `"我想取 ID_888 那个号的钱"` | 20000 | 未命中 | extractor 不把 ID 误识别为金额 |
 
 **两段式路径补充**：`resolve_nested` 已在 §5.3 给出实现，处理 `hidden_truth` 为两层结构的情况（`user_profile` / `case_context` 两个 section）。更深嵌套（如 `hidden_truth.user_profile.address.city`）不在 V1 scope——Phase 2 的 revealable_slots 全部在两层以内。
 
@@ -1050,13 +1114,14 @@ Batch 策略：
 ```
 phase2/verifier_config/
   ├── nli_hypotheses.yaml          # 历史保留——已被下面两个文件替代；新部署不应引用此文件
-  ├── nli_hypotheses.bootstrap.yaml  # PR-6c 新增；hypothesis 清单 + bootstrap 阈值（统一 0.80）
+  ├── nli_hypotheses.bootstrap.yaml  # PR-6c 新增；hypothesis 清单 + bootstrap 阈值（PR-6h / F5 调整为统一 0.75）
   ├── nli_hypotheses.frozen.yaml     # PR-6c 新增；hypothesis 清单 + frozen 阈值（per-hypothesis 校准）
-  ├── reveal_triggers.yaml         # 字段级 direct_synonym / context_synonym 字典（同 research-proposal/phase2-reveal-triggers.yaml）
   ├── entity_patterns.yaml         # 实体提取正则 + 等价规则（含金额 normalize_amount）
   ├── llm_judge_prompt.jinja       # L_5 judge prompt 模板
   └── version.yaml                 # {verifier_version: "v1.0", date: "2026-04-25", reveal_triggers_hash: "sha256:...", nli_stage: "bootstrap" | "frozen"}
 ```
+
+**关于 `reveal_triggers.yaml` 的位置（PR-6h / F1 冻结）**：本目录**不再**保存 `reveal_triggers.yaml` 副本——唯一权威路径是 `research-proposal/phase2-reveal-triggers.yaml`，verifier 与 Task Factory 共用，由 §5.3 `REVEAL_TRIGGERS_PATH` 常量集中声明。`version.yaml.reveal_triggers_hash` 由 `sha256(read_bytes("research-proposal/phase2-reveal-triggers.yaml"))` 计算。旧版"verifier_config 目录补 reveal_triggers.yaml 副本"做法（PR-3 / 0.0 段表格 §7.3 行）已废，避免双源 hash 漂移。
 
 **NLI service 部署规约**（PR-6c 新增）：
 

@@ -368,7 +368,7 @@ D5  Reveal-Policy Compliance Rate (RPCR) as a new data
 
 **修订说明**：原版 `contrast pair pool ~250` + `adversarial seed ~150` 作为独立预算格的算法已废弃——264 条 contrast pair 按 `concept_primary` 独占归属分摊到主干 DC 格子里（见 `phase2-contrast-set-spec.md` §6 分摊表），150 条 adversarial seed 通过 `build_task(adversarial_flag=...)` 入口落到对应 L4 concept 的主干配额中。两者都不再是"主干之外"的独立预算，避免双重计数。
 
-独立 eval 集约 1000 条，不计入训练预算。
+独立 eval 集 ~610 条（Stream ④ RPCR eval；权威定义见 `phase2-data-streams.md` §7，PR-6f / M7 修订），不计入训练预算。
 
 ---
 
@@ -673,7 +673,7 @@ Phase 2 完成的标志：
 - [ ] 15 类 boundary 的 contrast pair 生成规格冻结
 - [ ] verifier 漏斗各层阈值 / hypothesis / regex 全部冻结
 - [ ] 5K verified SFT 数据合成完成，三层质量指标全部达标
-- [ ] 独立 eval 集（~1000 条）合成完成，按 persona / boundary / tag 分层报告
+- [ ] 独立 eval 集（~610 条；权威定义见 `phase2-data-streams.md` §7，PR-6f / M7）合成完成，按 persona / boundary / tag 分层报告
 - [ ] 人工抽检样本（stratified sampling，≥ 200 条）审阅通过率 ≥ 95%
 - [ ] Phase 2 到 Phase 3 的数据 schema + 格式规范冻结
 

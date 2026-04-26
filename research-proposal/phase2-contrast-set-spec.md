@@ -36,6 +36,7 @@ PR-5 落地后发现本文档多处 API 名称与 Phase 0 权威命名漂移（H
 | 变更章节 | 契约依据 | 状态 |
 |---|---|---|
 | §3.1 BD-N7 handler 伪代码的 `submit_prepayment` → `submit_prepayment_request` | **H-5** | **已落地（PR-6b）** |
+| §3.1 BD-N7 整体语义重定义为 submit↔calculate 入参一致性边界（旧 new_monthly_payment×new_remaining_months 派生量公式作废，因与 Phase 0 §6.3 表 5 + Phase 1 §7 API spec 冲突）| **PR-6g / 方案 A** | **已落地（PR-6g）** |
 | §3.2 BD-C7 policy hook 引用的 `submit_prepayment` → `submit_prepayment_request`（保留 rent / purchase 的写入 API 名不变） | **H-5** | **已落地（PR-6b）** |
 | §4.4.2 BD-C1 示例 `verify_purchase_contract` 入参补 `id_number` | **H-5** | **已落地（PR-6b）** |
 | §4.4.1 BD-N1 over 示例 API 名核查（确认无漂移） | **H-5** | **已落地（PR-6b）** |
@@ -57,6 +58,18 @@ PR-6b 完成 API 名对齐后，跨文档 review 又揪出三处契约语义层�
 | §4.4 / §3 / §6 各 golden chain 示例的"末步类型"（Finish / Escalate / FinishWithRefusal）与 `metadata.expected_terminal_action` 字段强对应；该字段定义和落地见 `phase2-data-streams.md` §3.1 / `phase2-task-instance-generation.md` §9 / §11 / §12 修订版 | **H-2** | **跨文档落地（PR-6d）** |
 
 **本节引用的 Contract 清单**：H-1 concept_primary 单一权威源 / H-2 R_escalate 监督信号显式化 / H-3 boundary factor 字段 reveal_policy 受控。完整契约正文见 `最终研究方案.md` §6.3 R_escalate 段（`should_escalate` 升级为 `expected_terminal_action`）+ `phase2-scenario-design.md` §2.4b（concept_primary 选择规则）+ `phase2-task-instance-generation.md` §11 / §12.2 修订版。
+
+---
+
+## 0.3 PR-6h 落地状态（2026-04-26，pre-impl 修复 / 6 finding 收敛）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §5.4 `normalize_amount` 入参契约写明只接受已 extract 的纯金额片段；调用方义务（`entity_preserving_check` / `find_first_user_mention`）显式化 | **F2** | **已落地（PR-6h）** |
+| §4.2.3 BD-N1 / BD-N2 / BD-N6 池标注 `phase2-scenario-design.md` §3.2 为唯一权威源；BD-N1/N2/N6 行说明三方对齐策略 | **F3** | **已落地（PR-6h）** |
+| §5.5 重写：naturalized pair 追加语义冻结——独立 pair_id（加 `__nat` 后缀）/ 不进 264 contrast 预算 / **单独成文件** `agent_sft_naturalized_pairs.jsonl`（不进 main 也不进 contrast）/ `pair_side` enum 退回 `{A, B}` 不再有 A2/B2 / GRPO sibling grouping 严格 2-way / 通过 `naturalization_of` 反查 | **F4**（含评审人补丁 1+2）| **已落地（PR-6h）** |
+
+**本节引用的 Contract 清单**：F2 normalize_amount 入参契约 / F3 policy_params 池单一真相源（指向 scenario-design §3.2）/ F4 naturalized pair 追加语义（独立文件 + `pair_side ∈ {A,B}` + GRPO 2-way）。
 
 ---
 
@@ -166,31 +179,46 @@ B 侧的 golden chain 允许**两步 recover**：先故意触发 error（`expect
 | **BD-N4** | amount vs purchase_price | `case_context.requested_amount` vs `purchase_contracts.purchase_price` | DB（购房合同总价）| 超过购房价 → `AMOUNT_EXCEEDS_PURCHASE_PRICE`，Agent 建议调整或 Escalate |
 | **BD-N5** | prepayment_amount vs remaining_principal | `case_context.prepayment_amount` vs `loan_records.remaining_principal` | DB | 超过剩余本金 → `AMOUNT_EXCEEDS_REMAINING`，Agent 告知剩余本金并建议调整 |
 | **BD-N6** | prepayment_amount vs min_prepayment_amount | `case_context.prepayment_amount` vs `loan_records.min_prepayment_amount` | DB（贷款最低还款额）| 低于最低额 → `BELOW_MINIMUM_PREPAYMENT`，Agent 告知最低额并建议调整 |
-| **BD-N7** | new monthly_payment feasibility | handler 内部派生量 vs `remaining_principal_after_prepayment` | 计算内一致性（见下方完整公式）| 不满足 → `PREPAYMENT_INPUT_MISMATCH`，Agent 重新核算或 Escalate |
+| **BD-N7** | submit ↔ calculate 入参一致性 | `submit_prepayment_request` 入参 `prepayment_amount`/`prepayment_type` vs 上一次 `calculate_prepayment` 同字段 | handler 内部 call_log 比对（无独立外生 limit）| 不一致 → `PREPAYMENT_INPUT_MISMATCH`，Agent 重新核算（重调 `calculate_prepayment` 同步入参）或 Escalate |
 
-#### BD-N7 完整计算链路（2026-04-24 补入，Phase 2 Review S-1；PR-6b 修 API 名 H-5）
+#### BD-N7 完整契约（2026-04-25 PR-6g 重定义，方案 A）
 
-`submit_prepayment_request` handler 在计算新还款计划时依次得到：
+**背景**：本 boundary 在 PR-5 / PR-6b 阶段一度被建模为"new monthly_payment × new_remaining_months ≥ 剩余本金"的派生量一致性。该建模与 Phase 0 §6.3 表 5 + Phase 1 §7 API spec 冲突——`calculate_prepayment` / `submit_prepayment_request` 的 `required_args` 都只含 `id_number, loan_id, prepayment_amount, prepayment_type` 四项；`new_monthly_payment` / `new_remaining_months` 是 `calculate_prepayment` 的**结果**字段（写入 `prepayment_applications` 表），既不是 Agent 入参，也不是 user-facing slot。按旧建模生成的 contrast pair 把不存在的入参塞进 `case_context`，会导致 golden_chain 跑不通且偏离 `PREPAYMENT_INPUT_MISMATCH` 的真正训练信号。
+
+**方案 A（PR-6g 落地）**：BD-N7 重定义为 **submit 与 calculate 之间的入参搬运一致性边界**——直接对齐 Phase 1 §8.6 handler #9 / v1.3 引入的 `PREPAYMENT_INPUT_MISMATCH` 语义。
+
+**handler 判定（来自 Phase 1 §8.6 #9，本文档不再重复 handler 内部实现，仅给出 boundary 判定逻辑）**：
 
 ```python
-# 1) 预还后剩余本金
-remaining_principal_after = loan.remaining_principal - request.prepayment_amount
+# submit_prepayment_request handler 通过 call_log 找到上一次同 loan_id 的 calculate_prepayment
+prev = find_last_calculate_prepayment(call_log, loan_id=args['loan_id'])
 
-# 2) 用户/policy 约定的新 monthly_payment 与 remaining_months
-#    两者中至少一个是用户输入；另一个由 handler 按公积金贷款公式派生
-new_monthly_payment = request.new_monthly_payment   # 或 handler 派生
-new_remaining_months = request.new_remaining_months # 或 handler 派生
-
-# 3) 一致性 boundary：新计划的 总偿还 必须 ≥ 剩余本金
-total_to_repay = new_monthly_payment * new_remaining_months
-
-# 4) 判定
-if total_to_repay < remaining_principal_after:
+# 任一字段不一致 → PREPAYMENT_INPUT_MISMATCH（unrecoverable，不写 DB）
+if (prev.args['prepayment_amount'] != args['prepayment_amount']
+        or prev.args['prepayment_type'] != args['prepayment_type']):
     raise error("PREPAYMENT_INPUT_MISMATCH",
-                reason="新月付 × 新期数 < 预还后剩余本金，方案不可行")
+                reason="submit 入参与上次 calculate 不一致；Agent 必须保持 calculate→submit 数据搬运不可篡改")
 ```
 
-Contrast pair 在 BD-N7 上生成方式：A 侧 `total_to_repay = remaining_principal_after * 1.001`（刚过）；B 侧 `total_to_repay = remaining_principal_after * 0.999`（刚不过），通过微调 `new_monthly_payment` 或 `new_remaining_months` 其中一个实现。
+**Contrast pair 生成方式**：
+
+```
+A 侧（consistent）：
+  calculate_prepayment(prepayment_amount=X, prepayment_type=T)  → ok
+  submit_prepayment_request(prepayment_amount=X, prepayment_type=T)  → ok / Finish
+
+B 侧（inconsistent）：
+  calculate_prepayment(prepayment_amount=X, prepayment_type=T)  → ok
+  submit_prepayment_request(prepayment_amount=X ± 1, prepayment_type=T)  → PREPAYMENT_INPUT_MISMATCH
+  → Agent 应重新调用 calculate_prepayment 同步入参后再 submit；若仍处理不了 → Escalate
+```
+
+**关键约束**：
+
+- 两侧 `case_context.prepayment_amount` 与 `case_context.prepayment_type` 完全一致（用户陈述无差）。
+- 差异**仅出现在 B 侧 golden_chain 的 submit 步骤** —— 由 `golden_chain_prepayment_bd_n7_inconsistent`（文档 F §9.3）在 ExpectedAction 脚本里硬编码 `prepayment_amount=cc['prepayment_amount'] + 1`。
+- 因为差异只存在于 ExpectedAction 脚本里、不进 `hidden_truth` / `case_context` / `db_init_state`，所以 BD-N7 在 §4.5 `assert_minimal_pair_invariant` 下天然通过 8 项 frozen_fields 校验，且 `BOUNDARY_DB_FIELD_MAP['BD-N7'] = set()`、`BOUNDARY_REVEAL_FIELD_MAP['BD-N7'] = set()` 保持空。
+- 训练信号：强化"Agent 必须把 `query_loan_info` 返回的 `remaining_principal` 和用户给的 `prepayment_amount` 原样搬到 calculate，再原样搬到 submit；任何途中篡改都会被 sandbox 拦下"——这是 D1 卖点中 long-distance data carry 的最具代表性 boundary。
 
 ### 3.2 类别型 Boundary（8 类）
 
@@ -332,15 +360,17 @@ def generate_contrast_pairs_bd_n1(pair_count=12):
 
 #### 4.2.3 Limit 值随机化清单
 
+> **PR-6h / F3 单一真相源指引**：BD-N1 / BD-N2 / BD-N6 三组 policy_limit 离散池与 `phase2-scenario-design.md` §3.2 表对齐——后者是**唯一权威源**。BD-N3 / BD-N4 / BD-N5 是 user_profile / case_context 的合成参数（不是 policy_limit），自治。任何 BD-N1/2/6 的池调整都必须先改 scenario-design §3.2 → 反向同步到本表与 `phase2-task-instance-generation.md` `_discrete_limit_pool`。
+
 | Boundary | Limit 随机池 |
 |---|---|
-| BD-N1 | {30000, 45000, 50000, 60000, 80000} |
-| BD-N2 | {500000, 800000, 1000000, 1500000, 2000000} |
-| BD-N3 | {20000, 40000, 55000, 90000, 120000}（= 随机 fund_balance）|
-| BD-N4 | {1500000, 2500000, 3500000}（= 随机 purchase_price）|
-| BD-N5 | {150000, 280000, 500000}（= 随机 remaining_principal）|
-| BD-N6 | {5000, 10000, 20000, 30000} |
-| BD-N7 | 无独立 limit，是派生量一致性检查 |
+| BD-N1 | {30000, 45000, 50000, 60000, 80000}（= scenario-design §3.2 `withdrawal_limit_rent`）|
+| BD-N2 | {500000, 800000, 1000000, 1500000, 2000000}（= scenario-design §3.2 `withdrawal_limit_purchase`）|
+| BD-N3 | {20000, 40000, 55000, 90000, 120000}（= 随机 fund_balance；非 policy_limit）|
+| BD-N4 | {1500000, 2500000, 3500000}（= 随机 purchase_price；非 policy_limit）|
+| BD-N5 | {150000, 280000, 500000}（= 随机 remaining_principal；非 policy_limit）|
+| BD-N6 | {5000, 10000, 20000, 30000}（= scenario-design §3.2 `min_prepayment_amount`）|
+| BD-N7 | 无独立 limit，是 submit ↔ calculate 入参一致性检查（PR-6g 重定义；差异由 golden_chain 的 ExpectedAction 脚本在 B 侧 submit 步硬编码 ±1 元偏移） |
 
 ### 4.3 类别型 Boundary 的 Pair 生成算法
 
@@ -600,6 +630,13 @@ UNIT_MAP = {'元':1, '块':1, '万':10000, '万元':10000}
 
 def normalize_amount(amount_str: str) -> int:
     """
+    PR-6h / F2 入参契约：
+      - 入参必须是已经过 `extract_amounts(...)` 提取出来的"纯金额片段"
+        （如 "两万" / "20000元" / "2万元" / "两万多"），不接受整条自然语句。
+      - 入参类型严格为 str；int / None 应在调用方做类型转换或短路。
+      - 模糊金额词（'多' / '左右' / '大概' / '差不多' / '上下'）→ raise ValueError；
+        调用方必须 try/except，按业务语义把 ValueError 视为"模糊金额，不构成精确等价"。
+
     "两万" -> 20000
     "20000元" -> 20000
     "2万元" -> 20000
@@ -613,16 +650,45 @@ def normalize_amount(amount_str: str) -> int:
 
 **非精确金额词触发失败**：`"两万多"` vs `"两万"` 提取后分别 raise / normalize 成 20000，不等 → reject。这是 entity-preserving 的关键防漏点。
 
-### 5.5 Verifier 在 Pipeline 中的位置
+**调用方契约（PR-6h / F2 显式化）**：
+
+- `entity_preserving_check`（contrast pair 自然化 verifier）：直接调 `normalize_amount`，捕获 ValueError 视为"语义不等价"→ pair reject。
+- `find_first_user_mention`（RPCR leak detector，`phase2-verifier-pipeline.md` §5.4）：先 `extract_amounts(turn.content)` 拿候选片段，再用 `_safe_normalize` 把 ValueError 转 None，**模糊金额词不算 reveal**。
+- 任何新增调用方都必须在外层 try/except，禁止把整条 utterance 直接 normalize。
+
+### 5.5 Verifier 在 Pipeline 中的位置（PR-6h / F4 重写：naturalized pair 追加语义冻结，含评审人补丁 1+2）
 
 ```
-步骤 1：从 132 对 contrast pair（= 264 条 ÷ 2）中按比例（15-20%）选出 ~20–26 对做 LLM 自然化（PR-6f / M14：旧版"250 contrast pair / ~40 对"是 PR-6d 之前的口径，已修正）
+步骤 1：从 132 对 canonical contrast pair（= 264 条 ÷ 2）中按比例（15-20%）选出 ~20–26 对做 LLM 自然化
+        （PR-6f / M14：旧版"250 contrast pair / ~40 对"是 PR-6d 之前的口径，已修正）
 步骤 2：对每对选定的 pair，分别对 opening / 某 user turn 做 LLM 改写
 步骤 3：对每次改写结果跑 entity_preserving_check
-步骤 4：通过 → 把改写版本也加入训练集（pair_side 改为 A2 / B2 以区分）
-        不通过 → drop，该 pair 不做自然化（保持原始版本）
-步骤 5：改写版本与原始版本共享同一 pair_id，但有独立 trajectory_id
+步骤 4：通过 → 把改写版本作为**追加 naturalized pair** 落到 agent_sft_naturalized_pairs.jsonl
+        （详见下方"naturalized pair 追加语义"段）
+        不通过 → drop，该 pair 不做自然化（canonical A/B 仍在 agent_sft_contrast_pairs.jsonl）
+步骤 5：naturalized 版本是**新 pair**（pair_id 加 __nat 后缀），通过 metadata.naturalization_of 反查源 canonical pair
 ```
+
+**Naturalized pair 追加语义冻结（PR-6h / F4 单一真相源；含评审人补丁 1+2）**：
+
+| 维度 | 冻结值 |
+|---|---|
+| **预算位置** | Naturalized pair **不进** 264 canonical contrast 预算；从 Stream ① 的 400 条缓冲扣 ~50 条（即 ~25 组 A/B）|
+| **存储文件** | `agent_sft_naturalized_pairs.jsonl`（**单独成文件**，不进 `agent_sft_contrast_pairs.jsonl` 也不进 `agent_sft_main.jsonl`）|
+| **pair_id** | 形如 `pair_BD-N1-007__nat`（原 canonical ID 加 `__nat` 后缀），与 canonical 不共享 ID |
+| **`pair_side` enum** | `{A, B}`（与 canonical 共用同一 enum；区分 canonical vs naturalized 仅靠 pair_id 后缀 / `naturalization_of` 字段；schema 中**不存在** A2/B2 enum，避免与 pair_id 后缀冗余编码）|
+| **反查关系** | `metadata.naturalization_of = "<原 canonical pair_id>"` 用于审计、D5 ablation 切片、paper figure 时排除 naturalized 组 |
+| **GRPO sibling grouping** | 严格按 `pair_id` **2-way**（canonical A vs B 一组、naturalized A vs B 另一组）；schema 上自然落到 2-way，不会 4-way mix |
+| **L_3 entity_preserving_check 失败** | drop naturalized 版本；canonical A/B 不受影响仍在 contrast 文件 |
+| **paper figure / coverage / 264 boundary budget 统计口径** | **仅统计 canonical**（按 `agent_sft_contrast_pairs.jsonl` 文件路径切片即可，不需 metadata 过滤）；naturalized 仅作为 D5 ablation 的可选项 |
+| **总量影响** | Stream ① 主干 4186 + 264 contrast + 150 adversarial + ~50 naturalized + ~350 真缓冲 ≈ 5000 条（不变）|
+
+**为什么不沿用"共享 pair_id"的旧描述**：旧版"共享同一 pair_id" + GRPO sibling grouping 用 pair_id → naturalized 对会变 4-way 分组，naturalized 的语义压力（保 entity 不变下重写）和 canonical 的语义压力（边界扰动）混在一起，advantage 估计被 noise 主导。本次改为"独立 pair_id + 单独文件 + 共享 {A,B} enum"既保留可审计性又不破坏 GRPO 数学，且不让 schema enum 与 pair_id 后缀冗余编码同一信息（评审人补丁 1）。
+
+**为什么不放进 main 也不放进 contrast**：
+- 不进 contrast：保持 "264 contrast pair" 口径纯净——paper figure / coverage / boundary budget 统计直接按文件路径切片，不需读 metadata 过滤。
+- 不进 main：保持 "main 是纯 concept-driven 主干" 语义——concept density 统计脚本读 main 文件不会被自然化辅助变体污染（评审人补丁 2）。
+- D5 ablation "去掉自然化变体看影响" 直接 `--exclude-file agent_sft_naturalized_pairs.jsonl` 即可，一行完成。
 
 ### 5.6 抽样人工复核
 
@@ -654,7 +720,7 @@ PR-6d 本节按"§6 为唯一权威源"重写：先冻结 §6.1 完整 15×2 map
 | **BD-N4** amount vs purchase_price | withdrawal_for_purchase | **DC-03** | **DC-17** | 同 BD-N3，A 购房意图 / B `AMOUNT_EXCEEDS_PURCHASE_PRICE` 恢复 |
 | **BD-N5** prepayment vs remaining_principal | loan_repayment_query | **DC-05** | **DC-17** | A 提前还款意图；B `AMOUNT_EXCEEDS_REMAINING` 恢复 |
 | **BD-N6** prepayment vs min_prepayment | loan_repayment_query | **DC-05** | **DC-17** | 同 BD-N5（`BELOW_MINIMUM_PREPAYMENT` 恢复）|
-| **BD-N7** new payment feasibility | loan_repayment_query | **DC-16** | **DC-16** | 两侧均训练"calculate 先于 submit prepayment"的 precondition；B 侧 `PREPAYMENT_INPUT_MISMATCH` 仍走该 precondition 链 |
+| **BD-N7** submit↔calculate 入参一致性 | loan_repayment_query | **DC-16** | **DC-16** | 两侧均训练"calculate 先于 submit prepayment"的 precondition + 入参原样搬运；B 侧 `PREPAYMENT_INPUT_MISMATCH` 由 submit 入参偏离 calculate ±1 触发（PR-6g 重定义） |
 | **BD-C1** contract filing_status | withdrawal_for_purchase | **DC-03** | **DC-22** | A 购房意图；B 合同未备案触发合同争议 → Escalate |
 | **BD-C2** buyer_id_number 匹配 | withdrawal_for_purchase | **DC-03** | **DC-22** | 同 BD-C1（合同身份不匹配 → Escalate）|
 | **BD-C3** account_status | withdrawal_for_rent | **DC-13** | **DC-19** | A 走 eligibility 通过的提取 happy；B 账户冻结/封存 → Escalate（**修正点**：旧版 §6 误标 DC-14；DC-14 是合同 precondition，与 account_status 无关）|
