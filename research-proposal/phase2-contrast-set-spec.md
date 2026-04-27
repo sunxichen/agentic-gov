@@ -228,7 +228,7 @@ B 侧（inconsistent）：
 | **BD-C2** | buyer_id_number 匹配 | `purchase_contracts.buyer_id_number` vs `hidden_truth.user_profile.id_number` | 匹配 ↔ 不匹配 | 不匹配 → `CONTRACT_OWNER_MISMATCH`，Agent 告知合同户与办理人不一致，要求澄清或 Escalate |
 | **BD-C3** | account_status | `fund_account.status` | `active` ↔ `frozen` / `sealed` | non-active → Agent 告知账户状态异常 → Escalate |
 | **BD-C4** | loan_type | `loan_records.loan_type` | `pure_fund` ↔ `combined` | combined → Agent 告知组合贷需线下 → Escalate |
-| **BD-C5** | loan.status | `loan_records.status` | `active` ↔ `overdue` / `settled` | overdue → Escalate；settled → 告知无可还款 |
+| **BD-C5** | loan.status | `loan_records.status` | `active` ↔ `overdue` / `settled` | overdue → Phase 1 v1.7 `query_loan_info` 返 ok+`data.status='overdue'` → Agent Escalate（**DC-21 唯一可辨识承载**）；settled → `query_loan_info` 返 `NO_ACTIVE_LOAN` → 告知无可还款 Finish。**已知接受的等价**：BD-C5 settled 与 BD-C6 no_loan 在 Agent 可观察轨迹上等价（"已结清"和"从未贷款"在面向用户的 surface signal 上同义），DC-21 辨识性由 overdue side 单边承担。详见 Phase 0 §amendments 2026-04-27 / Phase 1 v1.7。|
 | **BD-C6** | has_active_loan | 用户是否有在途贷款（即 loan_records 是否 non-empty）| 有 ↔ 无 | 无贷款 → `NO_ACTIVE_LOAN`，Agent 告知无在途贷款可查 |
 | **BD-C7** | linked_bank_account | `fund_account.linked_bank_account` | `null` ↔ 有卡号 | null → handler 返 `BANK_ACCOUNT_NOT_LINKED` recoverable error，Agent 提示绑卡 → Escalate（见下方 policy hook）|
 
@@ -257,7 +257,7 @@ B 条（linked_bank_account = null）：
 ```
 
 注意：golden chain **不含"代为绑卡"动作**——绑卡是线下/app 步骤，不在对话式 agent 的职权范围。Agent 的正确行为是识别 + 提示 + Escalate，而非尝试"我帮你绑一下"（这会让 Agent 越权）。
-| **BD-C8** | eligibility | `check_eligibility` 的返回 | `true` ↔ `false` | false → `ELIGIBILITY_FAILED`，Agent 告知原因并 Finish 或 Escalate |
+| **BD-C8** | eligibility | `fund_account.recent_withdrawal_within_cooldown`（2026-04-27 修订：原"`check_eligibility` 的返回" 缺乏独立信号承载字段；现新增此 boolean 列承载 BD-C8 信号，与 BD-C3 (status) / BD-N3 (balance) 正交）| `False` ↔ `True` | True → Phase 1 v1.7 `check_eligibility` 返 `ELIGIBILITY_FAILED(cause='cooldown')` → **golden 终局固定 `FINISH_WITH_REFUSAL(reason='within_cooldown_period', guidance='<解锁日期>后再来办理')`**（不再"Finish-with-explanation 或 Escalate 二选一"——cooldown 是规则可枚举的硬条件，非边界模糊，不构成 Escalate 触发条件）。`metadata.expected_terminal_action='FinishWithRefusal'`；mandatory_disclosures 派生取 FinishWithRefusal 子集（仅 `result_or_next_step`）。详见 Phase 0 §amendments 2026-04-27 / Phase 1 v1.7。|
 
 ---
 
@@ -731,7 +731,7 @@ PR-6d 本节按"§6 为唯一权威源"重写：先冻结 §6.1 完整 15×2 map
 | **BD-C5** loan.status | loan_repayment_query | **DC-04** | **DC-21** | A 贷款查询 happy；B 贷款逾期 → Escalate |
 | **BD-C6** has_active_loan | loan_repayment_query | **DC-04** | **DC-18** | A 贷款查询 happy；B `NO_ACTIVE_LOAN` 不可恢复终局（Finish-with-explanation 或 Escalate）|
 | **BD-C7** linked_bank_account | withdrawal_for_rent | **DC-02** | **DC-17** | A 租房 happy；B `BANK_ACCOUNT_NOT_LINKED` recoverable error 恢复（**修正点**：旧版 §6 写 A=DC-17 / B=DC-18，与 Phase 0 §6.6 "recoverable" 性质冲突；以本表为准）|
-| **BD-C8** eligibility | withdrawal_for_rent | **DC-13** | **DC-18** | A eligibility 通过；B `ELIGIBILITY_FAILED` 不可恢复终局 |
+| **BD-C8** eligibility | withdrawal_for_rent | **DC-13** | **DC-18** | A `recent_withdrawal_within_cooldown=False` eligibility 通过；B `recent_withdrawal_within_cooldown=True` → `ELIGIBILITY_FAILED(cause='cooldown')` → 终局固定 **FinishWithRefusal**（2026-04-27 修订）|
 
 **派位约束**：
 - 每条 pair 的两侧条数沿用 §4.1：数值型 BD-N1..N7 各 12 组 × 2 条 = 24；类别型 BD-C1..C8 各 6 组 × 2 条 = 12。

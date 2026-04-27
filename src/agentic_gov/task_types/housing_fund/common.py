@@ -99,6 +99,11 @@ def handle_check_eligibility(
         )
     if float(row["balance"]) <= 0.0:
         return error_result(SandboxError.ELIGIBILITY_FAILED, cause="zero_balance")
+    # v1.7 BD-C8 signal carrier. `.get(..., False)` is the v1.6-fixture
+    # compatibility point: legacy db_init_state lacks the column, treated as
+    # not-in-cooldown (do not block).
+    if row.get("recent_withdrawal_within_cooldown", False):
+        return error_result(SandboxError.ELIGIBILITY_FAILED, cause="cooldown")
     return ok_result(data={"eligible": True, "reason": reason})
 
 

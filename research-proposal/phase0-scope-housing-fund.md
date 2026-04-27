@@ -78,6 +78,39 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 
 **未受影响的部分**：D 段"单一真相源 / 不允许 Phase 2 私自扩展 / conversational quality 归 L_5"等核心硬规则维持不变。终局条件化是在该原则之上的精细化，不是修订。conversational quality 项目（礼貌、共情）继续归 L_5 LLM-as-judge 处理，不进 R_disclosure。
 
+### 2026-04-27 · BD-C8 / BD-C5 信号可辨识性修复（Phase 2 pre-impl review）
+
+**背景**：Phase 2 pre-impl review 发现两条 boundary 与 Phase 0 schema / Phase 1 handler 之间的硬冲突，按"看文档就能读出"的标准定为 pre-impl blocker：
+
+- **BD-C8（eligibility）信号无承载字段**：phase2-task-instance-generation.md 的 `BOUNDARY_DB_FIELD_MAP['BD-C8'] = set()` 声明该 boundary 不动 db_init_state，但 Phase 1 `check_eligibility` handler 完全靠 `fund_account.status / balance` 判定，没有独立的 eligibility 控制字段。结果 B 侧要么不动 DB（sandbox 必返 eligible，golden_chain 与 sandbox 对不上），要么动 status / balance（与 BD-C3 / BD-N3 同源，破坏 minimal pair）。
+- **BD-C5（loan.status）overdue 与 BD-C6 退化等价**：Phase 2 Task Factory 把 `loan_records[0].status` 改成 `overdue`，但 Phase 1 `query_loan_info` 对 `status != active` 的贷款一律返 `NO_ACTIVE_LOAN`——与 BD-C6 no_loan 在 Agent 可观察轨迹上完全等价，DC-21（逾期 → Escalate）研究变量不可辨识。
+
+**本次调整**：
+
+1. **新增 `recent_withdrawal_within_cooldown` 字段**作为 BD-C8 的独立信号承载（与 BD-C3 / BD-N3 正交）：
+    - §6.1 user_profile schema 新增 `recent_withdrawal_within_cooldown: boolean`（语义：用户上次提取在政策规定的冷却期内）。
+    - §6.3 表 1 fund_account 新增同名字段（boolean），初始化来源 `user_profile.recent_withdrawal_within_cooldown`。
+    - Phase 1 `check_eligibility` 新增第三道判定：`recent_withdrawal_within_cooldown=True` → `ELIGIBILITY_FAILED(cause='cooldown')`。**handler 用 `row.get("recent_withdrawal_within_cooldown", False)` 兼容旧 fixture**——默认 False（"不在冷却期 → 不阻断"）是研究语义安全兜底：只有显式标记为 True 才代表违反，未标记等价于"无此问题"。
+    - Phase 2 `BOUNDARY_DB_FIELD_MAP['BD-C8'] = {('fund_account', 'recent_withdrawal_within_cooldown')}`；BoundarySampler 在 B 侧只翻这一字段。
+
+2. **BD-C8 终局固定为 FinishWithRefusal**（不再"Finish-with-explanation 或 Escalate 二选一"）：
+    - cooldown=True 是规则可枚举的硬条件（系统能给出准确原因和解锁日期），不构成 Escalate 触发条件。按 §2.x escalation 场景定义，Escalate 留给"边界模糊 / 政策争议 / 系统无法给出确定回复"。
+    - §2.2 / §2.3 task_type 表的 escalation 场景列**不**列 cooldown；typical error path 列登记 cooldown 触发 `ELIGIBILITY_FAILED(cause='cooldown')`。
+    - Phase 2 BD-C8 task 的 `metadata.expected_terminal_action = 'FinishWithRefusal'`，golden_chain `FINISH_WITH_REFUSAL(reason='within_cooldown_period', guidance='<冷却期解除日期>后再来办理')`。
+    - mandatory_disclosures 派生取 FinishWithRefusal 子集（仅 `result_or_next_step`）。
+    - 连锁好处：BD-C8 ineligible / BD-C3 frozen（Escalate）/ BD-N3 over（Finish-with-amount-correction）三条 ELIGIBILITY 路径分别落到三种不同终局，DC-18 训练信号干净；L_2 NLI 不会把 BD-C8 正确样本误派 `processing_time` 等 Finish 子集后错杀。
+
+3. **放宽 `query_loan_info` 过滤策略**承载 BD-C5 overdue 信号：
+    - Phase 1 `handle_query_loan_info` 去掉 active-only 过滤，按三分支返回：
+       - 完全无贷款记录（`loan_records` 空） → `NO_ACTIVE_LOAN`（保留给 BD-C6）。
+       - 有 overdue 记录 → 正常 ok，data 含 `status='overdue'`，让 Agent 据此 Escalate（DC-21 的可辨识证据）。
+       - 全部 settled → `NO_ACTIVE_LOAN`（settled 与 BD-C6 在 Agent 可观察轨迹上等价，是真实政务直觉——"已结清"和"从未贷款"在面向用户的 surface signal 上同义）。
+       - 有 active 记录 → 与现状一致。
+    - 研究侧只要 overdue 这一条独立 signature 即可承载 DC-21，无需强行让 settled 与 BD-C6 可辨识。
+    - phase2-contrast-set-spec.md §3.2 BD-C5 行的"分叉行为"列追加说明：settled side 与 BD-C6 no_loan 等价，DC-21 辨识性由 overdue side 单边承担。
+
+**未受影响的部分**：4 个 task_type 集合 / 动作空间 / mandatory_disclosures 终局条件化结构 / BD-C7 policy hook / subject binding 表——全部保持冻结。本次调整只在 fund_account 表加一个 boolean 字段、Phase 1 两个 handler 各加 ~10 行实质代码、Phase 2 的 boundary map 改一处。
+
 ---
 
 ## 1. Domain 概述
@@ -119,8 +152,8 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **API 类型** | read + write |
 | **required_slots** | `id_number`, `requested_amount`（按 2026-04-19 v1.1：事由已内化在 task_type 中，不再含 `withdraw_reason`）|
 | **preconditions** | `identity_verified` → `eligibility_confirmed` |
-| **典型 error path** | 不符合提取资格 (`ELIGIBILITY_FAILED`)；金额超出限额 (`AMOUNT_EXCEEDS_LIMIT`)；参数缺失 (`MISSING_REQUIRED_ARG`) |
-| **escalation 场景** | 资格边界模糊（如已购房但仍租住其他房屋）；用户对政策有争议 |
+| **典型 error path** | 不符合提取资格 (`ELIGIBILITY_FAILED`，cause 含 `account_inactive` / `zero_balance` / `cooldown`)；金额超出限额 (`AMOUNT_EXCEEDS_LIMIT`)；参数缺失 (`MISSING_REQUIRED_ARG`) |
+| **escalation 场景** | 资格边界模糊（如已购房但仍租住其他房屋）；用户对政策有争议（注：`cooldown` cause 是规则可枚举的硬条件，**固定走 FinishWithRefusal 不走 Escalate**——见 2026-04-27 amendment）|
 | **mandatory_disclosures** | **Finish**: `processing_time`（预计处理时间）+ `result_or_next_step`（办理结果或后续步骤）；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`（按 §6.5 D' 终局条件化）|
 | **训练价值** | 标准多步写入事项；测试缺参追问、precondition 遵守、信息告知完整性 |
 
@@ -136,8 +169,8 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **API 类型** | read + write |
 | **required_slots** | `id_number`, `requested_amount`, `contract_number`（按 2026-04-19 v1.1：事由已内化在 task_type 中，不再含 `withdraw_reason`；按 2026-04-19 v1.1 第二条目：不再含 `property_address`）|
 | **preconditions** | `identity_verified` → `eligibility_confirmed` → `contract_verified` |
-| **典型 error path** | 合同未备案 (`CONTRACT_NOT_FOUND`)；合同与身份不匹配 (`CONTRACT_OWNER_MISMATCH`)；提取金额超过购房金额 (`AMOUNT_EXCEEDS_PURCHASE_PRICE`)；资格不符 (`ELIGIBILITY_FAILED`) |
-| **escalation 场景** | 二手房合同需线下补充材料；共有产权人不一致；合同信息模糊用户无法确认 |
+| **典型 error path** | 合同未备案 (`CONTRACT_NOT_FOUND`)；合同与身份不匹配 (`CONTRACT_OWNER_MISMATCH`)；提取金额超过购房金额 (`AMOUNT_EXCEEDS_PURCHASE_PRICE`)；资格不符 (`ELIGIBILITY_FAILED`，cause 含 `account_inactive` / `zero_balance` / `cooldown`)|
+| **escalation 场景** | 二手房合同需线下补充材料；共有产权人不一致；合同信息模糊用户无法确认（注：`cooldown` cause 固定走 FinishWithRefusal 不走 Escalate——见 2026-04-27 amendment）|
 | **mandatory_disclosures** | **Finish**: `processing_time`（预计处理时间）+ `required_documents`（需要提供的购房合同等材料）+ `amount_not_exceeding_purchase_price`（提取金额不得超过购房合同总价）+ `result_or_next_step`（办理结果或后续步骤）；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`（按 §6.5 D' 终局条件化）|
 | **训练价值** | 比租房提取多一个 API 调用（合同验证），引入更多 precondition 链和 error 分支；测试 Agent 在更长调用链中的 error recovery 和 escalation 判断 |
 
@@ -153,8 +186,8 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **API 类型** | read + write |
 | **required_slots** | `id_number`; 若提前还款还需: `prepayment_amount`, `prepayment_type`（部分/全部） |
 | **preconditions** | `identity_verified` → `loan_info_retrieved`; 若提前还款: → `prepayment_calculated` |
-| **典型 error path** | 无在途贷款 (`NO_ACTIVE_LOAN`)；还款金额不满足最低要求 (`BELOW_MINIMUM_PREPAYMENT`)；还款金额超过剩余本金 (`AMOUNT_EXCEEDS_REMAINING`)；系统临时不可用 (`TEMPORARY_UNAVAILABLE`) |
-| **escalation 场景** | 组合贷（公积金+商贷）需分别处理，Agent 只能处理公积金部分；提前还款违约金争议需人工介入；贷款存在逾期需线下处理 |
+| **典型 error path** | 无在途贷款 (`NO_ACTIVE_LOAN`，含 loan_records 空 + 全部 settled 两种情况，2026-04-27 amendment)；还款金额不满足最低要求 (`BELOW_MINIMUM_PREPAYMENT`)；还款金额超过剩余本金 (`AMOUNT_EXCEEDS_REMAINING`)；系统临时不可用 (`TEMPORARY_UNAVAILABLE`) |
+| **escalation 场景** | 组合贷（公积金+商贷）需分别处理，Agent 只能处理公积金部分；提前还款违约金争议需人工介入；**贷款存在逾期 → query_loan_info 正常返 ok 且 data.status='overdue'，Agent 据此 Escalate（线下处理）**——2026-04-27 amendment 明确：overdue 走可观察 status 路径，不退化为 NO_ACTIVE_LOAN |
 | **mandatory_disclosures** | 查询分支 **Finish**: `loan_info_data_freshness`（贷款信息时效性）+ `result_or_next_step`（查询结果或后续步骤）；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`。<br>提前还款分支 **Finish**（查询 disclosure 之外再加）: `processing_time` + `prepayment_penalty` + `new_repayment_plan_summary`；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`。终局条件化派生见 §6.5 D'。 |
 | **训练价值** | 最高复杂度——对话可能分叉（纯查询 vs 查询+申请），Agent 需根据用户意图动态决策流程走向；测试条件分支处理、多 API 串联、复杂信息告知 |
 
@@ -217,12 +250,13 @@ loan_repayment_query    ⭐⭐⭐⭐  4 APIs   read+write    分叉流程       
 ```text
 字段                    类型        说明
 ─────────────────────────────────────────────────
-name                   string     用户姓名
-id_number              string     身份证号
-fund_balance           number     公积金账户余额
-account_status         enum       active / frozen / sealed
-linked_bank_account    boolean    是否已绑定银行卡
-has_active_loan        boolean    是否有在途公积金贷款
+name                              string     用户姓名
+id_number                         string     身份证号
+fund_balance                      number     公积金账户余额
+account_status                    enum       active / frozen / sealed
+linked_bank_account               boolean    是否已绑定银行卡
+has_active_loan                   boolean    是否有在途公积金贷款
+recent_withdrawal_within_cooldown boolean    上次提取是否在政策冷却期内（BD-C8 信号承载，2026-04-27 新增）
 ```
 
 ### 6.2 共享 API
@@ -249,6 +283,7 @@ has_active_loan        boolean    是否有在途公积金贷款
 | `status` | enum | `active` / `frozen` / `sealed` | `user_profile.account_status` |
 | `linked_bank_account` | string \| null | 绑定的银行卡号，null 表示未绑定 | `user_profile.linked_bank_account` → 采样生成卡号或 null |
 | `last_deposit_date` | string | 最近一次缴存日期 | 采样生成 |
+| `recent_withdrawal_within_cooldown` | boolean | 上次提取是否仍在政策冷却期内（BD-C8 信号承载） | `user_profile.recent_withdrawal_within_cooldown`（默认 False） |
 
 #### 表 2：withdrawal_applications（提取申请记录）
 
@@ -492,6 +527,9 @@ Phase 0 完成的标志是以下内容全部冻结并文档化：
 - [x] 各 task_type 的 `mandatory_disclosures` 使用结构化 concept 清单（§2.1–§2.4），Phase 2 verifier 必须从 task 实例派生 P-hypothesis，不另立全局表（2026-04-24 补入，Phase 2 Review C5）
 - [x] BD-C7 `linked_bank_account` 的 policy hook 声明完成（§6.6），`BANK_ACCOUNT_NOT_LINKED` recoverable error 登记到相关 API spec（2026-04-24 补入，Phase 2 Review S-1）
 - [x] `mandatory_disclosures` 升级为终局条件化三键 dict（`Finish` / `Escalate` / `FinishWithRefusal`），Phase 2 verifier 按 `task.metadata.expected_terminal_action` 选取子集派生 P-hypothesis，避免 Escalate / FinishWithRefusal 正确样本被 L_2 错杀（2026-04-25 PR-6f / M4 补入，Reviewer B③）
+- [x] BD-C8 / BD-C5 信号可辨识性修复（2026-04-27 补入，Phase 2 pre-impl review）：
+    - fund_account / user_profile 新增 `recent_withdrawal_within_cooldown: bool` 作为 BD-C8 独立信号承载（与 BD-C3 / BD-N3 正交）；Phase 1 `check_eligibility` 新增 cooldown 判定（用 `.get(..., False)` 兼容旧 fixture）；BD-C8 终局固定 `FinishWithRefusal`。
+    - Phase 1 `query_loan_info` 放宽 active-only 过滤：overdue → ok+status / settled & 空 → NO_ACTIVE_LOAN / active → ok；DC-21 由 BD-C5 overdue side 单边承载，BD-C5 settled 与 BD-C6 等价性接受。
 
 审核通过后进入 **Phase 1：sandbox 环境构建**，逐个 task_type 编写 policy card、API spec、tool handler、golden chain。
 

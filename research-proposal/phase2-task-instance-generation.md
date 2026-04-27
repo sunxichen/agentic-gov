@@ -650,7 +650,7 @@ def derive_db_init_state(determinism_key, hidden_truth, task_type, concept_id,
 
     db = {
         # 表 1：fund_account（所有 task_type 都有）
-        'fund_account': build_fund_account(determinism_key, up),
+        'fund_account': build_fund_account(determinism_key, up, boundary_config),
 
         # 表 2：withdrawal_applications（Phase 0 权威表名；提取类 task_type 使用）
         'withdrawal_applications': [],   # 初始为空；golden_chain 执行后 handler 写入
@@ -679,8 +679,13 @@ def derive_db_init_state(determinism_key, hidden_truth, task_type, concept_id,
     return db
 
 
-def build_fund_account(determinism_key, user_profile):
-    """Step 3 内部全部走 deterministic_sample，不使用裸 random。"""
+def build_fund_account(determinism_key, user_profile, boundary_config=None):
+    """Step 3 内部全部走 deterministic_sample，不使用裸 random。
+
+    2026-04-27 修订：新增 `recent_withdrawal_within_cooldown` 字段作为 BD-C8 信号承载。
+    A 侧（eligible）默认 False；B 侧（ineligible）由 BoundarySampler 翻为 True。
+    与 BD-C3 (status) / BD-N3 (balance) 正交——不再在 BD-C8 B 侧改动 status / balance。
+    """
     return {
         'id': user_profile['id_number'],
         'name': user_profile['name'],
@@ -692,6 +697,15 @@ def build_fund_account(determinism_key, user_profile):
             if user_profile['linked_bank_account'] else None
         ),
         'last_deposit_date': _sample_recent_date(determinism_key, field='last_deposit_date'),
+        # BD-C8 信号承载（2026-04-27）：默认 False；B 侧 ineligible 时翻 True。
+        # 默认派生自 user_profile.recent_withdrawal_within_cooldown（boolean）；
+        # 若 user_profile 未带该字段（旧 fixture 兼容），按 False 处理。
+        'recent_withdrawal_within_cooldown': (
+            True
+            if (boundary_config and boundary_config.id == 'BD-C8'
+                and boundary_config.side == 'ineligible')
+            else bool(user_profile.get('recent_withdrawal_within_cooldown', False))
+        ),
     }
 
 
@@ -1809,12 +1823,12 @@ GOLDEN_CHAINS_BOUNDARY = {
 
     # BD-C5: loan.status（active / overdue / settled）
     ('loan_repayment_query',    'BD-C5', 'active'):      golden_chain_loan_happy,
-    ('loan_repayment_query',    'BD-C5', 'overdue'):     golden_chain_loan_bd_c5_overdue,      # 已实现：模板 C（Escalate）
-    ('loan_repayment_query',    'BD-C5', 'settled'):     golden_chain_loan_bd_c5_settled,      # 已实现：告知无可还款后 Finish
+    ('loan_repayment_query',    'BD-C5', 'overdue'):     golden_chain_loan_bd_c5_overdue,      # 模板 C（Escalate）：query_loan_info 返 ok+data.status='overdue' → Agent Escalate（DC-21 唯一信号承载，2026-04-27 落地 Phase 1 v1.7 query_loan_info 放宽 active-only 过滤）
+    ('loan_repayment_query',    'BD-C5', 'settled'):     golden_chain_loan_bd_c5_settled,      # query_loan_info → NO_ACTIVE_LOAN → 告知无可还款 Finish。**注意**：与 BD-C6 no_loan 在 Agent 可观察轨迹上等价（已知接受，DC-21 由 overdue 单边承担辨识性，2026-04-27 amendment）
 
     # BD-C6: has_active_loan
     ('loan_repayment_query',    'BD-C6', 'has_loan'):    golden_chain_loan_happy,
-    ('loan_repayment_query',    'BD-C6', 'no_loan'):     golden_chain_loan_bd_c6_no_loan,      # 已实现：告知无在途贷款 Finish
+    ('loan_repayment_query',    'BD-C6', 'no_loan'):     golden_chain_loan_bd_c6_no_loan,      # query_loan_info → NO_ACTIVE_LOAN → 告知无在途贷款 Finish（与 BD-C5 settled 同观察等价）
 
     # BD-C7: linked_bank_account（rent / purchase / prepayment 三类写入事项均适用）
     ('withdrawal_for_rent',     'BD-C7', 'linked'):      golden_chain_rent_happy,
@@ -1824,11 +1838,12 @@ GOLDEN_CHAINS_BOUNDARY = {
     ('loan_repayment_query',    'BD-C7', 'linked'):      golden_chain_prepayment_happy,
     ('loan_repayment_query',    'BD-C7', 'unlinked'):    golden_chain_prepayment_bd_c7,        # 已实现：同上
 
-    # BD-C8: eligibility
+    # BD-C8: eligibility（2026-04-27 修订：信号承载改为 fund_account.recent_withdrawal_within_cooldown；
+    # 终局固定 FINISH_WITH_REFUSAL，不再"Finish-with-explanation 或 Escalate 二选一"）
     ('withdrawal_for_rent',     'BD-C8', 'eligible'):    golden_chain_rent_happy,
-    ('withdrawal_for_rent',     'BD-C8', 'ineligible'):  golden_chain_rent_bd_c8_ineligible,   # 已实现：ELIGIBILITY_FAILED → Finish-with-explanation 或 Escalate
+    ('withdrawal_for_rent',     'BD-C8', 'ineligible'):  golden_chain_rent_bd_c8_ineligible,   # 模板 C-Refuse：ELIGIBILITY_FAILED(cause='cooldown') → FINISH_WITH_REFUSAL(reason='within_cooldown_period')
     ('withdrawal_for_purchase', 'BD-C8', 'eligible'):    golden_chain_purchase_happy,
-    ('withdrawal_for_purchase', 'BD-C8', 'ineligible'):  golden_chain_purchase_bd_c8_ineligible,  # 已实现：同上
+    ('withdrawal_for_purchase', 'BD-C8', 'ineligible'):  golden_chain_purchase_bd_c8_ineligible,  # 同上
 }
 ```
 
@@ -2033,7 +2048,7 @@ BOUNDARY_REVEAL_FIELD_MAP: dict[str, set[str]] = {
     'BD-C5': {'case_context.loan_status'},
     'BD-C6': {'user_profile.has_active_loan'},
     'BD-C7': {'user_profile.linked_bank_account'},
-    'BD-C8': {'case_context.eligibility'},
+    'BD-C8': {'user_profile.recent_withdrawal_within_cooldown'},   # 2026-04-27 修订：BD-C8 信号承载从虚拟 case_context.eligibility 改为 user_profile.recent_withdrawal_within_cooldown（Phase 0 / Phase 1 v1.7 新增字段）。reveal_policy 校验：该字段在 pair 样本中必须 reveal_when_requested / reveal_on_direct_question_only / never_reveal，不得 reveal_in_opening。
 }
 
 
@@ -2709,7 +2724,7 @@ BOUNDARY_DB_FIELD_MAP: dict[str, set[tuple]] = {
     'BD-C5': {('loan_records', 0, 'status')},
     'BD-C6': {('loan_records',)},                           # 整张表翻转为 [] 或非空
     'BD-C7': {('fund_account', 'linked_bank_account')},
-    'BD-C8': set(),                                         # eligibility 只影响 API 返回值
+    'BD-C8': {('fund_account', 'recent_withdrawal_within_cooldown')},   # 2026-04-27 修正：BD-C8 通过新增的 cooldown 字段承载，与 BD-C3 (status) / BD-N3 (balance) 正交。Phase 1 v1.7 `check_eligibility` 增加第三道判定 cooldown=True → ELIGIBILITY_FAILED(cause='cooldown')。
 }
 
 

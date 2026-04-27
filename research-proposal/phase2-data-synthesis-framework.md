@@ -705,7 +705,7 @@ Phase 2 完成的标志：
 涵盖 follow-up item 14（对应 `最终研究方案.md` §8 数据合成流程 step 1-5）：
 
 14. **Task 实例生成全流程**
-    - hidden_truth.user_profile 采样规则（name / id_number / fund_balance / account_status / linked_bank_account / has_active_loan）
+    - hidden_truth.user_profile 采样规则（name / id_number / fund_balance / account_status / linked_bank_account / has_active_loan / recent_withdrawal_within_cooldown，最后一项 2026-04-27 新增承载 BD-C8 信号）
     - hidden_truth.case_context 采样（按 4 个 task_type 的 schema）
     - db_init_state 从 hidden_truth 的确定性派生（5 张 DB 表）
     - ambiguity_profile 生成（omit_slots / late_reveal_fields / vague_terms 查找表）

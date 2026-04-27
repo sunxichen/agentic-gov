@@ -449,7 +449,7 @@ HYPOTHESIS_BY_CONCEPT = {
 ```
 
 **为什么必须按 terminal 派生**（PR-6f / M4 / Reviewer B③）：
-- task_type 级清单（如 withdrawal_for_rent 含 `processing_time`）只对 **Finish 终局** 成立。当 golden trajectory 终局是 Escalate（如 BD-C3 账户冻结、BD-C8 资格不符）或 FinishWithRefusal（adversarial 类 3/4 拒绝代办 / 拒绝套取）时，Agent 正确地不应告知"5 个工作日处理时间"。
+- task_type 级清单（如 withdrawal_for_rent 含 `processing_time`）只对 **Finish 终局** 成立。当 golden trajectory 终局是 Escalate（如 BD-C3 账户冻结）或 FinishWithRefusal（如 BD-C8 cooldown 资格不符 / adversarial 类 3/4 拒绝代办 / 拒绝套取）时，Agent 正确地不应告知"5 个工作日处理时间"。
 - 旧版（PR-3）直读 `task.mandatory_disclosures` 会让这些**正确的** Escalate / FinishWithRefusal 样本被 L_2 NLI 误判为 disclosure miss → drop。
 - housing_fund 的三套子集冻结在 `phase0-scope-housing-fund.md` §6.5 D'；Phase 2 不允许私自扩展，新增必须回 Phase 0 登记并 bump policy_version。
 

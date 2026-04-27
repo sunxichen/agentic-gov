@@ -92,11 +92,22 @@ QUERY_LOAN_INFO_SPEC = ApiSpec(
 def handle_query_loan_info(
     db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
 ) -> SandboxResult:
+    # v1.7: drop the active-only filter so BD-C5 overdue surfaces a distinct
+    # observable signal. Priority: active > overdue. settled-only and
+    # empty-records both collapse to NO_ACTIVE_LOAN -- BD-C5 settled and
+    # BD-C6 no_loan share the same surface signal by design (DC-21
+    # identifiability is carried solely by the overdue side).
     loans = db.get("loan_records", id_number=args["id_number"])
-    active = [lo for lo in loans if lo.get("status") == "active"]
-    if not active:
+    if not loans:
         return error_result(SandboxError.NO_ACTIVE_LOAN, id_number=args["id_number"])
-    loan = active[0]
+    active = [lo for lo in loans if lo.get("status") == "active"]
+    overdue = [lo for lo in loans if lo.get("status") == "overdue"]
+    if active:
+        loan = active[0]
+    elif overdue:
+        loan = overdue[0]
+    else:
+        return error_result(SandboxError.NO_ACTIVE_LOAN, id_number=args["id_number"])
     return ok_result(
         data={
             "loan_id": loan["loan_id"],
