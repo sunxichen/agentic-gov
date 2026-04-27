@@ -263,6 +263,20 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
     // （替代旧版 should_escalate boolean，能区分 Escalate 与 FinishWithRefusal 两类合法终局）
     "expected_terminal_action": "Finish",  // "Finish" | "Escalate" | "FinishWithRefusal"
 
+    // Flow variant（2026-04-27 PR-6m 显式入 schema，Phase 0 §6.5 D''' 冻结）
+    // 仅 loan_repayment_query 必填；其它 task_type 可省略或写 null。Task Factory 按
+    // case_context.intent 派生（intent='loan_query' → 'query_only'；
+    // intent='loan_prepayment' → 'with_prepayment'）。verifier 派生 P-hypothesis 时先按
+    // 此键选 mandatory_disclosures 外层子集，再按 expected_terminal_action 选内层子集。
+    "flow_variant": null,  // null | "query_only" | "with_prepayment"
+
+    // Boundary 配置（2026-04-27 PR-6m 显式入 schema）
+    // 仅 boundary-loaded 样本（含 contrast pair 与主干自然落在边界附近的）非空。
+    // 由 Task Factory §12 写入；BoundaryConfig 对象的字段含 id / side / offset / 内部诊断字段。
+    // boundary_tags 是面向下游消费者的扁平视图（list of {boundary_id, side, offset}），
+    // boundary_config 是供 select_golden_chain / sandbox handler 还原 boundary 语义的完整对象。
+    "boundary_config": null,  // null | {"id": "BD-N1", "side": "over", "offset": 0.05, ...}
+
     // Contrast Pair 层（仅 contrast pair 与 naturalized pair 样本；主干 boundary-loaded 样本 pair_id 为 null 但 boundary_tags 非空）
     // PR-6h / F4（含评审人补丁 1）：canonical pair 与 naturalized pair 共用 schema enum {A, B}；
     //   是否为自然化版本由 pair_id 后缀 + naturalization_of 字段判定，**不再**用 A2/B2 enum 冗余编码。
@@ -317,6 +331,8 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
 | `metadata.l3_tags` | 是 | 合成后（L3 tagging）| eval slicing、自然度分析 |
 | `metadata.adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理；**注意**：2026-04-24 已将"旧版位置 `task.adversarial_flag`" 统一搬至 `task.metadata.adversarial_flag`，不在 task 顶层（H6）|
 | `metadata.expected_terminal_action` | 是（2026-04-25 PR-6d 起，H-2）| **golden_chain 选定后**由 `phase2-task-instance-generation.md` §9.1 `derive_expected_terminal_action(script)` 自末步派生写入（注意：不是"合成前预先确定"，build_task 入口 metadata 先置 `None`，§9.1 `generate_golden_final_state` 出口才填）| R_escalate 监督信号；3 值 enum `{Finish, Escalate, FinishWithRefusal}`；与 golden_chain 最末一步 ExpectedAction 类型 1:1 对应（API call → Finish / `ESCALATE` → Escalate / `FINISH_WITH_REFUSAL` → FinishWithRefusal），由 `validate_task_instance` 强校验一致性。**替换**旧版 `最终研究方案.md` §6.3 R_escalate 段的 `should_escalate` boolean —— boolean 无法区分 Escalate 与 FinishWithRefusal，PR-6d 升级为三值 enum。|
+| `metadata.flow_variant` | loan_repayment_query 必填，其它 task_type 可省略或 null（2026-04-27 PR-6m 显式入 schema） | 合成前（Task Factory `_derive_flow_variant` 按 `case_context.intent` 派生）| mandatory_disclosures 双层 dict 外层选择键、`select_golden_chain` happy 分派键；2 值 enum `{query_only, with_prepayment}` 与 Phase 0 §6.5 D''' 冻结表一致 |
+| `metadata.boundary_config` | 仅 boundary-loaded 样本（2026-04-27 PR-6m 显式入 schema） | 合成前（Task Factory §12 `build_task` 写入）| `select_golden_chain` 还原 boundary 语义的完整 BoundaryConfig 对象；与 `boundary_tags` 扁平视图同源（`boundary_tags` 给下游消费者读，`boundary_config` 给生成器/sandbox handler 读）|
 | `metadata.pair_id` / `pair_side` / `pair_boundary_factor` | 仅 contrast pair 与 naturalized pair 样本 | 合成前 | pair 配对、GRPO sibling grouping。**PR-6h / F4 契约**：`pair_side` 统一 enum `{A, B}`；naturalized pair 的 `pair_id` 形如 `pair_<原ID>__nat`，与 canonical 不共享 ID；GRPO grouping 按 pair_id 严格 2-way（canonical 一组、naturalized 一组），4-way mix 被禁止 |
 | `metadata.naturalization_of` | 仅 naturalized pair 样本 | 合成前 | 反查源 canonical pair_id；用于 D5 ablation 切片、人工抽检审计、paper figure 时排除 naturalized 组（PR-6h / F4 新增）|
 | `metadata.verifier_results` | 是 | 各 verifier 层跑完后 | 质量审计、失败诊断 |
@@ -966,7 +982,7 @@ FinishWithRefusal / boundary / adversarial / unseen-phrasing / vulnerable-person
 - eval task 缺 `metadata.family_id` / `metadata.eval_bucket`；
 - eval family 与任一训练 family 重叠；
 - eval 中出现 Stream ① 已使用的 opening template hash；
-- loan `flow_variant` 缺失或不在 `{query_only, prepayment}`；
+- loan `flow_variant` 缺失或不在 `{query_only, with_prepayment}`（与 Phase 0 §6.5 D''' 冻结枚举对齐）；
 - `metadata.expected_terminal_action` 与 golden_chain 末步不一致。
 
 ---

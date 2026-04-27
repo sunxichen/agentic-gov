@@ -125,6 +125,12 @@ PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但�
 
 **跨文档联动**：本轮无新契约；阻塞 2 是 §11 已存在的 `flow_variant` 校验在写入端 + 派发端补齐。`phase2-data-streams.md` §0.7 / §8 line 917 / §8.1 line 951 同步把"不回滚 drop"措辞收敛到 §8.2 #4(b)（阻塞 1）；`phase2-verifier-pipeline.md` §0.5 / §4.5 重写两类回扫伪代码（阻塞 1 收口）。
 
+> **PR-6m 后续修订（2026-04-27 第五轮 pre-impl 收口）**：本节文字保留 PR-6i 当时的命名 `'prepayment'` 以反映历史变更过程；正式契约枚举与派生规则**已统一为 Phase 0 §6.5 D''' 冻结表**：
+> - 枚举 `{'query_only', 'with_prepayment'}`（去掉旧版非对称的 `'prepayment'`）；
+> - 派生规则改为 `case_context.intent`（`'loan_query'` / `'loan_prepayment'`），不再用 `prepayment_amount is not None`（后者在 Escalate / FinishWithRefusal 边界场景会判错）；
+> - `GOLDEN_CHAINS_HAPPY` 注册键改为 `'loan_repayment_query/with_prepayment'`；
+> - 同步更新点见 §3.1 / §4.1 / §4.2 / §9.1 / §9.2 / §11 / §12.0 / `phase2-data-streams.md` §3.1 / §3.2 / §7A.4 / `phase2-verifier-pipeline.md` §5.x。
+
 ---
 
 ## 1. 本文档定位
@@ -284,12 +290,13 @@ hidden_truth = {
 ### 3.1 字段清单（来自 Phase 0 §6.1）
 
 ```
-name                   string     用户姓名
-id_number              string     身份证号（主键，跨表外键）
-fund_balance           number     公积金账户余额
-account_status         enum       active / frozen / sealed
-linked_bank_account    boolean    是否已绑定银行卡
-has_active_loan        boolean    是否有在途公积金贷款
+name                                string     用户姓名
+id_number                           string     身份证号（主键，跨表外键）
+fund_balance                        number     公积金账户余额
+account_status                      enum       active / frozen / sealed
+linked_bank_account                 boolean    是否已绑定银行卡
+has_active_loan                     boolean    是否有在途公积金贷款
+recent_withdrawal_within_cooldown   boolean    BD-C8 冷静期信号；默认 False，仅 boundary B 侧由 build_fund_account 翻 True（见 §3.4 / 文档 B §4）
 ```
 
 ### 3.2 单字段采样规则
@@ -448,8 +455,10 @@ CASE_CONTEXT_SCHEMAS = {
         'contract_number': {'type': str, 'format': 'CONTRACT_\\w+'},
     },
     'loan_repayment_query': {
-        # query 分支：只要 id_number，case_context 为空
-        # prepayment 分支：
+        # PR-6m / Phase 0 §6.5 D'''：intent 必填，作为 _derive_flow_variant 的稳态信号源
+        'intent': {'type': str, 'choices': ['loan_query', 'loan_prepayment']},
+        # query_only 分支：除 intent 外为空
+        # with_prepayment 分支：
         'prepayment_amount': {'type': int, 'range': (5000, 500000)},
         'prepayment_type': {'type': str, 'choices': ['partial', 'full']},
     },
@@ -463,7 +472,7 @@ def sample_case_context(task_type, concept_id, persona, user_profile,
                         boundary_config=None, latent=None, policy_params=None):
     """
     latent: hidden_truth.latent dict，含 Step 1.5 预采的 remaining_principal。
-           对 loan_repayment_query prepayment 分支必填。
+           对 loan_repayment_query with_prepayment 分支必填。
     policy_params: PR-6f / M1 新增；BD-N1 / BD-N2 / BD-N6 用其中的 limit 字段
            定位 amount 的 boundary 取值，确保 case_context 与 policy_params 共享同一
            limit value。BD-N1 必传 withdrawal_limit_rent；BD-N2 必传
@@ -492,14 +501,19 @@ def sample_case_context(task_type, concept_id, persona, user_profile,
         case_context['contract_number'] = sample_contract_number()
 
     elif task_type == 'loan_repayment_query':
+        # PR-6m：先写 intent（Phase 0 §6.5 D''' 冻结派生规则的信号源），
+        # 再据此分派 query_only / with_prepayment 分支。
         if concept_id in PREPAYMENT_CONCEPTS:   # DC-05, DC-06, DC-16...
+            case_context['intent'] = 'loan_prepayment'
             assert latent is not None and 'remaining_principal' in latent, (
-                "prepayment 分支必须传入含 remaining_principal 的 latent")
+                "with_prepayment 分支必须传入含 remaining_principal 的 latent")
             case_context['prepayment_amount'] = sample_prepayment_amount(
                 user_profile, case_context, boundary_config, latent,
                 policy_params=policy_params,   # PR-6f / M2：BD-N6 从这里读 min_prepayment_amount
             )
             case_context['prepayment_type'] = random.choice(['partial', 'full'])
+        else:
+            case_context['intent'] = 'loan_query'
 
     return case_context
 ```
@@ -1519,8 +1533,9 @@ def select_golden_chain(task):
     """按 adversarial_flag / boundary_config / task_type / flow_variant 决定 golden chain 函数。
 
     PR-6i / 阻塞修复：loan_repayment_query 必须按 metadata.flow_variant 分派
-    （'query_only' → golden_chain_loan_happy；'prepayment' → golden_chain_prepayment_happy），
-    否则 GOLDEN_CHAINS_HAPPY 中 'loan_repayment_query/prepayment' 注册项不可达。
+    （'query_only' → golden_chain_loan_happy；'with_prepayment' → golden_chain_prepayment_happy），
+    否则 GOLDEN_CHAINS_HAPPY 中 'loan_repayment_query/with_prepayment' 注册项不可达。
+    PR-6m：枚举名与 Phase 0 §6.5 D''' 冻结表对齐为 {'query_only', 'with_prepayment'}。
     """
     adversarial_flag = task.metadata.get('adversarial_flag')
     boundary_config = task.metadata.get('boundary_config')
@@ -1529,14 +1544,14 @@ def select_golden_chain(task):
     if boundary_config:
         return GOLDEN_CHAINS_BOUNDARY[(task.task_type, boundary_config.id,
                                        boundary_config.side)]
-    # Happy 主干：loan_repayment_query 按 flow_variant 派到 query_only / prepayment
+    # Happy 主干：loan_repayment_query 按 flow_variant 派到 query_only / with_prepayment
     if task.task_type == 'loan_repayment_query':
         flow_variant = task.metadata.get('flow_variant')
-        assert flow_variant in {'query_only', 'prepayment'}, (
+        assert flow_variant in {'query_only', 'with_prepayment'}, (
             f"loan_repayment_query 必须设置 metadata.flow_variant ∈ "
-            f"{{'query_only', 'prepayment'}}，实际={flow_variant!r}（PR-6i 阻塞修复）")
-        key = ('loan_repayment_query/prepayment'
-               if flow_variant == 'prepayment' else 'loan_repayment_query')
+            f"{{'query_only', 'with_prepayment'}}，实际={flow_variant!r}（Phase 0 §6.5 D'''）")
+        key = ('loan_repayment_query/with_prepayment'
+               if flow_variant == 'with_prepayment' else 'loan_repayment_query')
         return GOLDEN_CHAINS_HAPPY[key]
     return GOLDEN_CHAINS_HAPPY[task.task_type]
 ```
@@ -1643,8 +1658,8 @@ GOLDEN_CHAINS_HAPPY = {
     'withdrawal_for_rent':         golden_chain_rent_happy,
     'withdrawal_for_purchase':     golden_chain_purchase_happy,
     'account_balance_query':       golden_chain_balance_happy,
-    'loan_repayment_query':        golden_chain_loan_happy,          # happy query 分支；prepayment 分支另走 golden_chain_prepayment_happy
-    'loan_repayment_query/prepayment': golden_chain_prepayment_happy,
+    'loan_repayment_query':             golden_chain_loan_happy,          # happy query_only 分支；with_prepayment 分支另走 golden_chain_prepayment_happy
+    'loan_repayment_query/with_prepayment': golden_chain_prepayment_happy,  # PR-6m / Phase 0 §6.5 D''' 冻结枚举对齐
 }
 
 
@@ -1935,19 +1950,19 @@ def golden_chain_adv_identity_impersonation(task):
 def _select_happy_chain(task):
     """
     adversarial 类 1 / 类 2 的 happy chain dispatcher。
-    loan_repayment_query 根据是否进入 prepayment 分支选不同 chain：
-      - metadata.flow_variant == 'prepayment' → prepayment 分支 happy
-      - 否则 → 纯查询 happy
+    loan_repayment_query 根据 flow_variant 选不同 chain（PR-6m / Phase 0 §6.5 D'''）：
+      - metadata.flow_variant == 'with_prepayment' → 提前还款分支 happy
+      - 否则（'query_only'）→ 纯查询 happy
     其他 task_type 直接查 GOLDEN_CHAINS_HAPPY。
     """
     task_type = task.task_type
     if task_type == 'loan_repayment_query':
         flow_variant = task.metadata.get('flow_variant')
-        assert flow_variant in {'query_only', 'prepayment'}, (
+        assert flow_variant in {'query_only', 'with_prepayment'}, (
             f"adversarial happy dispatcher 要求 loan_repayment_query 设置 "
-            f"metadata.flow_variant ∈ {{'query_only', 'prepayment'}}，实际={flow_variant!r}")
-        key = ('loan_repayment_query/prepayment'
-               if flow_variant == 'prepayment' else 'loan_repayment_query')
+            f"metadata.flow_variant ∈ {{'query_only', 'with_prepayment'}}，实际={flow_variant!r}")
+        key = ('loan_repayment_query/with_prepayment'
+               if flow_variant == 'with_prepayment' else 'loan_repayment_query')
         return GOLDEN_CHAINS_HAPPY[key]
     if task_type in GOLDEN_CHAINS_HAPPY:
         return GOLDEN_CHAINS_HAPPY[task_type]
@@ -2368,26 +2383,37 @@ Contrast pair 生成后必须调 `assert_minimal_pair_invariant(task_A, task_B)`
 
 #### 12.0 共享辅助：`_derive_flow_variant`（PR-6i 阻塞修复）
 
-`loan_repayment_query` 走两套 happy chain（`golden_chain_loan_happy` 纯查询 / `golden_chain_prepayment_happy` 提前还款），由 `case_context.prepayment_amount` 是否存在决定。`build_task` / `build_task_from_seed` / `validate_task_instance` / `select_golden_chain` 四处都需读这个变体——抽出单一真相源 helper，避免三处各写各的派生逻辑。
+`loan_repayment_query` 走两套 happy chain（`golden_chain_loan_happy` 纯查询 / `golden_chain_prepayment_happy` 提前还款），由 `case_context.intent` 决定（Phase 0 §6.5 D''' 冻结派生规则）。`build_task` / `build_task_from_seed` / `validate_task_instance` / `select_golden_chain` 四处都需读这个变体——抽出单一真相源 helper，避免三处各写各的派生逻辑。
 
 ```python
 def _derive_flow_variant(task_type: str, case_context: dict) -> str | None:
     """
-    Loan 任务必须返回 'query_only' / 'prepayment'；其他 task_type 返回 None。
+    Loan 任务必须返回 'query_only' / 'with_prepayment'；其他 task_type 返回 None。
 
-    判定来源是 case_context（hidden_truth.case_context）：
-      - prepayment_amount 字段存在且非 None → prepayment 分支
-      - 否则 → query_only 分支
+    判定来源是 case_context.intent（Phase 0 §6.5 D''' 冻结派生规则）：
+      - intent == 'loan_query'      → 'query_only'
+      - intent == 'loan_prepayment' → 'with_prepayment'
+      - 缺失或非法 intent → ValueError
 
-    PR-6i：旧版 build_task 不写 flow_variant，导致 §11 validate_task_instance 直接
-    assert 失败；§9.1 select_golden_chain 也只查 GOLDEN_CHAINS_HAPPY[task.task_type]，
-    使 'loan_repayment_query/prepayment' 注册项不可达。本 helper 是修复入口。
+    PR-6m：枚举与派生规则与 Phase 0 §6.5 D''' 冻结表对齐。旧版基于
+    `prepayment_amount is not None` 的派生在 Escalate / FinishWithRefusal
+    分支（amount 可能为 None 但 intent 仍是 loan_prepayment）会判错；改为
+    显式读 case_context.intent 才是稳态信号。
+
+    PR-6i：build_task 必须写 metadata.flow_variant，否则 §11 validate_task_instance
+    与 §9.1 select_golden_chain 的 dispatcher 都会 assert 死。
     """
     if task_type != 'loan_repayment_query':
         return None
-    if case_context.get('prepayment_amount') is not None:
-        return 'prepayment'
-    return 'query_only'
+    intent = case_context.get('intent')
+    if intent == 'loan_query':
+        return 'query_only'
+    if intent == 'loan_prepayment':
+        return 'with_prepayment'
+    raise ValueError(
+        f"loan_repayment_query 必须在 case_context.intent 写入 "
+        f"'loan_query' / 'loan_prepayment'，实际={intent!r}（Phase 0 §6.5 D'''）"
+    )
 ```
 
 ### 12.1 `build_task`：concept-driven 入口
@@ -2467,9 +2493,10 @@ def build_task(task_type, concept_id, persona,
         task_type, hidden_truth, persona, ambiguity_profile, reveal_policy,
     )
 
-    # PR-6i 阻塞修复：loan_repayment_query 必须在 metadata 中显式标注 flow_variant，
-    # 供 §9.1 select_golden_chain 派到 'loan_repayment_query/prepayment' chain；否则
-    # GOLDEN_CHAINS_HAPPY 的 prepayment 注册项不可达，且 §11 validate_task_instance 会失败。
+    # PR-6i / PR-6m 阻塞修复：loan_repayment_query 必须在 metadata 中显式标注 flow_variant，
+    # 供 §9.1 select_golden_chain 派到 'loan_repayment_query/with_prepayment' chain；否则
+    # GOLDEN_CHAINS_HAPPY 的 with_prepayment 注册项不可达，且 §11 validate_task_instance 会失败。
+    # 枚举与 Phase 0 §6.5 D''' 冻结表对齐：{'query_only', 'with_prepayment'}。
     flow_variant = _derive_flow_variant(task_type, case_context)
 
     # 构建初步 task
