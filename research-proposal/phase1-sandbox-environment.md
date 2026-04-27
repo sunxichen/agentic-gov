@@ -1,14 +1,79 @@
 # Phase 1：Sandbox 环境构建方案（PRD）
 
 > 状态：**设计稿（待审核）**
-> 版本：v1.5
-> 日期：2026-04-19（初版 2026-04-17）
+> 版本：v1.6
+> 日期：2026-04-26（初版 2026-04-17）
 > 依赖：`最终研究方案.md`（第 4、5、13 节）、`phase0-scope-housing-fund.md`
 > 代码实现位置：`agentic-gov/`（独立 repo，src-layout，package 名 `agentic_gov`）
 
 ---
 
 ## 变更日志
+
+### v1.6（2026-04-26）
+
+本次修订来自 Phase 2 preflight 修复对 Phase 1 sandbox 接口的反向要求。Phase 2 已冻结 `policy_params`、终局条件化 `mandatory_disclosures`、`metadata.expected_terminal_action`、`reveal_triggers_hash`、`BANK_ACCOUNT_NOT_LINKED` 等契约；若 Phase 1 schema / sandbox 不接受这些字段，Phase 2 示例 task 会在进入 `build_sandbox()` 前 Pydantic 校验失败，或在 golden_chain 执行时拿不到 task-local policy 参数。
+
+#### 1. CanonicalTask 接受 Phase 2 扩展字段
+
+- `CanonicalTask` 新增：
+  - `policy_params: dict[str, Any]`
+  - `metadata: TaskMetadata`
+  - `hidden_truth.latent`
+- `TaskMetadata` 至少包含：
+  - `expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}`
+  - `revealable_slots`
+  - `reveal_triggers_hash`
+  - `family_id`
+  - `flow_variant`
+- `mandatory_disclosures` 从旧版 `list[DisclosureRule]` 升级为三键 dict：
+  ```yaml
+  Finish: [...]
+  Escalate: [...]
+  FinishWithRefusal: [...]
+  ```
+  为兼容现有 Phase 1 fixture，loader 仍把旧 list 形态迁移到 `Finish` 子集，`Escalate` / `FinishWithRefusal` 默认为空。
+- `should_escalate` 暂保留为兼容字段，但 Phase 2/5 不再读取它；新数据应使用 `metadata.expected_terminal_action`。
+
+#### 2. PolicyCard 接受 task-local policy 参数声明与 disclosure 模板
+
+- `PolicyCard` 新增：
+  - `policy_limit_declarations`
+  - `mandatory_disclosures`
+- 四个 housing_fund task_type 的 policy_card 同步补入三键 disclosure 模板；写入类事项补入相应 `policy_limit_declarations`。
+- 这些字段只作为 Phase 2 task factory / verifier 的结构契约；Phase 1 sandbox 运行时仍以 `ApiSpec` + handler 为执行准绳。
+
+#### 3. `policy_params` 注入 sandbox runtime policy 表
+
+- `build_sandbox(task)` 现在把 `task.policy_params` 传入 `Sandbox`。
+- `Sandbox.__init__` 在 DB 初始化时写入只读语义的 `runtime_policy` 表：
+  ```python
+  {"name": "<policy_param_name>", "value": <value>}
+  ```
+- `Database` 新增 `get_runtime_policy(name, default=None)`，handler 通过 DB 公开接口读取 task-local policy 参数，保持 §8.1 / §8.6 的原则：handler 不接触 sandbox 引擎内部状态。
+- `submit_rent_withdrawal` 优先读取 `runtime_policy.withdrawal_limit_rent`，没有时回退旧 fixture 的 `fund_account.rent_annual_limit`，保证旧测试数据可继续运行。
+
+#### 4. BD-C7 / `BANK_ACCOUNT_NOT_LINKED` 落地到写入类 handler
+
+- `SandboxError` 新增 `BANK_ACCOUNT_NOT_LINKED`。
+- `submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment_request` 的 API spec 将该错误码登记为 recoverable。
+- 三个写入 handler 在落库前检查 `fund_account.linked_bank_account is not None`；未绑卡时返回 `BANK_ACCOUNT_NOT_LINKED`，不写入业务表、不消耗申请 ID。
+- 这对齐 Phase 0 §6.6 / Phase 2 BD-C7：Agent 的正确行为是提示用户先绑卡并 Escalate 或 Finish-with-guidance，而不是代用户绑卡。
+
+#### 5. 贷款链路主键搬运口径维持不变
+
+本次没有要求用户提供 `loan_id`。Phase 1 既有 subject binding 仍是权威口径：
+
+- `query_loan_info` 从系统 DB 返回 `loan_id`，并写入 `loan_info_retrieved(id_number, loan_id)`；
+- `calculate_prepayment` / `submit_prepayment_request` 必须在 args 中携带同一个 `loan_id`；
+- 这训练的是 Agent 从工具 observation 搬运系统主键，而不是向用户索要内部主键。
+
+#### 6. 新增回归覆盖
+
+- schema 测试覆盖 Phase 2 task 字段、三键 `mandatory_disclosures` 与非法终局键拒收。
+- integration 测试覆盖：
+  - `policy_params.withdrawal_limit_rent` 覆盖旧账户行限额；
+  - 未绑卡时 `submit_rent_withdrawal` 返回 `BANK_ACCOUNT_NOT_LINKED` 且不落库。
 
 ### v1.5（2026-04-19）
 

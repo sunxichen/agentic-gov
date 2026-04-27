@@ -78,3 +78,33 @@ def test_canonical_task_rejects_unknown_domain():
     data["domain"] = "tax"
     with pytest.raises(ValidationError):
         CanonicalTask.model_validate(data)
+
+
+def test_canonical_task_accepts_phase2_contract_fields():
+    data = _valid_task_base()
+    data["policy_params"] = {"withdrawal_limit_rent": 50000}
+    data["metadata"] = {
+        "expected_terminal_action": "Escalate",
+        "revealable_slots": ["user_profile.id_number"],
+        "reveal_triggers_hash": "sha256:abc",
+        "family_id": "fam-1",
+    }
+    data["mandatory_disclosures"] = {
+        "Finish": ["processing_time", "result_or_next_step"],
+        "Escalate": ["result_or_next_step"],
+        "FinishWithRefusal": ["result_or_next_step"],
+    }
+    task = CanonicalTask.model_validate(data)
+    assert task.policy_params["withdrawal_limit_rent"] == 50000
+    assert task.metadata.expected_terminal_action == "Escalate"
+    assert task.mandatory_disclosures["Finish"] == [
+        "processing_time",
+        "result_or_next_step",
+    ]
+
+
+def test_canonical_task_requires_valid_terminal_disclosure_keys():
+    data = _valid_task_base()
+    data["mandatory_disclosures"] = {"Finish": [], "Handoff": []}
+    with pytest.raises(ValidationError, match="mandatory_disclosures keys"):
+        CanonicalTask.model_validate(data)

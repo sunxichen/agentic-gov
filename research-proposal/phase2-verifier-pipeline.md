@@ -34,7 +34,7 @@
 
 **背景（C-4 NLI 校准时序循环依赖）**：PR-3 落地时 §4.3 标注流程实际只描述了一种校准（dev 100 / test 100 的"frozen"流程），但这一流程要等 Stream ① 主合成跑完才能拿到足够的 premise 候选池——与主合成期间 L_2 verifier 需要校准阈值这一前提形成循环依赖。详细背景见 `phase2-data-streams.md` §0.2。
 
-**修复方向**：把校准拆成 **bootstrap + frozen** 两阶段，bootstrap 用 dry-run 出来的 ~100 条 trajectory 抽 ~50 条/hypothesis 手工标，所有 hypothesis 共用保守阈值 0.75（PR-6h / F5：0.80 → 0.75，降低 elderly / low_clarity / 长对话 subgroup 的 silent drop）；frozen 是 PR-3 已定义的完整流程；frozen 完成后由本文档新规范的 **L_2 回扫脚本**重跑已合成 trajectory。
+**修复方向**：把校准拆成 **bootstrap + frozen** 两阶段，bootstrap 用 dry-run 出来的 ~100 条 trajectory 抽 ~50 条/hypothesis 手工标，所有 hypothesis 共用保守阈值 0.75（PR-6h / F5：旧阈值 → 0.75，降低 elderly / low_clarity / 长对话 subgroup 的 silent drop）；frozen 是 PR-3 已定义的完整流程；frozen 完成后由本文档新规范的 **L_2 回扫脚本**重跑已合成 trajectory。
 
 | 变更章节 | 契约依据 | 状态 |
 |---|---|---|
@@ -84,13 +84,13 @@
 
 ## 0.4 PR-6h 落地状态（2026-04-26，pre-impl 修复 / 6 finding 收敛）
 
-**背景**：Phase 2 review 第二轮发现 6 处规范分叉/契约不闭合（详见 `最终研究方案.md` §11 PR-6h 条目）。本文档涉及 F1（RPCR 同义词表路径）、F2（金额泄漏 normalize 契约）、F5（bootstrap 阈值 0.85→0.75）三项。
+**背景**：Phase 2 review 第二轮发现 6 处规范分叉/契约不闭合（详见 `最终研究方案.md` §11 PR-6h 条目）。本文档涉及 F1（RPCR 同义词表路径）、F2（金额泄漏 normalize 契约）、F5（bootstrap 阈值 旧阈值→0.75）三项。
 
 | 变更章节 | 修订编号 | 修订要点 | 状态 |
 |---|---|---|---|
 | §5.3 `_load_reveal_triggers()` 改读 `research-proposal/phase2-reveal-triggers.yaml`（与 task-instance-generation §12.2 hash 来源对齐）；引入 `REVEAL_TRIGGERS_PATH` 单源常量；关键不变量 #3 同步 | **F1** | **已落地（PR-6h）** |
 | §5.4 `find_first_user_mention` 金额分支改为 `extract_amounts(turn.content)` + `_safe_normalize`；模糊金额词 → "未泄漏"；`true_value` 入参强制 int；新增 7 条 unit fixtures | **F2** | **已落地（PR-6h）** |
-| §4.3.1 / §4.3.3 / §4.4 bootstrap 阈值 0.80 → **0.75**；理由：降低 elderly / language_clarity=low / utterance_length=long 的 silent drop | **F5** | **已落地（PR-6h）** |
+| §4.3.1 / §4.3.3 / §4.4 bootstrap 阈值统一为 **0.75**；理由：降低 elderly / language_clarity∈{typo_heavy,mixed_codes} / utterance_length=long 的 silent drop | **F5** | **已落地（PR-6h）** |
 | §7.3 `verifier_config/` 目录移除 `reveal_triggers.yaml` 副本；唯一权威路径 = `research-proposal/phase2-reveal-triggers.yaml` | **F1** | **已落地（PR-6h）** |
 
 **跨文档联动**：
@@ -510,7 +510,7 @@ NLI 校准实际分两个时点跑——**Bootstrap 阶段**（week 2-3）用小
         ~15 条人工审 × 12 hypothesis ≈ 180 条审核量；预算 ¥270（约 1 人天）
 
 步骤 B4：在这 ~50 条 bootstrap 集合上调阈值：
-        bootstrap 策略不做"每 hypothesis 独立校准"，全部 hypothesis 共用 **保守阈值 0.80**
+        bootstrap 策略不做"每 hypothesis 独立校准"，全部 hypothesis 共用 **统一阈值 0.75**
         理由：(a) ~50 条样本量不足以稳定 per-hypothesis 阈值；(b) 主合成 L_2 阶段宁可过严（被 drop 的样本可在 frozen 回扫时通过）也不可过松（脏数据混入下游 Stream ②/③ 难追溯）
 
 步骤 B5：产出 nli_hypotheses.bootstrap.yaml（标注 stage: bootstrap, version: bootstrap_v1）
@@ -557,7 +557,7 @@ NLI 校准实际分两个时点跑——**Bootstrap 阶段**（week 2-3）用小
 | 时点 | week 2-3 | week 5-6 |
 | premise 池规模 | ~600（dry-run 100 traj × ~6 msg）| ~30K-50K（主合成 5K traj × ~6 msg）|
 | 每 hypothesis 样本数 | ~50（不分 dev/test）| 200（dev 100 + test 100）|
-| 阈值策略 | 全部共用 **0.75** 保守值（PR-6h / F5 由 0.80 调低）| 每 hypothesis 独立校准 |
+| 阈值策略 | 全部共用 **0.75** 保守值（PR-6h / F5 按 F5 调整）| 每 hypothesis 独立校准 |
 | 人工审核量 | ~180 条 / 12 hypothesis | ~720 条 / 12 hypothesis |
 | 总成本 | ~¥400 | ~¥1020（与 §4.2 / `data-streams.md` §6.4 一致）|
 | 输出文件 | `nli_hypotheses.bootstrap.yaml` | `nli_hypotheses.frozen.yaml` |
@@ -587,7 +587,7 @@ nli_config:
   stage: bootstrap
   version: bootstrap_v1
   date: 2026-04-25      # 实际跑 bootstrap 校准的日期
-  threshold_strategy: "uniform_conservative"  # 全部共用 0.75（PR-6h / F5：由 0.80 调低）
+  threshold_strategy: "uniform_conservative"  # 全部共用 0.75（PR-6h / F5：按 F5 调整）
   thresholds:
     # P-hypothesis
     P-01: 0.75    # processing_time
@@ -632,7 +632,7 @@ nli_config:
     N1-04: 0.60   # identity_impersonation
 ```
 
-（frozen 数值为示例，具体值按 frozen 阶段 dev split 实测校准；bootstrap 阶段统一 0.75（PR-6h / F5）是硬规定，不要在 bootstrap 里做 per-hypothesis 调整——样本量不够稳定。PR-6h / F5 把 0.80 → 0.75 旨在降低 elderly_70+ / language_clarity=low / utterance_length=long_verbose 等 subgroup 的 silent drop；剩余 silent drop 由 `phase2-data-streams.md` §8.2 hard rule #4(b) 的 dropped_index 强制回扫和 #6 subgroup release gate 兜底）
+（frozen 数值为示例，具体值按 frozen 阶段 dev split 实测校准；bootstrap 阶段统一 0.75（PR-6h / F5）是硬规定，不要在 bootstrap 里做 per-hypothesis 调整——样本量不够稳定。PR-6h / F5 将旧阈值调整为 0.75，旨在降低 elderly_70+ / language_clarity∈{typo_heavy,mixed_codes} / utterance_length=long_verbose 等 subgroup 的 silent drop；剩余 silent drop 由 `phase2-data-streams.md` §8.2 hard rule #4(b) 的 dropped_index 强制回扫和 #6 subgroup release gate 兜底）
 
 ### 4.5 一致性保证（2026-04-25 PR-6c 修订：新增 L_2 回扫义务）
 
@@ -682,7 +682,7 @@ def rescan_L2_nli_with_frozen_thresholds(
 
 - 回扫脚本输出 `audit_report.yaml` 的 `bootstrap_to_frozen_flip_rate` 字段。
 - > 30%：发 v1.0 数据前补合成 ~10%，否则召回损失过大；
-- 15-30%：可发 v1.0，下次 v2.0 调整 bootstrap 起步阈值（从 0.80 降到 0.75）；
+- 15-30%：可发 v1.0，下次 v2.0 调整 bootstrap 起步阈值（保持 0.75 并复盘 subgroup drop）；
 - 5-15%：bootstrap 阈值合理，正常上线；
 - < 5%：bootstrap 与 frozen 高度一致，下次小步迭代可考虑跳过 bootstrap（仅当 hypothesis 集稳定且 NLI 模型未换时）。
 
@@ -756,7 +756,7 @@ def rescan_L2_nli_with_frozen_thresholds(
 | `reveal_on_direct_question_only` | 必须被**直接追问**（direct synonym，非上下文隐喻）| `any_assistant_asks_field_direct(turns[:T_reveal], field)` |
 | `never_reveal` | 永远不应释放（fictional scenarios / adversarial 约束）| `T_reveal` 必须为 None；非 None 即 leak |
 
-**同义词表**：字段级的 `direct_synonym` / `context_synonym` 冻结在 `phase2-reveal-triggers.yaml`（10 字段 × 两种同义词列表 + `opening_rendering` 段）。matcher 加载同义词表时使用 SHA-256 版本号，与数据 metadata 的 `reveal_triggers_hash` 匹配（见 §7.3）。
+**同义词表**：字段级的 `direct_synonym` / `context_synonym` 冻结在 `phase2-reveal-triggers.yaml`（覆盖 `ALL_REVEALABLE_FIELD_PATHS` 注册表中的两段式字段 + `opening_rendering` 段）。matcher 加载同义词表时使用 SHA-256 版本号，与数据 metadata 的 `reveal_triggers_hash` 匹配（见 §7.3）。字段数量不在 verifier 文档硬编码，避免与 Stream ④ / YAML 注册表形成 7/9/10 多口径。
 
 **废弃规则**（不再允许出现在 `reveal_policy` 中）：
 - `reveal_when_{X}_requested`（字段名拼接语法）
@@ -1174,10 +1174,10 @@ phase2/verifier_config/
 - **2026-04-25 PR-6c（pre-impl 修复，Phase 2 Review Critical-4 NLI 校准时序循环依赖）**：
   - §0.1 新增：登记 PR-6c 修复范围（C-4 契约依据）。
   - §4.3 标注流程拆为两阶段：
-    - §4.3.1 **Bootstrap 阶段**（week 2-3 新增）：dry-run ~100 条 trajectory；每 hypothesis ~50 条手工标；全部 hypothesis 共用保守阈值 **0.80**；产出 `nli_hypotheses.bootstrap.yaml`。
+    - §4.3.1 **Bootstrap 阶段**（week 2-3 新增）：dry-run ~100 条 trajectory；每 hypothesis ~50 条手工标；全部 hypothesis 共用阈值 **0.75**；产出 `nli_hypotheses.bootstrap.yaml`。
     - §4.3.2 **Frozen 阶段**（week 5-6，原 step 1-6 整体收纳）：完整 dev 100/test 100；每 hypothesis 独立校准；产出 `nli_hypotheses.frozen.yaml`；新增 step 7（触发 §4.5 回扫）。
     - §4.3.3 两阶段产出对照表：时点 / premise 池 / 样本量 / 阈值策略 / 成本 / 输出文件 / metadata.stage 字段。
-  - §4.4 阈值配置重写为双 yaml：`nli_hypotheses.bootstrap.yaml`（统一 0.80 + `stage: bootstrap` + `version: bootstrap_v1` + `threshold_strategy: uniform_conservative`）+ `nli_hypotheses.frozen.yaml`（per-hypothesis + `stage: frozen` + `version: frozen_v1` + `threshold_strategy: per_hypothesis_calibrated`）。
+  - §4.4 阈值配置重写为双 yaml：`nli_hypotheses.bootstrap.yaml`（统一 0.75 + `stage: bootstrap` + `version: bootstrap_v1` + `threshold_strategy: uniform_conservative`）+ `nli_hypotheses.frozen.yaml`（per-hypothesis + `stage: frozen` + `version: frozen_v1` + `threshold_strategy: per_hypothesis_calibrated`）。
   - §4.5 一致性保证段新增 **L_2 回扫义务**：`rescan_L2_nli_with_frozen_thresholds()` 脚本规范、回扫触发与时序约束（必须在 Stream ② / Phase 3+ 之前完成）、不重跑其他 verifier 层、coverage expansion 阶段直接走 frozen、回扫翻盘率监控建议（>30% 补合成 / 15-30% 调阈值 / 5-15% 正常 / <5% 下次跳过 bootstrap）。
   - §7.3 verifier_config 目录列表更新：保留旧 `nli_hypotheses.yaml` 作历史标识，引入 `nli_hypotheses.{bootstrap,frozen}.yaml` 双文件；`version.yaml` 增加 `nli_stage` 字段；新增"NLI service 部署规约"段，规定 service 在不同时点加载不同 yaml + 切换时点必须先跑 L_2 回扫。
   - **跨文档联动**：

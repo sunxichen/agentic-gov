@@ -26,6 +26,11 @@ POLICY_CARD = PolicyCard(
     preconditions=["identity_verified"],
     hard_rules=["no_read_without_identity_verification"],
     escalation_conditions=["account_status_abnormal", "user_requests_manual_support"],
+    mandatory_disclosures={
+        "Finish": ["result_data_freshness", "result_or_next_step"],
+        "Escalate": ["result_or_next_step"],
+        "FinishWithRefusal": ["result_or_next_step"],
+    },
     allowed_tools=["verify_identity", "query_account_info"],
 )
 

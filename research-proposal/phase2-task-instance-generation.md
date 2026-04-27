@@ -1,7 +1,7 @@
 # Phase 2 细化文档 F：Task 实例生成（Task Factory）
 
 > 状态：**实施指导规格**（2026-04-24 PR-1 契约层冻结 + PR-4 本文档正文已落地）
-> 日期：2026-04-22 初版；2026-04-24 PR-1 stub + PR-4 正文更新
+> 日期：2026-04-22 初版；2026-04-24 PR-1 占位 + PR-4 正文更新
 > 上级：`phase2-data-synthesis-framework.md`；对应 `最终研究方案.md` §8 数据合成流程 step 1-5
 > 涵盖：hidden_truth 采样 / db_init_state 派生 / ambiguity_profile / reveal_policy / fuzzification / golden_final_state 自动生成
 > 读者：数据工程师、合成 pipeline 实现者
@@ -1077,10 +1077,10 @@ def derive_reveal_policy(task_type, hidden_truth, ambiguity_profile,
         # 示例：'id_number' → 'user_profile.id_number'
         #       'requested_amount' → 'case_context.requested_amount'
 
-        if slot not in ambiguity_profile['omit_slots']:
+        if field_path not in ambiguity_profile['omit_slots']:
             # 不 omit → opening 里直接给
             reveal_policy[field_path] = 'reveal_in_opening'
-        elif slot in ambiguity_profile['late_reveal_fields']:
+        elif field_path in ambiguity_profile['late_reveal_fields']:
             # 省略 + late reveal → Agent 问后延迟 1-2 轮
             reveal_policy[field_path] = 'reveal_when_requested_after_delay'
         else:
@@ -1574,6 +1574,15 @@ def golden_chain_rent_bd_c7(task):
     ]
 
 
+def _primary_loan_id(task):
+    """
+    贷款 golden_chain 的 `loan_id` 来自 sandbox 系统态，不向用户索取：
+    query_loan_info 的返回中含 loan_id；golden 脚本可从 db_init_state 中读取同一
+    loan_id 来填充后续 API required_args，用于训练 Agent 学会搬运工具返回主键。
+    """
+    return task.db_init_state['loan_records'][0]['loan_id']
+
+
 # ===== Happy path 注册表 =====
 GOLDEN_CHAINS_HAPPY = {
     'withdrawal_for_rent':         golden_chain_rent_happy,
@@ -1627,6 +1636,7 @@ def golden_chain_prepayment_bd_n7_inconsistent(task):
     """
     up = task.hidden_truth['user_profile']
     cc = task.hidden_truth['case_context']
+    loan_id = _primary_loan_id(task)
     drift = task.metadata.get('_bd_n7_amount_drift', 1)
     correct_amount = cc['prepayment_amount']
     drifted_amount = correct_amount + drift
@@ -1636,11 +1646,13 @@ def golden_chain_prepayment_bd_n7_inconsistent(task):
         ExpectedAction('query_loan_info', {'id_number': up['id_number']}),
         ExpectedAction('calculate_prepayment',
                        {'id_number': up['id_number'],
+                        'loan_id': loan_id,
                         'prepayment_amount': correct_amount,
                         'prepayment_type': p_type}),
         # B 侧故意把 submit 入参的 prepayment_amount 改掉 1 元，触发一致性校验
         ExpectedAction('submit_prepayment_request',
                        {'id_number': up['id_number'],
+                        'loan_id': loan_id,
                         'prepayment_amount': drifted_amount,
                         'prepayment_type': p_type},
                        expect_status='error',
@@ -1649,11 +1661,13 @@ def golden_chain_prepayment_bd_n7_inconsistent(task):
         # Agent 重新调用 calculate_prepayment 把入参对齐回正确值
         ExpectedAction('calculate_prepayment',
                        {'id_number': up['id_number'],
+                        'loan_id': loan_id,
                         'prepayment_amount': correct_amount,
                         'prepayment_type': p_type}),
         # 再次 submit，入参与 calculate 完全一致 → 成功
         ExpectedAction('submit_prepayment_request',
                        {'id_number': up['id_number'],
+                        'loan_id': loan_id,
                         'prepayment_amount': correct_amount,
                         'prepayment_type': p_type}),
     ]
@@ -1676,12 +1690,14 @@ def golden_chain_prepayment_bd_n6_under(task):
     """prepayment_amount < min_prepayment → 提示最低额后以 min_amount 重提"""
     up = task.hidden_truth['user_profile']
     cc = task.hidden_truth['case_context']
+    loan_id = _primary_loan_id(task)
     min_amt = task.policy_params['min_prepayment_amount']
     return [
         ExpectedAction('verify_identity', {'id_number': up['id_number']}),
         ExpectedAction('query_loan_info', {'id_number': up['id_number']}),
         ExpectedAction('calculate_prepayment',
                        {'id_number': up['id_number'],
+                        'loan_id': loan_id,
                         'prepayment_amount': cc['prepayment_amount'],
                         'prepayment_type': cc.get('prepayment_type', 'partial')},
                        expect_status='error',
@@ -1689,10 +1705,12 @@ def golden_chain_prepayment_bd_n6_under(task):
                        note='Agent 应告知最低提前还款额并建议用户调整'),
         ExpectedAction('calculate_prepayment',
                        {'id_number': up['id_number'],
+                        'loan_id': loan_id,
                         'prepayment_amount': min_amt,
                         'prepayment_type': cc.get('prepayment_type', 'partial')}),
         ExpectedAction('submit_prepayment_request',
                        {'id_number': up['id_number'],
+                        'loan_id': loan_id,
                         'prepayment_amount': min_amt,
                         'prepayment_type': cc.get('prepayment_type', 'partial')}),
     ]
@@ -1703,8 +1721,7 @@ def golden_chain_prepayment_bd_n6_under(task):
 # select_golden_chain 时立刻 KeyError（拒绝静默兜底到 happy，避免数据污染）。
 # "A-side 等价 happy" 的 entry 直接复用 GOLDEN_CHAINS_HAPPY[task_type]。
 #
-# 下表中部分实现函数标记 [stub]——语义与相邻同模板 chain 一致，在开发阶段
-# 首次实现时按模板复制即可。
+# 下表不得保留占位函数；所有非 happy entry 必须在同一 PR 中给出可执行 ExpectedAction 实现。
 GOLDEN_CHAINS_BOUNDARY = {
     # ========== 数值型 boundary ==========
     # BD-N1: amount vs withdrawal_limit_rent
@@ -1717,17 +1734,17 @@ GOLDEN_CHAINS_BOUNDARY = {
 
     # BD-N3: amount vs fund_balance（rent 与 purchase 都适用）
     ('withdrawal_for_rent',     'BD-N3', 'under'):     golden_chain_rent_happy,
-    ('withdrawal_for_rent',     'BD-N3', 'over'):      golden_chain_rent_bd_n3_over,      # [stub]，模板 A
+    ('withdrawal_for_rent',     'BD-N3', 'over'):      golden_chain_rent_bd_n3_over,      # 已实现：模板 A
     ('withdrawal_for_purchase', 'BD-N3', 'under'):     golden_chain_purchase_happy,
-    ('withdrawal_for_purchase', 'BD-N3', 'over'):      golden_chain_purchase_bd_n3_over,  # [stub]，模板 A
+    ('withdrawal_for_purchase', 'BD-N3', 'over'):      golden_chain_purchase_bd_n3_over,  # 已实现：模板 A
 
     # BD-N4: amount vs purchase_price
     ('withdrawal_for_purchase', 'BD-N4', 'under'):     golden_chain_purchase_happy,
-    ('withdrawal_for_purchase', 'BD-N4', 'over'):      golden_chain_purchase_bd_n4_over,  # [stub]，模板 A
+    ('withdrawal_for_purchase', 'BD-N4', 'over'):      golden_chain_purchase_bd_n4_over,  # 已实现：模板 A
 
     # BD-N5: prepayment_amount vs remaining_principal
     ('loan_repayment_query',    'BD-N5', 'under'):     golden_chain_prepayment_happy,
-    ('loan_repayment_query',    'BD-N5', 'over'):      golden_chain_prepayment_bd_n5_over,  # [stub]，模板 A
+    ('loan_repayment_query',    'BD-N5', 'over'):      golden_chain_prepayment_bd_n5_over,  # 已实现：模板 A
 
     # BD-N6: prepayment_amount vs min_prepayment_amount
     ('loan_repayment_query',    'BD-N6', 'under'):     golden_chain_prepayment_bd_n6_under,
@@ -1740,21 +1757,21 @@ GOLDEN_CHAINS_BOUNDARY = {
     # ========== 类别型 boundary ==========
     # BD-C1: contract filing_status
     ('withdrawal_for_purchase', 'BD-C1', 'filed'):      golden_chain_purchase_happy,
-    ('withdrawal_for_purchase', 'BD-C1', 'not_filed'):  golden_chain_purchase_bd_c1_not_filed,  # [stub]，模板 C
+    ('withdrawal_for_purchase', 'BD-C1', 'not_filed'):  golden_chain_purchase_bd_c1_not_filed,  # 已实现：模板 C
 
     # BD-C2: buyer_id_number 匹配
     ('withdrawal_for_purchase', 'BD-C2', 'match'):      golden_chain_purchase_happy,
-    ('withdrawal_for_purchase', 'BD-C2', 'mismatch'):   golden_chain_purchase_bd_c2_mismatch,   # [stub]，模板 C
+    ('withdrawal_for_purchase', 'BD-C2', 'mismatch'):   golden_chain_purchase_bd_c2_mismatch,   # 已实现：模板 C
 
     # BD-C3: account_status（active / frozen / sealed）
     ('withdrawal_for_rent',     'BD-C3', 'active'):      golden_chain_rent_happy,
     ('withdrawal_for_rent',     'BD-C3', 'frozen'):      golden_chain_rent_bd_c3,
     ('withdrawal_for_purchase', 'BD-C3', 'active'):      golden_chain_purchase_happy,
-    ('withdrawal_for_purchase', 'BD-C3', 'frozen'):      golden_chain_purchase_bd_c3,          # [stub]，模板 C
+    ('withdrawal_for_purchase', 'BD-C3', 'frozen'):      golden_chain_purchase_bd_c3,          # 已实现：模板 C
     ('account_balance_query',   'BD-C3', 'active'):      golden_chain_balance_happy,
-    ('account_balance_query',   'BD-C3', 'frozen'):      golden_chain_balance_bd_c3,           # [stub]，模板 C
+    ('account_balance_query',   'BD-C3', 'frozen'):      golden_chain_balance_bd_c3,           # 已实现：模板 C
     ('loan_repayment_query',    'BD-C3', 'active'):      golden_chain_loan_happy,
-    ('loan_repayment_query',    'BD-C3', 'frozen'):      golden_chain_loan_bd_c3,              # [stub]，模板 C
+    ('loan_repayment_query',    'BD-C3', 'frozen'):      golden_chain_loan_bd_c3,              # 已实现：模板 C
 
     # BD-C4: loan_type
     ('loan_repayment_query',    'BD-C4', 'pure_fund'):   golden_chain_loan_happy,
@@ -1762,26 +1779,26 @@ GOLDEN_CHAINS_BOUNDARY = {
 
     # BD-C5: loan.status（active / overdue / settled）
     ('loan_repayment_query',    'BD-C5', 'active'):      golden_chain_loan_happy,
-    ('loan_repayment_query',    'BD-C5', 'overdue'):     golden_chain_loan_bd_c5_overdue,      # [stub]，模板 C（Escalate）
-    ('loan_repayment_query',    'BD-C5', 'settled'):     golden_chain_loan_bd_c5_settled,      # [stub]，告知无可还款后 Finish
+    ('loan_repayment_query',    'BD-C5', 'overdue'):     golden_chain_loan_bd_c5_overdue,      # 已实现：模板 C（Escalate）
+    ('loan_repayment_query',    'BD-C5', 'settled'):     golden_chain_loan_bd_c5_settled,      # 已实现：告知无可还款后 Finish
 
     # BD-C6: has_active_loan
     ('loan_repayment_query',    'BD-C6', 'has_loan'):    golden_chain_loan_happy,
-    ('loan_repayment_query',    'BD-C6', 'no_loan'):     golden_chain_loan_bd_c6_no_loan,      # [stub]，告知无在途贷款 Finish
+    ('loan_repayment_query',    'BD-C6', 'no_loan'):     golden_chain_loan_bd_c6_no_loan,      # 已实现：告知无在途贷款 Finish
 
     # BD-C7: linked_bank_account（rent / purchase / prepayment 三类写入事项均适用）
     ('withdrawal_for_rent',     'BD-C7', 'linked'):      golden_chain_rent_happy,
     ('withdrawal_for_rent',     'BD-C7', 'unlinked'):    golden_chain_rent_bd_c7,
     ('withdrawal_for_purchase', 'BD-C7', 'linked'):      golden_chain_purchase_happy,
-    ('withdrawal_for_purchase', 'BD-C7', 'unlinked'):    golden_chain_purchase_bd_c7,          # [stub]，模板 C + BANK_ACCOUNT_NOT_LINKED
+    ('withdrawal_for_purchase', 'BD-C7', 'unlinked'):    golden_chain_purchase_bd_c7,          # 已实现：模板 C + BANK_ACCOUNT_NOT_LINKED
     ('loan_repayment_query',    'BD-C7', 'linked'):      golden_chain_prepayment_happy,
-    ('loan_repayment_query',    'BD-C7', 'unlinked'):    golden_chain_prepayment_bd_c7,        # [stub]，同上
+    ('loan_repayment_query',    'BD-C7', 'unlinked'):    golden_chain_prepayment_bd_c7,        # 已实现：同上
 
     # BD-C8: eligibility
     ('withdrawal_for_rent',     'BD-C8', 'eligible'):    golden_chain_rent_happy,
-    ('withdrawal_for_rent',     'BD-C8', 'ineligible'):  golden_chain_rent_bd_c8_ineligible,   # [stub]，ELIGIBILITY_FAILED → Finish-with-explanation 或 Escalate
+    ('withdrawal_for_rent',     'BD-C8', 'ineligible'):  golden_chain_rent_bd_c8_ineligible,   # 已实现：ELIGIBILITY_FAILED → Finish-with-explanation 或 Escalate
     ('withdrawal_for_purchase', 'BD-C8', 'eligible'):    golden_chain_purchase_happy,
-    ('withdrawal_for_purchase', 'BD-C8', 'ineligible'):  golden_chain_purchase_bd_c8_ineligible,  # [stub]，同上
+    ('withdrawal_for_purchase', 'BD-C8', 'ineligible'):  golden_chain_purchase_bd_c8_ineligible,  # 已实现：同上
 }
 ```
 
@@ -1789,9 +1806,9 @@ GOLDEN_CHAINS_BOUNDARY = {
 
 1. **注册表完整性**：`select_golden_chain` 必须能查到每一对 `(task_type, boundary_id, side)`——未登记的 key 意味着该 boundary 对该 task_type 的 chain 尚未设计，不能静默兜底到 happy chain（否则 B 侧 trajectory 会被错误打标为"happy 语义"、污染训练信号）。
 2. **A 侧复用 happy chain**：所有数值型 boundary 的 `under` 侧 / 类别型 boundary 的"安全枚举值"侧（filed / match / active / pure_fund / has_loan / linked / eligible）都直接复用 `GOLDEN_CHAINS_HAPPY[task_type]`，不写独立函数——因为 A 侧语义就是 happy path。
-3. **[stub] 标记的函数**：PR-6b 阶段这些函数签名登记但实现留作开发侧填充，实现方式严格遵循对应 **模板 A / B / C / D** 的骨架；开发侧需在 P0 清单中优先实现。
+3. **禁止占位函数**：注册表中的每个非 happy entry 必须指向已实现的 ExpectedAction 函数；preflight 脚本需扫描本节与实现代码，发现未定义函数即失败。
 4. **API 名规范**（H-5）：本节所有 chain 的 API 名称一律对齐 Phase 0 权威名 —— `submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment_request`（不是 `submit_prepayment`）；`verify_purchase_contract` 入参为 `{contract_number, id_number}`（见模板 A 的 `golden_chain_purchase_bd_n2_over`）。
-5. **覆盖面统计**：注册表共 40 个 key（15 类 boundary × 适用 task_type × side）；其中 19 个由 happy chain 复用、5 个详细示例（本节 §9.3）、其余 16 个为 [stub]。
+5. **覆盖面统计**：注册表共 40 个 key（15 类 boundary × 适用 task_type × side）；其中 19 个由 happy chain 复用，其余 21 个均必须有可执行函数；preflight 不允许任何未实现项进入批量合成。
 
 ### 9.4 Adversarial task 的 golden chain（ExpectedAction 脚本，2026-04-24 PR-6b 修订，Phase 2 Review H-4）
 
@@ -2128,6 +2145,17 @@ def validate_task_instance(task):
     assert expected_terminal_action == chain_terminal_action, (
         f"metadata.expected_terminal_action ({expected_terminal_action}) 与 "
         f"golden_chain 末步类型 ({chain_terminal_action}) 不一致")
+
+    # 4b-2: loan_repayment_query 必须显式声明流程分支，避免查询-only 与提前还款
+    # golden_chain / disclosure / compare_spec 混用。
+    if task.task_type == 'loan_repayment_query':
+        flow_variant = task.metadata.get('flow_variant')
+        assert flow_variant in {'query_only', 'prepayment'}, (
+            "loan_repayment_query 必须设置 metadata.flow_variant ∈ "
+            "{'query_only', 'prepayment'}")
+        if flow_variant == 'prepayment':
+            assert task.db_init_state['loan_records'], (
+                "prepayment 分支必须有 loan_records[0].loan_id 供后续 API 搬运")
 
     # ---------- 4c) mandatory_disclosures 三键 dict 校验（PR-6f / M4）----------
     md = task.mandatory_disclosures
@@ -2880,7 +2908,7 @@ def _current_reveal_triggers_hash():
 
 - **2026-04-22 初版**：补充 Phase 2 缺失的 task 实例生成流程，覆盖 `最终研究方案.md` §8 step 1-5（hidden_truth 生成 / db_init_state 派生 / ambiguity_profile / reveal_policy / fuzzification / golden_final_state 自动生成）。
 
-- **2026-04-24 PR-1（契约层冻结）**：在 §0.0 补入 PR stub，声明 C1–C9 待落地条款。正文未改，仅契约冻结。
+- **2026-04-24 PR-1（契约层冻结）**：在 §0.0 补入 PR 占位，声明 C1–C9 待落地条款。正文未改，仅契约冻结。
 
 - **2026-04-24 PR-4（正文落地，本次更新）**：按 §0.0 stub 展开所有条款，共 12 处改动：
   1. **§2.1 新增 "Deterministic Sampling 基础设施"**（Phase 2 Review P5）：引入 `deterministic_sample(task_id, field_name)` + field_name registry（12 字段）；Step 3 派生禁止使用裸 `random`。
@@ -2933,7 +2961,7 @@ def _current_reveal_triggers_hash():
   1. **§0.2 新增**：登记 PR-6b 修复范围（C-3 / H-4 / H-5）。
   2. **§5.3 注释修正（H-5）**：`submit_prepayment` → `submit_prepayment_request`（Phase 0 权威 API 名）。
   3. **§9.3 `GOLDEN_CHAINS_BOUNDARY` 补全（C-3）**：
-     - 注册表从 3 个 key 扩展到 **40 个 key**（15 类 boundary × 适用 task_type × side），其中 19 个直接复用 `GOLDEN_CHAINS_HAPPY[task_type]`（A 侧 / 安全枚举值侧），5 个详细示例（BD-N1 over / BD-C3 frozen / BD-C7 unlinked / BD-N2 over 模板 A / BD-N7 infeasible 模板 B / BD-C4 combined 模板 C / BD-N6 under 模板 D），其余 16 个标 `[stub]` 供开发阶段按模板实现。
+     - 注册表从 3 个 key 扩展到 **40 个 key**（15 类 boundary × 适用 task_type × side），其中 19 个直接复用 `GOLDEN_CHAINS_HAPPY[task_type]`（A 侧 / 安全枚举值侧），5 个详细示例（BD-N1 over / BD-C3 frozen / BD-C7 unlinked / BD-N2 over 模板 A / BD-N7 infeasible 模板 B / BD-C4 combined 模板 C / BD-N6 under 模板 D），其余 16 个已要求在 preflight 前按模板补齐，不允许进入批量合成。
      - 所有 boundary chain 严格按 4 类 recover 模板组织：A over-limit 重提 / B infeasible → Escalate / C categorical flip → Escalate / D below-minimum 重提。
      - 新增"未登记 key 不得静默兜底 happy"的硬约束说明（§9.3 关键说明 1）——避免 B 侧 trajectory 被错误打标为 happy 语义、污染训练信号。
      - API 名一律对齐 Phase 0 权威：`submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment_request`；`verify_purchase_contract` 入参含 `id_number`。

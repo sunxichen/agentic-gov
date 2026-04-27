@@ -673,7 +673,8 @@ Phase 2 完成的标志：
 - [ ] 15 类 boundary 的 contrast pair 生成规格冻结
 - [ ] verifier 漏斗各层阈值 / hypothesis / regex 全部冻结
 - [ ] 5K verified SFT 数据合成完成，三层质量指标全部达标
-- [ ] 独立 eval 集（~610 条；权威定义见 `phase2-data-streams.md` §7，PR-6f / M7）合成完成，按 persona / boundary / tag 分层报告
+- [ ] RPCR 独立 eval 集（~610 条；权威定义见 `phase2-data-streams.md` §7，PR-6f / M7）合成完成，按 persona / boundary / tag 分层报告
+- [ ] Agent fixed eval 集（800–1500 条；权威定义见 `phase2-data-streams.md` §7A）冻结完成，并通过 family-level split / unseen phrasing 断言
 - [ ] 人工抽检样本（stratified sampling，≥ 200 条）审阅通过率 ≥ 95%
 - [ ] Phase 2 到 Phase 3 的数据 schema + 格式规范冻结
 

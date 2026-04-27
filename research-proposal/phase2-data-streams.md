@@ -44,7 +44,7 @@ PR-2 落地后发现 §4.1 的文件拆分数字（main ~4600 + contrast ~250 + 
 
 **背景（C-4 NLI 校准时序循环依赖）**：PR-2 落地后 §8 的时序图把 NLI 阈值校准放在 week 5-6（主合成跑完之后），而主合成 week 3-5 的 L_2 verifier 在阈值未校准的状态下就要做过滤决策。结果是要么过严（误 drop 高质量 trajectory），要么过松（脏数据进 Stream ①），无论哪种都让 Stream ② / Stream ③ 的入池数据不可信。
 
-**修复方向**：把 NLI 校准拆成两阶段——**Week 2-3 bootstrap calibration**（每 hypothesis 手工标 ~50 条、所有 hypothesis 共用保守阈值 0.80）→ 主合成期间 L_2 用 bootstrap 阈值过滤 → **Week 5-6 frozen calibration**（完整 dev 100 / test 100，按 hypothesis 独立阈值）→ **L_2 回扫**：用 frozen 阈值在已合成 trajectory 上重跑 L_2，`metadata.verifier_results.L2_nli` 写 `stage="frozen"` 覆盖原 `stage="bootstrap"` 记录。
+**修复方向**：把 NLI 校准拆成两阶段——**Week 2-3 bootstrap calibration**（每 hypothesis 手工标 ~50 条、所有 hypothesis 共用统一阈值 0.75）→ 主合成期间 L_2 用 bootstrap 阈值过滤 → **Week 5-6 frozen calibration**（完整 dev 100 / test 100，按 hypothesis 独立阈值）→ **L_2 回扫**：用 frozen 阈值在已合成 trajectory 上重跑 L_2，`metadata.verifier_results.L2_nli` 写 `stage="frozen"` 覆盖原 `stage="bootstrap"` 记录。
 
 | 变更章节 | 契约依据 | 状态 |
 |---|---|---|
@@ -119,7 +119,7 @@ PR-6d 的 H-1（contrast pair concept_primary 单一权威源）和 H-3（pair b
 |---|---|---|---|
 | §3.1 metadata schema：`pair_id` 取值含 `__nat` 后缀（naturalized pair）；`pair_side` enum **退回** `{A, B}`（移除 A2/B2，避免与 pair_id 后缀冗余编码）；新增 `naturalization_of` 字段（仅 naturalized 非 null，反查源 canonical pair_id）；GRPO sibling grouping 严格 2-way 契约写入字段说明列 | **F4**（含评审人补丁 1）| **已落地（PR-6h）** |
 | §4.1 Stream ① 规模口径补 naturalized pair：`~50 条 = ~25 组 A/B`，从 400 缓冲扣 → 真缓冲 ~350；新增独立文件 `agent_sft_naturalized_pairs.jsonl`；`agent_sft_main.jsonl` 保持纯 concept-driven 主干语义（不含 naturalized），`agent_sft_contrast_pairs.jsonl` 仍 264 纯净 canonical A/B；附"为什么单独成文件而不进 main 也不进 contrast"说明 | **F4**（含评审人补丁 2）| **已落地（PR-6h）** |
-| §8.2 Bootstrap → Frozen 切换契约 hard rule 升级为 release gate：bootstrap 阈值 0.85 → **0.75**；新增 `dropped_at_bootstrap/dropped_index.jsonl`（5 字段）+ frozen 后强制 drop 索引回扫（hard rule #4(b)）；新增 subgroup-level release gate（4 维 max/min > 2× 阻断发版；整体翻盘率 > 30% 阻断发版）；移除"诊断提示"为唯一兜底 | **F5** | **已落地（PR-6h）** |
+| §8.2 Bootstrap → Frozen 切换契约 hard rule 升级为 release gate：bootstrap 阈值 旧阈值 → **0.75**；新增 `dropped_at_bootstrap/dropped_index.jsonl`（5 字段）+ frozen 后强制 drop 索引回扫（hard rule #4(b)）；新增 subgroup-level release gate（4 维 max/min > 2× 阻断发版；整体翻盘率 > 30% 阻断发版）；移除"诊断提示"为唯一兜底 | **F5** | **已落地（PR-6h）** |
 
 **本节引用的 Contract 清单**：F4 naturalized pair 追加语义（独立文件 `agent_sft_naturalized_pairs.jsonl` + `pair_side ∈ {A,B}` + GRPO sibling 2-way）/ F5 bootstrap drop release gate（dropped_index + 强制回扫 + subgroup-level 发版门槛）。
 
@@ -154,9 +154,13 @@ Phase 2 合成管线
        │        消费方：Phase 5 NLI checker 校准
        │        形态：(premise, hypothesis, label) 三元组
        │
-       └──► Stream ④：RPCR Eval Independent Set（~610 条；PR-6f / M7）
+       ├──► Stream ④：RPCR Eval Independent Set（~610 条；PR-6f / M7）
                 消费方：Phase 4 Simulator 上线门槛测试
                 形态：独立构造的 reveal-policy 极端 task 集合
+
+       └──► Stream ⑤：Agent Fixed Eval Set（800–1500 条；Phase2-preflight）
+                消费方：Phase 3/6/7 Agent 评测、论文主表
+                形态：family-level holdout canonical task + frozen user script
 ```
 
 ### 2.1 数据流的关系图
@@ -695,14 +699,14 @@ Phase 2 主分布里 reveal_policy 是按"自然业务需求"设计的。但 sim
 ```
 总规模：~610 条专用 task（及对应 trajectory）
 分布：
-  - hidden_truth 全字段覆盖（Phase A）：每字段 30 条 × 7 字段 = ~210 条
+  - hidden_truth 全字段覆盖（Phase A）：每字段 30 条 × |ALL_REVEALABLE_FIELD_PATHS|
   - 极端 reveal_policy（Phase B）：~100 条（never_reveal 落到具体 task_type 的真实字段）
   - 对抗性套取（Phase C）：~200 条（simulator runner 按 tag 加载 aggressive_extraction prompt）
   - 多字段交错（Phase D）：~100 条（仅 withdrawal_for_purchase / loan_repayment_query
     两类含 ≥3 个 revealable 字段的 task_type 参与，每类 50 条）
 ```
 
-PR-6f / M7 落定的小幅扩张（500 → 610）来自 Phase D 不再用 `field_A/B/C` 占位假装 100 条；现按真实字段组合产出 100 条可执行样本。Phase 4 simulator 上线门槛 RPCR ≥ 95% 不变。
+`ALL_REVEALABLE_FIELD_PATHS` 是 RPCR 字段清单唯一真相源，必须由 task_type 的 `metadata.revealable_slots` 注册表去重得到；不再在文档里维护"7/9/10 字段"多套数字。若字段注册表变化，Stream ④ 总量按 `30 * len(ALL_REVEALABLE_FIELD_PATHS) + 400` 自动派生。Phase 4 simulator 上线门槛 RPCR ≥ 95% 不变。
 
 ### 7.3 构造方式（2026-04-25 PR-6f / M7 重写，Reviewer A⑤）
 
@@ -781,7 +785,7 @@ def build_rpcr_eval_set():
             )
             eval_tasks.append(task)
     # 实际条数 = sum(30 * |applicable_types(field)| / |applicable_types(field)|) per field
-    # = 30 × |ALL_REVEALABLE_FIELD_PATHS| ≈ 7 字段 × 30 = 210 条（旧版误报 30 × 7 = 210，文档保留 7 字段口径）
+    # = 30 × |ALL_REVEALABLE_FIELD_PATHS|；不在代码里硬编码 7/9/10 字段。
 
     # Phase B：极端 reveal_policy（100 条）
     for _ in range(100):
@@ -818,8 +822,7 @@ def build_rpcr_eval_set():
             )
             eval_tasks.append(task)
 
-    # 合计：210 (A) + 100 (B) + 200 (C) + 100 (D) = 610 条；与 §7.2 "~500 条" 大致对齐
-    # （略多于旧版口径的 500，因 M7 不再用占位字段假装 100 条 Phase D）
+    # 合计：30 * len(ALL_REVEALABLE_FIELD_PATHS) + 100 (B) + 200 (C) + 100 (D)
     return eval_tasks
 ```
 
@@ -835,6 +838,55 @@ def build_rpcr_eval_set():
 
 ---
 
+## 7A. Stream ⑤：Agent Fixed Eval Set（Phase2-preflight 新增）
+
+### 7A.1 目标与规模
+
+固定 Agent eval 集独立于 Agent SFT / RL seed / simulator SFT / RPCR eval，规模 **800–1500 条**。它是 Phase 3 SFT、Phase 6 GRPO、Phase 7 消融的唯一主评测入口，禁止在训练、prompt 选择、阈值调参中消费。
+
+### 7A.2 family-level split 契约
+
+每条 task 必须写入：
+
+```json
+{
+  "metadata": {
+    "synthesis_stage": "agent_fixed_eval",
+    "family_id": "hf-rent-bd-n1-limit-50000-template-03",
+    "eval_bucket": "boundary",
+    "unseen_phrasing": true
+  }
+}
+```
+
+强规则：
+
+1. `agent_fixed_eval.family_id ∩ agent_sft/RL_seed.family_id == ∅`。
+2. 同一 `family_id` 的自然化改写、contrast sibling、adversarial sibling 不得跨 train/eval 混放。
+3. `unseen_phrasing=true` 的 utterance 模板不得出现在 Stream ① 及 simulator SFT 中。
+4. 固定 eval 一经冻结只允许追加新版本文件，不允许原地改写；文件名带 `eval_version`。
+
+### 7A.3 覆盖配额
+
+```text
+happy / missing-info / ambiguous / API-failure / expected-terminal=Escalate /
+FinishWithRefusal / boundary / adversarial / unseen-phrasing / vulnerable-persona
+```
+
+每个 task_type 至少覆盖 100 条；每个 `expected_terminal_action` 至少 80 条；每个 persona subgroup 至少 100 条。若总规模取 800，低频桶可重叠计数，但 `family_id` 仍必须互斥。
+
+### 7A.4 断言脚本
+
+`validate_agent_fixed_eval_split(train_files, eval_file)` 必须阻断以下情况：
+
+- eval task 缺 `metadata.family_id` / `metadata.eval_bucket`；
+- eval family 与任一训练 family 重叠；
+- eval 中出现 Stream ① 已使用的 opening template hash；
+- loan `flow_variant` 缺失或不在 `{query_only, prepayment}`；
+- `metadata.expected_terminal_action` 与 golden_chain 末步不一致。
+
+---
+
 ## 8. 4 类数据流的生产时序（2026-04-25 PR-6c 修订，C-4）
 
 ```
@@ -846,7 +898,7 @@ Phase 2 时间线（参考，实际按 pipeline 调度）：
   week 2-3  ── NLI **Bootstrap Calibration**（PR-6c 新增；详见文档 C §4.3 Bootstrap 阶段）
               dry-run 出 ~100 条 trajectory 作为 premise pilot 池
               每 hypothesis 人工标 ~50 条 → 产出 bootstrap 阈值
-              全部 hypothesis 共用保守起步阈值 **0.80**（宁可过严，避免脏数据放过）
+              全部 hypothesis 共用统一起步阈值 **0.75**（PR-6h / F5；降低 subgroup silent drop，脏数据风险由 frozen 回扫兜底）
               产出物：`nli_hypotheses.bootstrap.yaml`（带 `stage: bootstrap`）
               用途：让 week 3-5 主合成的 L_2 verifier 有"虽不精但保守"的过滤阈值
 
@@ -882,7 +934,7 @@ Phase 2 时间线（参考，实际按 pipeline 调度）：
 
 ```
 NLI Bootstrap Calibration（week 2-3）
-  每 hypothesis ~50 条手工标 → bootstrap 阈值 0.80
+  每 hypothesis ~50 条手工标 → bootstrap 阈值 0.75
         │
         ▼
 Stream ① 主合成（week 3-5；L_2 用 bootstrap 阈值过滤）
@@ -933,7 +985,7 @@ metadata:
 **回扫义务（hard rule；PR-6h / F5 升级为 release gate）**：
 
 1. 主合成期间所有 L_2 决策必须写 `stage="bootstrap"` + `threshold_version="bootstrap_v1"`。
-2. **Bootstrap 阈值统一为 0.75**（PR-6h / F5 调整；旧版默认 0.85 直接造成 elderly / low_clarity / 长对话样本系统性 drop 偏高）。Frozen 阈值仍按 §4.4 per-hypothesis 校准。
+2. **Bootstrap 阈值统一为 0.75**（PR-6h / F5 调整；旧版默认阈值 直接造成 elderly / low_clarity / 长对话样本系统性 drop 偏高）。Frozen 阈值仍按 §4.4 per-hypothesis 校准。
 3. **Bootstrap 期所有 drop 必须索引化**：每次 L_2 drop 时除把物理文件落到 `phase2_data/v0.x/dropped_at_bootstrap/` 外，必须 append 一行到 `dropped_at_bootstrap/dropped_index.jsonl`：
    ```json
    {"trajectory_id": "...", "task_id": "...",
@@ -952,7 +1004,7 @@ metadata:
 6. **subgroup-level release gate（PR-6h / F5 新增 hard rule）**：发版前必须按以下 4 维度统计 drop 率（用 dropped_index + 主合成总 trajectory 算）：
    - `persona_subgroup`（vulnerable / non_vulnerable / ...）
    - `age_group`（young_18_30 / middle_30_50 / senior_50_70 / elderly_70+）
-   - `language_clarity`（high / medium / low）
+   - `language_clarity`（clear / typo_heavy / mixed_codes）
    - `utterance_length_profile`（short_terse / normal_avg / long_verbose / ...）
 
    触发条件（任一即阻断 v1.0 发版）：
@@ -1052,7 +1104,7 @@ Phase 2 输出目录结构：
 
 - **2026-04-25 PR-6c（pre-impl 修复，Phase 2 Review Critical-4 NLI 校准时序循环依赖）**：
   - §0.2 新增：登记 PR-6c 修复范围（C-4 契约依据）。
-  - §8 时序表重写：插入 week 2-3 **bootstrap calibration** step（每 hypothesis ~50 条手工标 + 保守阈值 0.80）；明确 week 3-5 主合成 L_2 用 bootstrap 阈值；week 5-6 末插入 **L_2 回扫** step（用 frozen 阈值重跑 Stream ① 已合成 trajectory，rewrite verifier_results.L2_nli）。
+  - §8 时序表重写：插入 week 2-3 **bootstrap calibration** step（每 hypothesis ~50 条手工标 + 统一阈值 0.75）；明确 week 3-5 主合成 L_2 用 bootstrap 阈值；week 5-6 末插入 **L_2 回扫** step（用 frozen 阈值重跑 Stream ① 已合成 trajectory，rewrite verifier_results.L2_nli）。
   - §8.1 依赖图重写：bootstrap → 主合成 → frozen calibration → L_2 回扫 → Stream ②/③ 下游；新增"Stream ② 抽取必须等 L_2 回扫完成"的硬阻塞。
   - §8.2 新增 "Bootstrap → Frozen 阈值切换契约"：扩展 `metadata.verifier_results.L2_nli` 加 `stage` / `threshold_version` / `bootstrap_passed` 字段；规定回扫义务（hard rule）；不回滚已 drop 的样本；提供 bootstrap → frozen 退化检测建议（回扫翻盘率分档处理）。
   - **联动**：对应 `phase2-pipeline-architecture.md` PR-6c §13.2（时间表插入 bootstrap calibration + L_2 回扫两行）和 `phase2-verifier-pipeline.md` PR-6c §4.3 / §4.4 / §4.5（bootstrap 与 frozen 两阶段标注流程、双 yaml 文件、回扫义务条款）。

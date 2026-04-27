@@ -51,6 +51,7 @@ def build_sandbox(task: CanonicalTask) -> Sandbox:
         policy_card=bundle.policy_card,
         api_specs=bundle.api_specs,
         tool_handlers=bundle.tool_handlers,
+        policy_params=task.policy_params,
         sandbox_overrides=overrides,
     )
 

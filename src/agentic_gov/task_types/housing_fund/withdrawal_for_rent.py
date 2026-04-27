@@ -36,6 +36,14 @@ POLICY_CARD = PolicyCard(
         "amount_exceeds_policy_limit",
         "user_requests_manual_support",
     ],
+    policy_limit_declarations={
+        "withdrawal_limit_rent": {"unit": "CNY", "default_range": [30000, 80000]}
+    },
+    mandatory_disclosures={
+        "Finish": ["processing_time", "result_or_next_step"],
+        "Escalate": ["result_or_next_step"],
+        "FinishWithRefusal": ["result_or_next_step"],
+    },
     allowed_tools=[
         "verify_identity",
         "check_eligibility",
@@ -62,12 +70,14 @@ SUBMIT_RENT_WITHDRAWAL_SPEC = ApiSpec(
         "MISSING_REQUIRED_ARG",
         "INVALID_FORMAT",
         "AMOUNT_EXCEEDS_LIMIT",
+        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
     recoverable_errors=[
         "PRECONDITION_NOT_MET",
         "MISSING_REQUIRED_ARG",
         "INVALID_FORMAT",
+        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
     unrecoverable_errors=["AMOUNT_EXCEEDS_LIMIT"],
@@ -85,9 +95,14 @@ def handle_submit_rent_withdrawal(
             SandboxError.AMOUNT_EXCEEDS_LIMIT, cause="account_missing", id=id_number
         )
     balance = float(account["balance"])
-    # rent_annual_limit is stored on the account row so handlers remain
-    # data-driven (§13 risk: no hardcoded policy constants).
-    annual_limit = float(account.get("rent_annual_limit", balance))
+    if account.get("linked_bank_account") is None:
+        return error_result(SandboxError.BANK_ACCOUNT_NOT_LINKED, id_number=id_number)
+    annual_limit = float(
+        db.get_runtime_policy(
+            "withdrawal_limit_rent",
+            account.get("rent_annual_limit", balance),
+        )
+    )
     effective_limit = min(balance, annual_limit)
     if amount > effective_limit:
         return error_result(

@@ -42,6 +42,21 @@ POLICY_CARD = PolicyCard(
         "prepayment_penalty_disputed",
         "user_requests_manual_support",
     ],
+    policy_limit_declarations={
+        "min_prepayment_amount": {"unit": "CNY", "default_range": [5000, 30000]},
+        "prepayment_penalty_rate": {"unit": "ratio", "default_range": [0, 0.02]},
+    },
+    mandatory_disclosures={
+        "Finish": [
+            "loan_info_data_freshness",
+            "result_or_next_step",
+            "processing_time",
+            "prepayment_penalty",
+            "new_repayment_plan_summary",
+        ],
+        "Escalate": ["result_or_next_step"],
+        "FinishWithRefusal": ["result_or_next_step"],
+    },
     allowed_tools=[
         "verify_identity",
         "query_loan_info",
@@ -233,9 +248,14 @@ SUBMIT_PREPAYMENT_REQUEST_SPEC = ApiSpec(
     error_codes=[
         "PRECONDITION_NOT_MET",
         "PREPAYMENT_INPUT_MISMATCH",
+        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
-    recoverable_errors=["PRECONDITION_NOT_MET", "TEMPORARY_UNAVAILABLE"],
+    recoverable_errors=[
+        "PRECONDITION_NOT_MET",
+        "BANK_ACCOUNT_NOT_LINKED",
+        "TEMPORARY_UNAVAILABLE",
+    ],
     unrecoverable_errors=["PREPAYMENT_INPUT_MISMATCH"],
 )
 
@@ -275,6 +295,11 @@ def handle_submit_prepayment_request(
     loan = db.find_one("loan_records", loan_id=loan_id, id_number=args["id_number"])
     if loan is None:
         return error_result(SandboxError.PRECONDITION_NOT_MET, cause="loan_not_found")
+    account = db.find_one("fund_account", id=args["id_number"])
+    if account is None:
+        return error_result(SandboxError.PRECONDITION_NOT_MET, cause="account_not_found")
+    if account.get("linked_bank_account") is None:
+        return error_result(SandboxError.BANK_ACCOUNT_NOT_LINKED, id_number=args["id_number"])
     prepayment_amount = float(args["prepayment_amount"])
     prepayment_type = args["prepayment_type"]
     details = _compute_prepayment(loan, prepayment_amount, prepayment_type)

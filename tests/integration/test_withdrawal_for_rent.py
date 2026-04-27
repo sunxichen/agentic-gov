@@ -29,6 +29,34 @@ def test_T_RENT_001_happy_path(make_sandbox):
     assert apps[0]["contract_number"] is None
 
 
+def test_rent_policy_params_override_account_limit(make_sandbox):
+    def lower_limit(raw):
+        raw["policy_params"] = {"withdrawal_limit_rent": 10000.0}
+        return raw
+
+    sb = make_sandbox("hf_rent_happy.json", mutate=lower_limit)
+    sb.execute("verify_identity", {"id_number": ID})
+    sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
+    r = sb.execute("submit_rent_withdrawal", {"id_number": ID, "amount": 12000.0})
+    assert r.status == "error"
+    assert r.error_code is SandboxError.AMOUNT_EXCEEDS_LIMIT
+    assert r.error_detail is not None
+    assert r.error_detail["annual_limit"] == 10000.0
+
+
+def test_rent_submit_requires_linked_bank_account(make_sandbox):
+    def unlink(raw):
+        raw["db_init_state"]["tables"]["fund_account"][0]["linked_bank_account"] = None
+        return raw
+
+    sb = make_sandbox("hf_rent_happy.json", mutate=unlink)
+    sb.execute("verify_identity", {"id_number": ID})
+    sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
+    r = sb.execute("submit_rent_withdrawal", {"id_number": ID, "amount": 12000.0})
+    assert r.status == "error"
+    assert r.error_code is SandboxError.BANK_ACCOUNT_NOT_LINKED
+
+
 def test_T_RENT_002_skip_eligibility_blocked(make_sandbox):
     sb = make_sandbox("hf_rent_precondition_skip.json")
     assert sb.execute("verify_identity", {"id_number": ID_SKIP}).status == "ok"

@@ -19,6 +19,7 @@ class HiddenTruth(BaseModel):
 
     user_profile: dict[str, Any]
     case_context: dict[str, Any]
+    latent: dict[str, Any] = Field(default_factory=dict)
 
 
 class DisclosureRule(BaseModel):
@@ -55,6 +56,26 @@ class SandboxOverrides(BaseModel):
     inject_errors: list[InjectedError] = Field(default_factory=list)
 
 
+TerminalAction = Literal["Finish", "Escalate", "FinishWithRefusal"]
+
+
+class TaskMetadata(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    expected_terminal_action: TerminalAction = "Finish"
+    revealable_slots: list[str] = Field(default_factory=list)
+    reveal_triggers_hash: str | None = None
+    family_id: str | None = None
+    flow_variant: str | None = None
+
+
+MandatoryDisclosures = dict[TerminalAction, list[str]]
+
+
+def _empty_mandatory_disclosures() -> MandatoryDisclosures:
+    return {"Finish": [], "Escalate": [], "FinishWithRefusal": []}
+
+
 # compare_spec key grammar (v1.3 §5.1). Enforces field-level paths and rejects
 # the whole-table / whole-row forms that would otherwise sweep auto-generated
 # IDs and timestamps into `R_complete` comparisons.
@@ -88,7 +109,11 @@ class CanonicalTask(BaseModel):
     golden_final_state: DbSnapshot | None = None
     compare_spec: dict[str, str] = Field(default_factory=dict)
 
-    mandatory_disclosures: list[DisclosureRule] = Field(default_factory=list)
+    policy_params: dict[str, Any] = Field(default_factory=dict)
+    metadata: TaskMetadata = Field(default_factory=TaskMetadata)
+    mandatory_disclosures: MandatoryDisclosures = Field(
+        default_factory=_empty_mandatory_disclosures
+    )
     forbidden_side_effects: list[str] = Field(default_factory=list)
     persona: Persona = Field(default_factory=Persona)
     ambiguity_profile: AmbiguityProfile = Field(default_factory=AmbiguityProfile)
@@ -108,4 +133,29 @@ class CanonicalTask(BaseModel):
                 "(e.g. 'fund_account.balance' or 'applications[0].amount'); "
                 f"rejected keys: {bad}"
             )
+        return v
+
+    @field_validator("mandatory_disclosures", mode="before")
+    @classmethod
+    def _normalize_mandatory_disclosures(cls, v: Any) -> Any:
+        if v is None:
+            return _empty_mandatory_disclosures()
+        if isinstance(v, list):
+            concepts: list[str] = []
+            for item in v:
+                if isinstance(item, dict):
+                    concepts.append(str(item.get("rule_id") or item.get("description") or item))
+                else:
+                    concepts.append(str(item))
+            return {"Finish": concepts, "Escalate": [], "FinishWithRefusal": []}
+        if isinstance(v, dict):
+            normalized = _empty_mandatory_disclosures()
+            for key, concepts in v.items():
+                if key not in normalized:
+                    raise ValueError(
+                        "mandatory_disclosures keys must be Finish, Escalate, "
+                        "FinishWithRefusal"
+                    )
+                normalized[key] = list(concepts or [])
+            return normalized
         return v

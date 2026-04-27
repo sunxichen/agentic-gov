@@ -19,4 +19,6 @@ class PolicyCard(BaseModel):
     preconditions: list[str] = Field(default_factory=list)
     hard_rules: list[str] = Field(default_factory=list)
     escalation_conditions: list[str] = Field(default_factory=list)
+    policy_limit_declarations: dict[str, dict[str, object]] = Field(default_factory=dict)
+    mandatory_disclosures: dict[str, list[str]] = Field(default_factory=dict)
     allowed_tools: list[str] = Field(default_factory=list)

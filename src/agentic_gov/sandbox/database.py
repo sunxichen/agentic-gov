@@ -70,6 +70,12 @@ class Database:
         rows = self.get(table, **where)
         return rows[0] if rows else None
 
+    def get_runtime_policy(self, name: str, default: Any = None) -> Any:
+        row = self.find_one("runtime_policy", name=name)
+        if row is None:
+            return default
+        return row.get("value", default)
+
     # ----------------------------------------------------------------- writes
     def insert(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
         """Insert a row. ID is generated atomically for tables with auto-PKs.

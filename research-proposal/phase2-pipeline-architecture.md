@@ -1226,7 +1226,7 @@ NLI 服务：FastAPI + transformers + torch
 | 阶段 | 耗时 | 周次 |
 |---|---|---|
 | 基础设施搭建 + Teacher 集成 | 1-2 周 | week 1-2 |
-| **NLI Bootstrap Calibration**（PR-6c 新增，C-4）：dry-run ~100 条 trajectory；每 hypothesis ~50 条手工标；保守阈值 0.80；产出 `nli_hypotheses.bootstrap.yaml` | 3 天 | week 2-3 |
+| **NLI Bootstrap Calibration**（PR-6c 新增，C-4）：dry-run ~100 条 trajectory；每 hypothesis ~50 条手工标；统一阈值 0.75；产出 `nli_hypotheses.bootstrap.yaml` | 3 天 | week 2-3 |
 | Stage 1-2-3 联调 + 小规模测试（100 条；L_2 已使用 bootstrap 阈值）| 1 周 | week 2-3 |
 | 主合成（stage 2）跑完 5520 条候选；**L_2 用 bootstrap 阈值过滤**；`metadata.verifier_results.L2_nli.stage = "bootstrap"` | 3-7 天 | week 3-5 |
 | **NLI Frozen Calibration**：完整 dev 100 / test 100；每 hypothesis 独立阈值；产出 `nli_hypotheses.frozen.yaml`（人工审核长尾）| 1 周 | week 5-6 |

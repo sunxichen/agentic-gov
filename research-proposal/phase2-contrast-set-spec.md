@@ -304,12 +304,13 @@ Total                                 264 条
 def generate_contrast_pairs_bd_n1(pair_count=12):
     """
     每对 (A, B) 走 build_contrast_pair，内部调两次 build_task_from_seed，
-    最后强校验 assert_minimal_pair_invariant。
+    最后强校验 assert_minimal_pair_invariant。数值型 pair 的语义固定为
+    A=under、B=over；offset 只表示离边界的距离，不再允许 B 侧仍为 under。
     """
     pairs = []
-    offsets = [-0.20, -0.05, -0.01, 0.01, 0.05, 0.20]
-    for offset in offsets:
-        for _ in range(pair_count // len(offsets)):
+    deltas = [0.01, 0.05, 0.20]
+    for delta in deltas:
+        for _ in range(pair_count // len(deltas)):
             limit = random.choice([30000, 45000, 50000, 60000, 80000])
             # 1) 构造 PairSeed：persona / opening / reveal_policy / ambiguity 全在 seed 里冻结
             seed = make_pair_seed(
@@ -324,23 +325,23 @@ def generate_contrast_pairs_bd_n1(pair_count=12):
                     id='BD-N1', side='under',
                     boundary_factor='requested_amount_vs_withdrawal_limit_rent',
                     affects='withdrawal_limit_rent',
-                    offset=-0.01,                       # A 侧用 -0.01 作 safe under 标记
+                    offset=-delta,
                     override_to=None,                    # policy_params 不覆盖
-                    amount_override=limit - 1,           # 写入 case_context.requested_amount
+                    amount_override=int(limit * (1 - delta)),
                     limit_value=limit,                   # policy_params 上限
                 ),
             )
-            # 3) B 侧 SideConfig：with offset
+            # 3) B 侧 SideConfig：固定 over
             side_B = SideConfig(
                 side='B',
                 concept_primary='DC-02',
                 boundary_config=BoundaryConfig(
-                    id='BD-N1', side='over' if offset > 0 else 'under',
+                    id='BD-N1', side='over',
                     boundary_factor='requested_amount_vs_withdrawal_limit_rent',
                     affects='withdrawal_limit_rent',
-                    offset=offset,
+                    offset=delta,
                     override_to=None,
-                    amount_override=int(limit * (1 + offset)),
+                    amount_override=int(limit * (1 + delta)),
                     limit_value=limit,
                 ),
             )
@@ -357,6 +358,8 @@ def generate_contrast_pairs_bd_n1(pair_count=12):
 2. limit 值写入 `task.policy_params['withdrawal_limit_rent']`（顶层字段，C4 契约）；不再写 policy_card
 3. 若 `side='over'` 且 `limit * (1 + offset)` 超出 `policy_card.policy_limit_declarations.default_range`，BoundaryConfig 的 `override_to` 可以强制覆盖到目标值——此时 `metadata.policy_params_override_flag` 会自动登记
 4. 两侧生成完毕强校 `assert_minimal_pair_invariant(task_A, task_B)`，8 项 frozen fields 全部相等则通过
+5. 数值型 contrast 的强不变量：`task_A.boundary.side == "under"` 且
+   `task_B.boundary.side == "over"`；禁止生成 "B 侧仍 under" 的同侧 pair。
 
 #### 4.2.3 Limit 值随机化清单
 
