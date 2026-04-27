@@ -489,6 +489,8 @@ task_B 经 generate_golden_final_state → golden_final_state_B
 
 #### 4.4.1 BD-N1 over 分支：完整两步 recover 示例
 
+> 以下代码是 **`withdrawal_for_rent` 的具体示例**。其中 `check_eligibility(..., withdraw_reason='rent')` 仍是当前 Phase 1 API 契约的一部分；需要避免误解的是：`withdraw_reason` **不是**用户 `required_slot`，也**不会**传给 `submit_rent_withdrawal`。
+
 ```python
 # 对应文档 F §9.3 的 golden_chain_rent_bd_n1_over
 def golden_chain_rent_bd_n1_over(task):
