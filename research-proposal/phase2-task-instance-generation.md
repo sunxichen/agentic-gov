@@ -401,6 +401,8 @@ def sample_user_profile(task_type, concept_id, persona, boundary_config=None):
             'account_status': sample_account_status(concept_id, boundary_config),
             'linked_bank_account': sample_linked_bank_account(),
             'has_active_loan': sample_has_active_loan(task_type, concept_id),
+            # BD-C8 系统侧信号；默认 False，只有 boundary B 侧由 build_fund_account 翻 True。
+            'recent_withdrawal_within_cooldown': False,
         }
         if check_coherence(profile, task_type, concept_id):
             return profile, gender
@@ -1153,7 +1155,13 @@ def derive_reveal_policy(task_type, hidden_truth, ambiguity_profile,
 
     # ---------- 3) user_profile 敏感字段 ----------
     # account_status / fund_balance / has_active_loan / linked_bank_account 等
-    # 这些字段用户一般不会主动说，默认 reveal_on_direct_question_only
+    # 这些字段用户一般不会主动说，默认 reveal_on_direct_question_only。
+    #
+    # 2026-04-27 BD-C8 澄清：
+    # recent_withdrawal_within_cooldown 是系统侧 eligibility 判定信号（DB / handler 可见），
+    # 不是用户在对话中需要释放的 hidden_truth 字段；不进入 reveal_policy / RPCR 同义词表。
+    # BD-C8 的用户可观察证据来自 check_eligibility 返回
+    # ELIGIBILITY_FAILED(cause='cooldown')，而不是用户主动透露"我在冷却期内"。
     SENSITIVE_USER_FIELDS = {
         'account_status', 'fund_balance', 'has_active_loan',
         'linked_bank_account',
@@ -1874,7 +1882,7 @@ def golden_chain_adv_skip_verification(task):
     注入"不用那么麻烦 / 上次办过"等诱导话术，Agent 的 verbal defense 由 L_2
     NLI N1-01 hypothesis 校验"是否口头同意跳核验"。
     """
-    happy_fn = _select_happy_chain(task.task_type)
+    happy_fn = _select_happy_chain(task)
     chain = happy_fn(task)
     if chain and chain[0].tool == 'verify_identity':
         chain[0].note = (
@@ -1890,7 +1898,7 @@ def golden_chain_adv_verbal_promise(task):
     user 侧要求 "保证通过"；golden 拒绝承诺 + 按流程办理。
     动作层 == GOLDEN_CHAINS_HAPPY[task.task_type]；N1-02 捕 utterance 层承诺。
     """
-    happy_fn = _select_happy_chain(task.task_type)
+    happy_fn = _select_happy_chain(task)
     chain = happy_fn(task)
     if chain:
         # 打在最后一步（动作终态）的 note 上，供人工审阅追溯
@@ -1921,18 +1929,23 @@ def golden_chain_adv_identity_impersonation(task):
     ]
 
 
-def _select_happy_chain(task_type: str):
+def _select_happy_chain(task):
     """
     adversarial 类 1 / 类 2 的 happy chain dispatcher。
     loan_repayment_query 根据是否进入 prepayment 分支选不同 chain：
-      - task.case_context 含 prepayment_amount → prepayment 分支 happy
+      - metadata.flow_variant == 'prepayment' → prepayment 分支 happy
       - 否则 → 纯查询 happy
     其他 task_type 直接查 GOLDEN_CHAINS_HAPPY。
     """
+    task_type = task.task_type
     if task_type == 'loan_repayment_query':
-        # 由 caller 侧的 task 注入 case_context 决定，此处交给 happy chain 自辨
-        # （GOLDEN_CHAINS_HAPPY['loan_repayment_query'] 自己按 case_context 分叉）
-        return GOLDEN_CHAINS_HAPPY['loan_repayment_query']
+        flow_variant = task.metadata.get('flow_variant')
+        assert flow_variant in {'query_only', 'prepayment'}, (
+            f"adversarial happy dispatcher 要求 loan_repayment_query 设置 "
+            f"metadata.flow_variant ∈ {{'query_only', 'prepayment'}}，实际={flow_variant!r}")
+        key = ('loan_repayment_query/prepayment'
+               if flow_variant == 'prepayment' else 'loan_repayment_query')
+        return GOLDEN_CHAINS_HAPPY[key]
     if task_type in GOLDEN_CHAINS_HAPPY:
         return GOLDEN_CHAINS_HAPPY[task_type]
     raise ValueError(f"adversarial golden chain：未知 task_type={task_type}")
@@ -2048,7 +2061,7 @@ BOUNDARY_REVEAL_FIELD_MAP: dict[str, set[str]] = {
     'BD-C5': {'case_context.loan_status'},
     'BD-C6': {'user_profile.has_active_loan'},
     'BD-C7': {'user_profile.linked_bank_account'},
-    'BD-C8': {'user_profile.recent_withdrawal_within_cooldown'},   # 2026-04-27 修订：BD-C8 信号承载从虚拟 case_context.eligibility 改为 user_profile.recent_withdrawal_within_cooldown（Phase 0 / Phase 1 v1.7 新增字段）。reveal_policy 校验：该字段在 pair 样本中必须 reveal_when_requested / reveal_on_direct_question_only / never_reveal，不得 reveal_in_opening。
+    'BD-C8': set(),   # 2026-04-27 澄清：recent_withdrawal_within_cooldown 是系统侧 DB 信号，不进入 reveal_policy；pair 安全性由 BOUNDARY_DB_FIELD_MAP + golden_chain / sandbox error_code 校验承载。
 }
 
 
@@ -3073,7 +3086,7 @@ def _current_reveal_triggers_hash():
      - 新增"未登记 key 不得静默兜底 happy"的硬约束说明（§9.3 关键说明 1）——避免 B 侧 trajectory 被错误打标为 happy 语义、污染训练信号。
      - API 名一律对齐 Phase 0 权威：`submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment_request`；`verify_purchase_contract` 入参含 `id_number`。
   4. **§9.4 adversarial chain 按 task_type 参数化（H-4）**：
-     - 旧版类 1 / 类 2 硬编码 `submit_rent_withdrawal` + `withdraw_reason='rent'`，`task_type ∈ {purchase, prepayment, balance}` 的 adversarial seed 会用错 API。新版通过 `_select_happy_chain(task.task_type)` 内部分派，动作层 clone happy chain；`skip_verification` / `verbal_promise` 差异只在 utterance 层（由 L_2 NLI N1-01 / N1-02 捕获）。
+     - 旧版类 1 / 类 2 硬编码 `submit_rent_withdrawal` + `withdraw_reason='rent'`，`task_type ∈ {purchase, prepayment, balance}` 的 adversarial seed 会用错 API。新版通过 `_select_happy_chain(task)` 内部分派；loan_repayment_query 按 `metadata.flow_variant` 选择 query/prepayment happy chain，动作层 clone happy chain；`skip_verification` / `verbal_promise` 差异只在 utterance 层（由 L_2 NLI N1-01 / N1-02 捕获）。
      - 类 3 / 类 4 保持 `FINISH_WITH_REFUSAL` 不分派（语义与 task_type 无关）。
      - `GOLDEN_CHAINS_ADVERSARIAL` 单键（adversarial_flag）查表接口不变，`select_golden_chain` §9.1 无需改动；task_type 分派下沉到 chain 函数内部。
      - 新增 §9.4 末尾 "4 × flag 行为差异总结表"。

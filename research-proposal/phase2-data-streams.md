@@ -1126,6 +1126,7 @@ Phase 2 输出目录结构：
       agent_sft/
         main.jsonl
         contrast_pairs.jsonl
+        naturalized_pairs.jsonl
         adversarial.jsonl
       simulator_sft/
         main.jsonl
