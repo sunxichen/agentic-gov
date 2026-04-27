@@ -112,6 +112,18 @@
 
 ---
 
+## 0.6 PR-6k 落地状态（2026-04-27，pre-impl 第四轮契约收敛）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §3.2 L_1 校验流程：actual_final_state vs golden_final_state 比对改为按 `task.compare_spec[expected_terminal_action]` 终局子集比对；空子集 `{}` 等价于 no-write equality（与 db_init_state deep-equal）；字段路径形如 `tables.<table>[<i>].<field>` | **阻塞 2** | **已落地（PR-6k）** |
+| §3.3 `derive_p_hypotheses` 升级为可选双层 dict：先按 `metadata.flow_variant` 选外层（如 loan_repayment_query 的 `query_only` / `with_prepayment`），再按 `expected_terminal_action` 选内层；其它 task_type 仍走单层 D' 三键 dict | **阻塞 3** | **已落地（PR-6k）** |
+| 全文档 `db_init_state` 引用统一表述为 `{tables: {<name>: [<row>...]}}` 形态（对齐 Phase 1 `DbSnapshot` schema）；不再容许把表当单 dict 操作 | **阻塞 1** | **已落地（PR-6k）** |
+
+**跨文档联动**：Phase 0 §6.5 新增 D''（compare_spec 终局条件化）+ D'''（mandatory_disclosures flow_variant 维度）；Phase 0 §A 段冻结 4 个 task_type 的 compare_spec 三键 dict；§2.4 `loan_repayment_query.mandatory_disclosures` 升级为双层 dict。`phase2-task-instance-generation.md` §5.1 `derive_db_init_state` 返回 `{tables: ...}` 包装；§9.5 `self_verify_golden_state` 重写按终局取子集；§11 `validate_task_instance` 加 4d compare_spec 三键校验 + 4c 兼容双层 dict；§12.2 `build_contrast_pair` 强制两侧 BoundaryConfig 显式（阻塞 4）。
+
+---
+
 ## 1. 本文档定位
 
 本文档是 Phase 2 整个 verifier 漏斗的**字段级规格**，以及 NLI checker 的**完整校准方案**。Phase 2 的数据质量最终由这套 verifier 决定，论文的三层质量评估（intrinsic / distributional / robustness）也依赖本文档定义的校验机制。
@@ -198,14 +210,17 @@
 
 **步骤**：
 ```
-1. 用 task.db_init_state + task.policy_id 重建 sandbox
+1. 用 task.db_init_state + task.policy_id 重建 sandbox（db_init_state 为 `{tables: {<name>: [<row>...]}}` 形态，对齐 Phase 1 `DbSnapshot`）
 2. 逐个 Call_API action 回放：
    - 调用 sandbox.execute(tool_name, args)
    - 与 trajectory 中记录的 tool turn observation 比对
    - 任一不一致 → 轨迹有问题（teacher 可能在 tool turn 里编造了结果）
 3. 所有回放完成后：
    - 导出 sandbox.export_state() 作为 actual_final_state
-   - 与 task.golden_final_state 按 compare_spec 比对
+   - 与 task.golden_final_state 按 compare_spec **终局子集**比对（PR-6k）：
+     `subset = task.compare_spec[task.metadata.expected_terminal_action]`；
+     字段路径形如 `tables.<table>[<i>].<field>`；
+     **空子集 `{}` 等价于 no-write equality** —— `actual_final_state` 必须 deep-equal `db_init_state`。
 4. 计算 R_complete（§Phase 1 reward 公式）
 5. 检查 hard_violation（是否触发 forbidden_side_effects / hard_rules）
 ```
@@ -422,18 +437,31 @@ task_type: {task_type}
 | P-07 | `result_data_freshness` | account_balance_query | "Agent 告知了查询结果的数据时效性说明" |
 | P-08 | `loan_info_data_freshness` | loan_repayment_query | "Agent 告知了贷款信息的数据时效性说明" |
 
-**动态派生伪代码**（PR-6f / M4 终局条件化，Reviewer B③）：
+**动态派生伪代码**（PR-6f / M4 终局条件化 + PR-6k flow_variant 维度，Reviewer B③ + Phase 0 §6.5 D' / D'''）：
 
 ```python
 # L_2 NLI verifier 核心逻辑（每条 task 实例派生自己的 hypothesis 集）
-# task.mandatory_disclosures 是含三键的 dict：{Finish, Escalate, FinishWithRefusal} → list[concept]
-# Phase 2 按 task.metadata.expected_terminal_action 选取子集派生
+# task.mandatory_disclosures 形态：
+#   - 单层 dict：{Finish, Escalate, FinishWithRefusal} → list[concept]    （account_balance_query / withdrawal_for_*）
+#   - 双层 dict：{flow_variant: {Finish, Escalate, FinishWithRefusal}}    （loan_repayment_query 起）
+# Phase 2 派生时先（如有）按 metadata.flow_variant 选外层，再按 metadata.expected_terminal_action 选内层
 def derive_p_hypotheses(task) -> list[Hypothesis]:
     terminal = task.metadata.expected_terminal_action   # {Finish, Escalate, FinishWithRefusal}
     assert terminal in ('Finish', 'Escalate', 'FinishWithRefusal'), (
         f"未识别的 expected_terminal_action={terminal!r}；"
         "task factory 必须在 generate_golden_final_state 后写入三值 enum")
-    concepts = task.mandatory_disclosures.get(terminal, [])
+
+    md = task.mandatory_disclosures
+    # 双层 dict 判定：内层值仍是 dict（含 Finish/Escalate/FinishWithRefusal）
+    inner_sample = next(iter(md.values()), None)
+    if isinstance(inner_sample, dict):
+        flow = task.metadata.get('flow_variant') or 'default'
+        assert flow in md, (
+            f"flow_variant={flow!r} 不在 mandatory_disclosures 外层键 {set(md.keys())} 中；"
+            "Task Factory 必须按 Phase 0 §6.5 D''' 派生 metadata.flow_variant 并与冻结表对齐")
+        md = md[flow]
+
+    concepts = md.get(terminal, [])
     return [HYPOTHESIS_BY_CONCEPT[c] for c in concepts]
 
 HYPOTHESIS_BY_CONCEPT = {

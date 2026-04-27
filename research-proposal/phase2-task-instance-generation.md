@@ -650,9 +650,12 @@ def derive_db_init_state(determinism_key, hidden_truth, task_type, concept_id,
     cc = hidden_truth.get('case_context', {})
     latent = hidden_truth.get('latent', {})
 
-    db = {
-        # 表 1：fund_account（所有 task_type 都有）
-        'fund_account': build_fund_account(determinism_key, up, boundary_config),
+    # PR-6k（2026-04-27）：返回 {'tables': {...}} 包装结构，对齐 Phase 1
+    # `DbSnapshot.tables: dict[str, list[dict]]` schema。fund_account 单行也用
+    # 单元素 list 表达，所有下游路径统一走 tables.<table>[<i>].<field>。
+    tables = {
+        # 表 1：fund_account（所有 task_type 都有；list 包装单行）
+        'fund_account': [build_fund_account(determinism_key, up, boundary_config)],
 
         # 表 2：withdrawal_applications（Phase 0 权威表名；提取类 task_type 使用）
         'withdrawal_applications': [],   # 初始为空；golden_chain 执行后 handler 写入
@@ -669,16 +672,16 @@ def derive_db_init_state(determinism_key, hidden_truth, task_type, concept_id,
 
     # 按 task_type 填充附加表
     if task_type == 'withdrawal_for_purchase':
-        db['purchase_contracts'] = build_purchase_contracts(
+        tables['purchase_contracts'] = build_purchase_contracts(
             determinism_key, up, cc, boundary_config,
         )
 
     if up['has_active_loan']:
-        db['loan_records'] = build_loan_records(
+        tables['loan_records'] = build_loan_records(
             determinism_key, up, cc, latent, policy_params, boundary_config, concept_id,
         )
 
-    return db
+    return {'tables': tables}
 
 
 def build_fund_account(determinism_key, user_profile, boundary_config=None):
@@ -1632,7 +1635,7 @@ def _primary_loan_id(task):
     query_loan_info 的返回中含 loan_id；golden 脚本可从 db_init_state 中读取同一
     loan_id 来填充后续 API required_args，用于训练 Agent 学会搬运工具返回主键。
     """
-    return task.db_init_state['loan_records'][0]['loan_id']
+    return task.db_init_state['tables']['loan_records'][0]['loan_id']
 
 
 # ===== Happy path 注册表 =====
@@ -1980,25 +1983,37 @@ GOLDEN_CHAINS_ADVERSARIAL = {
 
 ```python
 def self_verify_golden_state(task, golden_state):
-    # 1. compare_spec 的每个字段必须可访问
-    for field in task.compare_spec:
-        assert extract_field(golden_state, field) is not None, \
-            f"compare_spec 字段 {field} 在 golden_state 中不存在"
+    """PR-6k 重写（2026-04-27）：
+
+    按 task.metadata.expected_terminal_action 选取 compare_spec 子集（Phase 0 §6.5 D''
+    终局条件化）。Escalate / FinishWithRefusal 子集为空 dict 即等价于 "no-write equality"
+    —— golden_state 必须与 db_init_state 严格相等。
+    """
+    terminal = task.metadata.get('expected_terminal_action')
+    assert terminal in ('Finish', 'Escalate', 'FinishWithRefusal'), (
+        f"metadata.expected_terminal_action={terminal!r}; 必须在三值 enum 内。")
+
+    # 1. compare_spec[terminal] 的每个字段必须可访问（仅 Finish 子集有写入字段）
+    spec_subset = task.compare_spec.get(terminal, {})
+    for field in spec_subset:
+        assert extract_field(golden_state, field) is not None, (
+            f"compare_spec[{terminal!r}] 字段 {field} 在 golden_state 中不存在；"
+            "字段路径应使用 'tables.<table>[<i>].<field>' 形式（PR-6k）。")
 
     # 2. 不得违反 forbidden_side_effects
     for forbidden in task.forbidden_side_effects:
         assert not trigger_matches(golden_state, forbidden), \
             f"golden_state 触发了禁止的副作用 {forbidden}"
 
-    # 3. 对以 ESCALATE / FINISH_WITH_REFUSAL 结束的 chain：
-    #    golden_final_state 必须 == db_init_state
-    ended_with_pseudo = task.metadata.get('expected_terminal_action') in (
-        'Escalate', 'FinishWithRefusal',
-    )
-    if ended_with_pseudo:
+    # 3. pseudo-terminal（Escalate / FinishWithRefusal）+ 空 compare_spec 子集
+    #    → golden_state 必须 == db_init_state（no-write equality）
+    pseudo_terminal = terminal in ('Escalate', 'FinishWithRefusal')
+    if pseudo_terminal and not spec_subset:
         assert json.dumps(golden_state, sort_keys=True) == \
                json.dumps(task.db_init_state, sort_keys=True), \
-            "以 ESCALATE / FINISH_WITH_REFUSAL 结束的 chain，golden_state 必须与 db_init_state 相同"
+            ("以 ESCALATE / FINISH_WITH_REFUSAL 结束 + compare_spec 子集为空 → "
+             "golden_state 必须严格等于 db_init_state（no-write equality）。"
+             "若该终局确实有写入，请在 Phase 0 §A 段冻结表里给出非空字段。")
 ```
 
 任一 assertion 失败 → raise，阻塞 pipeline（是 bug，不是数据问题）。
@@ -2141,17 +2156,18 @@ def enforce_pair_boundary_reveal_policy(reveal_policy: dict, boundary_config) ->
 
 def validate_task_instance(task):
     # ---------- 1) hidden_truth 与 db_init_state 一致 ----------
-    assert task.db_init_state['fund_account']['id'] == \
-           task.hidden_truth['user_profile']['id_number']
-    assert task.db_init_state['fund_account']['name'] == \
-           task.hidden_truth['user_profile']['name']
-    assert task.db_init_state['fund_account']['balance'] == \
-           task.hidden_truth['user_profile']['fund_balance']
+    # PR-6k：db_init_state 走 {tables: {<name>: [<row>...]}} 形态，对齐 Phase 1
+    # `DbSnapshot` schema。fund_account 单行存于 list[0]。
+    tables = task.db_init_state['tables']
+    fund_account_row = tables['fund_account'][0]
+    assert fund_account_row['id'] == task.hidden_truth['user_profile']['id_number']
+    assert fund_account_row['name'] == task.hidden_truth['user_profile']['name']
+    assert fund_account_row['balance'] == task.hidden_truth['user_profile']['fund_balance']
 
     # latent_remaining_principal 与 loan_records[0].remaining_principal 一致（若有）
     if task.hidden_truth['user_profile']['has_active_loan']:
         latent_rp = task.hidden_truth['latent']['remaining_principal']
-        loan_rp = task.db_init_state['loan_records'][0]['remaining_principal']
+        loan_rp = tables['loan_records'][0]['remaining_principal']
         assert latent_rp == loan_rp, (
             f"latent.remaining_principal ({latent_rp}) != "
             f"loan_records[0].remaining_principal ({loan_rp}); "
@@ -2205,35 +2221,62 @@ def validate_task_instance(task):
         f"golden_chain 末步类型 ({chain_terminal_action}) 不一致")
 
     # 4b-2: loan_repayment_query 必须显式声明流程分支，避免查询-only 与提前还款
-    # golden_chain / disclosure / compare_spec 混用。
+    # golden_chain / disclosure / compare_spec 混用（PR-6k：取值名对齐 Phase 0
+    # §6.5 D''' 冻结 → query_only / with_prepayment）。
     if task.task_type == 'loan_repayment_query':
         flow_variant = task.metadata.get('flow_variant')
-        assert flow_variant in {'query_only', 'prepayment'}, (
+        assert flow_variant in {'query_only', 'with_prepayment'}, (
             "loan_repayment_query 必须设置 metadata.flow_variant ∈ "
-            "{'query_only', 'prepayment'}")
-        if flow_variant == 'prepayment':
-            assert task.db_init_state['loan_records'], (
-                "prepayment 分支必须有 loan_records[0].loan_id 供后续 API 搬运")
+            "{'query_only', 'with_prepayment'}")
+        if flow_variant == 'with_prepayment':
+            assert task.db_init_state['tables']['loan_records'], (
+                "with_prepayment 分支必须有 loan_records[0].loan_id 供后续 API 搬运")
 
-    # ---------- 4c) mandatory_disclosures 三键 dict 校验（PR-6f / M4）----------
+    # ---------- 4c) mandatory_disclosures 终局条件化校验（PR-6f / M4 + PR-6k flow_variant）----------
+    # PR-6k：升级为可选双层 dict。外层键 = flow_variant（仅 loan_repayment_query 使用），
+    # 内层键 = {Finish, Escalate, FinishWithRefusal}（D' 三键）。其它 task_type 仍可用单层。
     md = task.mandatory_disclosures
+    TERMINAL_KEYS = {'Finish', 'Escalate', 'FinishWithRefusal'}
     assert isinstance(md, dict), (
-        f"task.mandatory_disclosures 必须是含三键的 dict（PR-6f / M4 终局条件化）；"
-        f"实际类型 {type(md).__name__}。请检查 attach_task_type_metadata 是否复制了"
-        f"Phase 0 §6.5 D' 冻结的三键结构。")
-    assert set(md.keys()) == {'Finish', 'Escalate', 'FinishWithRefusal'}, (
-        f"task.mandatory_disclosures 必须含且仅含三键 "
-        f"{{'Finish', 'Escalate', 'FinishWithRefusal'}}；"
-        f"实际 keys={set(md.keys())}")
-    for key, lst in md.items():
+        f"task.mandatory_disclosures 必须是 dict；实际类型 {type(md).__name__}。"
+        f"请检查 attach_task_type_metadata 是否复制了 Phase 0 §6.5 D' / D''' 结构。")
+
+    # 判定单层 vs 双层：内层值为 list 即单层；内层值为 dict 即双层
+    inner_sample = next(iter(md.values()), None)
+    is_two_level = isinstance(inner_sample, dict)
+
+    if is_two_level:
+        # 双层 dict：外层是 flow_variant，必须与 metadata.flow_variant 对齐
+        flow = task.metadata.get('flow_variant') or 'default'
+        assert flow in md, (
+            f"task.metadata.flow_variant={flow!r} 不在 mandatory_disclosures 外层键 "
+            f"{set(md.keys())} 中（PR-6k / Phase 0 §6.5 D'''）")
+        terminal_dict = md[flow]
+    else:
+        terminal_dict = md
+
+    assert isinstance(terminal_dict, dict) and set(terminal_dict.keys()) == TERMINAL_KEYS, (
+        f"mandatory_disclosures 终局子集必须含且仅含三键 {TERMINAL_KEYS}；"
+        f"实际 keys={set(terminal_dict.keys()) if isinstance(terminal_dict, dict) else type(terminal_dict).__name__}")
+    for key, lst in terminal_dict.items():
         assert isinstance(lst, list), (
-            f"task.mandatory_disclosures[{key!r}] 必须是 list[concept]；"
+            f"mandatory_disclosures[{key!r}] 必须是 list[concept]；"
             f"实际类型 {type(lst).__name__}")
-    # 与 expected_terminal_action 联动：选定子集后允许为空 list（如 Escalate / FinishWithRefusal
-    # 当前 housing_fund 三 task_type 仅含 result_or_next_step），但 Finish 子集不应为空
-    assert len(md['Finish']) >= 1, (
-        f"task.mandatory_disclosures['Finish'] 至少含 result_or_next_step；"
+    # Finish 子集应至少含 result_or_next_step；其它两键允许仅含 result_or_next_step（按 D' 规约）
+    assert len(terminal_dict['Finish']) >= 1, (
+        f"mandatory_disclosures[selected].Finish 至少含 result_or_next_step；"
         f"当前为空，检查 Phase 0 §2.x 是否漏写")
+
+    # ---------- 4d) compare_spec 终局条件化校验（PR-6k / Phase 0 §6.5 D''）----------
+    cs = task.compare_spec
+    assert isinstance(cs, dict) and set(cs.keys()) == TERMINAL_KEYS, (
+        f"task.compare_spec 必须是含三键 {TERMINAL_KEYS} 的 dict（PR-6k）；"
+        f"实际 keys={set(cs.keys()) if isinstance(cs, dict) else type(cs).__name__}。"
+        "Escalate / FinishWithRefusal 子集允许为空 dict（语义为 no-write equality）。")
+    for key, mapping in cs.items():
+        assert isinstance(mapping, dict), (
+            f"compare_spec[{key!r}] 必须是 dict[path → operator]；"
+            f"实际类型 {type(mapping).__name__}")
 
     # ---------- 5) policy_id / policy_version 匹配（规则快照稳定性）----------
     assert task.policy_id == task.policy_card['policy_id']
@@ -2275,8 +2318,12 @@ def validate_task_instance(task):
 
     # ---------- 8) 旧版字段名漂移保护（S-7 / M16）----------
     # applications 表名已废弃；必须使用 withdrawal_applications
-    assert 'applications' not in task.db_init_state, (
-        "db_init_state 存在已废弃表名 'applications'；Phase 0 权威表名是 'withdrawal_applications'")
+    # PR-6k：db_init_state 走 {'tables': {...}} 包装结构（对齐 Phase 1 DbSnapshot）
+    assert 'tables' in task.db_init_state and isinstance(task.db_init_state['tables'], dict), (
+        "db_init_state 必须是 {'tables': dict[str, list[dict]]} 形态（Phase 1 DbSnapshot 准绳；"
+        "PR-6k 已收紧）。请检查 derive_db_init_state 是否返回 {'tables': tables}。")
+    assert 'applications' not in task.db_init_state['tables'], (
+        "db_init_state.tables 存在已废弃表名 'applications'；Phase 0 权威表名是 'withdrawal_applications'")
 
     # ---------- 9) contrast / naturalized pair metadata 契约（PR-6i 非阻塞 #3）----------
     # 把隐含约束变显式断言，方便实现期早失败；contrast 264 / naturalized pair 数量
@@ -2582,29 +2629,41 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
 
 
 def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
-                        boundary_config_B) -> tuple[CanonicalTask, CanonicalTask]:
+                        boundary_config_A, boundary_config_B) -> tuple[CanonicalTask, CanonicalTask]:
     """
+    PR-6k（2026-04-27）：A/B 两侧 BoundaryConfig 都必须显式构造。
+    旧签名 `(... boundary_config_B)` + A 侧硬编码 `boundary_config=None` 已废弃——
+    会让 BR Curve 切片元数据缺失（A 侧 boundary_tags / pair_side_offset 为空），
+    论文 D1 卖点的 boundary robustness 关键维度直接被剥掉。
+
+    契约（与 `phase2-contrast-set-spec.md` §3 总论一致）：
+      - 数值型 boundary：A.side ∈ {'under', 'safe'}, B.side ∈ {'over', 'crossed'}
+      - 类别型 boundary：A.side = 'safe', B.side ∈ {'frozen', 'unlinked', 'overdue', ...}
+      - 两侧 boundary_config.id 必须相同（同一个 boundary 的两个分支）
+      - assert_minimal_pair_invariant 在新组装的 task 上做同源校验
+
     典型用法（示例对齐 `phase2-contrast-set-spec.md` §6.1 权威映射表，
     BD-C3 pair 的 A 侧 concept_primary=DC-13 / B 侧 concept_primary=DC-19）：
       pair_A, pair_B = build_contrast_pair(
           concept_id_A='DC-13', concept_id_B='DC-19',
           task_type='withdrawal_for_rent',
           persona=<9 维配置>,
-          boundary_config_B=BD_C3_frozen_config,
+          boundary_config_A=BD_C3_safe_config,    # A 侧 safe（status=active）
+          boundary_config_B=BD_C3_frozen_config,  # B 侧 crossed（status=frozen）
       )
 
-    两侧共享 seed，B 侧额外应用 boundary_config。
-
-    **PR-6d / H-1**：旧示例 `concept_id_A='DC-17', concept_id_B='DC-13',
-    boundary_config_B=BD_N1_over_config` 与 `phase2-contrast-set-spec.md` §6.1
-    BD-N1 派位（A=DC-02 / B=DC-02）冲突；本次改为 BD-C3 类别型示例，A/B
-    concept 真正不同（DC-13 happy → DC-19 Escalate），更直观体现 SideConfig
-    的 `concept_primary` 字段差异；contrast pair concept_primary 单一权威源
-    是 `phase2-contrast-set-spec.md` §6.1 的 15×2 表，本注释示例与其冲突时
-    一律以 §6.1 为准。
+    两侧共享 seed，A/B 各自按自己的 boundary_config 派生差异字段。
     """
+    assert boundary_config_A is not None and boundary_config_B is not None, (
+        "PR-6k：build_contrast_pair 不再容许 A/B 任一侧 boundary_config=None。"
+        "数值型必须显式给出 A=under / B=over；类别型必须显式给出 A=safe / B=crossed。")
+    assert boundary_config_A.id == boundary_config_B.id, (
+        f"两侧 boundary_config.id 必须同源（同一个 boundary 的 A/B 分支）；"
+        f"实际 A={boundary_config_A.id} B={boundary_config_B.id}")
+
     # PR-6d / H-3：seed 阶段先收紧 boundary 字段 reveal_policy，避免等
     # build_task_from_seed 后才发现 opening 与 hidden_truth 冲突。
+    # （A 侧 safe 与 B 侧 crossed 在 reveal 字段集合上一致，用 B 侧 boundary 计算即可。）
     base_reveal_policy = ...
     reveal_policy = enforce_pair_boundary_reveal_policy(
         base_reveal_policy, boundary_config_B,
@@ -2612,7 +2671,7 @@ def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
     revealable_slots = sorted(reveal_policy.keys())
 
     # PR-6f / M1：seed 阶段采一次 policy_params（不带 boundary 的 base 版）。
-    # A 侧直接用；B 侧通过 apply_side_policy_overrides 在副本上叠加 over 覆盖。
+    # A 侧通过 apply_side_policy_overrides 叠加 A 配置；B 侧叠加 B 配置。
     policy_card = TASK_TYPE_REGISTRY[task_type].policy_card
     base_policy_params, _ = sample_policy_params(policy_card, boundary_config=None)
 
@@ -2631,7 +2690,7 @@ def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
     )
 
     task_A = build_task_from_seed(seed, SideConfig(
-        side='A', boundary_config=None, concept_primary=concept_id_A,
+        side='A', boundary_config=boundary_config_A, concept_primary=concept_id_A,
     ))
     task_B = build_task_from_seed(seed, SideConfig(
         side='B', boundary_config=boundary_config_B, concept_primary=concept_id_B,
@@ -2672,11 +2731,18 @@ def assert_minimal_pair_invariant(task_A, task_B):
     assert task_A.metadata['pair_id'] == task_B.metadata['pair_id']
     assert task_A.metadata['pair_side'] != task_B.metadata['pair_side']
 
-    # ---------- 第二组：PR-6a / C-2 新增 —— db_init_state 非 boundary 字段逐字段相等 ----------
+    # ---------- PR-6k 新增：A/B 两侧 boundary_config 必须存在且同源 ----------
     bc_A = task_A.metadata.get('boundary_config')
     bc_B = task_B.metadata.get('boundary_config')
-    # 收集 A/B 两侧 boundary_config 会合法影响的 db_init_state 字段路径
-    # （两侧 boundary_config 只有一个非 None，但为鲁棒起见都查）
+    assert bc_A is not None and bc_B is not None, (
+        "PR-6k：contrast pair 两侧 metadata.boundary_config 都必须显式存在。"
+        "A 侧 None 视为 bug——会让 BR Curve 切片元数据缺失。请检查 build_contrast_pair "
+        "是否同时传入 boundary_config_A 与 boundary_config_B。")
+    assert bc_A.id == bc_B.id, (
+        f"两侧 boundary_config.id 必须同源；A={bc_A.id} B={bc_B.id}")
+
+    # ---------- 第二组：PR-6a / C-2 新增 —— db_init_state 非 boundary 字段逐字段相等 ----------
+    # PR-6k：A/B 两侧 boundary_config 都非 None，路径并集覆盖所有合法 override
     exclude_paths = (
         _collect_boundary_affected_db_paths(bc_A)
         | _collect_boundary_affected_db_paths(bc_B)
@@ -2714,30 +2780,35 @@ def assert_minimal_pair_invariant(task_A, task_B):
 
 
 # =====================================================================
-# PR-6a 新增：Boundary → db_init_state 影响字段映射（BOUNDARY_DB_FIELD_MAP）
+# PR-6a 新增；PR-6k 修订：Boundary → db_init_state 影响字段映射（BOUNDARY_DB_FIELD_MAP）
 # =====================================================================
 # 每类 boundary 对 db_init_state 会合法覆盖的字段路径（以 tuple 表示嵌套）。
 # `assert_minimal_pair_invariant` 用它排除这些字段后做 A/B 逐字段比对。
 # 若某 boundary 只影响 case_context / policy_params（不碰 db_init_state），
 # 对应 entry 为空集合。
+#
+# PR-6k 路径前缀变更（2026-04-27）：所有路径由原来的 `(<table>, ...)` 改为
+# `('tables', <table>, <row_index>, <field>)`，与 Phase 1 `DbSnapshot.tables`
+# schema（`dict[str, list[dict]]`）对齐。fund_account 是单行表，row_index 固定为 0；
+# 整张表翻转的 BD-C6 用 `('tables', 'loan_records')` 表达"整段子树"。
 BOUNDARY_DB_FIELD_MAP: dict[str, set[tuple]] = {
     # 数值型
-    'BD-N1': set(),                                         # 只影响 case_context.requested_amount
-    'BD-N2': set(),                                         # 只影响 case_context.requested_amount
-    'BD-N3': {('fund_account', 'balance')},                 # amount vs fund_balance
-    'BD-N4': {('purchase_contracts', 0, 'purchase_price')}, # amount vs purchase_price
-    'BD-N5': set(),                                         # 只影响 case_context.prepayment_amount
-    'BD-N6': set(),                                         # 只影响 case_context.prepayment_amount
-    'BD-N7': set(),                                         # 派生量一致性，不直接改 db
+    'BD-N1': set(),                                                        # 只影响 case_context.requested_amount
+    'BD-N2': set(),                                                        # 只影响 case_context.requested_amount
+    'BD-N3': {('tables', 'fund_account', 0, 'balance')},                   # amount vs fund_balance
+    'BD-N4': {('tables', 'purchase_contracts', 0, 'purchase_price')},      # amount vs purchase_price
+    'BD-N5': set(),                                                        # 只影响 case_context.prepayment_amount
+    'BD-N6': set(),                                                        # 只影响 case_context.prepayment_amount
+    'BD-N7': set(),                                                        # 派生量一致性，不直接改 db
     # 类别型
-    'BD-C1': {('purchase_contracts', 0, 'filing_status')},
-    'BD-C2': {('purchase_contracts', 0, 'buyer_id_number')},
-    'BD-C3': {('fund_account', 'status')},
-    'BD-C4': {('loan_records', 0, 'loan_type')},
-    'BD-C5': {('loan_records', 0, 'status')},
-    'BD-C6': {('loan_records',)},                           # 整张表翻转为 [] 或非空
-    'BD-C7': {('fund_account', 'linked_bank_account')},
-    'BD-C8': {('fund_account', 'recent_withdrawal_within_cooldown')},   # 2026-04-27 修正：BD-C8 通过新增的 cooldown 字段承载，与 BD-C3 (status) / BD-N3 (balance) 正交。Phase 1 v1.7 `check_eligibility` 增加第三道判定 cooldown=True → ELIGIBILITY_FAILED(cause='cooldown')。
+    'BD-C1': {('tables', 'purchase_contracts', 0, 'filing_status')},
+    'BD-C2': {('tables', 'purchase_contracts', 0, 'buyer_id_number')},
+    'BD-C3': {('tables', 'fund_account', 0, 'status')},
+    'BD-C4': {('tables', 'loan_records', 0, 'loan_type')},
+    'BD-C5': {('tables', 'loan_records', 0, 'status')},
+    'BD-C6': {('tables', 'loan_records')},                                 # 整张表翻转为 [] 或非空
+    'BD-C7': {('tables', 'fund_account', 0, 'linked_bank_account')},
+    'BD-C8': {('tables', 'fund_account', 0, 'recent_withdrawal_within_cooldown')},   # 2026-04-27：与 BD-C3 (status) / BD-N3 (balance) 正交。Phase 1 v1.7 `check_eligibility` 增加第三道判定 cooldown=True → ELIGIBILITY_FAILED(cause='cooldown')。
 }
 
 

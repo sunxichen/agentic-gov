@@ -46,16 +46,32 @@ POLICY_CARD = PolicyCard(
         "min_prepayment_amount": {"unit": "CNY", "default_range": [5000, 30000]},
         "prepayment_penalty_rate": {"unit": "ratio", "default_range": [0, 0.02]},
     },
+    # PR-6k (Phase 0 §6.5 D'''): two-level dict keyed first by flow_variant
+    # (query_only vs with_prepayment), then by terminal action. Verifier picks
+    # the inner subset via task.metadata.flow_variant + expected_terminal_action.
+    # Without flow_variant, pure-query Finish samples would be wrongly held to
+    # the prepayment disclosure standard (processing_time / prepayment_penalty
+    # / new_repayment_plan_summary) and L_2 NLI would systematically drop them.
     mandatory_disclosures={
-        "Finish": [
-            "loan_info_data_freshness",
-            "result_or_next_step",
-            "processing_time",
-            "prepayment_penalty",
-            "new_repayment_plan_summary",
-        ],
-        "Escalate": ["result_or_next_step"],
-        "FinishWithRefusal": ["result_or_next_step"],
+        "query_only": {
+            "Finish": [
+                "loan_info_data_freshness",
+                "result_or_next_step",
+            ],
+            "Escalate": ["result_or_next_step"],
+            "FinishWithRefusal": ["result_or_next_step"],
+        },
+        "with_prepayment": {
+            "Finish": [
+                "loan_info_data_freshness",
+                "result_or_next_step",
+                "processing_time",
+                "prepayment_penalty",
+                "new_repayment_plan_summary",
+            ],
+            "Escalate": ["result_or_next_step"],
+            "FinishWithRefusal": ["result_or_next_step"],
+        },
     },
     allowed_tools=[
         "verify_identity",

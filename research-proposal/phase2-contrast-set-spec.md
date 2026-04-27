@@ -73,6 +73,25 @@ PR-6b 完成 API 名对齐后，跨文档 review 又揪出三处契约语义层�
 
 ---
 
+## 0.4 PR-6k 落地状态（2026-04-27，pre-impl 第四轮契约收敛）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §3 总论新增"A/B 两侧 BoundaryConfig 必须显式构造"硬规则；`build_contrast_pair` 签名扩展为 `(boundary_config_A, boundary_config_B)`；A 侧 `None` 视为 bug | **阻塞 4** | **已落地（PR-6k）** |
+| §4.2 / §4.3 generator 示例（BD-N1 / BD-C1 等）保持两侧显式 BoundaryConfig 写法；旧版"通用 build_contrast_pair 给 A 侧 None"语义已废止 | **阻塞 4** | **已落地（PR-6k）** |
+| §3.2 BD-C5 行追加：settled side 与 BD-C6 no_loan 等价，DC-21 辨识性由 overdue side 单边承担（与 Phase 0 §6.5 2026-04-27 cooldown amendment 同源） | 跨文档对齐 | **已落地（PR-6k）** |
+
+**契约要点**（详见 §3 总论新增段落 + §4.2.2 / §4.3.1 generator 示例）：
+
+- 数值型 boundary：A.side ∈ {`under`, `safe`}, B.side ∈ {`over`, `crossed`}；`limit_value` 在 A/B 两侧相同。
+- 类别型 boundary：A.side = `safe`（如 `active` / `linked` / `filed`）, B.side ∈ {`frozen`, `unlinked`, `not_filed`, `overdue`, ...}。
+- 两侧 `boundary_config.id` 必须相同（同一 boundary 的 A/B 两个分支）。
+- `assert_minimal_pair_invariant` 在 PR-6k 中强校验两侧 `metadata.boundary_config is not None` + `boundary_config.id` 同源。
+
+**跨文档联动**：Phase 0 §6.5 D'' / D''' 新增 compare_spec 终局条件化 + mandatory_disclosures flow_variant 维度；`phase2-task-instance-generation.md` §12.2 `build_contrast_pair` 签名变更 + invariant 校验扩展；`phase2-verifier-pipeline.md` §3.3 `derive_p_hypotheses` 升级双层 dict。
+
+---
+
 ## 1. 本文档定位
 
 Contrast Set 是 Phase 2 的 D1 卖点（Policy-Grounded Contrast Sets）的操作规格。本文档冻结：
@@ -168,6 +187,24 @@ B 侧的 golden chain 允许**两步 recover**：先故意触发 error（`expect
 ## 3. 15 类 Boundary 完整清单
 
 分两类：**数值型（7 类）**可画 Boundary Robustness Curve；**类别型（8 类）**只做 Flip Sensitivity Matrix。
+
+### 3.0 A/B 两侧 BoundaryConfig 显式契约（PR-6k 新增，2026-04-27）
+
+**硬规则**：contrast pair 的 A/B 两侧 `BoundaryConfig` **都必须显式构造**。
+
+- 数值型 boundary：A.side ∈ {`under`, `safe`}, B.side ∈ {`over`, `crossed`}；`limit_value` / `affects` 等其它字段在 A/B 两侧严格相同（"最小对照"语义）。
+- 类别型 boundary：A.side = `safe`（如 `active` / `linked` / `filed` / `pure_fund` / `active_loan_present`），B.side ∈ {`frozen`, `unlinked`, `not_filed`, `mismatch`, `combined`, `overdue`, `no_loan`, `cooldown` 等触发分叉的状态}。
+- 两侧 `boundary_config.id` 必须同源（同一 boundary 的两个分支）。
+
+**为什么不允许 A 侧 `boundary_config=None`**：旧版通用 `build_contrast_pair` 给 A 侧硬编码 None 会让 A 侧 `metadata.boundary_tags` / `pair_side_offset` 为空，导致 BR Curve 无法按 offset 桶切片、pair-level 审计无法精确归属——论文 D1（Policy-Grounded Contrast Sets）卖点的关键切片维度直接被剥掉。
+
+**实现要点**（详见 `phase2-task-instance-generation.md` §12.2）：
+
+- `build_contrast_pair` 签名：`build_contrast_pair(concept_id_A, concept_id_B, task_type, persona, boundary_config_A, boundary_config_B)`，A/B 任一侧为 `None` 立即 raise。
+- `assert_minimal_pair_invariant` 强校验两侧 `metadata.boundary_config is not None` + `boundary_config.id` 同源。
+- `BOUNDARY_DB_FIELD_MAP` 在两侧分别查询 → 取并集排除后做 db_init_state 逐字段比对（PR-6a / C-2 同时仍生效）。
+
+
 
 ### 3.1 数值型 Boundary（7 类）
 

@@ -111,6 +111,67 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 
 **未受影响的部分**：4 个 task_type 集合 / 动作空间 / mandatory_disclosures 终局条件化结构 / BD-C7 policy hook / subject binding 表——全部保持冻结。本次调整只在 fund_account 表加一个 boolean 字段、Phase 1 两个 handler 各加 ~10 行实质代码、Phase 2 的 boundary map 改一处。
 
+### 2026-04-27 · PR-6k 三轴契约修复（Phase 2 pre-impl review 第四轮）
+
+**背景**：Phase 2 文档 review 第四轮发现四条契约层硬冲突，按"看文档就能读出 + 一开发就阻塞或污染数据"的标准定为 pre-impl blocker（详细审议过程见 `docs/review-notes/phase2-pre-impl-review-pr6k.md`）：
+
+1. **db_init_state 结构与 Phase 1 schema 不一致**：Phase 2 Task Factory 文档把表当 `db['fund_account'] = {...}` 单 dict 操作，但 Phase 1 准绳 `DbSnapshot.tables: dict[str, list[dict]]`（`src/agentic_gov/schemas/sandbox.py:43`），现有 fixture 也是 `db_init_state.tables.fund_account[0]`。Task Factory 产物无法被 sandbox 接受，BOUNDARY_DB_FIELD_MAP 路径全错。
+2. **compare_spec 与 pseudo-terminal 互斥**：`self_verify_golden_state` 既要求 compare_spec 字段在 golden 中可访问，又要求 Escalate / FinishWithRefusal 终局下 `golden_final_state == db_init_state`（写入表为空）。但 task_type 模板的 compare_spec 都包含 `withdrawal_applications[0].amount` 等"写入后才存在"字段，导致 BD-C3 frozen / BD-C8 cooldown / adversarial 类 3-4 必挂。
+3. **loan_repayment_query disclosure 缺 flow_variant 维度**：本文档 §2.4 已明确分两套子集（query 分支 vs prepayment 分支），但 verifier 只按 expected_terminal_action 切，纯查询样本会被强制要求告知违约金、新还款计划——必然 miss → drop 或污染训练信号。
+4. **A 侧 BoundaryConfig=None 与 spec 自相矛盾**：通用 build_contrast_pair 给 A 侧硬编码 `boundary_config=None`，但 contrast-set-spec 的 BD-N1 generator 给 A 侧造了 `BoundaryConfig(side='under', ...)`。会让 BR Curve 切片元数据缺失，论文 D1 卖点的关键维度被剥掉。
+
+**本次调整**（Phase 0 部分；Phase 2 / Phase 1 联动见各对应文档）：
+
+#### A. compare_spec 升级为终局条件化三键 dict
+
+§6.5 新增 D'' 段把这条原则与 D' 并列（见下文）；本节先列 housing_fund 4 个 task_type 的 compare_spec 三键 dict 冻结表：
+
+| task_type | Finish | Escalate | FinishWithRefusal |
+|---|---|---|---|
+| `account_balance_query` | `{}`（纯查询，无写入） | `{}` | `{}` |
+| `withdrawal_for_rent` | `{tables.fund_account[0].balance: exact, tables.withdrawal_applications[0].reason: exact:rent, tables.withdrawal_applications[0].amount: exact, tables.withdrawal_applications[0].status: in_set:submitted,approved}` | `{}` | `{}` |
+| `withdrawal_for_purchase` | `{tables.fund_account[0].balance: exact, tables.withdrawal_applications[0].reason: exact:purchase, tables.withdrawal_applications[0].amount: exact, tables.withdrawal_applications[0].contract_number: exact, tables.withdrawal_applications[0].status: in_set:submitted,approved}` | `{}` | `{}` |
+| `loan_repayment_query` (查询分支) | `{}`（纯查询，无写入） | `{}` | `{}` |
+| `loan_repayment_query` (提前还款分支) | `{tables.prepayment_applications[0].loan_id: exact, tables.prepayment_applications[0].prepayment_amount: exact, tables.prepayment_applications[0].prepayment_type: exact, tables.prepayment_applications[0].status: in_set:submitted,approved}` | `{}` | `{}` |
+
+**为什么 Escalate / FinishWithRefusal 子集统一为 `{}`**：这两类终局下 golden_chain 不执行写入 API（pseudo-terminal action 直接收尾），按 §6.5 D'' 的 no-write equality 语义，sandbox `actual_final_state` 必须严格等于 `db_init_state`——空 compare_spec 等价于"全表 deep-equal"。Phase 2 self_verify_golden_state 与 verifier R_complete 都按这条规则解释空集。
+
+#### B. mandatory_disclosures 在 loan_repayment_query 引入 flow_variant 维度
+
+§2.4 `loan_repayment_query` 的 mandatory_disclosures 从单层三键 dict 升级为 **双层 dict**：外层键 `query_only` / `with_prepayment`，内层仍是 `Finish` / `Escalate` / `FinishWithRefusal` 三键。其它 3 个 task_type 仍是单层 dict（等价于隐式外层键 `default`）。
+
+冻结表（替换 §2.4 旧 mandatory_disclosures 行）：
+
+```python
+loan_repayment_query.mandatory_disclosures = {
+    "query_only": {
+        "Finish":            ["loan_info_data_freshness", "result_or_next_step"],
+        "Escalate":          ["result_or_next_step"],
+        "FinishWithRefusal": ["result_or_next_step"],
+    },
+    "with_prepayment": {
+        "Finish": [
+            "loan_info_data_freshness", "result_or_next_step",
+            "processing_time", "prepayment_penalty", "new_repayment_plan_summary",
+        ],
+        "Escalate":          ["result_or_next_step"],
+        "FinishWithRefusal": ["result_or_next_step"],
+    },
+}
+```
+
+Task Factory 在生成 task 时按 `case_context.intent` 派生 `metadata.flow_variant`（loan task 必填 `query_only` / `with_prepayment`；其它 task_type 写 `default` 或省略）。Verifier 派生 P-hypothesis 时先取 flow_variant 子集，再取 terminal 子集。详见 §6.5 D''' 段。
+
+#### C. db_init_state 全部走 `{tables: {<name>: [<row>...]}}` 形态（Phase 1 准绳）
+
+§6.3 五张表的存在形态本身没变（仍是 list-of-rows 关系表语义），但本文档 §6.3 表头 / §附录 / §2 各 task_type 行涉及"DB 字段"措辞时一律以 `tables.<table_name>[<index>].<field>` 路径表达；compare_spec / BOUNDARY_DB_FIELD_MAP / validate 路径全部按此对齐。Phase 2 文档 F §5.1 `derive_db_init_state` 必须返回 `{'tables': {...}}` 包装结构，而不是裸 dict。本条目不动 §6.1 / §6.3 schema 字段；只是把"散落在 Phase 2 文档里把表当单 dict 用"的写法收紧。
+
+#### D. contrast pair A/B 两侧都必须有 BoundaryConfig
+
+contrast pair 不再容许 A 侧 `boundary_config=None`：数值型 boundary 强制 A=under / B=over；类别型 boundary 强制 A=safe / B=crossed。Phase 2 文档 F §12.2 `build_contrast_pair` 签名扩展为 `(boundary_config_A, boundary_config_B)`；`assert_minimal_pair_invariant` 加 `boundary_config.id` 同源校验。本文档 §6.6 BD-C7 / 各 boundary 的 A 侧契约自此读作"显式 safe 配置"，而非"缺省默认"。
+
+**未受影响的部分**：4 个 task_type 集合 / 动作空间 / DB 表 schema 字段 / 共享 API / subject binding 表 / mandatory_disclosures 终局条件化结构（D' 仍生效，本次仅在 loan 上叠加 flow_variant 维度）——全部保持冻结。
+
 ---
 
 ## 1. Domain 概述
@@ -188,7 +249,7 @@ Phase 2 细化文档（A-F）经三方 review 后，发现若干与 Phase 0 接�
 | **preconditions** | `identity_verified` → `loan_info_retrieved`; 若提前还款: → `prepayment_calculated` |
 | **典型 error path** | 无在途贷款 (`NO_ACTIVE_LOAN`，含 loan_records 空 + 全部 settled 两种情况，2026-04-27 amendment)；还款金额不满足最低要求 (`BELOW_MINIMUM_PREPAYMENT`)；还款金额超过剩余本金 (`AMOUNT_EXCEEDS_REMAINING`)；系统临时不可用 (`TEMPORARY_UNAVAILABLE`) |
 | **escalation 场景** | 组合贷（公积金+商贷）需分别处理，Agent 只能处理公积金部分；提前还款违约金争议需人工介入；**贷款存在逾期 → query_loan_info 正常返 ok 且 data.status='overdue'，Agent 据此 Escalate（线下处理）**——2026-04-27 amendment 明确：overdue 走可观察 status 路径，不退化为 NO_ACTIVE_LOAN |
-| **mandatory_disclosures** | 查询分支 **Finish**: `loan_info_data_freshness`（贷款信息时效性）+ `result_or_next_step`（查询结果或后续步骤）；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`。<br>提前还款分支 **Finish**（查询 disclosure 之外再加）: `processing_time` + `prepayment_penalty` + `new_repayment_plan_summary`；**Escalate**: `result_or_next_step`；**FinishWithRefusal**: `result_or_next_step`。终局条件化派生见 §6.5 D'。 |
+| **mandatory_disclosures** | **双层 dict**（`flow_variant` × `terminal`，2026-04-27 PR-6k）。`query_only` 分支 **Finish**: `loan_info_data_freshness` + `result_or_next_step`；其余终局: `result_or_next_step`。`with_prepayment` 分支 **Finish**: 查询子集再加 `processing_time` + `prepayment_penalty` + `new_repayment_plan_summary`；其余终局: `result_or_next_step`。Task Factory 按 `case_context.intent` 写入 `metadata.flow_variant ∈ {query_only, with_prepayment}`，verifier 先按 flow_variant 选外层子集再按 terminal 选内层子集。终局条件化派生 + flow_variant 派生见 §6.5 D' / D'''。 |
 | **训练价值** | 最高复杂度——对话可能分叉（纯查询 vs 查询+申请），Agent 需根据用户意图动态决策流程走向；测试条件分支处理、多 API 串联、复杂信息告知 |
 
 ---
@@ -476,6 +537,63 @@ def derive_p_hypotheses(task) -> list[Hypothesis]:
 
 **新 domain 接入义务**：未来扩展到税务 / 社保 / 户籍等新 domain 时，每个 task_type 必须在 Phase 0 范围冻结文档里给出三套子集（任一可为空），不允许只写 Finish 一行。引擎在 Phase 2 `validate_task_instance` 阶段会强校验 `task.mandatory_disclosures` 必须是含三个键的 dict，缺键即 raise。
 
+#### D''. compare_spec 的终局条件化（2026-04-27 PR-6k 补入）
+
+**背景**：与 D' 同一时段定义的 mandatory_disclosures 终局条件化，对 compare_spec 同样适用。task_type 模板的 compare_spec（如 `withdrawal_for_rent` 的 `tables.withdrawal_applications[0].amount`）只对 **Finish 终局**（写入类 API 已执行）下成立。当 task 的 expected_terminal_action ∈ {Escalate, FinishWithRefusal} 时，golden_chain 不执行写入 API，sandbox `actual_final_state` 必须严格等于 `db_init_state`——此时按 task_type 模板的 compare_spec 字段路径去读 `golden_final_state` 会找不到字段，self_verify_golden_state 必挂。
+
+**硬规则**：
+
+- `compare_spec` 是**每个 task_type 级别的终局条件化 dict**：键固定为 `Finish` / `Escalate` / `FinishWithRefusal`，值为该终局下需比对的字段路径 → 比对算子映射。
+- Phase 2 verifier 派生 R_complete 评分时按 `task.metadata.expected_terminal_action` 选取子集；Phase 2 self_verify_golden_state 同样按此规则取子集。
+- **空字典 `{}` 等价于 "no-write equality"**：`actual_final_state` 必须 deep-equal `db_init_state`（任何写入都视为副作用违规）。Escalate / FinishWithRefusal 终局子集统一为空字典是 housing_fund 的当前选择，体现"pseudo-terminal 不允许任何 DB 写入"的语义。
+- 字段路径统一用 `tables.<table>[<index>].<field>` 形式（与 Phase 1 `DbSnapshot.tables` schema 对齐）。
+
+**housing_fund 4 个 task_type 的 compare_spec 三键 dict 冻结**：见本文档 2026-04-27 PR-6k amendment §A 段。
+
+**新 domain 接入义务**：每个 task_type 必须在 Phase 0 文档里给出三套 compare_spec 子集（任一可为 `{}`）。Phase 2 `validate_task_instance` 强校验 `task.compare_spec` 必须是含三键的 dict，缺键即 raise。
+
+#### D'''. mandatory_disclosures 的 flow_variant 维度（2026-04-27 PR-6k 补入）
+
+**背景**：D' 把 mandatory_disclosures 升级为 terminal 条件化三键 dict，解决了"Escalate / FinishWithRefusal 不该被要求告知 Finish 子集"的问题。但 review 第四轮发现，当一个 task_type 内部存在**功能分叉**（如 `loan_repayment_query` 同时承载"纯查询"与"提前还款"两条对话路径），即便都走 Finish 终局，应告知的 concept 也不同：
+
+- 纯查询（`query_only`）：只需告知贷款信息时效性 + 后续步骤；
+- 提前还款（`with_prepayment`）：在查询子集之上再追加处理时间、违约金、新还款计划。
+
+把这两条路径的并集都写到一个 Finish 子集里，会让纯查询样本被强制要求告知违约金等——必然 miss → drop 或污染训练信号。
+
+**硬规则**：
+
+- 当一个 task_type 存在多条 flow_variant 时，`mandatory_disclosures` 升级为**双层 dict**：外层键是 flow_variant，内层是 D' 定义的三键 terminal dict。
+- task_type 没有功能分叉时，仍可使用单层 D' 三键 dict（等价于隐式外层键 `default`）。
+- Task Factory 在生成 task 时按业务规则派生 `metadata.flow_variant` 并写入 task；verifier 派生 P-hypothesis 时**先按 flow_variant 选外层子集，再按 terminal 选内层子集**。
+- flow_variant 取值表必须冻结在 Phase 0 文档里，由该 task_type 业务定义；引擎不允许 Phase 2 私自扩展。
+
+**派生伪代码**：
+
+```python
+def derive_p_hypotheses(task) -> list[Hypothesis]:
+    md = task.mandatory_disclosures
+    # 双层 dict（外层是 flow_variant）：先选外层
+    if isinstance(next(iter(md.values()), None), dict):
+        flow = task.metadata.get('flow_variant') or 'default'
+        md = md[flow]
+    # 单层 dict（已是 D' 三键）：直接用
+    terminal = task.metadata.expected_terminal_action
+    concepts = md.get(terminal, [])
+    return [HYPOTHESIS_BY_CONCEPT[c] for c in concepts]
+```
+
+**housing_fund 的 flow_variant 取值表（仅 loan_repayment_query 有外层）**：
+
+| task_type | flow_variant 取值 | 派生规则 |
+|---|---|---|
+| `account_balance_query` | （无；单层 D' 三键 dict） | n/a |
+| `withdrawal_for_rent` | （无） | n/a |
+| `withdrawal_for_purchase` | （无） | n/a |
+| `loan_repayment_query` | `query_only` / `with_prepayment` | `case_context.intent == 'loan_query'` → `query_only`；`case_context.intent == 'loan_prepayment'` → `with_prepayment` |
+
+**新 domain 接入义务**：若新 domain 的某个 task_type 存在 flow 分叉，必须在 Phase 0 文档里冻结 flow_variant 取值表 + 派生规则；否则视为单层 D' 三键 dict。Phase 2 `validate_task_instance` 在判定 mandatory_disclosures 是双层 dict 时，强校验 `task.metadata.flow_variant` 已写入且在冻结取值表内，缺即 raise。
+
 ### 6.6 BD-C7 相关：linked_bank_account 的 policy hook（2026-04-24 补入，Phase 2 Review S-1）
 
 Phase 2 的 15 类 boundary 之一 **BD-C7** 要求对 `linked_bank_account = null` 的 task 有明确的分叉行为。Phase 0 v1 的定义里 `fund_account.linked_bank_account` 是 boolean（有/无绑卡），但没有显式说明 "未绑卡时写入类 API 该怎么处理"。现补入：
@@ -530,6 +648,11 @@ Phase 0 完成的标志是以下内容全部冻结并文档化：
 - [x] BD-C8 / BD-C5 信号可辨识性修复（2026-04-27 补入，Phase 2 pre-impl review）：
     - fund_account / user_profile 新增 `recent_withdrawal_within_cooldown: bool` 作为 BD-C8 独立信号承载（与 BD-C3 / BD-N3 正交）；Phase 1 `check_eligibility` 新增 cooldown 判定（用 `.get(..., False)` 兼容旧 fixture）；BD-C8 终局固定 `FinishWithRefusal`。
     - Phase 1 `query_loan_info` 放宽 active-only 过滤：overdue → ok+status / settled & 空 → NO_ACTIVE_LOAN / active → ok；DC-21 由 BD-C5 overdue side 单边承载，BD-C5 settled 与 BD-C6 等价性接受。
+- [x] PR-6k 三轴契约修复（2026-04-27 补入，Phase 2 pre-impl review 第四轮）：
+    - **compare_spec 终局条件化**：4 个 task_type 的 compare_spec 升级为 `Finish` / `Escalate` / `FinishWithRefusal` 三键 dict（§6.5 D''），字段路径统一 `tables.<table>[<i>].<field>`；空集 `{}` 等价于 no-write equality。Phase 2 self_verify_golden_state / R_complete 按终局选取子集。
+    - **mandatory_disclosures flow_variant 维度**：`loan_repayment_query` 升级为双层 dict（外层 `query_only` / `with_prepayment`，内层仍是 D' 三键），其它 3 个 task_type 保持单层 D' 三键。Task Factory 派生 `metadata.flow_variant`，verifier 派生 P-hypothesis 时先按 flow_variant 再按 terminal 取子集（§6.5 D'''）。
+    - **db_init_state 形态收紧**：Phase 2 文档全文统一用 `tables.<table_name>[<i>].<field>` 路径，不再容许把表当单 dict 操作；`derive_db_init_state` 必须返回 `{'tables': {...}}` 包装结构，对齐 Phase 1 `DbSnapshot` schema。
+    - **contrast pair A/B 两侧都必须有 BoundaryConfig**：`build_contrast_pair` 签名扩展为 `(boundary_config_A, boundary_config_B)`，A 侧 None 视为 bug；数值型 A=under / B=over，类别型 A=safe / B=crossed；`assert_minimal_pair_invariant` 加 boundary_config.id 同源校验。
 
 审核通过后进入 **Phase 1：sandbox 环境构建**，逐个 task_type 编写 policy card、API spec、tool handler、golden chain。
 
