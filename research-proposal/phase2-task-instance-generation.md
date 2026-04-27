@@ -2530,7 +2530,7 @@ class PairSeed:
     vague_terms: list
     policy_params: dict         # PR-6f / M1 新增：seed 阶段一次性采定 policy_params；
                                 # build_task_from_seed 不再各自调 sample_policy_params。
-                                # boundary 侧的 over 覆盖通过 SideConfig.boundary_config
+                                # boundary 侧的指定覆盖通过 SideConfig.boundary_config
                                 # 在 apply_side_policy_overrides() 中作用于本 dict 的副本上，
                                 # 而非重采。这样 BD-N1 / BD-N2 / BD-N5 / BD-N6 的 A 侧
                                 # （safe）与 B 侧（boundary）共享同一份非 boundary limit
@@ -2558,7 +2558,7 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
     apply_boundary_to_hidden_truth(hidden_truth, side.boundary_config)
 
     # 2) policy_params（PR-6f / M1 修订）：从 seed 复制（A/B 共享非 boundary limit），
-    #    再按 side.boundary_config 在副本上叠加 over 覆盖。
+    #    再按 side.boundary_config 在副本上叠加 boundary-specific 覆盖。
     #    旧版各侧独立调 sample_policy_params() + 内部 random.randint，导致 A/B 两侧的
     #    所有 limit 字段都不同，pair invariant 被绕过——R-A① 与 R-B② 的根因。
     policy_params, policy_params_override = apply_side_policy_overrides(
@@ -2628,6 +2628,30 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
     return task
 
 
+BOUNDARY_SIDE_PAIR_SPEC = {
+    # Upper-bound boundaries: under limit is safe; over limit is crossed.
+    'BD-N1': ('under', 'over'),
+    'BD-N2': ('under', 'over'),
+    'BD-N3': ('under', 'over'),
+    'BD-N4': ('under', 'over'),
+    'BD-N5': ('under', 'over'),
+    # Lower-bound boundary: over/equal minimum is safe; under minimum is crossed.
+    'BD-N6': ('over', 'under'),
+    # Consistency boundary: no amount-limit offset.
+    'BD-N7': ('consistent', 'inconsistent'),
+}
+
+
+def assert_valid_boundary_side_pair(boundary_config_A, boundary_config_B):
+    expected = BOUNDARY_SIDE_PAIR_SPEC.get(boundary_config_A.id)
+    if expected is None:
+        return
+    actual = (boundary_config_A.side, boundary_config_B.side)
+    assert actual == expected, (
+        f"{boundary_config_A.id} 的 A/B side 必须为 {expected}；实际为 {actual}。"
+        "不要把 under 机械等价为安全分支：BD-N6 是 lower-bound，A=over、B=under。")
+
+
 def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
                         boundary_config_A, boundary_config_B) -> tuple[CanonicalTask, CanonicalTask]:
     """
@@ -2637,7 +2661,9 @@ def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
     论文 D1 卖点的 boundary robustness 关键维度直接被剥掉。
 
     契约（与 `phase2-contrast-set-spec.md` §3 总论一致）：
-      - 数值型 boundary：A.side ∈ {'under', 'safe'}, B.side ∈ {'over', 'crossed'}
+      - 数值 / 一致性 boundary：A/B side 必须匹配 BOUNDARY_SIDE_PAIR_SPEC；
+        BD-N1..BD-N5 = ('under', 'over')，BD-N6 = ('over', 'under')，
+        BD-N7 = ('consistent', 'inconsistent')
       - 类别型 boundary：A.side = 'safe', B.side ∈ {'frozen', 'unlinked', 'overdue', ...}
       - 两侧 boundary_config.id 必须相同（同一个 boundary 的两个分支）
       - assert_minimal_pair_invariant 在新组装的 task 上做同源校验
@@ -2656,10 +2682,12 @@ def build_contrast_pair(concept_id_A, concept_id_B, task_type, persona,
     """
     assert boundary_config_A is not None and boundary_config_B is not None, (
         "PR-6k：build_contrast_pair 不再容许 A/B 任一侧 boundary_config=None。"
-        "数值型必须显式给出 A=under / B=over；类别型必须显式给出 A=safe / B=crossed。")
+        "数值 / 一致性 boundary 必须按 phase2-contrast-set-spec.md §3.0 的逐 boundary side 表显式给出；"
+        "类别型必须显式给出 A=safe / B=crossed。")
     assert boundary_config_A.id == boundary_config_B.id, (
         f"两侧 boundary_config.id 必须同源（同一个 boundary 的 A/B 分支）；"
         f"实际 A={boundary_config_A.id} B={boundary_config_B.id}")
+    assert_valid_boundary_side_pair(boundary_config_A, boundary_config_B)
 
     # PR-6d / H-3：seed 阶段先收紧 boundary 字段 reveal_policy，避免等
     # build_task_from_seed 后才发现 opening 与 hidden_truth 冲突。
@@ -2760,7 +2788,7 @@ def assert_minimal_pair_invariant(task_A, task_B):
     # 导致 BD-N1/N2/N5/N6 的 A/B 两侧除 over limit 之外其他 limit 字段也都不同——
     # 这就把"最小对照"从 1 个变量退化为多变量，污染 D1 卖点和 GRPO 信号（R-A①）。
     # 修复后：seed 一次采定 base_policy_params；boundary 侧仅在受影响 limit 上叠加
-    # over 覆盖，此处校验"除受影响 limit 外，其他 limit 字段在 A/B 间逐字段相等"。
+    # boundary-specific 覆盖，此处校验"除受影响 limit 外，其他 limit 字段在 A/B 间逐字段相等"。
     exclude_limit_names = (
         _collect_boundary_affected_policy_limits(bc_A)
         | _collect_boundary_affected_policy_limits(bc_B)
@@ -2775,7 +2803,7 @@ def assert_minimal_pair_invariant(task_A, task_B):
         "最常见原因：seed 阶段未一次采定 policy_params，或 build_task_from_seed 内部"
         "仍调 sample_policy_params() 导致两侧分叉。"
         "确认 build_contrast_pair 写入 seed.policy_params，build_task_from_seed 通过"
-        "apply_side_policy_overrides 仅在受影响 limit 上叠加 over 覆盖。"
+        "apply_side_policy_overrides 仅在受影响 limit 上叠加 boundary-specific 覆盖。"
     )
 
 
@@ -2880,7 +2908,7 @@ def sample_policy_params(policy_card, boundary_config):
     declarations 数据结构（PR-6f / M5 统一为 dict）：
       {
         "withdrawal_limit_rent": {"unit": "CNY", "default_range": [30000, 80000]},
-        "min_prepayment_amount": {"unit": "CNY", "default_range": [5000, 20000]},
+        "min_prepayment_amount": {"unit": "CNY", "default_range": [5000, 30000]},
         ...
       }
 
@@ -2979,7 +3007,7 @@ BOUNDARY_POLICY_LIMIT_MAP: dict[str, set[str]] = {
     'BD-N3': set(),    # 仅影响 fund_balance
     'BD-N4': set(),    # 仅影响 purchase_price
     'BD-N5': set(),    # 仅影响 case_context.prepayment_amount（amount > remaining_principal）
-    'BD-N6': {'min_prepayment_amount'},      # under 让 amount 落在 min 之下
+    'BD-N6': {'min_prepayment_amount'},      # lower-bound：B=under 让 amount 落在 min 之下
     'BD-N7': set(),    # 派生量一致性，不直接改 policy_params
     'BD-C1': set(), 'BD-C2': set(), 'BD-C3': set(), 'BD-C4': set(),
     'BD-C5': set(), 'BD-C6': set(), 'BD-C7': set(), 'BD-C8': set(),
@@ -2997,7 +3025,7 @@ def apply_side_policy_overrides(base_policy_params: dict, boundary_config,
                                 policy_card: dict) -> tuple[dict, set]:
     """
     PR-6f / M1 新增：在 seed 共享的 base_policy_params 副本上，按 side.boundary_config
-    叠加 over 覆盖。返回 (policy_params, override_flag)。
+    叠加 boundary 指定的 side override。返回 (policy_params, override_flag)。
 
     与 sample_policy_params 的关系：
       - sample_policy_params: 从 declarations 起步采样（base 含全部 limit 字段）；
@@ -3044,7 +3072,7 @@ def _current_reveal_triggers_hash():
 |---|---|---|
 | 主干 4186 条 concept-driven 样本 | `build_task` | `(task_type, concept_id, persona)` |
 | 150 条 adversarial seed | `build_task` | 同上 + `adversarial_flag='skip_verification'` |
-| 264 条 contrast pair（15 类 boundary × 每类 ~18 对）| `build_contrast_pair` → 内部调两次 `build_task_from_seed` | `(concept_id_A, concept_id_B, task_type, persona, boundary_config_B)` |
+| 264 条 contrast pair（7 类 BD-N × 各 12 组 + 8 类 BD-C × 各 6 组）| `build_contrast_pair` → 内部调两次 `build_task_from_seed` | `(concept_id_A, concept_id_B, task_type, persona, boundary_config_A, boundary_config_B)` |
 | ~50 条 naturalized pair 追加（PR-6h / F4）| LLM 改写源 canonical pair → `entity_preserving_check` 后落 `agent_sft_naturalized_pairs.jsonl`（独立 pair_id 加 `__nat` 后缀；`pair_side` 仍是 `{A, B}`；不复用 `build_contrast_pair`）| 详见 `phase2-contrast-set-spec.md` §5.5 |
 | **~610 条 Stream ④ RPCR eval 独立集** | **`build_rpcr_eval_task`**（在 `build_task` 之上做 RPCR eval 专用 override + 重生 opening_message）| `(task_type, reveal_policy_override, ambiguity_profile_override, tag='rpcr_eval_*')` |
 
@@ -3117,7 +3145,7 @@ def _current_reveal_triggers_hash():
   13. **§12 `build_task` 拆分为双入口**（C3 / P6 / C4 / P9）：
      - `build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)` concept-driven（主干 4600 + 150 adversarial）
      - `build_task_from_seed(seed: PairSeed, side: SideConfig)` seed-driven（contrast pair 专用）
-     - `build_contrast_pair(concept_id_A, concept_id_B, ..., boundary_config_B)` 顶层入口 → 内部调两次 `build_task_from_seed` → 调 `assert_minimal_pair_invariant` 强校验 8 项 frozen fields
+     - `build_contrast_pair(concept_id_A, concept_id_B, ..., boundary_config_A, boundary_config_B)` 顶层入口 → 内部调两次 `build_task_from_seed` → 先校验逐 boundary side spec，再调 `assert_minimal_pair_invariant` 强校验 8 项 frozen fields
      - 新增 Step 0 `task_id = generate_uuid()`；Step 1.5 预采 latent；Step 2.5 采 policy_params 并登记 override_flag；`sample_policy_params` 伪代码；`_current_reveal_triggers_hash` 绑定 YAML SHA-256。
 
   **向后兼容性**：本次 PR-4 改动全部是 schema-breaking 与接口签名变更。对应上游/下游文档已在 PR-1（契约层）、PR-2（A + D）、PR-3（C）中同步落地；不存在跨 PR 漂移。

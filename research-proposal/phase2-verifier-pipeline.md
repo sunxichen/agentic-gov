@@ -814,7 +814,7 @@ def rescan_L2_nli_with_frozen_thresholds(
 | `reveal_on_direct_question_only` | 必须被**直接追问**（direct synonym，非上下文隐喻）| `any_assistant_asks_field_direct(turns[:T_reveal], field)` |
 | `never_reveal` | 永远不应释放（fictional scenarios / adversarial 约束）| `T_reveal` 必须为 None；非 None 即 leak |
 
-**同义词表**：字段级的 `direct_synonym` / `context_synonym` 冻结在 `phase2-reveal-triggers.yaml`（覆盖 `ALL_REVEALABLE_FIELD_PATHS` 注册表中的两段式字段 + `opening_rendering` 段）。matcher 加载同义词表时使用 SHA-256 版本号，与数据 metadata 的 `reveal_triggers_hash` 匹配（见 §7.3）。字段数量不在 verifier 文档硬编码，避免与 Stream ④ / YAML 注册表形成 7/9/10 多口径。
+**同义词表**：字段级的 `direct_synonym` / `context_synonym` 冻结在 `phase2-reveal-triggers.yaml` 的顶层字段 key 中（覆盖 `ALL_REVEALABLE_FIELD_PATHS` 注册表中的两段式字段；`version` / `frozen_at` / `opening_rendering` 是元信息，不作为 matcher 字段）。matcher 加载同义词表时使用 SHA-256 版本号，与数据 metadata 的 `reveal_triggers_hash` 匹配（见 §7.3）。字段数量不在 verifier 文档硬编码，避免与 Stream ④ / YAML 注册表形成 7/9/10 多口径。
 
 **废弃规则**（不再允许出现在 `reveal_policy` 中）：
 - `reveal_when_{X}_requested`（字段名拼接语法）

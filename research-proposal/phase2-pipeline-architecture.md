@@ -17,7 +17,7 @@
 | §4.1 采样规划表按 4600 + 过采 20% 更新；contrast_pair_allocation 明确不重复计数 | C6 / P4 | **已落地（PR-5）** |
 | §4.2 采样器 build_task 调用：contrast pair 走 build_task_from_seed；移除独立 build_adversarial_task 分支 | C3 / P6 | **已落地（PR-5）** |
 | §5.2 Agent prompt 加 policy_params 块；新增 recoverable error 响应约束 | C1 / C4 | **已落地（PR-5）** |
-| §5.3 User prompt reveal_policy 块按 C1 5 条 DSL；加载 phase2-reveal-triggers.yaml 触发词；hidden_truth 过滤 latent 段；新增 §5.3b opening_rendering 模板说明 | C1 | **已落地（PR-5）** |
+| §5.3 User prompt reveal_policy 块按 C1 5 条 DSL；加载 phase2-reveal-triggers.yaml 顶层字段触发词；hidden_truth 过滤 latent 段；新增 §5.3b opening_rendering 字段级示例说明 | C1 | **已落地（PR-5）** |
 | §6.2 golden_chain_v2 重写为 ExpectedAction 脚本；BD-N1 over 两步 recover 示例；废除一刀切 ok 断言 | C9 / P8 | **已落地（PR-5）** |
 | §6.3 adversarial golden chain 改用 ExpectedAction；类 3/4 用 FINISH_WITH_REFUSAL | C9 / P8 | **已落地（PR-5）** |
 | §6.4 pseudo-action 处理规则扩展：ESCALATE vs FINISH_WITH_REFUSAL 语义区分 + 3 项 runtime 不变量 | C9 | **已落地（PR-5）** |
@@ -351,7 +351,11 @@ sampling_plan:
     vulnerable_ratio: 0.25         # 全局约束（phase2-scenario-design.md §3.1.3）
 
   boundary_constraints:
-    numerical_boundary_offset_coverage: [-0.20, -0.05, -0.01, 0.01, 0.05, 0.20]
+    amount_limit_boundary_offset_coverage:
+      applies_to: [BD-N1, BD-N2, BD-N3, BD-N4, BD-N5, BD-N6]
+      signed_offsets: [-0.20, -0.05, -0.01, 0.01, 0.05, 0.20]
+    consistency_boundary_coverage:
+      BD-N7: [consistent, inconsistent]
 
   reveal_triggers_pin:
     # 与 phase2-reveal-triggers.yaml 版本绑定（C1 契约）
@@ -562,7 +566,7 @@ class StratifiedSampler:
   ✓ 每 concept 配额满足（按 concept_target，而非 _pure_main_target；
     concept_primary 来自 pure main + pair + adversarial 三路之和）
   ✓ vulnerable_ratio ≈ 0.25（误差 ±3%）
-  ✓ 每 boundary 的 offset 采样点都有覆盖
+  ✓ BD-N1..BD-N6 的 offset 采样点都有覆盖；BD-N7 的 consistent / inconsistent 两侧都有覆盖
   ✓ 每 adversarial_flag 配额满足
   ✓ persona 9 维分布无异常塌缩（任一值占比 > 60% 触发告警）
   ✓ 三路合计 ≤ total_target × 1.05（过采 + 舍入容差）
@@ -706,10 +710,13 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
 【触发词字典（phase2-reveal-triggers.yaml V1）】
 {# 2026-04-24 新增：加载与 verifier 同源的触发词字典 #}
 对每个字段，判断 Agent 是否"问到"时参考如下：
-{% for field_name, triggers in load_yaml('phase2-reveal-triggers.yaml').fields.items() %}
+{% set reveal_triggers = load_yaml('research-proposal/phase2-reveal-triggers.yaml') %}
+{% for field_name, triggers in reveal_triggers.items() %}
+{% if field_name not in ['version', 'frozen_at', 'opening_rendering'] %}
   - {{ field_name }}:
-      direct synonyms: {{ triggers.direct | join(' / ') }}
-      context synonyms: {{ triggers.context | join(' / ') }}
+      direct synonyms: {{ triggers.direct_synonym | default([]) | join(' / ') }}
+      context synonyms: {{ triggers.context_synonym | default([]) | join(' / ') }}
+{% endif %}
 {% endfor %}
 
 【对话历史】
@@ -728,23 +735,26 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
 直接输出，不要加任何标记：
 ```
 
-#### 5.3b opening_message 生成的 persona-phrasing 素材（2026-04-24 新增，Phase 2 Review C1）
+#### 5.3b opening_message 生成的字段级渲染素材（2026-04-24 新增，Phase 2 Review C1）
 
-`opening_message` 的生成（文档 F §6）从 `phase2-reveal-triggers.yaml` 的 `opening_rendering` 段读取 persona-specific phrasing 模板，示例：
+`opening_message` 的生成（文档 F §6）从 `phase2-reveal-triggers.yaml` 的 `opening_rendering` 段读取**字段级**渲染提示（是否允许模糊、示例 phrasing）。Persona 风格由 `task.persona.communication_register` / `ambiguity_profile.vague_terms` 在生成器中叠加，不由 YAML 提供 persona-specific 模板。示例：
 
 ```yaml
 # phase2-reveal-triggers.yaml（节选自 opening_rendering 段）
 opening_rendering:
-  direct_amount_statement:
-    young_professional: ["我想取 {{ amount }} 租房"]
-    elderly_chatty: ["我那个 儿子啊他那个…… 反正最后要取 {{ amount }} 用来交房租"]
-    vulnerable_limited_literacy: ["我想取点 钱{{ approx_amount }}  交房租"]
-  omit_amount_opening:
-    young_professional: ["我要取公积金租房"]
-    elderly_chatty: ["我这不来取个公积金吗 那个房租到期了"]
+  requested_amount:
+    fuzzy_allowed: true
+    example_phrasing:
+      - "取两万"
+      - "取两万块"
+      - "想取 20000"
+  id_number:
+    fuzzy_allowed: false
+    example_phrasing:
+      - "身份证 ID_888"
 ```
 
-`generate_opening_message` 按 persona 的 communication_register + vague_terms 维度从对应模板里采样，保证 opening 风格与 reveal_policy 规则一致（例如 `reveal_in_opening` 场景用 `direct_amount_statement` 模板；`reveal_when_requested` 场景用 `omit_amount_opening` 模板）。
+`generate_opening_message` 只在字段规则为 `reveal_in_opening` 时消费对应字段的 `opening_rendering` 示例；规则为 `reveal_when_requested` / `reveal_on_direct_question_only` / `never_reveal` 的字段不得被 opening 渲染。生成器再按 persona 的 communication_register + vague_terms 维度改写语气，保证 opening 风格与 reveal_policy 规则一致。
 
 ### 5.4 并发控制
 
@@ -979,6 +989,7 @@ diagnose_pool/
 ```python
 def check_coverage(candidate_pool: list[Trajectory]) -> CoverageReport:
     report = CoverageReport()
+    report.stream2_supplement_targets = []   # 诊断字段，不驱动 Stream ① expansion
 
     # ---------- 检查每 concept 的密度（按 concept_primary 独占归属，C6 契约）----------
     for concept_id in CONCEPT_IDS:
@@ -1010,8 +1021,14 @@ def check_coverage(candidate_pool: list[Trajectory]) -> CoverageReport:
         report.issues.append('boundary_tags_underpopulated')
 
     # ---------- 检查 tag 分布 ----------
+    # topic_drift ∈ {chitchat, vent} 是 Stream ② supplement_D 的目标，
+    # 不在 Stream ① agent_sft_main.jsonl 上施加 >=50 下限。
+    STREAM1_TAG_MIN_EXCEPTIONS = {('topic_drift', 'chitchat'), ('topic_drift', 'vent')}
     for tag_dim, tag_values in L3_TAG_SPEC.items():
         for val in tag_values:
+            if (tag_dim, val) in STREAM1_TAG_MIN_EXCEPTIONS:
+                report.stream2_supplement_targets.append((tag_dim, val, 'supplement_D'))
+                continue
             count = sum(
                 1 for t in candidate_pool
                 if t.metadata.l3_tags.get(tag_dim) == val
@@ -1297,8 +1314,8 @@ NLI 服务：FastAPI + transformers + torch
      - reveal_policy 块先显式列出 C1 冻结的 5 条 DSL 语义，再展示本 task 的规则字典
      - 字段路径改为两段式（user_profile.* / case_context.*），与 Contract C2 对齐
      - hidden_truth 输出时用 `exclude_keys('latent')` 过滤 latent 段（避免 teacher 看到 Task Factory 内部 seed）
-     - 新增"触发词字典"段，加载 `phase2-reveal-triggers.yaml` 让 User Teacher 与 verifier 消费同一份 direct / context synonyms
-     - 新增 §5.3b：opening_message 生成读 yaml 的 `opening_rendering` 段作为 persona-phrasing 模板，按 persona.communication_register + ambiguity_profile.vague_terms 派生
+     - 新增"触发词字典"段，加载 `phase2-reveal-triggers.yaml` 顶层字段，让 User Teacher 与 verifier 消费同一份 `direct_synonym` / `context_synonym`
+     - 新增 §5.3b：opening_message 生成读 yaml 的 `opening_rendering` 字段级示例；persona.communication_register + ambiguity_profile.vague_terms 由生成器叠加
   5. **§6.2 golden_chain_v2 重写**（C9 / P8）：
      - 输入/输出契约改为 `Callable[[CanonicalTask], list[ExpectedAction]]`
      - 废除一刀切 `assert result.status == 'ok'`

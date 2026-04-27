@@ -744,7 +744,7 @@ Phase 2 完成的标志：
 涵盖 follow-up item 5：
 
 5. **15 类 boundary 的 contrast pair 生成规格**
-   - 数值型 7 类：每类的边界定义、X 轴采样点、limit 值随机化策略
+   - 数值 / 一致性 7 类：BD-N1..BD-N6 的 X 轴采样点与 limit 值随机化策略；BD-N7 的 consistency flip 采样策略
    - 类别型 8 类：每类的 flip 定义、配对数量
    - entity-preserving verifier 的字段清单与语义等价规则
    - pair 数量预算到每类 boundary 的分配

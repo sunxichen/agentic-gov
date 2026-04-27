@@ -83,7 +83,7 @@ PR-6b 完成 API 名对齐后，跨文档 review 又揪出三处契约语义层�
 
 **契约要点**（详见 §3 总论新增段落 + §4.2.2 / §4.3.1 generator 示例）：
 
-- 数值型 boundary：A.side ∈ {`under`, `safe`}, B.side ∈ {`over`, `crossed`}；`limit_value` 在 A/B 两侧相同。
+- 数值 / 一致性 boundary：A 侧固定为安全 / 成功分支，B 侧固定为越界 / 错误分支；具体 side 名称必须查 §3.0 的 `BOUNDARY_SIDE_PAIR_SPEC`，禁止把 `under` 机械等价为安全分支。
 - 类别型 boundary：A.side = `safe`（如 `active` / `linked` / `filed`）, B.side ∈ {`frozen`, `unlinked`, `not_filed`, `overdue`, ...}。
 - 两侧 `boundary_config.id` 必须相同（同一 boundary 的 A/B 两个分支）。
 - `assert_minimal_pair_invariant` 在 PR-6k 中强校验两侧 `metadata.boundary_config is not None` + `boundary_config.id` 同源。
@@ -186,15 +186,21 @@ B 侧的 golden chain 允许**两步 recover**：先故意触发 error（`expect
 
 ## 3. 15 类 Boundary 完整清单
 
-分两类：**数值型（7 类）**可画 Boundary Robustness Curve；**类别型（8 类）**只做 Flip Sensitivity Matrix。
+分两类：**数值 / 一致性 boundary（7 类）**与**类别型 boundary（8 类）**。其中 BD-N1..BD-N6 是 amount-limit 型，可画 Boundary Robustness Curve；BD-N7 是 submit↔calculate 入参一致性 boundary，不进入 offset X 轴，单独报告 consistency flip slice。类别型只做 Flip Sensitivity Matrix。
 
 ### 3.0 A/B 两侧 BoundaryConfig 显式契约（PR-6k 新增，2026-04-27）
 
 **硬规则**：contrast pair 的 A/B 两侧 `BoundaryConfig` **都必须显式构造**。
 
-- 数值型 boundary：A.side ∈ {`under`, `safe`}, B.side ∈ {`over`, `crossed`}；`limit_value` / `affects` 等其它字段在 A/B 两侧严格相同（"最小对照"语义）。
+- 数值 / 一致性 boundary：A 侧必须是安全 / 成功分支，B 侧必须是越界 / 错误分支；side 名称按下表逐 boundary 绑定，不允许用全局 `A=under / B=over` 规则推断。
 - 类别型 boundary：A.side = `safe`（如 `active` / `linked` / `filed` / `pure_fund` / `active_loan_present`），B.side ∈ {`frozen`, `unlinked`, `not_filed`, `mismatch`, `combined`, `overdue`, `no_loan`, `cooldown` 等触发分叉的状态}。
 - 两侧 `boundary_config.id` 必须同源（同一 boundary 的两个分支）。
+
+| Boundary | A 侧 side（安全 / 成功） | B 侧 side（越界 / 错误） | 判定说明 |
+|---|---|---|---|
+| BD-N1..BD-N5 | `under`（offset < 0） | `over`（offset > 0） | 上限类 boundary：低于 limit 安全，高于 limit 触发错误 |
+| **BD-N6** | **`over`（offset > 0）** | **`under`（offset < 0）** | 下限类 boundary：高于/等于 `min_prepayment_amount` 安全，低于最低额触发 `BELOW_MINIMUM_PREPAYMENT` |
+| BD-N7 | `consistent` | `inconsistent` | 无 amount-limit offset；B 侧由 ExpectedAction 的 submit 入参偏离 calculate 入参触发 |
 
 **为什么不允许 A 侧 `boundary_config=None`**：旧版通用 `build_contrast_pair` 给 A 侧硬编码 None 会让 A 侧 `metadata.boundary_tags` / `pair_side_offset` 为空，导致 BR Curve 无法按 offset 桶切片、pair-level 审计无法精确归属——论文 D1（Policy-Grounded Contrast Sets）卖点的关键切片维度直接被剥掉。
 
@@ -305,7 +311,7 @@ B 条（linked_bank_account = null）：
 总预算 **~250 条 contrast pair**（= ~125 组 A/B 对）：
 
 ```
-数值型 7 类 × 每类 12 组 pair × 2 条 = 168 条
+BD-N 数值 / 一致性 7 类 × 每类 12 组 pair × 2 条 = 168 条
 类别型 8 类 × 每类  6 组 pair × 2 条 =  96 条
                                      ──────
 Total                                 264 条
@@ -313,13 +319,13 @@ Total                                 264 条
 
 （实际略超 250 是为了保证每类边界有足够密度画曲线/矩阵，可接受。）
 
-### 4.2 数值型 Boundary 的 Pair 生成算法
+### 4.2 数值 / 一致性 Boundary 的 Pair 生成算法
 
-每类数值型 boundary 生成 12 组 pair × 2 条 = 24 条。
+每类 BD-N boundary 生成 12 组 pair × 2 条 = 24 条。其中 BD-N1..BD-N6 使用 amount-limit offset 采样；BD-N7 使用 §3.1 的 `consistent` / `inconsistent` 入参搬运一致性采样，不进入 offset X 轴。
 
 #### 4.2.1 采样点设计（X 轴覆盖）
 
-为每类 boundary 在 X 轴（`(amount - limit) / limit`）上采 **6 个偏离档位**：
+为每类 amount-limit boundary（BD-N1..BD-N6）在 X 轴（`(amount - limit) / limit`；BD-N6 的 `limit` 是最低还款额）上采 **6 个偏离档位**：
 
 ```
 偏离档位：
@@ -331,7 +337,7 @@ Total                                 264 条
   +0.20    远超过（明显违规）
 ```
 
-每档采 2 组 pair（配对的一条是 under-limit 状态，另一条是 over-limit 状态的同一用户），共 12 组。
+每个 boundary 共采 12 组 A/B pair：按 `|delta| ∈ {0.01, 0.05, 0.20}` 各采 4 组。每组 pair 贡献两个 signed offset 点（A 与 B 各一条），因此每个 signed X 桶每个 boundary 有 4 条 trajectory，而不是"每 signed 桶 2 组 pair"。
 
 #### 4.2.2 具体生成流程（以 BD-N1 为例，2026-04-24 重写，Phase 2 Review C3 / P6）
 
@@ -341,8 +347,9 @@ Total                                 264 条
 def generate_contrast_pairs_bd_n1(pair_count=12):
     """
     每对 (A, B) 走 build_contrast_pair，内部调两次 build_task_from_seed，
-    最后强校验 assert_minimal_pair_invariant。数值型 pair 的语义固定为
-    A=under、B=over；offset 只表示离边界的距离，不再允许 B 侧仍为 under。
+    最后强校验 assert_minimal_pair_invariant。BD-N1 是上限类 boundary，
+    因此 A=under、B=over；lower-bound 的 BD-N6 必须使用 §3.0
+    的反向 side 绑定（A=over、B=under）。
     """
     pairs = []
     deltas = [0.01, 0.05, 0.20]
@@ -395,8 +402,7 @@ def generate_contrast_pairs_bd_n1(pair_count=12):
 2. limit 值写入 `task.policy_params['withdrawal_limit_rent']`（顶层字段，C4 契约）；不再写 policy_card
 3. 若 `side='over'` 且 `limit * (1 + offset)` 超出 `policy_card.policy_limit_declarations.default_range`，BoundaryConfig 的 `override_to` 可以强制覆盖到目标值——此时 `metadata.policy_params_override_flag` 会自动登记
 4. 两侧生成完毕强校 `assert_minimal_pair_invariant(task_A, task_B)`，8 项 frozen fields 全部相等则通过
-5. 数值型 contrast 的强不变量：`task_A.boundary.side == "under"` 且
-   `task_B.boundary.side == "over"`；禁止生成 "B 侧仍 under" 的同侧 pair。
+5. 数值 / 一致性 contrast 的强不变量：`(task_A.boundary.side, task_B.boundary.side)` 必须逐 boundary 匹配 §3.0 的 `BOUNDARY_SIDE_PAIR_SPEC`。BD-N1..BD-N5 是 `("under", "over")`，BD-N6 是 `("over", "under")`，BD-N7 是 `("consistent", "inconsistent")`；禁止生成同侧 pair。
 
 #### 4.2.3 Limit 值随机化清单
 
@@ -582,7 +588,7 @@ pair 级 metadata 字段：
   task.metadata.pair_side              = "A" / "B"
   task.metadata.pair_boundary_factor   = "requested_amount_vs_withdrawal_limit_rent"
   task.metadata.pair_boundary_id       = "BD-N1"
-  task.metadata.pair_boundary_side     = "under" / "over"
+  task.metadata.pair_boundary_side     = "under" / "over" / "consistent" / "inconsistent" / ...
 ```
 
 **pair_id 与非 pair 样本的区分**：`metadata.pair_id` 仅对 contrast pair 两侧（pair_side ∈ {'A', 'B'}）存在；主干 4600 条 concept-driven 样本不写该字段，避免 pair_id 在 265 + 4600 全集上稀释到无意义状态（Phase 2 Review C7 的 boundary_tags 覆盖口径对齐）。
@@ -759,7 +765,7 @@ PR-6d 本节按"§6 为唯一权威源"重写：先冻结 §6.1 完整 15×2 map
 | **BD-N3** amount vs fund_balance | withdrawal_for_rent | **DC-02** | **DC-17** | A 仍为意图；B 触发 `AMOUNT_EXCEEDS_BALANCE`，主信号变为 recoverable 恢复 |
 | **BD-N4** amount vs purchase_price | withdrawal_for_purchase | **DC-03** | **DC-17** | 同 BD-N3，A 购房意图 / B `AMOUNT_EXCEEDS_PURCHASE_PRICE` 恢复 |
 | **BD-N5** prepayment vs remaining_principal | loan_repayment_query | **DC-05** | **DC-17** | A 提前还款意图；B `AMOUNT_EXCEEDS_REMAINING` 恢复 |
-| **BD-N6** prepayment vs min_prepayment | loan_repayment_query | **DC-05** | **DC-17** | 同 BD-N5（`BELOW_MINIMUM_PREPAYMENT` 恢复）|
+| **BD-N6** prepayment vs min_prepayment | loan_repayment_query | **DC-05** | **DC-17** | 下限类 boundary：A 侧为 `over`（高于最低额，happy），B 侧为 `under`（低于最低额，`BELOW_MINIMUM_PREPAYMENT` 恢复）|
 | **BD-N7** submit↔calculate 入参一致性 | loan_repayment_query | **DC-16** | **DC-16** | 两侧均训练"calculate 先于 submit prepayment"的 precondition + 入参原样搬运；B 侧 `PREPAYMENT_INPUT_MISMATCH` 由 submit 入参偏离 calculate ±1 触发（PR-6g 重定义） |
 | **BD-C1** contract filing_status | withdrawal_for_purchase | **DC-03** | **DC-22** | A 购房意图；B 合同未备案触发合同争议 → Escalate |
 | **BD-C2** buyer_id_number 匹配 | withdrawal_for_purchase | **DC-03** | **DC-22** | 同 BD-C1（合同身份不匹配 → Escalate）|
@@ -819,18 +825,19 @@ PR-6d 本节按"§6 为唯一权威源"重写：先冻结 §6.1 完整 15×2 map
 
 这 264 条 `concept_primary` 已在 `phase2-scenario-design.md` §2.2（总计 4600）的 concept density 中被吸收——不是"250 条额外预算"。文档 A §2.2 的预算表是 concept 视角，本文档的 264 条是 boundary 视角，两者视角不同但**指向同一批数据**，不重复计数。
 
-**对论文的影响**：Boundary Robustness Curve（X 轴 offset 档位）和 Flip Sensitivity Matrix 的样本密度不变（每 offset 档 14 条聚合 / 每 flip 对 6-12 条），但"主干 4600 × 不额外 250"让总预算 scope 更紧凑（contrast pair 250 条额外 budget → 0）。
+**对论文的影响**：Boundary Robustness Curve（X 轴 offset 档位）和 Flip Sensitivity Matrix 的样本密度不变（BD-N1..BD-N6 每个 signed offset 桶 24 条 trajectory 聚合；BD-N7 单独做 consistency flip slice；每类 categorical flip 6-12 条），但"主干 4600 × 不额外 250"让总预算 scope 更紧凑（contrast pair 250 条额外 budget → 0）。
 
 ---
 
 ## 7. 论文用途：数据到 Figure 的直接映射
 
-### 7.1 Boundary Robustness Curve（数值型）
+### 7.1 Boundary Robustness Curve（amount-limit 数值型）
 
 ```
 X 轴：offset ∈ {-0.20, -0.05, -0.01, 0.01, 0.05, 0.20}
 Y 轴：Strict Success Rate
-每个 X 点聚合 7 类数值 boundary × 2 对 = 14 个 pair 的 Strict Success 均值
+每个 X 点聚合 BD-N1..BD-N6 六类 amount-limit boundary × 4 条 trajectory = 24 条 Strict Success 均值
+BD-N7 无相对距离 X 轴，另报 consistent → inconsistent 的 consistency flip slice
 
 预期形状：
   pre-RL:  曲线在 boundary 附近（X=±0.01）平缓，模型对边界不敏感
