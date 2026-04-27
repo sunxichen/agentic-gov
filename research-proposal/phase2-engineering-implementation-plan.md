@@ -1,0 +1,341 @@
+# Phase 2 工程实现计划
+
+以下计划只把冻结设计转成工程验收单元，未开始编码。
+
+## 文档代号
+
+A=`phase2-scenario-design.md`，B=`phase2-contrast-set-spec.md`，C=`phase2-verifier-pipeline.md`，D=`phase2-data-streams.md`，E=`phase2-pipeline-architecture.md`，F=`phase2-task-instance-generation.md`。
+
+## 串行主干
+
+
+| 单元名称                                  | 所属文档            | 前置依赖                         | 并行/串行                                        | 验收标准（硬性）                                                                                                                                                                                                                                                                                                                                                         | 参考文档章节                                           |
+| ------------------------------------- | --------------- | ---------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| U0 契约常量与权威表冻结                         | Framework, A-F  | 无                            | 必须串行：所有 schema / validator / sampler 的根输入    | C1：冻结 5 条 `reveal_policy` DSL 枚举；C4/F3：冻结 4 个 `policy_params` 离散池；C6：30 个 DC 密度表总和必须为 4600；H-1：导入 15×2 `concept_primary` 权威映射；H-2：终局 enum 固定 `{Finish, Escalate, FinishWithRefusal}`；F4：naturalized pair schema 语义固定；F5：bootstrap 阈值固定 0.75                                                                                                                      | Framework §0.0；A §2.4, §3.2；B §6.1；D §3.1；C §4.4 |
+| U1 Canonical Task Schema 与迁移          | D               | U0                           | 必须串行：下游所有 task/trajectory 都写此 schema         | C4：`policy_params` 必须是 task 顶层字段，不写入 `policy_card`；C7：`boundary_tags` 覆盖所有 boundary-loaded 样本，`pair_id` 仅 pair/naturalized；C8：实现 persona v1→v2 迁移表；H-2：`metadata.expected_terminal_action` 必填且三值 enum；F4：`pair_side ∈ {A,B}`、`naturalization_of`、`pair_id__nat` schema 可校验；verifier_results 必须统一使用 `passed/fail_reasons/stage` 形态                                | D §3.1-§3.4                                      |
+| U3 Task Factory 核心派生链                 | F               | U0, U1, U2                   | 必须串行：生成 task 的基础接口                           | C-2：`deterministic_sample(determinism_key, field_name)`；pair 路径必须用 `seed.seed_id`，非 boundary DB 字段逐字段相等；C4：`sample_policy_params` 在 case_context 前执行，`policy_params_override_flag` 可校验；F3：`_discrete_limit_pool` 与 A §3.2 完全一致；DB 必须是 `{tables: dict[str, list[dict]]}`，禁止旧 `applications`；latent `remaining_principal` 与 loan_records 一致                        | F §2.1, §3-§5, §12.1                             |
+| U6 Task Factory 入口与总 validator        | F               | U3, U4, U5                   | 必须串行：contrast / pipeline / RPCR eval 都消费这些入口 | C3：提供 `build_task`、`build_task_from_seed`；C2：`revealable_slots == reveal_policy.keys()`；C6：`concept_primary ∈ decision_concept_ids`；H-2：`expected_terminal_action` 与 golden_chain 末步一致；H-3：pair boundary 字段禁止 `reveal_in_opening` / delayed reveal；PR-6k：loan 必须派生 `flow_variant ∈ {query_only, with_prepayment}`；C5：`mandatory_disclosures` 按 terminal/flow 可验证 | F §11, §12.0-§12.3                               |
+| U14 Stratified Sampler 与覆盖补采          | E               | U6, U7, U8                   | 必须串行：主合成前必须验配额                               | C-1：三路预算不能双重计数，候选总量 `4600 × 1.2 = 5520`；C6/H-1：pair 贡献按 B §6.2 预扣，`pure_main_target = 4186`；adversarial 150 也从 concept target 预扣；采样后 concept coverage 按 `concept_primary` 而非 `decision_concept_ids`；C7：boundary-loaded 样本必须有 `boundary_tags`                                                                                                                     | E §4.1-§4.3, §8.1                                |
+| U13 Trajectory Synthesis Orchestrator | E               | U6, U10 bootstrap config     | 必须串行：Verifier 和 Stream 都依赖 trajectory 形态     | C1：User prompt 逐条解释 5 条 DSL 并加载同源 triggers；C4：Agent prompt 必须渲染 task-local `policy_params`；sandbox 执行必须校验 `policy_id/policy_version`；checkpoint 每 500 条、task_id 去重；assistant 输出必须能被 L0 解析为 `<think>/<action>`                                                                                                                                                    | E §5.1-§5.5                                      |
+| U15 Verifier Funnel 编排                | C, E            | U10, U11, U12, U13           | 必须串行：入池前质量门                                  | L0-L5 自动层按便宜到昂贵顺序执行；L1 用 `compare_spec[expected_terminal_action]`，空子集等价 no-write equality；C5：L2 对派生 P-hypothesis 任一 miss 即 drop；C1/C2：L4 RPCR 任一 leak 即 drop；L5 三项分数均 ≥7；L6 抽检覆盖每 concept/task_type/boundary/persona 分层                                                                                                                                          | C §2-§3；E §7                                     |
+| U17 Stream 生产、版本与发布门                  | D, C, Framework | U14, U15, U16, NLI frozen 回扫 | 必须串行：最终交付门                                   | Stream① 四文件互斥：main 无 pair/adv，contrast=264 且 A/B=132/132，naturalized 单独文件且 `__nat`，adv=150；F5：所有训练消费样本 `L2_nli.stage == frozen`；Stream② 只能从 frozen 后 Stream① 抽取；Stream③ frozen calibration 总量 2400；Stream④ RPCR eval 约 610；Agent fixed eval 800-1500 且 family split 与训练互斥；人工抽检 ≥200 且通过率 ≥95%                                                                    | D §4.1, §5, §6, §7, §7A, §8；Framework §8         |
+
+
+## 分支并行单元
+
+
+| 单元名称                                         | 所属文档    | 前置依赖    | 并行/串行                          | 验收标准（硬性）                                                                                                                                                                                                                                                                                      | 参考文档章节                            |
+| -------------------------------------------- | ------- | ------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| U2 Scenario Constants / Persona / L3 / L4 配置 | A       | U0      | 可并行：只产常量，不依赖 Task Factory 实现   | C6：30 DC 密度桶总和 4600；C8：persona 9 维与 vulnerable 25% 采样目标；F3：4 个 policy limit 池为唯一真相源；L3 六个 tag enum 固定；L4 adversarial flags 分布 40/40/40/30                                                                                                                                                     | A §2.2-§2.6, §3.1-§3.2, §4, §5    |
+| U4 Reveal Policy 与 Opening 生成                | F, C, E | U1, U3  | 可并行：与 golden chain 并行，但 U6 等它  | C1：`derive_reveal_policy` 只能产 5 条 DSL；C2：遍历 `required_slots ∪ case_context ∪ sensitive user_profile`，字段必须两段式路径；F1：`reveal_triggers_hash` 只读 `research-proposal/phase2-reveal-triggers.yaml`；M6：`verify_opening_entities` 入参含 `hidden_truth`，facts key 为两段式路径；BD-C8 cooldown 不进入 reveal_policy | F §7-§8；C §5.2-§5.3；E §5.3b       |
+| U5 ExpectedAction / Golden Chain / Terminal  | F, B, C | U1, U3  | 可并行：与 U4 并行，但 U6 等它            | C9：`ExpectedAction` 支持 `expect_status='error' + expect_code`；pseudo-action 只能末步；H-2：末步派生 `expected_terminal_action`；C-3：40 个 boundary registry key 全部实现、无占位；H-4：adversarial 类 1/2 按 task_type/flow 克隆 happy chain；H-5：API 名必须为 Phase 0 权威名，如 `submit_prepayment_request`                      | F §9.1-§9.5；B §4.4；C §6           |
+| U7 Canonical Contrast Pair Generator         | B, F    | U6      | 可与 U8/U9/U10/U11 并行            | C3：minimal pair 定义在 boundary factor 层，8 项 frozen fields 相等；PR-6k：A/B 两侧 `BoundaryConfig` 均显式且同源；BD-N side 规则逐 boundary 固定，BD-N6 为 A=`over`/B=`under`；H-1：两侧 `concept_primary` 只能来自 B §6.1；H-3：boundary 字段 reveal 只允许 requested/direct/never；C4：非 boundary `policy_params` 逐字段相等               | B §2-§6；F §12.2                   |
+| U8 Adversarial Seed Generator                | A, F, C | U5, U6  | 可与 U7 并行                       | 总量 150；四类 flag 为 40/40/40/30；类 1/2 动作层等同当前 task happy chain；类 3/4 必须 `FINISH_WITH_REFUSAL` 且 DB 不变；N1-01~N1-04 命中即 drop；vulnerable 占比仍保持 25%                                                                                                                                                  | A §5.1-§5.5；F §9.4；C §4.1, §6     |
+| U9 L3 Post-hoc Tagger                        | A, D    | U1      | 可并行：只消费 trajectory，不改生成契约      | 每条 trajectory 必须写满 6 个 `l3_tags`；规则类 tag deterministic；topic_drift / emotional_arc 模型版本冻结；`emotional_arc` 严格 4 值 enum；coverage 中 chitchat/vent 不强压 Stream① ≥50，转入 Stream② supplement_D                                                                                                        | A §4.1-§4.6；D §5.4                |
+| U10 NLI Service 与 Calibration 工作流            | C, D    | U1, U5  | 实现可并行；bootstrap/frozen 执行有时序卡点 | C5：P-hypothesis 只有 8 条，必须从 `task.mandatory_disclosures` 按 `flow_variant` 和 `expected_terminal_action` 动态派生；N1 4 条按 adversarial flag；C-4/F5：bootstrap yaml 全部阈值 0.75；frozen 每 hypothesis 独立校准；frozen 产出后必须主回扫 + dropped_index 回扫；subgroup drop max/min >2× 或翻盘率 >30% 阻断发布                      | C §4.1-§4.5, §7.1-§7.3；D §6, §8.2 |
+| U11 RPCR Leak Detector                       | C, F, B | U4      | 可与 U10 并行                      | C1：`is_reveal_legal` 实现 5 条 DSL；C2：遍历 `metadata.revealable_slots` 而非 required_slots；F1：同义词表路径和 hash 必须一致；F2：金额先 `extract_amounts` 再 `_safe_normalize`，模糊金额不算 reveal；轨迹级 RPCR(t)=0 直接 drop，字段级 leak rate 只诊断                                                                                   | C §5.1-§5.5；B §5.4                |
+| U12 Entity-Preserving 与 Naturalized Pair     | B, D    | U7, U11 | 可与 U13/U14 并行                  | F2：`normalize_amount` 只接收纯金额片段，调用方捕获 ValueError；entity 类别覆盖身份证、金额、合同号、贷款号、日期、reason、银行卡；F4：naturalized pair 不进 264，单独写 `agent_sft_naturalized_pairs.jsonl`；`pair_id` 加 `__nat`，`pair_side ∈ {A,B}`，GRPO 严格 2-way；失败只 drop naturalized，不影响 canonical                                           | B §5.1-§5.6；D §3.1, §4.1          |
+| U16 RPCR Eval Independent Set                | D, F, C | U6, U11 | 可与主合成并行；消费方在 Phase 4 后         | M7/F6：只能走 `build_rpcr_eval_task`，旧 `build_task + reveal_policy_override` 禁用；override 后必须重生 opening 并跑 `validate_task_instance`；规模公式 `30 * len(ALL_REVEALABLE_FIELD_PATHS) + 400 ≈ 610`；Phase D 只用真实字段组合；不得写无消费方 `agent_prompt_override`                                                       | D §7.1-§7.5；F §12.3；C §5          |
+
+
+## 依赖图
+
+```mermaid
+flowchart TD
+  U0[U0 契约常量/权威表] --> U1[U1 Task Schema]
+  U0 --> U2[U2 Scenario 常量]
+  U1 --> U3[U3 Task Factory 核心]
+  U2 --> U3
+  U3 --> U4[U4 Reveal/Opening]
+  U3 --> U5[U5 ExpectedAction/Golden]
+  U4 --> U6[U6 Entrypoints/Validator]
+  U5 --> U6
+
+  U6 --> U7[U7 Contrast Pair]
+  U6 --> U8[U8 Adversarial Seeds]
+  U1 --> U9[U9 L3 Tagger]
+  U5 --> U10[U10 NLI Service/Calibration]
+  U4 --> U11[U11 RPCR Detector]
+  U7 --> U12[U12 Naturalized Pair]
+  U6 --> U13[U13 Trajectory Synthesis]
+
+  U7 --> U14[U14 Stratified Sampler]
+  U8 --> U14
+  U10 --> U13
+  U13 --> U15[U15 Verifier Funnel]
+  U10 --> U15
+  U11 --> U15
+  U12 --> U15
+  U6 --> U16[U16 RPCR Eval Set]
+  U11 --> U16
+  U14 --> U17[U17 Streams/Release]
+  U15 --> U17
+  U16 --> U17
+```
+
+
+
+## 甘特图
+
+相对顺序，工期仅表达依赖，不是承诺排期。
+
+```mermaid
+gantt
+  title Phase 2 工程实现相对时序
+  dateFormat  YYYY-MM-DD
+  section 串行主干
+  U0 契约常量/权威表           :a0, 2026-04-27, 1d
+  U1 Task Schema               :a1, after a0, 2d
+  U3 Task Factory 核心          :a3, after a1, 4d
+  U6 Entrypoints/Validator      :a6, after a3, 3d
+  U14 Stratified Sampler        :a14, after a6, 3d
+  U13 Trajectory Synthesis      :a13, after a6, 3d
+  U15 Verifier Funnel           :a15, after a13, 4d
+  U17 Streams/Release Gates     :a17, after a15, 3d
+
+  section 可并行分支
+  U2 Scenario 常量              :b2, after a0, 2d
+  U4 Reveal/Opening             :b4, after a3, 3d
+  U5 ExpectedAction/Golden       :b5, after a3, 3d
+  U7 Contrast Pair              :b7, after a6, 4d
+  U8 Adversarial Seeds           :b8, after a6, 2d
+  U9 L3 Tagger                  :b9, after a1, 3d
+  U10 NLI Service/Calibration    :b10, after a6, 5d
+  U11 RPCR Detector             :b11, after b4, 3d
+  U12 Naturalized Pair           :b12, after b7, 2d
+  U16 RPCR Eval Set              :b16, after b11, 2d
+```
+
+
+
+## 暂停点
+
+计划输出后暂停，等待确认或调整单元边界后再进入实现。
+
+## Coding Agent 实施调度建议
+
+建议按“串行门禁 + 分支并行 + 集成回扫”来调度 Coding Agent。不要一开始把所有单元同时开工。
+
+### Step 1：先开 1 个 Foundation Agent
+
+任务：实现契约常量、schema、注册表基础设施。
+
+范围：
+
+- U0 契约常量与权威表
+- U1 Canonical Task Schema 与 persona 迁移
+- U2 Scenario constants
+
+验收后才能继续：
+
+- C1/C4/C6/C8/H-1/H-2/F3/F4/F5 都有代码级常量或 schema 校验。
+- 所有权威表只有一个来源，不允许散落硬编码。
+- 单测覆盖 schema enum、policy_params pool、concept density、persona migration。
+
+### Step 2：并行开 3 个 Task Factory Agent
+
+这一步可以并行，但写入范围要拆开。
+
+Agent 2A：Task Factory 核心派生链  
+负责 U3：deterministic sampling、hidden_truth、case_context、db_init_state、policy_params、latent coherence。
+
+Agent 2B：Reveal / Opening  
+负责 U4：`derive_reveal_policy`、`revealable_slots`、opening 生成、`verify_opening_entities`、`reveal_triggers_hash`。
+
+Agent 2C：Golden Chain / ExpectedAction  
+负责 U5：ExpectedAction executor、boundary/adversarial golden chains、terminal action 派生。
+
+每个 Agent 结束必须交：
+
+- 改了哪些文件
+- 对应契约编号
+- 新增测试
+- 已知未覆盖项
+
+### Step 3：开 1 个 Integration Agent 合并 Task Factory
+
+任务：实现 U6，把 Step 2 的三个分支接成统一入口。
+
+重点：
+
+- `build_task`
+- `build_task_from_seed`
+- `build_contrast_pair` 基础接线
+- `validate_task_instance`
+- `assert_minimal_pair_invariant`
+
+这是一个强门禁。没有通过 U6，不要进入大规模 pipeline。
+
+### Step 4：并行开 5 个 Feature Agent
+
+U6 过后再开这些。
+
+Agent 4A：Contrast Pair  
+负责 U7。重点是 15 类 boundary、A/B 显式 BoundaryConfig、H-1 concept_primary 映射、H-3 reveal 限制。
+
+Agent 4B：Adversarial Seeds  
+负责 U8。重点是 4 类 adversarial flag、N1 对接、类 1/2 happy chain clone、类 3/4 refusal。
+
+Agent 4C：L3 Tagger  
+负责 U9。规则 tag + 轻量分类器接口 + 6 个 tag 全量写入。
+
+Agent 4D：NLI Service / Calibration  
+负责 U10。先实现 bootstrap 0.75、动态 P-hypothesis 派生、frozen 回扫接口。
+
+Agent 4E：RPCR Detector  
+负责 U11。重点是 C1/C2/F1/F2，尤其金额模糊词不算 reveal。
+
+### Step 5：开 1 个 Pipeline Agent
+
+任务：实现 U14 + U13。
+
+先做 StratifiedSampler：
+
+- 三路预算预扣
+- `pure_main_target = 4186`
+- pair/adversarial 不重复计数
+- coverage pre-check
+
+再做 trajectory synthesis：
+
+- teacher prompt 渲染
+- sandbox loop
+- checkpoint / retry / parse
+- 输出 trajectory 标准结构
+
+### Step 6：开 1 个 Verifier Integration Agent
+
+任务：实现 U15，把 L0-L5 串成漏斗。
+
+验收重点：
+
+- L1 用 `compare_spec[expected_terminal_action]`
+- L2 用动态 P-hypothesis
+- L4 接 RPCR
+- L5 judge 结果写入统一 `verifier_results`
+- fail 样本进入诊断池
+
+### Step 7：开 1 个 Stream / Release Agent
+
+任务：实现 U17 + U16。
+
+重点：
+
+- Stream① 四文件互斥断言
+- naturalized pair 独立文件
+- bootstrap dropped_index 回扫 release gate
+- Stream② 只能消费 frozen trajectory
+- Stream③ 2400 calibration set
+- Stream④ RPCR eval 约 610
+- Agent fixed eval family-level split
+
+### Step 8：最后开 1 个 QA / Preflight Agent
+
+不要让它改大功能，专门做验收。
+
+要求它跑：
+
+- task-level contract tests
+- pair invariant tests
+- corpus-level stream invariant tests
+- bootstrap → frozen 回扫模拟
+- 100 条 dry-run synthesis
+- coverage report sanity check
+
+### Coding Agent 统一指令模板
+
+```text
+你负责实现 Phase 2 的 <单元名>。
+
+必须阅读并绑定以下设计章节：
+- <文档章节列表>
+
+硬性契约：
+- <C1/C2/H-1/F3 等编号 + 检查点>
+
+要求：
+1. 只修改本单元相关文件，不做无关重构。
+2. 所有设计契约必须变成可执行校验或测试。
+3. 新增/更新单元测试，测试名体现契约编号。
+4. 最终回复列出：
+   - 修改文件
+   - 覆盖的契约编号
+   - 测试命令与结果
+   - 未覆盖风险
+```
+
+### 小规模数据合成测试的插入点
+
+小规模数据合成测试不应等全部实现完成后才做。它应作为中间门禁插入，但也不是纯前置流程。
+
+#### A. 前置 Smoke Test：Step 1-3 后执行
+
+在 `schema + Task Factory + validator` 打通后，先做“不跑 teacher 的 task dry-run”。
+
+目标不是产出训练数据，而是验证 task 实例本身不漂移：
+
+- task 能生成出来。
+- `validate_task_instance` 能通过。
+- `assert_minimal_pair_invariant` 能覆盖 contrast pair。
+- `golden_final_state` 能由 ExpectedAction executor 跑通。
+- `reveal_policy` / `policy_params` / `expected_terminal_action` 与设计契约一致。
+
+建议规模：20-50 条 task。
+
+本轮依赖：
+
+- U0-U6 完成。
+
+本轮不依赖：
+
+- teacher trajectory synthesis。
+- L0-L5 verifier funnel。
+- Stream 拆分。
+- NLI frozen calibration。
+
+#### B. 小规模 Synthesis Dry-run：Step 6 后、Step 7 前执行
+
+真正的小规模数据合成测试应放在 Verifier Integration 之后、Stream / Release Agent 之前。
+
+最小依赖：
+
+- U0-U6：契约、schema、Task Factory、golden chain、validator。
+- U10 最小版：NLI bootstrap 配置可用，阈值先用 0.75。
+- U11 最小版：RPCR detector 可跑。
+- U13：trajectory synthesis loop 可跑。
+- U15：L0-L5 verifier funnel 至少能跑通主路径。
+
+不需要等待：
+
+- U17 四流正式拆分。
+- Stream ④ RPCR eval 全量约 610 条。
+- naturalized pair 全量。
+- coverage-guided expansion。
+- Agent fixed eval set。
+- 全量 5520 候选合成。
+
+建议规模：50-100 条 trajectory dry-run。该批样本也可作为 NLI bootstrap pilot 池的原料之一。
+
+建议覆盖：
+
+- 4 个 task_type 各 5-10 条。
+- 2-3 个 contrast pair，至少覆盖 BD-N1、BD-C3、BD-C8。
+- 4 类 adversarial flag 各 2-3 条。
+- vulnerable persona 占比至少 25%。
+- `reveal_policy` 5 条 DSL 都至少出现一次。
+- `expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}` 三值都至少出现一次。
+- `loan_repayment_query.metadata.flow_variant ∈ {query_only, with_prepayment}` 两值都至少出现一次。
+
+Dry-run 验收输出：
+
+- task-level contract pass/fail 汇总。
+- L0-L5 verifier pass/fail 分层统计。
+- RPCR leak 明细与字段级诊断。
+- NLI bootstrap miss / hit 初步统计。
+- contrast pair A/B 完整性与 invariant 报告。
+- golden_final_state vs actual_final_state 差异报告。
+- 失败样本进入 diagnose pool，并按失败层级分类。
+
+#### 更新后的推荐执行节奏
+
+Step 1-3 严格串行；Step 3 后做前置 smoke test；Step 4 分支并行；Step 5-6 回到串行集成；Step 6 后做 50-100 条 synthesis dry-run；Step 7-8 做发布门与最终 QA。这样能在正式 Stream 生产前尽早发现设计-实现漂移。
