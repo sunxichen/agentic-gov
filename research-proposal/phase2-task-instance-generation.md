@@ -111,6 +111,22 @@ PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但�
 
 ---
 
+## 0.6 PR-6i 落地状态（2026-04-27，pre-impl 收口第三轮 review）
+
+**背景**：第三轮 review 发现 `loan_repayment_query` 的 `flow_variant` 在 PR-6f 校验侧已强制（§11 4b-2），但写入侧 / 派发侧未闭环：`build_task` / `build_task_from_seed` 的 metadata 字典里没写 `flow_variant`，`select_golden_chain` 也只查 `GOLDEN_CHAINS_HAPPY[task.task_type]`，导致 `'loan_repayment_query/prepayment'` 注册项不可达；validate 阶段会对所有 loan task 直接 assert 死。这是阻塞性 contract 断点（实现一开 loan 就出错），不靠小批次合成能晚发现。
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §12.0 新增 `_derive_flow_variant(task_type, case_context)` 共享 helper（loan → query_only / prepayment；其他 → None）作为 build/validate/select 三处的单一真相源 | **阻塞 2** | **已落地（PR-6i）** |
+| §12.1 build_task 在组装 task 之前调 `_derive_flow_variant`，把 `flow_variant` 写入 metadata | **阻塞 2** | **已落地（PR-6i）** |
+| §12.2 build_task_from_seed 同上，从 `hidden_truth.case_context` 派生（A/B 共享 case_context，保证 pair 两侧 flow_variant 一致）| **阻塞 2** | **已落地（PR-6i）** |
+| §9.1 `select_golden_chain` 增 loan happy 分派分支：按 `metadata.flow_variant` 派到 `GOLDEN_CHAINS_HAPPY['loan_repayment_query']` 或 `['loan_repayment_query/prepayment']`；缺字段时 assert 报错 | **阻塞 2** | **已落地（PR-6i）** |
+| §11 validate_task_instance 末尾新增 (9) contrast / naturalized pair metadata 契约断言 + (10) `select_golden_chain(task)` 兜底断言 | 非阻塞 #3 | **已落地（PR-6i）** |
+
+**跨文档联动**：本轮无新契约；阻塞 2 是 §11 已存在的 `flow_variant` 校验在写入端 + 派发端补齐。`phase2-data-streams.md` §0.7 / §8 line 917 / §8.1 line 951 同步把"不回滚 drop"措辞收敛到 §8.2 #4(b)（阻塞 1）；`phase2-verifier-pipeline.md` §0.5 / §4.5 重写两类回扫伪代码（阻塞 1 收口）。
+
+---
+
 ## 1. 本文档定位
 
 文档 A-E 主要覆盖 "**teacher 拿到一条完整 task 后怎么合成 trajectory + 怎么验证**"。但在 teacher 拿到 task 之前，这条 task 本身需要被"造"出来。本文档回答：
@@ -1475,7 +1491,12 @@ def derive_expected_terminal_action(script: list[ExpectedAction]) -> str:
 
 
 def select_golden_chain(task):
-    """按 adversarial_flag / boundary_config / task_type 决定 golden chain 函数。"""
+    """按 adversarial_flag / boundary_config / task_type / flow_variant 决定 golden chain 函数。
+
+    PR-6i / 阻塞修复：loan_repayment_query 必须按 metadata.flow_variant 分派
+    （'query_only' → golden_chain_loan_happy；'prepayment' → golden_chain_prepayment_happy），
+    否则 GOLDEN_CHAINS_HAPPY 中 'loan_repayment_query/prepayment' 注册项不可达。
+    """
     adversarial_flag = task.metadata.get('adversarial_flag')
     boundary_config = task.metadata.get('boundary_config')
     if adversarial_flag:
@@ -1483,6 +1504,15 @@ def select_golden_chain(task):
     if boundary_config:
         return GOLDEN_CHAINS_BOUNDARY[(task.task_type, boundary_config.id,
                                        boundary_config.side)]
+    # Happy 主干：loan_repayment_query 按 flow_variant 派到 query_only / prepayment
+    if task.task_type == 'loan_repayment_query':
+        flow_variant = task.metadata.get('flow_variant')
+        assert flow_variant in {'query_only', 'prepayment'}, (
+            f"loan_repayment_query 必须设置 metadata.flow_variant ∈ "
+            f"{{'query_only', 'prepayment'}}，实际={flow_variant!r}（PR-6i 阻塞修复）")
+        key = ('loan_repayment_query/prepayment'
+               if flow_variant == 'prepayment' else 'loan_repayment_query')
+        return GOLDEN_CHAINS_HAPPY[key]
     return GOLDEN_CHAINS_HAPPY[task.task_type]
 ```
 
@@ -2219,6 +2249,33 @@ def validate_task_instance(task):
     # applications 表名已废弃；必须使用 withdrawal_applications
     assert 'applications' not in task.db_init_state, (
         "db_init_state 存在已废弃表名 'applications'；Phase 0 权威表名是 'withdrawal_applications'")
+
+    # ---------- 9) contrast / naturalized pair metadata 契约（PR-6i 非阻塞 #3）----------
+    # 把隐含约束变显式断言，方便实现期早失败；contrast 264 / naturalized pair 数量
+    # 等 corpus-level 约束由 Stream ④ 写入端二次校验（见 phase2-data-streams.md §7）。
+    pair_id = task.metadata.get('pair_id')
+    if pair_id is not None:
+        assert pair_id.startswith('pair_'), (
+            f"contrast pair_id 必须形如 'pair_<seed_id>'；实际 {pair_id!r}")
+        assert task.metadata.get('pair_side') in {'A', 'B'}, (
+            f"contrast pair task 必须有 pair_side ∈ {{'A','B'}}；"
+            f"实际 {task.metadata.get('pair_side')!r}")
+
+    naturalized_pair_id = task.metadata.get('naturalized_pair_id')
+    if naturalized_pair_id is not None:
+        assert task.metadata.get('pair_side') in {'A', 'B'}, (
+            f"naturalized pair 必须有 pair_side ∈ {{'A','B'}}；"
+            f"实际 {task.metadata.get('pair_side')!r}（参 phase2-data-streams.md §7）")
+
+    # ---------- 10) select_golden_chain 兜底（PR-6i 阻塞修复）----------
+    # 防止后续调用方拿到 None / 抛 KeyError；§9.1 注册表完整性最后兜底。
+    chain = select_golden_chain(task)
+    assert chain is not None, (
+        f"select_golden_chain(task_id={task.task_id}) 返回 None；"
+        f"检查 GOLDEN_CHAINS_HAPPY / GOLDEN_CHAINS_BOUNDARY / GOLDEN_CHAINS_ADVERSARIAL "
+        f"对 task_type={task.task_type} / boundary={task.metadata.get('boundary_config')} / "
+        f"adv={task.metadata.get('adversarial_flag')} / flow_variant="
+        f"{task.metadata.get('flow_variant')} 是否完整登记")
 ```
 
 失败则**立即 raise**，不是静默跳过。
@@ -2233,6 +2290,30 @@ def validate_task_instance(task):
 2. **`build_task_from_seed(seed, side_config)`** —— 新增 seed-driven 入口，contrast pair 专用；`seed` 包含一对 pair 的共享采样轨迹，`side_config` 指定 A/B 侧的 boundary 配置
 
 Contrast pair 生成后必须调 `assert_minimal_pair_invariant(task_A, task_B)`，确保 A/B 两侧除 boundary factor 以外所有字段逐字段冻结一致。
+
+#### 12.0 共享辅助：`_derive_flow_variant`（PR-6i 阻塞修复）
+
+`loan_repayment_query` 走两套 happy chain（`golden_chain_loan_happy` 纯查询 / `golden_chain_prepayment_happy` 提前还款），由 `case_context.prepayment_amount` 是否存在决定。`build_task` / `build_task_from_seed` / `validate_task_instance` / `select_golden_chain` 四处都需读这个变体——抽出单一真相源 helper，避免三处各写各的派生逻辑。
+
+```python
+def _derive_flow_variant(task_type: str, case_context: dict) -> str | None:
+    """
+    Loan 任务必须返回 'query_only' / 'prepayment'；其他 task_type 返回 None。
+
+    判定来源是 case_context（hidden_truth.case_context）：
+      - prepayment_amount 字段存在且非 None → prepayment 分支
+      - 否则 → query_only 分支
+
+    PR-6i：旧版 build_task 不写 flow_variant，导致 §11 validate_task_instance 直接
+    assert 失败；§9.1 select_golden_chain 也只查 GOLDEN_CHAINS_HAPPY[task.task_type]，
+    使 'loan_repayment_query/prepayment' 注册项不可达。本 helper 是修复入口。
+    """
+    if task_type != 'loan_repayment_query':
+        return None
+    if case_context.get('prepayment_amount') is not None:
+        return 'prepayment'
+    return 'query_only'
+```
 
 ### 12.1 `build_task`：concept-driven 入口
 
@@ -2311,6 +2392,11 @@ def build_task(task_type, concept_id, persona,
         task_type, hidden_truth, persona, ambiguity_profile, reveal_policy,
     )
 
+    # PR-6i 阻塞修复：loan_repayment_query 必须在 metadata 中显式标注 flow_variant，
+    # 供 §9.1 select_golden_chain 派到 'loan_repayment_query/prepayment' chain；否则
+    # GOLDEN_CHAINS_HAPPY 的 prepayment 注册项不可达，且 §11 validate_task_instance 会失败。
+    flow_variant = _derive_flow_variant(task_type, case_context)
+
     # 构建初步 task
     task = CanonicalTask(
         task_id=task_id,
@@ -2334,6 +2420,7 @@ def build_task(task_type, concept_id, persona,
             'revealable_slots': revealable_slots,              # C2
             'adversarial_flag': adversarial_flag,
             'expected_terminal_action': None,                  # §9.1 写入
+            'flow_variant': flow_variant,                      # PR-6i：loan 必填，其他 task_type 为 None
             'policy_params_override_flag': policy_params_override,   # C4
             'reveal_triggers_hash': _current_reveal_triggers_hash(),  # C1
             'synthesis_stage': 'stratified_seed',
@@ -2419,6 +2506,10 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
         boundary_config=side.boundary_config,
     )
 
+    # PR-6i 阻塞修复：派生 flow_variant；A/B 两侧从同一份 hidden_truth.case_context
+    # 派生（boundary 不会改变是否 prepayment 分支），保证 pair 两侧 flow_variant 一致。
+    flow_variant = _derive_flow_variant(seed.task_type, hidden_truth['case_context'])
+
     # 4) 组装 task（大部分字段从 seed 直接复制，保证 minimal pair 不变量）
     task = CanonicalTask(
         task_id=task_id,
@@ -2442,6 +2533,7 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
             'revealable_slots': seed.revealable_slots,
             'adversarial_flag': side.adversarial_flag,
             'expected_terminal_action': None,                  # §9.1 写入
+            'flow_variant': flow_variant,                      # PR-6i：loan 必填，其他为 None
             'policy_params_override_flag': policy_params_override,
             'reveal_triggers_hash': _current_reveal_triggers_hash(),
             'synthesis_stage': 'stratified_seed',

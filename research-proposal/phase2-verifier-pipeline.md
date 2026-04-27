@@ -101,6 +101,17 @@
 
 ---
 
+## 0.5 PR-6i 落地状态（2026-04-27，pre-impl 收口第三轮 review）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §4.5 `rescan_L2_nli_with_frozen_thresholds` 伪代码：旧版"`bootstrap_passed=False, frozen_passed=True → 不回滚 drop`"语义废止；新版伪代码拆 (a) 主回扫 + (b) drop 索引强制回扫两段；frozen 通过的 dropped 样本物理移回主目录、写 `bootstrap_to_frozen_recovered=True` 入 v1.0 池；以 `phase2-data-streams.md` §8.2 #4(b) 为单一真相源 | **阻塞 1（contract 冲突收口）** | **已落地（PR-6i）** |
+| §4.5 末尾新增"与 §8.2 #4(b) / #6 release gate 联动"段落：明示 `audit_report.yaml` 是 release gate 判定输入；旧"不回滚 drop"语义已废止 | 阻塞 1 收口 | **已落地（PR-6i）** |
+
+**跨文档联动**：本轮纯文档措辞收敛，无新契约。`phase2-data-streams.md` §0.7 / §8 line 917 / §8.1 line 951 同步收敛；`phase2-task-instance-generation.md` §9.1 `select_golden_chain` + §11 + §12.0 / §12.1 / §12.2 修复 `flow_variant` 闭环（阻塞 2）。
+
+---
+
 ## 1. 本文档定位
 
 本文档是 Phase 2 整个 verifier 漏斗的**字段级规格**，以及 NLI checker 的**完整校准方案**。Phase 2 的数据质量最终由这套 verifier 决定，论文的三层质量评估（intrinsic / distributional / robustness）也依赖本文档定义的校验机制。
@@ -641,18 +652,22 @@ nli_config:
 - **Regression 测试**：每次改 hypothesis 文本或阈值 → 在 test split 上重跑 → P/R 不能降（test 固定为上线前验证集；不参与阈值调优）
 - **两处使用共享**：Phase 2 verifier 和 Phase 3-6 reward 计算调用同一个 NLI service，同一套**frozen** 阈值（不允许 Phase 3-6 用 bootstrap 阈值）
 
-**L_2 回扫义务（PR-6c 新增，C-4 契约）**：
+**L_2 回扫义务（PR-6c 新增，C-4 契约；PR-6i 修订口径以 `phase2-data-streams.md` §8.2 #4(b) 为唯一真相源）**：
 
-frozen 阶段产出 `nli_hypotheses.frozen.yaml` 后，必须在 NLI service 切换配置之前/之后立即跑回扫脚本，把主合成 week 3-5 期间所有 `metadata.verifier_results.L2_nli.stage == "bootstrap"` 的 trajectory 用 frozen 阈值重跑 L_2。回扫流程规范：
+frozen 阶段产出 `nli_hypotheses.frozen.yaml` 后，必须在 NLI service 切换配置之前/之后立即跑回扫脚本，**两类回扫缺一不发版**：(a) 主回扫——把主合成 week 3-5 期间所有 `metadata.verifier_results.L2_nli.stage == "bootstrap"` 的**已收录** trajectory 用 frozen 阈值重跑 L_2；(b) drop 索引强制回扫——扫 `dropped_at_bootstrap/dropped_index.jsonl`，frozen 通过的 dropped 样本物理移回主目录入 v1.0 池。回扫流程规范：
 
 ```python
 def rescan_L2_nli_with_frozen_thresholds(
     trajectory_dir: str,                   # 主合成产物目录（含 stage=bootstrap 的 trajectory）
+    dropped_dir: str,                       # phase2_data/v0.x/dropped_at_bootstrap/
+    dropped_index_path: str,                # dropped_at_bootstrap/dropped_index.jsonl
     frozen_config_path: str,                # nli_hypotheses.frozen.yaml
     diagnostic_pool_dir: str,               # 回扫新增 drop 的样本归档处
 ):
     """
-    回扫脚本职责：
+    回扫脚本职责（两类回扫合一脚本，与 phase2-data-streams.md §8.2 hard rule #4 对齐）：
+
+    === (a) 主回扫 ===
       1. 扫描 trajectory_dir 下所有 metadata.verifier_results.L2_nli.stage == "bootstrap"
       2. 用 frozen 阈值重跑 L_2 NLI 判定（沿用 §3.3 流程）
       3. rewrite metadata.verifier_results.L2_nli 整块：
@@ -662,12 +677,25 @@ def rescan_L2_nli_with_frozen_thresholds(
            - fail_reasons = <frozen 决策 fail reasons>
            - run_at = <回扫时间>
            - bootstrap_passed = <原 bootstrap 决策>  # 保留 audit
-      4. 分类处理：
+      4. 主回扫分类处理：
            - bootstrap_passed=True, frozen_passed=False  → 移动到 diagnostic_pool（不删，audit 用）
-           - bootstrap_passed=False, frozen_passed=True  → 不回滚 drop（已 drop 即视作训练分布外）
-           - 决策一致                                    → 仅 rewrite stage 字段
-      5. 输出 audit_report.yaml：
-           - 总样本数 / 回扫翻盘率 / drop 增量 / 阈值生效后未回滚的 drop 量
+           - bootstrap_passed=True, frozen_passed=True   → 仅 rewrite stage 字段
+           （注：bootstrap_passed=False 的样本不在 trajectory_dir，已落 dropped_dir，由 (b) 处理）
+
+    === (b) drop 索引强制回扫（PR-6h / F5；PR-6i 在本伪代码内显式化）===
+      5. 读 dropped_index_path 每一行（dropped_at_bootstrap 期间记录）
+      6. 对每条 dropped trajectory 用 frozen 阈值重跑 L_2
+      7. 分类处理：
+           - frozen_passed=True  → 物理移回 trajectory_dir，rewrite L2_nli 块为：
+                                     stage="frozen" / passed=True
+                                     bootstrap_passed=False
+                                     bootstrap_to_frozen_recovered=True
+                                   该样本进 v1.0 训练池
+           - frozen_passed=False → 留在 dropped_dir/，不进 v1.0
+      8. 输出 audit_report.yaml：
+           - 总样本数 / 主回扫翻盘率 (bootstrap_to_frozen_flip_rate)
+           - drop 增量 / drop 索引回扫召回数 (bootstrap_to_frozen_recovered_count)
+           - subgroup-level drop 率（4 维度，对齐 §8.2 hard rule #6 release gate）
     """
 ```
 
@@ -685,6 +713,8 @@ def rescan_L2_nli_with_frozen_thresholds(
 - 15-30%：可发 v1.0，下次 v2.0 调整 bootstrap 起步阈值（保持 0.75 并复盘 subgroup drop）；
 - 5-15%：bootstrap 阈值合理，正常上线；
 - < 5%：bootstrap 与 frozen 高度一致，下次小步迭代可考虑跳过 bootstrap（仅当 hypothesis 集稳定且 NLI 模型未换时）。
+
+**与 §8.2 hard rule #4(b) / #6 release gate 联动（PR-6i 补强）**：本脚本输出的 `audit_report.yaml` 是 release gate 的判定输入。任一情形阻断发版：(i) frozen 通过的 dropped 样本未按 (b) 物理回收；(ii) 4 维 subgroup drop 率 max/min > 2×；(iii) 整体翻盘率 > 30%。"frozen 通过的 dropped 样本 → 不回滚 drop" 这一旧语义已废止，以本脚本步骤 7 + `phase2-data-streams.md` §8.2 #4(b) 为准。
 
 ---
 

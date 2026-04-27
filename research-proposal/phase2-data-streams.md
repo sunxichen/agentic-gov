@@ -125,6 +125,19 @@ PR-6d 的 H-1（contrast pair concept_primary 单一权威源）和 H-3（pair b
 
 ---
 
+## 0.7 PR-6i 落地状态（2026-04-27，pre-impl 收口第三轮 review）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §8 时序行 line 917 / §8.1 依赖图 line 951："不回滚 drop" 措辞统一改为指向 §8.2 #4(b) 的物理移回主目录语义；与 PR-6h / F5 release gate 完全对齐 | **阻塞 1（contract 冲突）** | **已落地（PR-6i）** |
+| §2 Stream ① 总览裸 `~5000` 条标注补加 "= 主干 4600 + 缓冲 ~400；主干含嵌入 264 contrast pair + 150 adversarial" 限定语 | 非阻塞 #1 | **已落地（PR-6i）** |
+| §3.2 字段表 `metadata.expected_terminal_action` 时序措辞改为 "**golden_chain 选定后**由 §9.1 `derive_expected_terminal_action(script)` 自末步派生写入"，注明非"合成前预先确定" | 非阻塞 #2 | **已落地（PR-6i）** |
+| §4.1 新增 §4.1.1 `assert_stream1_corpus_invariants` 写入端 corpus-level 断言（pair 264 / A-B 平衡 / naturalization_of 反查 / adversarial 150 / main 纯净 / 全 frozen） | 非阻塞 #3 | **已落地（PR-6i）** |
+
+**本节引用的 Contract 清单**：本轮无新契约引入；阻塞 1 把 §8/§8.1 的旧措辞收敛到 PR-6h / F5（§8.2 #4(b) 是唯一真相源）；其余三项是 corpus-level / 字段时序的文档侧澄清。**联动文档**：`phase2-verifier-pipeline.md` §4.5 同步把"不回滚 drop"换成 (b) drop 索引强制回扫伪代码；`phase2-task-instance-generation.md` §9.1 / §11 / §12.0 / §12.1 / §12.2 修复 `flow_variant` 闭环（阻塞 2）。
+
+---
+
 ## 1. 本文档定位
 
 Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：
@@ -141,7 +154,9 @@ Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质�
 ```
 Phase 2 合成管线
        │
-       ├──► Stream ①：Agent SFT Trajectories（~5000 条）
+       ├──► Stream ①：Agent SFT Trajectories（~5000 条总预算 = 主干 4600 + 缓冲 ~400；
+       │                                       主干含嵌入 264 contrast pair + 150 adversarial。
+       │                                       split 文件级数字以 §4.1 为准）
        │        消费方：Phase 3 Agent SFT
        │        形态：完整 (task + trajectory) 对
        │
@@ -301,7 +316,7 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
 | `metadata.revealable_slots` | 是（2026-04-24 起） | 合成前（Task Factory `derive_reveal_policy` 算出 `reveal_policy` 同时填充）| RPCR leak detector 审计、`set(reveal_policy.keys()) == set(revealable_slots)` 强校验；字段必须是两段式路径（如 `user_profile.id_number` / `case_context.requested_amount`） |
 | `metadata.l3_tags` | 是 | 合成后（L3 tagging）| eval slicing、自然度分析 |
 | `metadata.adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理；**注意**：2026-04-24 已将"旧版位置 `task.adversarial_flag`" 统一搬至 `task.metadata.adversarial_flag`，不在 task 顶层（H6）|
-| `metadata.expected_terminal_action` | 是（2026-04-25 PR-6d 起，H-2）| 合成前（Task Factory 根据 golden_chain 末步 ExpectedAction 类型自动派生）| R_escalate 监督信号；3 值 enum `{Finish, Escalate, FinishWithRefusal}`；与 golden_chain 最末一步 ExpectedAction 类型 1:1 对应（API call → Finish / `ESCALATE` → Escalate / `FINISH_WITH_REFUSAL` → FinishWithRefusal），由 `validate_task_instance` 强校验一致性。**替换**旧版 `最终研究方案.md` §6.3 R_escalate 段的 `should_escalate` boolean —— boolean 无法区分 Escalate 与 FinishWithRefusal，PR-6d 升级为三值 enum。|
+| `metadata.expected_terminal_action` | 是（2026-04-25 PR-6d 起，H-2）| **golden_chain 选定后**由 `phase2-task-instance-generation.md` §9.1 `derive_expected_terminal_action(script)` 自末步派生写入（注意：不是"合成前预先确定"，build_task 入口 metadata 先置 `None`，§9.1 `generate_golden_final_state` 出口才填）| R_escalate 监督信号；3 值 enum `{Finish, Escalate, FinishWithRefusal}`；与 golden_chain 最末一步 ExpectedAction 类型 1:1 对应（API call → Finish / `ESCALATE` → Escalate / `FINISH_WITH_REFUSAL` → FinishWithRefusal），由 `validate_task_instance` 强校验一致性。**替换**旧版 `最终研究方案.md` §6.3 R_escalate 段的 `should_escalate` boolean —— boolean 无法区分 Escalate 与 FinishWithRefusal，PR-6d 升级为三值 enum。|
 | `metadata.pair_id` / `pair_side` / `pair_boundary_factor` | 仅 contrast pair 与 naturalized pair 样本 | 合成前 | pair 配对、GRPO sibling grouping。**PR-6h / F4 契约**：`pair_side` 统一 enum `{A, B}`；naturalized pair 的 `pair_id` 形如 `pair_<原ID>__nat`，与 canonical 不共享 ID；GRPO grouping 按 pair_id 严格 2-way（canonical 一组、naturalized 一组），4-way mix 被禁止 |
 | `metadata.naturalization_of` | 仅 naturalized pair 样本 | 合成前 | 反查源 canonical pair_id；用于 D5 ablation 切片、人工抽检审计、paper figure 时排除 naturalized 组（PR-6h / F4 新增）|
 | `metadata.verifier_results` | 是 | 各 verifier 层跑完后 | 质量审计、失败诊断 |
@@ -429,6 +444,75 @@ Naturalized pair（PR-6h / F4）：~50 条（~25 组 A/B，pair_id 形如 pair_<
      PR-6a 按"互斥 split + 嵌入语义"统一；PR-6h / F4 在此基础上把
      naturalized pair 从 264 contrast 预算中剥离，新增独立文件 agent_sft_naturalized_pairs.jsonl。
 ```
+
+#### 4.1.1 corpus-level 写入端断言（PR-6i 非阻塞 #3 补强）
+
+四个文件落盘后必须跑一次写入端 corpus-level 自检，把契约从隐含约束变显式断言（`validate_task_instance` 是 task 级，无法看到 corpus 级数量平衡）：
+
+```python
+def assert_stream1_corpus_invariants(out_dir: str) -> None:
+    """
+    Stream ① 四个文件落盘后立刻调用一次。失败即 raise，不能进入 Phase 3 SFT 训练。
+
+    覆盖契约：
+      - canonical contrast pair：恰好 264 条 = 132 组 A/B 平衡；pair_id 不带 __nat 后缀
+      - naturalized pair：A 数 == B 数 (~25 组)；pair_id 形如 pair_<seed>__nat；
+        每条 metadata.naturalization_of 必须指向 contrast 文件中存在的 canonical pair_id
+      - adversarial：150 条，metadata.adversarial_flag 非空，不带 pair_id
+      - main：纯 concept-driven，pair_id / adversarial_flag 必须为 None
+      - 主合成已收录的 stage 必须是 "frozen"（与 §8.2 #5 联动；bootstrap 样本不允许进 v1.0）
+    """
+    main = read_jsonl(f"{out_dir}/agent_sft_main.jsonl")
+    contrast = read_jsonl(f"{out_dir}/agent_sft_contrast_pairs.jsonl")
+    nat = read_jsonl(f"{out_dir}/agent_sft_naturalized_pairs.jsonl")
+    adv = read_jsonl(f"{out_dir}/agent_sft_adversarial.jsonl")
+
+    # contrast：264 条 + A/B 平衡 + pair_id 纯净
+    assert len(contrast) == 264, f"contrast pair 文件应为 264 条，实际 {len(contrast)}"
+    sides = Counter(t['metadata']['pair_side'] for t in contrast)
+    assert sides['A'] == sides['B'] == 132, (
+        f"canonical contrast pair A/B 不平衡：A={sides['A']} B={sides['B']}")
+    for t in contrast:
+        pid = t['metadata']['pair_id']
+        assert pid and not pid.endswith('__nat'), (
+            f"contrast 文件混入 naturalized pair：{pid}")
+
+    # naturalized：A==B + 后缀 + 反查源
+    nat_sides = Counter(t['metadata']['pair_side'] for t in nat)
+    assert nat_sides['A'] == nat_sides['B'], (
+        f"naturalized pair A/B 不平衡：A={nat_sides['A']} B={nat_sides['B']}")
+    canonical_pair_ids = {t['metadata']['pair_id'] for t in contrast}
+    for t in nat:
+        pid = t['metadata']['pair_id']
+        assert pid and pid.endswith('__nat'), (
+            f"naturalized 文件 pair_id 必须以 __nat 结尾：{pid}")
+        src = t['metadata'].get('naturalization_of')
+        assert src in canonical_pair_ids, (
+            f"naturalized.metadata.naturalization_of={src} 不在 canonical pair_id 集合中")
+
+    # adversarial：150 条 + flag 必填 + 不带 pair_id
+    assert len(adv) == 150, f"adversarial 文件应为 150 条，实际 {len(adv)}"
+    for t in adv:
+        assert t['metadata'].get('adversarial_flag'), (
+            "adversarial 文件存在 adversarial_flag 为空的样本")
+        assert t['metadata'].get('pair_id') is None, (
+            "adversarial 不应有 pair_id")
+
+    # main：纯净
+    for t in main:
+        assert t['metadata'].get('pair_id') is None, (
+            f"main 文件混入 pair：{t['metadata']['pair_id']}")
+        assert t['metadata'].get('adversarial_flag') is None, (
+            f"main 文件混入 adversarial：{t['metadata']['adversarial_flag']}")
+
+    # frozen 阈值（与 §8.2 #5 联动）
+    for t in (main + contrast + nat + adv):
+        stage = t['metadata']['verifier_results']['L2_nli']['stage']
+        assert stage == 'frozen', (
+            f"task_id={t['task_id']} L2_nli.stage={stage}；上线版数据必须 frozen")
+```
+
+调用时机：所有 stream-① 写入完成、L_2 回扫完成、`version.yaml` bump 到 v1.0 之前。失败 → 阻断发版（与 §8.2 release gate 同等级）。
 
 ### 4.2 每条数据的内容
 
@@ -911,10 +995,14 @@ Phase 2 时间线（参考，实际按 pipeline 调度）：
               → 人工审核 → 完整 dev 100 / test 100 标注 → 阈值精调（每 hypothesis 独立）
               产出物：`nli_hypotheses.frozen.yaml`（带 `stage: frozen`）
 
-  week 5-6 末  ── **L_2 回扫**（PR-6c 新增）：用 frozen 阈值在 Stream ① 已合成 trajectory 上重跑 L_2
+  week 5-6 末  ── **L_2 回扫**（PR-6c 新增；PR-6i 修订口径以 §8.2 #4(b) 为唯一真相源）：
+              用 frozen 阈值在 Stream ① 已合成 trajectory 上重跑 L_2（**主回扫**）
+              + 同步扫 `dropped_at_bootstrap/dropped_index.jsonl` 重跑 L_2（**drop 索引强制回扫**）
               `metadata.verifier_results.L2_nli` rewrite 为 `stage="frozen"` + 新 fail_reasons
               因 frozen 阈值更严而新被 drop 的样本进诊断池（不立即从盘上删除，方便 audit）
-              因 frozen 阈值更松而新被放行的样本：保留原始 bootstrap 决策为 drop（不回滚 drop——已 drop 即视作训练分布外）
+              因 frozen 阈值更松而新被放行的 dropped 样本：**物理移回主目录**，写
+              `stage="frozen"` + `bootstrap_passed=False` + `bootstrap_to_frozen_recovered=True`，
+              进 v1.0 训练池（详见 §8.2 hard rule #4(b)，PR-6h / F5 release gate）
 
   week 6    ── Stream ② 抽取：从（**回扫后的**）Stream ① 收割 user turn → 按 exit criteria 筛选
               Stream ② 补充：targeted supplements A/B/C/D 合成
@@ -946,9 +1034,11 @@ Stream ① 主合成（week 3-5；L_2 用 bootstrap 阈值过滤）
         │     NLI Frozen Calibration（week 5-6；dev 100 / test 100 完整标注）
         │       │  → nli_hypotheses.frozen.yaml
         │       ▼
-        │     **L_2 回扫**（week 5-6 末）：用 frozen 阈值在已合成 trajectory 上重跑 L_2
-        │       │  rewrite metadata.verifier_results.L2_nli.stage = "frozen"
-        │       │  新增 drop → 进诊断池；frozen 更松而新放行的样本 → 不回滚 drop
+        │     **L_2 回扫**（week 5-6 末；以 §8.2 #4(b) 为唯一真相源）：
+        │       │  (a) 主回扫：用 frozen 阈值重跑已收录 trajectory；rewrite L2_nli.stage = "frozen"
+        │       │  (b) drop 索引回扫：扫 dropped_at_bootstrap/dropped_index.jsonl，frozen 通过
+        │       │       的样本物理移回主目录（写 bootstrap_to_frozen_recovered=True，进 v1.0 池）
+        │       │  新增 drop → 进诊断池；frozen 仍 drop 的留在 dropped_at_bootstrap/
         │       ▼
         └──► 抽 user turn → Stream ② 原料
               （硬约束：来源 trajectory 必须 L2_nli.stage == "frozen"）
