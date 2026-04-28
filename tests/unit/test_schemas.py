@@ -83,6 +83,7 @@ def test_canonical_task_rejects_unknown_domain():
 def test_canonical_task_accepts_phase2_contract_fields():
     data = _valid_task_base()
     data["policy_params"] = {"withdrawal_limit_rent": 50000}
+    data["reveal_policy"] = {"user_profile.id_number": "reveal_in_opening"}
     data["metadata"] = {
         "expected_terminal_action": "Escalate",
         "revealable_slots": ["user_profile.id_number"],
