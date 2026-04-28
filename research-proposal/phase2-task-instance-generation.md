@@ -1876,10 +1876,10 @@ GOLDEN_CHAINS_BOUNDARY = {
 **关键说明（PR-6b，C-3）**：
 
 1. **注册表完整性**：`select_golden_chain` 必须能查到每一对 `(task_type, boundary_id, side)`——未登记的 key 意味着该 boundary 对该 task_type 的 chain 尚未设计，不能静默兜底到 happy chain（否则 B 侧 trajectory 会被错误打标为"happy 语义"、污染训练信号）。
-2. **A 侧复用 happy chain**：所有数值型 boundary 的 `under` 侧 / 类别型 boundary 的"安全枚举值"侧（filed / match / active / pure_fund / has_loan / linked / eligible）都直接复用 `GOLDEN_CHAINS_HAPPY[task_type]`，不写独立函数——因为 A 侧语义就是 happy path。
+2. **安全 / 等价侧复用 happy chain**：数值型 boundary 的安全侧按 `BOUNDARY_SIDE_PAIR_SPEC` 判定（BD-N1..BD-N5 为 `under`，BD-N6 为 `over`，BD-N7 为 `consistent`）；类别型 boundary 的"安全枚举值"侧（filed / match / active / pure_fund / has_loan / linked / eligible）直接复用 `GOLDEN_CHAINS_HAPPY[task_type]`，不写独立函数——因为这些侧的语义就是 happy path。
 3. **禁止占位函数**：注册表中的每个非 happy entry 必须指向已实现的 ExpectedAction 函数；preflight 脚本需扫描本节与实现代码，发现未定义函数即失败。
 4. **API 名规范**（H-5）：本节所有 chain 的 API 名称一律对齐 Phase 0 权威名 —— `submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment_request`（不是 `submit_prepayment`）；`verify_purchase_contract` 入参为 `{contract_number, id_number}`（见模板 A 的 `golden_chain_purchase_bd_n2_over`）。
-5. **覆盖面统计**：注册表共 40 个 key（15 类 boundary × 适用 task_type × side）；其中 19 个由 happy chain 复用，其余 21 个均必须有可执行函数；preflight 不允许任何未实现项进入批量合成。
+5. **覆盖面统计**：注册表当前显式枚举 45 个 key（15 类 boundary × 各自适用 task_type × side）；安全 / 等价分支可直接复用 happy chain，其余非 happy 分支均必须有可执行 ExpectedAction 函数；preflight 不允许任何未实现项进入批量合成。
 
 ### 9.4 Adversarial task 的 golden chain（ExpectedAction 脚本，2026-04-24 PR-6b 修订，Phase 2 Review H-4）
 
