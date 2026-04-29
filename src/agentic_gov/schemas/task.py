@@ -36,6 +36,7 @@ from agentic_gov.constants import (
     FLOW_VARIANTS,
     L3_TAG_VALUE_ENUMS,
     NLI_VERIFIER_STAGES,
+    PAIR_ID_PATTERN,
     PERSONA_AGE_GROUPS,
     PERSONA_COOPERATION_LEVELS,
     PERSONA_DIGITAL_LITERACY_LEVELS,
@@ -47,7 +48,6 @@ from agentic_gov.constants import (
     PERSONA_SUBGROUPS,
     PERSONA_V1_TO_V2_AGE_GROUP_MAP,
     PERSONA_VULNERABILITY_FLAGS,
-    PAIR_ID_PATTERN,
     POLICY_PARAM_DISCRETE_POOLS,
     POLICY_PARAM_NAMES,
     REVEAL_POLICY_DSL_RULE_SET,
@@ -131,7 +131,8 @@ def _validate_terminal_keyed_compare_spec(
     keys = set(value)
     if keys != EXPECTED_TERMINAL_ACTION_SET:
         raise ValueError(
-            f"{label} must use exactly {sorted(EXPECTED_TERMINAL_ACTION_SET)}; got keys {sorted(keys)}"
+            f"{label} must use exactly {sorted(EXPECTED_TERMINAL_ACTION_SET)}; "
+            f"got keys {sorted(keys)}"
         )
 
     normalized: dict[str, dict[str, str]] = {}
@@ -370,6 +371,8 @@ class L3Tags(BaseModel):
     @field_validator(*tuple(L3_TAG_VALUE_ENUMS))
     @classmethod
     def _validate_l3_tag_values(cls, value: str, info: ValidationInfo) -> str:
+        if info.field_name is None:
+            raise ValueError("l3 tag field name is required")
         return _validate_enum(
             value,
             L3_TAG_VALUE_ENUMS[info.field_name],
@@ -614,7 +617,8 @@ class TaskMetadata(BaseModel):
                 self.boundary_config.boundary_factor != boundary_factor
             ):
                 raise ValueError(
-                    "metadata.boundary_config.boundary_factor must match the frozen boundary factor table"
+                    "metadata.boundary_config.boundary_factor must match the frozen "
+                    "boundary factor table"
                 )
 
         if self.pair_id is not None:
@@ -630,7 +634,8 @@ class TaskMetadata(BaseModel):
                 )
             if self.pair_boundary_factor != self.boundary_config.boundary_factor:
                 raise ValueError(
-                    "metadata.pair_boundary_factor must equal metadata.boundary_config.boundary_factor"
+                    "metadata.pair_boundary_factor must equal "
+                    "metadata.boundary_config.boundary_factor"
                 )
 
         if self.boundary_config is not None and self.boundary_config.id in BOUNDARY_SIDE_PAIR_SPEC:
@@ -667,7 +672,8 @@ MandatoryDisclosures = dict[str, list[str]] | dict[str, dict[str, list[str]]]
 
 
 def _empty_mandatory_disclosures() -> MandatoryDisclosures:
-    return {terminal: [] for terminal in EXPECTED_TERMINAL_ACTION_SET}
+    empty: dict[str, list[str]] = {terminal: [] for terminal in EXPECTED_TERMINAL_ACTION_SET}
+    return empty
 
 
 # compare_spec key grammar (v1.3 §5.1). Enforces field-level paths and rejects
@@ -828,7 +834,8 @@ class CanonicalTask(BaseModel):
         if self.task_type == "loan_repayment_query":
             if not all(isinstance(value, dict) for value in self.mandatory_disclosures.values()):
                 raise ValueError(
-                    "loan_repayment_query mandatory_disclosures must use the strict double-level form"
+                    "loan_repayment_query mandatory_disclosures must use the strict "
+                    "double-level form"
                 )
         elif any(isinstance(value, dict) for value in self.mandatory_disclosures.values()):
             raise ValueError(
@@ -839,7 +846,8 @@ class CanonicalTask(BaseModel):
             "vulnerable" if _persona_is_vulnerable(self.persona) else "non_vulnerable"
         ):
             raise ValueError(
-                "metadata.persona_subgroup must match the frozen Phase 2 vulnerable persona definition"
+                "metadata.persona_subgroup must match the frozen Phase 2 vulnerable "
+                "persona definition"
             )
 
         required_policy_params_by_task_type = {
@@ -851,7 +859,8 @@ class CanonicalTask(BaseModel):
         required_policy_params = required_policy_params_by_task_type[self.task_type]
         if set(self.policy_params) != required_policy_params:
             raise ValueError(
-                f"policy_params for {self.task_type} must be exactly {sorted(required_policy_params)}"
+                f"policy_params for {self.task_type} must be exactly "
+                f"{sorted(required_policy_params)}"
             )
         if not self.metadata.policy_params_override_flag <= set(self.policy_params):
             raise ValueError(

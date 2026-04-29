@@ -14,9 +14,15 @@ by ``task.metadata.flow_variant`` then ``expected_terminal_action``.
 
 from __future__ import annotations
 
+from typing import cast
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from agentic_gov.constants import EXPECTED_TERMINAL_ACTION_SET, FLOW_VARIANTS, POLICY_PARAM_DISCRETE_POOLS
+from agentic_gov.constants import (
+    EXPECTED_TERMINAL_ACTION_SET,
+    FLOW_VARIANTS,
+    POLICY_PARAM_DISCRETE_POOLS,
+)
 
 
 class PolicyCard(BaseModel):
@@ -84,16 +90,13 @@ class PolicyCard(BaseModel):
 
         sample = next(iter(value.values()))
         if isinstance(sample, dict):
-            if set(value) != set(FLOW_VARIANTS):
+            double_value = cast(dict[str, dict[str, list[str]]], value)
+            if set(double_value) != set(FLOW_VARIANTS):
                 raise ValueError(
                     "mandatory_disclosures double-level form must use exactly "
                     f"{list(FLOW_VARIANTS)} as outer keys"
                 )
-            for flow_variant, terminal_map in value.items():
-                if not isinstance(terminal_map, dict):
-                    raise ValueError(
-                        f"mandatory_disclosures[{flow_variant!r}] must be a terminal-keyed dict"
-                    )
+            for flow_variant, terminal_map in double_value.items():
                 if set(terminal_map) != EXPECTED_TERMINAL_ACTION_SET:
                     raise ValueError(
                         "mandatory_disclosures inner keys must be Finish, Escalate, "
@@ -104,15 +107,17 @@ class PolicyCard(BaseModel):
                         isinstance(item, str) for item in disclosures
                     ):
                         raise ValueError(
-                            f"mandatory_disclosures[{flow_variant!r}][{terminal!r}] must be a list[str]"
+                            f"mandatory_disclosures[{flow_variant!r}]"
+                            f"[{terminal!r}] must be a list[str]"
                         )
             return value
 
-        if set(value) != EXPECTED_TERMINAL_ACTION_SET:
+        single_value = cast(dict[str, list[str]], value)
+        if set(single_value) != EXPECTED_TERMINAL_ACTION_SET:
             raise ValueError(
                 "mandatory_disclosures keys must be exactly Finish, Escalate, FinishWithRefusal"
             )
-        for terminal, disclosures in value.items():
+        for terminal, disclosures in single_value.items():
             if not isinstance(disclosures, list) or not all(
                 isinstance(item, str) for item in disclosures
             ):
@@ -120,8 +125,10 @@ class PolicyCard(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _validate_task_type_shape(self) -> "PolicyCard":
-        is_double_level = any(isinstance(value, dict) for value in self.mandatory_disclosures.values())
+    def _validate_task_type_shape(self) -> PolicyCard:
+        is_double_level = any(
+            isinstance(value, dict) for value in self.mandatory_disclosures.values()
+        )
         if self.task_type == "loan_repayment_query" and not is_double_level:
             raise ValueError(
                 "loan_repayment_query policy cards must use double-level mandatory_disclosures"

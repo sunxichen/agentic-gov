@@ -37,7 +37,7 @@ def _valid_task_base() -> dict[str, object]:
             "persona_subgroup": "non_vulnerable",
             "expected_terminal_action": "Finish",
             "revealable_slots": ["user_profile.id_number"],
-            "reveal_triggers_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "reveal_triggers_hash": "sha256:" + "a" * 64,
         },
         "reveal_policy": {"user_profile.id_number": "reveal_when_requested"},
     }
@@ -123,7 +123,7 @@ def test_canonical_task_accepts_phase2_contract_fields():
         "persona_subgroup": "non_vulnerable",
         "expected_terminal_action": "Escalate",
         "revealable_slots": ["user_profile.id_number"],
-        "reveal_triggers_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "reveal_triggers_hash": "sha256:" + "b" * 64,
         "family_id": "fam-1",
     }
     data["mandatory_disclosures"] = {
