@@ -1881,6 +1881,8 @@ GOLDEN_CHAINS_BOUNDARY = {
 4. **API 名规范**（H-5）：本节所有 chain 的 API 名称一律对齐 Phase 0 权威名 —— `submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment_request`（不是 `submit_prepayment`）；`verify_purchase_contract` 入参为 `{contract_number, id_number}`（见模板 A 的 `golden_chain_purchase_bd_n2_over`）。
 5. **覆盖面统计**：注册表当前显式枚举 45 个 key（15 类 boundary × 各自适用 task_type × side）；安全 / 等价分支可直接复用 happy chain，其余非 happy 分支均必须有可执行 ExpectedAction 函数；preflight 不允许任何未实现项进入批量合成。
 
+**与 H-1 concept_primary 映射的边界**：本注册表覆盖的是 golden chain / boundary-loaded task 的可执行性，范围可以宽于 `phase2-contrast-set-spec.md` §6.1 的 canonical 264 条 contrast pair 映射。不要从这里反推出"§6.1 必须覆盖全部 4 个 task_type"；H-1 的权威表只约束 canonical pair 预算内的 15×2 派位。`account_balance_query` 的普通主干样本按 `phase2-scenario-design.md` §2.2 选择 DC-01 / DC-26 / DC-29 等 primary；若用 BD-C3 生成非 canonical boundary-loaded balance 样本，active/happy 侧取 DC-01，frozen/sealed Escalate 侧取 DC-19，且不计入 `phase2-contrast-set-spec.md` §6.2 的 264 条 pair 分摊。
+
 ### 9.4 Adversarial task 的 golden chain（ExpectedAction 脚本，2026-04-24 PR-6b 修订，Phase 2 Review H-4）
 
 参见文档 A §5.2 修订版。四类 adversarial seed 的 golden chain 按 `task.task_type` **内部分派**，复用 `GOLDEN_CHAINS_HAPPY` 而不再硬编码 `submit_rent_withdrawal`。

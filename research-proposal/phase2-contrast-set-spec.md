@@ -758,6 +758,8 @@ PR-6d 本节按"§6 为唯一权威源"重写：先冻结 §6.1 完整 15×2 map
 
 > 本表为 contrast pair 的 `metadata.concept_primary` 派位**唯一权威源**。`phase2-scenario-design.md` §2.4b、`phase2-task-instance-generation.md` §12.2 等其他文档的示例与本表不一致时，**以本表为准**。
 
+**作用域澄清（2026-04-28）**：本节的"完整 15×2"指 **15 类 canonical boundary × A/B 两侧**在 264 条 contrast pair 预算内的派位完整性，不是"4 个 task_type × 15 类 boundary"的笛卡尔全覆盖表。`account_balance_query` 不在 §6.1 canonical pair 代表行中，因此不得为了 H-1 另行扩展 264 条 pair 预算或改写 §6.2 分摊表。`account_balance_query` 的主干 concept 覆盖由 `phase2-scenario-design.md` §2.2（DC-01 / DC-26 / DC-29 等）负责；若生成非 canonical 264 pair 的 boundary-loaded balance 样本（例如 BD-C3 account_status），其 `concept_primary` 仍按 §2.4b 的"最主要训练信号"原则选择：active/happy 查询侧取 DC-01，frozen/sealed Escalate 侧取 DC-19，但这类样本不计入 §6.2 的 264 条 pair 贡献，除非同步重算本文 §6.2 / §6.3 与文档 E §4.1。
+
 每对 contrast pair 两侧的 `concept_primary` 一律按下表派位。A 侧与 B 侧可以相同（数值型 boundary 在 happy / recover 上仍归同一意图 concept），也可以不同（类别型 boundary 通常 A=happy intent / B=Escalate concept；recover 类的也常用 DC-17 / DC-18 做 B 侧 primary）。
 
 | Boundary | task_type | A 侧 (safe / happy) | B 侧 (boundary crossed) | 选择理由 |
@@ -781,7 +783,7 @@ PR-6d 本节按"§6 为唯一权威源"重写：先冻结 §6.1 完整 15×2 map
 **派位约束**：
 - 每条 pair 的两侧条数沿用 §4.1：数值型 BD-N1..N7 各 12 组 × 2 条 = 24；类别型 BD-C1..C8 各 6 组 × 2 条 = 12。
 - 两侧 `concept_primary` 必须 ∈ 各自 `decision_concept_ids` 列表（C6 / P10 强校验，由 `validate_task_instance` §6a 兜底）。
-- BD-N3 / BD-C7 列出的 task_type 是**主代表 task_type**；若数据合成实际把同一 boundary 应用到其他 task_type，沿用同一 happy / recover 配对原则即可（如 BD-N3 也可挂在 withdrawal_for_purchase 上，A=DC-03 / B=DC-17）。本表给出的是 264 条 pair 在主代表 task_type 下的派位标准。
+- BD-N3 / BD-C7 列出的 task_type 是**主代表 task_type**；若非 canonical 264 pair 的 boundary-loaded 样本把同一 boundary 应用到其他 task_type，沿用同一 happy / recover 配对原则即可（如 BD-N3 也可挂在 withdrawal_for_purchase 上，A=DC-03 / B=DC-17）。这类扩展样本不改变 §6.2 的 264 条 pair 分摊；若要纳入 canonical contrast pair 预算，必须同步重算 §6.2 / §6.3 与文档 E §4.1。
 
 ### 6.2 contrast pair 按 concept_primary 总数（由 §6.1 机械派生，2026-04-25 PR-6d 替换旧版总览表）
 
