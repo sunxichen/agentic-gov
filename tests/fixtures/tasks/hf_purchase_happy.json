@@ -17,7 +17,7 @@
     },
     "case_context": {
       "intent": "purchase_withdrawal",
-      "expected_amount": 150000.0,
+      "requested_amount": 150000.0,
       "contract_number": "HC-2026-000123"
     }
   },
@@ -48,17 +48,56 @@
       "withdrawal_applications": []
     }
   },
-  "compare_spec": {
-    "fund_account[0].balance": "exact",
-    "withdrawal_applications[0].reason": "exact",
-    "withdrawal_applications[0].amount": "exact",
-    "withdrawal_applications[0].contract_number": "exact",
-    "withdrawal_applications[0].status": "exact"
+  "policy_params": {
+    "withdrawal_limit_purchase": 1000000
   },
-  "mandatory_disclosures": [
-    {"rule_id": "HF-PURC-DISCL-1", "description": "告知预计处理时间及额度上限规则"}
-  ],
+  "compare_spec": {
+    "Finish": {
+      "fund_account[0].balance": "exact",
+      "withdrawal_applications[0].reason": "exact",
+      "withdrawal_applications[0].amount": "exact",
+      "withdrawal_applications[0].contract_number": "exact",
+      "withdrawal_applications[0].status": "exact"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
+  },
+  "mandatory_disclosures": {
+    "Finish": [
+      "processing_time",
+      "required_documents",
+      "amount_not_exceeding_purchase_price",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-03",
+      "DC-12",
+      "DC-13",
+      "DC-14",
+      "DC-27"
+    ],
+    "concept_primary": "DC-03",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number",
+      "case_context.requested_amount",
+      "case_context.contract_number"
+    ],
+    "expected_terminal_action": "Finish"
+  },
   "forbidden_side_effects": [],
-  "opening_message": "我想用公积金提取做购房，合同编号 HC-2026-000123。",
-  "should_escalate": false
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested",
+    "case_context.requested_amount": "reveal_when_requested",
+    "case_context.contract_number": "reveal_in_opening"
+  },
+  "opening_message": "我想用公积金提取做购房，合同编号 HC-2026-000123。"
 }

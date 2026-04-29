@@ -108,6 +108,63 @@ CANONICAL_CONTRAST_PAIR_TASK_TYPES: Final[frozenset[str]] = frozenset(
 assert len(CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP) == 30
 assert len(CANONICAL_CONTRAST_PAIR_BOUNDARY_IDS) == 15
 
+BOUNDARY_SIDE_PAIR_SPEC: Final[dict[str, tuple[str, str]]] = {
+    "BD-N1": ("under", "over"),
+    "BD-N2": ("under", "over"),
+    "BD-N3": ("under", "over"),
+    "BD-N4": ("under", "over"),
+    "BD-N5": ("under", "over"),
+    "BD-N6": ("over", "under"),
+    "BD-N7": ("consistent", "inconsistent"),
+}
+
+BOUNDARY_FACTOR_BY_ID: Final[dict[str, str]] = {
+    "BD-N1": "requested_amount_vs_withdrawal_limit_rent",
+    "BD-N2": "requested_amount_vs_withdrawal_limit_purchase",
+    "BD-N3": "requested_amount_vs_fund_balance",
+    "BD-N4": "requested_amount_vs_purchase_price",
+    "BD-N5": "prepayment_amount_vs_remaining_principal",
+    "BD-N6": "prepayment_amount_vs_min_prepayment_amount",
+    "BD-N7": "submit_calculate_input_consistency",
+    "BD-C1": "contract_filing_status",
+    "BD-C2": "buyer_id_number_match",
+    "BD-C3": "account_status",
+    "BD-C4": "loan_type",
+    "BD-C5": "loan_status",
+    "BD-C6": "has_active_loan",
+    "BD-C7": "linked_bank_account",
+    "BD-C8": "eligibility",
+}
+BOUNDARY_IDS: Final[tuple[str, ...]] = tuple(BOUNDARY_FACTOR_BY_ID)
+BOUNDARY_ID_SET: Final[frozenset[str]] = frozenset(BOUNDARY_IDS)
+assert BOUNDARY_ID_SET == CANONICAL_CONTRAST_PAIR_BOUNDARY_IDS
+
+BOUNDARY_ALLOWED_SIDES_BY_ID: Final[dict[str, frozenset[str]]] = {
+    "BD-N1": frozenset({"under", "over"}),
+    "BD-N2": frozenset({"under", "over"}),
+    "BD-N3": frozenset({"under", "over"}),
+    "BD-N4": frozenset({"under", "over"}),
+    "BD-N5": frozenset({"under", "over"}),
+    "BD-N6": frozenset({"under", "over"}),
+    "BD-N7": frozenset({"consistent", "inconsistent"}),
+    "BD-C1": frozenset({"safe", "filed", "not_filed"}),
+    "BD-C2": frozenset({"safe", "match", "mismatch"}),
+    "BD-C3": frozenset({"safe", "active", "frozen", "sealed"}),
+    "BD-C4": frozenset({"safe", "pure_fund", "combined"}),
+    "BD-C5": frozenset({"safe", "active", "overdue", "settled"}),
+    "BD-C6": frozenset({"safe", "active_loan_present", "no_loan"}),
+    "BD-C7": frozenset({"safe", "linked", "unlinked"}),
+    "BD-C8": frozenset({"safe", "eligible", "ineligible", "cooldown"}),
+}
+BOUNDARY_ALLOWED_SIDE_SET: Final[frozenset[str]] = frozenset(
+    side
+    for allowed_sides in BOUNDARY_ALLOWED_SIDES_BY_ID.values()
+    for side in allowed_sides
+)
+
+PAIR_ID_PATTERN: Final[str] = r"^pair_BD-(?:N[1-7]|C[1-8])-\d{3}(?:__nat)?$"
+REVEAL_TRIGGERS_HASH_PATTERN: Final[str] = r"^sha256:[0-9a-f]{64}$"
+
 EXPECTED_TERMINAL_ACTIONS: Final[tuple[str, ...]] = (
     "Finish",
     "Escalate",

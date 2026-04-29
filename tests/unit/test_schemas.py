@@ -21,30 +21,61 @@ def _valid_task_base() -> dict[str, object]:
             "case_context": {"intent": "q"},
         },
         "db_init_state": {"tables": {"fund_account": []}},
+        "compare_spec": {
+            "Finish": {},
+            "Escalate": {},
+            "FinishWithRefusal": {},
+        },
+        "mandatory_disclosures": {
+            "Finish": ["result_data_freshness", "result_or_next_step"],
+            "Escalate": ["result_or_next_step"],
+            "FinishWithRefusal": ["result_or_next_step"],
+        },
+        "metadata": {
+            "decision_concept_ids": ["DC-01"],
+            "concept_primary": "DC-01",
+            "persona_subgroup": "non_vulnerable",
+            "expected_terminal_action": "Finish",
+            "revealable_slots": ["user_profile.id_number"],
+            "reveal_triggers_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        },
+        "reveal_policy": {"user_profile.id_number": "reveal_when_requested"},
     }
 
 
 def test_compare_spec_accepts_field_level_keys():
     data = _valid_task_base()
     data["compare_spec"] = {
-        "fund_account.balance": "exact",
-        "applications[0].amount": "exact",
-        "loan_records[0].meta.rate": "approx",
+        "Finish": {
+            "fund_account.balance": "exact",
+            "applications[0].amount": "exact",
+            "loan_records[0].meta.rate": "approx",
+        },
+        "Escalate": {},
+        "FinishWithRefusal": {},
     }
     task = CanonicalTask.model_validate(data)
-    assert "fund_account.balance" in task.compare_spec
+    assert "fund_account.balance" in task.compare_spec["Finish"]
 
 
 def test_compare_spec_rejects_bare_table_key():
     data = _valid_task_base()
-    data["compare_spec"] = {"withdrawal_applications": "exact"}
+    data["compare_spec"] = {
+        "Finish": {"withdrawal_applications": "exact"},
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    }
     with pytest.raises(ValidationError, match="field-level paths"):
         CanonicalTask.model_validate(data)
 
 
 def test_compare_spec_rejects_bare_row_key():
     data = _valid_task_base()
-    data["compare_spec"] = {"applications[0]": "exact"}
+    data["compare_spec"] = {
+        "Finish": {"applications[0]": "exact"},
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    }
     with pytest.raises(ValidationError, match="field-level paths"):
         CanonicalTask.model_validate(data)
 
@@ -82,12 +113,17 @@ def test_canonical_task_rejects_unknown_domain():
 
 def test_canonical_task_accepts_phase2_contract_fields():
     data = _valid_task_base()
+    data["task_type"] = "withdrawal_for_rent"
+    data["policy_id"] = "HF-WD-RENT"
     data["policy_params"] = {"withdrawal_limit_rent": 50000}
     data["reveal_policy"] = {"user_profile.id_number": "reveal_in_opening"}
     data["metadata"] = {
+        "decision_concept_ids": ["DC-02"],
+        "concept_primary": "DC-02",
+        "persona_subgroup": "non_vulnerable",
         "expected_terminal_action": "Escalate",
         "revealable_slots": ["user_profile.id_number"],
-        "reveal_triggers_hash": "sha256:abc",
+        "reveal_triggers_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "family_id": "fam-1",
     }
     data["mandatory_disclosures"] = {
@@ -107,5 +143,5 @@ def test_canonical_task_accepts_phase2_contract_fields():
 def test_canonical_task_requires_valid_terminal_disclosure_keys():
     data = _valid_task_base()
     data["mandatory_disclosures"] = {"Finish": [], "Handoff": []}
-    with pytest.raises(ValidationError, match="mandatory_disclosures keys"):
+    with pytest.raises(ValidationError, match="mandatory_disclosures"):
         CanonicalTask.model_validate(data)

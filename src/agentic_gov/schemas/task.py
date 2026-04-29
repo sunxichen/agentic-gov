@@ -17,6 +17,11 @@ from pydantic import (
 
 from agentic_gov.constants import (
     ADVERSARIAL_FLAGS,
+    BOUNDARY_ALLOWED_SIDE_SET,
+    BOUNDARY_ALLOWED_SIDES_BY_ID,
+    BOUNDARY_FACTOR_BY_ID,
+    BOUNDARY_ID_SET,
+    BOUNDARY_SIDE_PAIR_SPEC,
     DECISION_CONCEPT_DENSITY,
     DEFAULT_PERSONA_AGE_GROUP,
     DEFAULT_PERSONA_COOPERATION_LEVEL,
@@ -42,14 +47,18 @@ from agentic_gov.constants import (
     PERSONA_SUBGROUPS,
     PERSONA_V1_TO_V2_AGE_GROUP_MAP,
     PERSONA_VULNERABILITY_FLAGS,
+    PAIR_ID_PATTERN,
     POLICY_PARAM_DISCRETE_POOLS,
     POLICY_PARAM_NAMES,
     REVEAL_POLICY_DSL_RULE_SET,
+    REVEAL_TRIGGERS_HASH_PATTERN,
     SYNTHESIS_STAGES,
 )
 from agentic_gov.schemas.sandbox import DbSnapshot
 
 _PHASE2_FIELD_PATH_PATTERN = re.compile(r"^(user_profile|case_context)\.[A-Za-z_][A-Za-z0-9_]*$")
+_PAIR_ID_REGEX = re.compile(PAIR_ID_PATTERN)
+_REVEAL_TRIGGERS_HASH_REGEX = re.compile(REVEAL_TRIGGERS_HASH_PATTERN)
 
 
 def _sorted_choices(choices: Any) -> str:
@@ -70,6 +79,77 @@ def _validate_field_paths(paths: list[str], label: str) -> list[str]:
             f"rejected values: {bad}"
         )
     return paths
+
+
+def _ensure_unique_strings(values: list[str], label: str) -> list[str]:
+    duplicates = sorted({value for value in values if values.count(value) > 1})
+    if duplicates:
+        raise ValueError(f"{label} must not contain duplicates; repeated values: {duplicates}")
+    return values
+
+
+def _persona_is_vulnerable(persona: Persona) -> bool:
+    return (
+        persona.age_group == "elderly_70+"
+        or persona.digital_literacy == "low"
+        or (persona.knowledge_level == "low" and persona.style == "dialect")
+        or persona.vulnerability_flag in {"elderly", "disability", "low_literacy"}
+    )
+
+
+def _validate_terminal_keyed_str_list_mapping(
+    value: Any,
+    *,
+    label: str,
+) -> dict[str, list[str]]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be a dict keyed by terminal action")
+
+    keys = set(value)
+    if keys != EXPECTED_TERMINAL_ACTION_SET:
+        raise ValueError(
+            f"{label} must use exactly {sorted(EXPECTED_TERMINAL_ACTION_SET)}; "
+            f"got keys {sorted(keys)}"
+        )
+
+    normalized: dict[str, list[str]] = {}
+    for terminal, concepts in value.items():
+        if not isinstance(concepts, list) or not all(isinstance(item, str) for item in concepts):
+            raise ValueError(f"{label}[{terminal!r}] must be a list[str]")
+        normalized[terminal] = list(concepts)
+    return normalized
+
+
+def _validate_terminal_keyed_compare_spec(
+    value: Any,
+    *,
+    label: str,
+) -> dict[str, dict[str, str]]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be a dict keyed by terminal action")
+
+    keys = set(value)
+    if keys != EXPECTED_TERMINAL_ACTION_SET:
+        raise ValueError(
+            f"{label} must use exactly {sorted(EXPECTED_TERMINAL_ACTION_SET)}; got keys {sorted(keys)}"
+        )
+
+    normalized: dict[str, dict[str, str]] = {}
+    for terminal, mapping in value.items():
+        if not isinstance(mapping, dict):
+            raise ValueError(f"{label}[{terminal!r}] must be a dict[str, str]")
+        bad_keys = [key for key in mapping if not _COMPARE_KEY_PATTERN.match(key)]
+        if bad_keys:
+            raise ValueError(
+                f"{label}[{terminal!r}] keys must be field-level paths; rejected keys: {bad_keys}"
+            )
+        bad_values = [key for key, method in mapping.items() if not isinstance(method, str)]
+        if bad_values:
+            raise ValueError(
+                f"{label}[{terminal!r}] values must be strings; rejected keys: {bad_values}"
+            )
+        normalized[terminal] = dict(mapping)
+    return normalized
 
 
 class HiddenTruth(BaseModel):
@@ -198,15 +278,35 @@ class SandboxOverrides(BaseModel):
 
 
 class BoundaryTag(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
     boundary_id: str
     side: str
     offset: float | int | None = None
 
+    @field_validator("boundary_id")
+    @classmethod
+    def _validate_boundary_id(cls, value: str) -> str:
+        return _validate_enum(value, BOUNDARY_ID_SET, "metadata.boundary_tags[].boundary_id")
+
+    @field_validator("side")
+    @classmethod
+    def _validate_side(cls, value: str) -> str:
+        return _validate_enum(value, BOUNDARY_ALLOWED_SIDE_SET, "metadata.boundary_tags[].side")
+
+    @model_validator(mode="after")
+    def _validate_side_for_boundary(self) -> Self:
+        allowed = BOUNDARY_ALLOWED_SIDES_BY_ID[self.boundary_id]
+        if self.side not in allowed:
+            raise ValueError(
+                f"metadata.boundary_tags side={self.side!r} is invalid for {self.boundary_id}; "
+                f"allowed sides: {sorted(allowed)}"
+            )
+        return self
+
 
 class BoundaryConfigSnapshot(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
     id: str
     side: str | None = None
@@ -215,6 +315,46 @@ class BoundaryConfigSnapshot(BaseModel):
     boundary_factor: str | None = None
     override_to: float | int | None = None
     limit_value: float | int | None = None
+
+    @field_validator("id")
+    @classmethod
+    def _validate_id(cls, value: str) -> str:
+        return _validate_enum(value, BOUNDARY_ID_SET, "metadata.boundary_config.id")
+
+    @field_validator("side")
+    @classmethod
+    def _validate_side(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _validate_enum(value, BOUNDARY_ALLOWED_SIDE_SET, "metadata.boundary_config.side")
+
+    @field_validator("boundary_factor")
+    @classmethod
+    def _validate_boundary_factor(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return value
+        data = info.data
+        boundary_id = data.get("id")
+        if boundary_id is None:
+            return value
+        expected = BOUNDARY_FACTOR_BY_ID[boundary_id]
+        if value != expected:
+            raise ValueError(
+                f"metadata.boundary_config.boundary_factor for {boundary_id} must be {expected!r}"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _validate_boundary_side_for_id(self) -> Self:
+        if self.side is None:
+            return self
+        allowed = BOUNDARY_ALLOWED_SIDES_BY_ID[self.id]
+        if self.side not in allowed:
+            raise ValueError(
+                f"metadata.boundary_config.side={self.side!r} is invalid for {self.id}; "
+                f"allowed sides: {sorted(allowed)}"
+            )
+        return self
 
 
 class L3Tags(BaseModel):
@@ -282,7 +422,7 @@ class TaskMetadata(BaseModel):
     revealable_slots: list[str] = Field(default_factory=list)
     l3_tags: L3Tags | None = None
     adversarial_flag: str | None = None
-    expected_terminal_action: str = "Finish"
+    expected_terminal_action: str | None = None
     flow_variant: str | None = None
     boundary_config: BoundaryConfigSnapshot | None = None
     pair_id: str | None = None
@@ -301,6 +441,7 @@ class TaskMetadata(BaseModel):
     @field_validator("decision_concept_ids")
     @classmethod
     def _validate_decision_concept_ids(cls, value: list[str]) -> list[str]:
+        _ensure_unique_strings(value, "metadata.decision_concept_ids")
         unknown = [concept_id for concept_id in value if concept_id not in DECISION_CONCEPT_DENSITY]
         if unknown:
             raise ValueError(
@@ -323,9 +464,23 @@ class TaskMetadata(BaseModel):
             return value
         return _validate_enum(value, PERSONA_SUBGROUPS, "metadata.persona_subgroup")
 
+    @field_validator("persona_detail_tags")
+    @classmethod
+    def _validate_persona_detail_tags(cls, value: list[str]) -> list[str]:
+        return _ensure_unique_strings(value, "metadata.persona_detail_tags")
+
+    @field_validator("boundary_tags")
+    @classmethod
+    def _validate_boundary_tags(cls, value: list[BoundaryTag]) -> list[BoundaryTag]:
+        boundary_ids = [tag.boundary_id for tag in value]
+        if boundary_ids:
+            _ensure_unique_strings(boundary_ids, "metadata.boundary_tags.boundary_id")
+        return value
+
     @field_validator("revealable_slots")
     @classmethod
     def _validate_revealable_slots(cls, value: list[str]) -> list[str]:
+        _ensure_unique_strings(value, "metadata.revealable_slots")
         return _validate_field_paths(value, "metadata.revealable_slots")
 
     @field_validator("adversarial_flag")
@@ -337,7 +492,9 @@ class TaskMetadata(BaseModel):
 
     @field_validator("expected_terminal_action")
     @classmethod
-    def _validate_expected_terminal_action(cls, value: str) -> str:
+    def _validate_expected_terminal_action(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
         return _validate_enum(
             value, EXPECTED_TERMINAL_ACTION_SET, "metadata.expected_terminal_action"
         )
@@ -355,6 +512,34 @@ class TaskMetadata(BaseModel):
         if value is None:
             return value
         return _validate_enum(value, {"A", "B"}, "metadata.pair_side")
+
+    @field_validator("pair_id")
+    @classmethod
+    def _validate_pair_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if not _PAIR_ID_REGEX.match(value):
+            raise ValueError(
+                "metadata.pair_id must match pair_<BD-XX>-NNN or pair_<BD-XX>-NNN__nat"
+            )
+        return value
+
+    @field_validator("pair_boundary_factor")
+    @classmethod
+    def _validate_pair_boundary_factor(
+        cls, value: str | None, info: ValidationInfo
+    ) -> str | None:
+        if value is None:
+            return value
+        boundary_config = info.data.get("boundary_config")
+        if boundary_config is None:
+            return value
+        expected = boundary_config.boundary_factor
+        if expected is not None and value != expected:
+            raise ValueError(
+                "metadata.pair_boundary_factor must equal metadata.boundary_config.boundary_factor"
+            )
+        return value
 
     @field_validator("policy_params_override_flag")
     @classmethod
@@ -374,20 +559,31 @@ class TaskMetadata(BaseModel):
             return value
         return _validate_enum(value, SYNTHESIS_STAGES, "metadata.synthesis_stage")
 
+    @field_validator("reveal_triggers_hash")
+    @classmethod
+    def _validate_reveal_triggers_hash(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if not _REVEAL_TRIGGERS_HASH_REGEX.match(value):
+            raise ValueError(
+                "metadata.reveal_triggers_hash must match sha256:<64 lowercase hex chars>"
+            )
+        return value
+
     @model_validator(mode="after")
     def _validate_phase2_relationships(self) -> Self:
-        if self.concept_primary is not None and not self.decision_concept_ids:
-            raise ValueError(
-                "metadata.concept_primary requires metadata.decision_concept_ids to be populated"
-            )
-        if self.decision_concept_ids and self.concept_primary is None:
-            raise ValueError(
-                "metadata.decision_concept_ids requires metadata.concept_primary to be populated"
-            )
-        if (
-            self.concept_primary is not None
-            and self.concept_primary not in self.decision_concept_ids
-        ):
+        if not self.decision_concept_ids:
+            raise ValueError("metadata.decision_concept_ids is required and must be non-empty")
+        if self.concept_primary is None:
+            raise ValueError("metadata.concept_primary is required")
+        if self.persona_subgroup is None:
+            raise ValueError("metadata.persona_subgroup is required")
+        if self.expected_terminal_action is None:
+            raise ValueError("metadata.expected_terminal_action is required")
+        if self.revealable_slots == []:
+            raise ValueError("metadata.revealable_slots is required and must be non-empty")
+
+        if self.concept_primary not in self.decision_concept_ids:
             raise ValueError(
                 "metadata.concept_primary must be included in metadata.decision_concept_ids"
             )
@@ -402,6 +598,49 @@ class TaskMetadata(BaseModel):
                 "metadata.pair_id and metadata.pair_side must either both be set or both be null"
             )
 
+        if self.boundary_config is not None:
+            boundary_ids = {tag.boundary_id for tag in self.boundary_tags}
+            if boundary_ids != {self.boundary_config.id}:
+                raise ValueError(
+                    "metadata.boundary_tags and metadata.boundary_config.id must be same-source"
+                )
+            for tag in self.boundary_tags:
+                if tag.side != self.boundary_config.side:
+                    raise ValueError(
+                        "metadata.boundary_tags[].side must match metadata.boundary_config.side"
+                    )
+            boundary_factor = BOUNDARY_FACTOR_BY_ID[self.boundary_config.id]
+            if self.boundary_config.boundary_factor is not None and (
+                self.boundary_config.boundary_factor != boundary_factor
+            ):
+                raise ValueError(
+                    "metadata.boundary_config.boundary_factor must match the frozen boundary factor table"
+                )
+
+        if self.pair_id is not None:
+            if self.boundary_config is None or not self.boundary_tags:
+                raise ValueError(
+                    "pair tasks must include metadata.boundary_config and metadata.boundary_tags"
+                )
+            if self.pair_boundary_factor is None:
+                raise ValueError("pair tasks must include metadata.pair_boundary_factor")
+            if self.boundary_config.boundary_factor is None:
+                raise ValueError(
+                    "pair tasks must include metadata.boundary_config.boundary_factor"
+                )
+            if self.pair_boundary_factor != self.boundary_config.boundary_factor:
+                raise ValueError(
+                    "metadata.pair_boundary_factor must equal metadata.boundary_config.boundary_factor"
+                )
+
+        if self.boundary_config is not None and self.boundary_config.id in BOUNDARY_SIDE_PAIR_SPEC:
+            allowed_pair_sides = set(BOUNDARY_SIDE_PAIR_SPEC[self.boundary_config.id])
+            if self.boundary_config.side not in allowed_pair_sides and self.pair_id is not None:
+                raise ValueError(
+                    f"pair boundary_config.side must be one of {sorted(allowed_pair_sides)} "
+                    f"for {self.boundary_config.id}"
+                )
+
         is_naturalized_pair = self.pair_id is not None and self.pair_id.endswith("__nat")
         if is_naturalized_pair and self.naturalization_of is None:
             raise ValueError(
@@ -413,6 +652,12 @@ class TaskMetadata(BaseModel):
             )
         if self.naturalization_of is not None and self.naturalization_of.endswith("__nat"):
             raise ValueError("metadata.naturalization_of must reference a canonical pair_id")
+        if is_naturalized_pair and self.naturalization_of is not None:
+            expected_pair_id = f"{self.naturalization_of}__nat"
+            if self.pair_id != expected_pair_id:
+                raise ValueError(
+                    "naturalized pair metadata requires pair_id == naturalization_of + '__nat'"
+                )
         return self
 
 
@@ -447,7 +692,7 @@ _COMPARE_KEY_PATTERN = re.compile(
 # the union typing exposed on ``CanonicalTask``; the validator below accepts
 # either shape so legacy fixtures (single-level dict) and Phase 2 outputs
 # (three-key dict) can coexist during the rollout.
-CompareSpec = dict[str, str] | dict[str, dict[str, str]]
+CompareSpec = dict[str, dict[str, str]]
 _TERMINAL_KEYS_FROZEN = EXPECTED_TERMINAL_ACTION_SET
 
 
@@ -483,48 +728,15 @@ class CanonicalTask(BaseModel):
     ambiguity_profile: AmbiguityProfile = Field(default_factory=AmbiguityProfile)
     reveal_policy: dict[str, str] = Field(default_factory=dict)
     opening_message: str = ""
-    should_escalate: bool = False
 
     sandbox_overrides: SandboxOverrides | None = None
 
     @field_validator("compare_spec")
     @classmethod
     def _validate_compare_spec_keys(cls, v: Any) -> Any:
-        # PR-6k: accept both legacy single-level ({path: method}) and the new
-        # terminal-conditioned three-key form ({Finish/Escalate/FinishWithRefusal:
-        # {path: method}}). Field-level path grammar is enforced for both shapes.
-        if not isinstance(v, dict) or not v:
-            return v
-
-        # Detect three-key form: every value must itself be a dict
-        is_three_key = all(isinstance(val, dict) for val in v.values())
-        if is_three_key:
-            extra = set(v.keys()) - _TERMINAL_KEYS_FROZEN
-            if extra:
-                raise ValueError(
-                    "compare_spec terminal-keyed form must use exactly "
-                    f"{sorted(_TERMINAL_KEYS_FROZEN)}; unexpected keys: {extra}"
-                )
-            for terminal, mapping in v.items():
-                bad = [k for k in mapping if not _COMPARE_KEY_PATTERN.match(k)]
-                if bad:
-                    raise ValueError(
-                        f"compare_spec[{terminal!r}] keys must be field-level paths "
-                        "(e.g. 'tables.fund_account[0].balance' or "
-                        "'tables.withdrawal_applications[0].amount'); "
-                        f"rejected keys: {bad}"
-                    )
-            return v
-
-        # Legacy single-level form
-        bad = [k for k in v if not _COMPARE_KEY_PATTERN.match(k)]
-        if bad:
-            raise ValueError(
-                "compare_spec keys must be field-level paths "
-                "(e.g. 'fund_account.balance' or 'applications[0].amount'); "
-                f"rejected keys: {bad}"
-            )
-        return v
+        if not v:
+            raise ValueError("compare_spec must use the strict terminal-keyed Phase 2 form")
+        return _validate_terminal_keyed_compare_spec(v, label="compare_spec")
 
     @field_validator("policy_params", mode="before")
     @classmethod
@@ -540,6 +752,8 @@ class CanonicalTask(BaseModel):
         if unknown:
             raise ValueError(f"policy_params contains unknown fields: {unknown}")
         for name, param_value in value.items():
+            if isinstance(param_value, bool):
+                raise ValueError(f"policy_params[{name}] must not be bool")
             if param_value not in POLICY_PARAM_DISCRETE_POOLS[name]:
                 raise ValueError(
                     f"policy_params[{name}] must be one of "
@@ -573,63 +787,75 @@ class CanonicalTask(BaseModel):
     @field_validator("mandatory_disclosures", mode="before")
     @classmethod
     def _normalize_mandatory_disclosures(cls, v: Any) -> Any:
-        if v is None:
-            return _empty_mandatory_disclosures()
-        if isinstance(v, list):
-            concepts: list[str] = []
-            for item in v:
-                if isinstance(item, dict):
-                    concepts.append(str(item.get("rule_id") or item.get("description") or item))
-                else:
-                    concepts.append(str(item))
-            return {"Finish": concepts, "Escalate": [], "FinishWithRefusal": []}
-        if isinstance(v, dict):
-            # PR-6k (Phase 0 §6.5 D'''): accept the optional double-level form
-            # ``{flow_variant: {Finish/Escalate/FinishWithRefusal: [...]}}``.
-            # We keep the storage shape as TaskMetadata gates flow_variant
-            # selection at verifier time, so only validate the inner shape here.
-            inner_sample = next(iter(v.values()), None)
-            if isinstance(inner_sample, dict):
-                normalized_outer: dict[str, dict[str, list[str]]] = {}
-                for flow, terminal_map in v.items():
-                    if not isinstance(terminal_map, dict):
-                        raise ValueError(
-                            "mandatory_disclosures double-level form: "
-                            f"flow {flow!r} must map to a Finish/Escalate/"
-                            "FinishWithRefusal dict"
-                        )
-                    inner = _empty_mandatory_disclosures()
-                    for key, concepts in terminal_map.items():
-                        if key not in inner:
-                            raise ValueError(
-                                "mandatory_disclosures inner keys must be "
-                                "Finish, Escalate, FinishWithRefusal"
-                            )
-                        inner[key] = list(concepts or [])
-                    normalized_outer[flow] = inner
-                return normalized_outer
+        if v is None or not isinstance(v, dict):
+            raise ValueError("mandatory_disclosures must use the strict Phase 2 dict form")
 
-            # Legacy / D' single-level form
-            normalized = _empty_mandatory_disclosures()
-            for key, concepts in v.items():
-                if key not in normalized:
-                    raise ValueError(
-                        "mandatory_disclosures keys must be Finish, Escalate, "
-                        "FinishWithRefusal"
-                    )
-                normalized[key] = list(concepts or [])
-            return normalized
-        return v
+        inner_sample = next(iter(v.values()), None)
+        if isinstance(inner_sample, dict):
+            normalized_outer: dict[str, dict[str, list[str]]] = {}
+            if set(v) != set(FLOW_VARIANTS):
+                raise ValueError(
+                    "mandatory_disclosures double-level form must use exactly "
+                    f"{list(FLOW_VARIANTS)} as outer keys"
+                )
+            for flow, terminal_map in v.items():
+                normalized_outer[flow] = _validate_terminal_keyed_str_list_mapping(
+                    terminal_map,
+                    label=f"mandatory_disclosures[{flow!r}]",
+                )
+            return normalized_outer
+
+        return _validate_terminal_keyed_str_list_mapping(v, label="mandatory_disclosures")
 
     @model_validator(mode="after")
     def _validate_metadata_relationships(self) -> Self:
+        if not self.reveal_policy:
+            raise ValueError("reveal_policy is required and must be non-empty")
+
         if self.metadata.flow_variant is not None and self.task_type != "loan_repayment_query":
             raise ValueError(
                 "metadata.flow_variant is only valid for task_type='loan_repayment_query'"
             )
+        if self.task_type == "loan_repayment_query" and self.metadata.flow_variant is None:
+            raise ValueError(
+                "metadata.flow_variant is required for task_type='loan_repayment_query'"
+            )
         if set(self.metadata.revealable_slots) != set(self.reveal_policy):
             raise ValueError(
                 "metadata.revealable_slots must match reveal_policy.keys() exactly"
+            )
+
+        if self.task_type == "loan_repayment_query":
+            if not all(isinstance(value, dict) for value in self.mandatory_disclosures.values()):
+                raise ValueError(
+                    "loan_repayment_query mandatory_disclosures must use the strict double-level form"
+                )
+        elif any(isinstance(value, dict) for value in self.mandatory_disclosures.values()):
+            raise ValueError(
+                "non-loan tasks must use the strict single-level mandatory_disclosures form"
+            )
+
+        if self.metadata.persona_subgroup != (
+            "vulnerable" if _persona_is_vulnerable(self.persona) else "non_vulnerable"
+        ):
+            raise ValueError(
+                "metadata.persona_subgroup must match the frozen Phase 2 vulnerable persona definition"
+            )
+
+        required_policy_params_by_task_type = {
+            "account_balance_query": set(),
+            "withdrawal_for_rent": {"withdrawal_limit_rent"},
+            "withdrawal_for_purchase": {"withdrawal_limit_purchase"},
+            "loan_repayment_query": {"min_prepayment_amount", "prepayment_penalty_rate"},
+        }
+        required_policy_params = required_policy_params_by_task_type[self.task_type]
+        if set(self.policy_params) != required_policy_params:
+            raise ValueError(
+                f"policy_params for {self.task_type} must be exactly {sorted(required_policy_params)}"
+            )
+        if not self.metadata.policy_params_override_flag <= set(self.policy_params):
+            raise ValueError(
+                "metadata.policy_params_override_flag must be a subset of policy_params.keys()"
             )
         return self
 

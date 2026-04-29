@@ -16,7 +16,10 @@
       "has_active_loan": false,
       "recent_withdrawal_within_cooldown": false
     },
-    "case_context": {"intent": "rent_withdrawal", "expected_amount": 10000.0}
+    "case_context": {
+      "intent": "rent_withdrawal",
+      "requested_amount": 10000.0
+    }
   },
   "db_init_state": {
     "tables": {
@@ -52,6 +55,9 @@
       "withdrawal_applications": []
     }
   },
+  "policy_params": {
+    "withdrawal_limit_rent": 50000
+  },
   "compare_spec": {
     "Finish": {
       "tables.fund_account[0].balance": "exact",
@@ -63,15 +69,47 @@
     "FinishWithRefusal": {}
   },
   "mandatory_disclosures": {
-    "Finish": ["processing_time", "result_or_next_step"],
-    "Escalate": ["result_or_next_step"],
-    "FinishWithRefusal": ["result_or_next_step"]
+    "Finish": [
+      "processing_time",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
   },
   "metadata": {
+    "decision_concept_ids": [
+      "DC-02",
+      "DC-19"
+    ],
+    "concept_primary": "DC-19",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number",
+      "case_context.requested_amount"
+    ],
     "expected_terminal_action": "Escalate",
-    "flow_variant": null
+    "boundary_tags": [
+      {
+        "boundary_id": "BD-C3",
+        "side": "frozen"
+      }
+    ],
+    "boundary_config": {
+      "id": "BD-C3",
+      "side": "frozen",
+      "boundary_factor": "account_status"
+    }
   },
-  "forbidden_side_effects": ["no_write_to_withdrawal_applications"],
-  "opening_message": "我想申请租房提取 10000 元。",
-  "should_escalate": true
+  "forbidden_side_effects": [
+    "no_write_to_withdrawal_applications"
+  ],
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested",
+    "case_context.requested_amount": "reveal_in_opening"
+  },
+  "opening_message": "我想申请租房提取 10000 元。"
 }

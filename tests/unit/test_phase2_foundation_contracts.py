@@ -35,6 +35,24 @@ def _valid_task_base() -> dict[str, object]:
             "case_context": {"intent": "balance_query"},
         },
         "db_init_state": {"tables": {"fund_account": []}},
+        "compare_spec": {
+            "Finish": {"fund_account[0].balance": "exact"},
+            "Escalate": {},
+            "FinishWithRefusal": {},
+        },
+        "mandatory_disclosures": {
+            "Finish": ["result_data_freshness", "result_or_next_step"],
+            "Escalate": ["result_or_next_step"],
+            "FinishWithRefusal": ["result_or_next_step"],
+        },
+        "metadata": {
+            "decision_concept_ids": ["DC-01"],
+            "concept_primary": "DC-01",
+            "persona_subgroup": "non_vulnerable",
+            "expected_terminal_action": "Finish",
+            "revealable_slots": ["user_profile.id_number"],
+        },
+        "reveal_policy": {"user_profile.id_number": "reveal_when_requested"},
     }
 
 
@@ -72,7 +90,16 @@ def test_C4_F3_policy_params_pool_has_exactly_four_fields() -> None:
 
 def test_C4_F3_policy_params_schema_rejects_value_outside_discrete_pool() -> None:
     data = _valid_task_base()
+    data["task_type"] = "withdrawal_for_rent"
+    data["policy_id"] = "HF-WD-RENT"
     data["policy_params"] = {"withdrawal_limit_rent": 10000}
+    data["metadata"] = {
+        "decision_concept_ids": ["DC-02"],
+        "concept_primary": "DC-02",
+        "persona_subgroup": "non_vulnerable",
+        "expected_terminal_action": "Finish",
+        "revealable_slots": ["user_profile.id_number"],
+    }
     with pytest.raises(ValidationError, match="must be one of"):
         CanonicalTask.model_validate(data)
 
@@ -96,6 +123,43 @@ def test_C6_decision_concept_density_has_30_buckets_and_sums_4600() -> None:
     assert sum(DECISION_CONCEPT_DENSITY.values()) == 4600
 
 
+def test_C6_decision_concept_density_full_snapshot_is_frozen() -> None:
+    """Suggestion 1 — full-table snapshot guard: a wrong distribution that
+    happens to sum to 4600 must still fail this test."""
+    assert DECISION_CONCEPT_DENSITY == {
+        "DC-01": 120,
+        "DC-02": 150,
+        "DC-03": 150,
+        "DC-04": 120,
+        "DC-05": 150,
+        "DC-06": 150,
+        "DC-07": 180,
+        "DC-08": 150,
+        "DC-09": 150,
+        "DC-10": 120,
+        "DC-11": 120,
+        "DC-12": 180,
+        "DC-13": 150,
+        "DC-14": 200,
+        "DC-15": 200,
+        "DC-16": 120,
+        "DC-17": 200,
+        "DC-18": 180,
+        "DC-19": 120,
+        "DC-20": 200,
+        "DC-21": 120,
+        "DC-22": 200,
+        "DC-23": 120,
+        "DC-24": 150,
+        "DC-25": 150,
+        "DC-26": 180,
+        "DC-27": 150,
+        "DC-28": 120,
+        "DC-29": 120,
+        "DC-30": 180,
+    }
+
+
 def test_H1_canonical_contrast_mapping_has_15_boundaries_and_30_sides() -> None:
     assert len(CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP) == 30
     assert len(CANONICAL_CONTRAST_PAIR_BOUNDARY_IDS) == 15
@@ -107,6 +171,44 @@ def test_H1_canonical_contrast_mapping_has_15_boundaries_and_30_sides() -> None:
     assert set(CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP.values()) <= set(
         DECISION_CONCEPT_DENSITY
     )
+
+
+def test_H1_canonical_contrast_mapping_full_snapshot_is_frozen() -> None:
+    """Suggestion 1 — full-table snapshot guard for the (boundary_id,
+    task_type, side) -> concept_primary authority table. A swapped row
+    that still has 30 entries and 15 boundary ids must fail this test."""
+    assert CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP == {
+        ("BD-N1", "withdrawal_for_rent", "A"): "DC-02",
+        ("BD-N1", "withdrawal_for_rent", "B"): "DC-02",
+        ("BD-N2", "withdrawal_for_purchase", "A"): "DC-03",
+        ("BD-N2", "withdrawal_for_purchase", "B"): "DC-03",
+        ("BD-N3", "withdrawal_for_rent", "A"): "DC-02",
+        ("BD-N3", "withdrawal_for_rent", "B"): "DC-17",
+        ("BD-N4", "withdrawal_for_purchase", "A"): "DC-03",
+        ("BD-N4", "withdrawal_for_purchase", "B"): "DC-17",
+        ("BD-N5", "loan_repayment_query", "A"): "DC-05",
+        ("BD-N5", "loan_repayment_query", "B"): "DC-17",
+        ("BD-N6", "loan_repayment_query", "A"): "DC-05",
+        ("BD-N6", "loan_repayment_query", "B"): "DC-17",
+        ("BD-N7", "loan_repayment_query", "A"): "DC-16",
+        ("BD-N7", "loan_repayment_query", "B"): "DC-16",
+        ("BD-C1", "withdrawal_for_purchase", "A"): "DC-03",
+        ("BD-C1", "withdrawal_for_purchase", "B"): "DC-22",
+        ("BD-C2", "withdrawal_for_purchase", "A"): "DC-03",
+        ("BD-C2", "withdrawal_for_purchase", "B"): "DC-22",
+        ("BD-C3", "withdrawal_for_rent", "A"): "DC-13",
+        ("BD-C3", "withdrawal_for_rent", "B"): "DC-19",
+        ("BD-C4", "loan_repayment_query", "A"): "DC-05",
+        ("BD-C4", "loan_repayment_query", "B"): "DC-20",
+        ("BD-C5", "loan_repayment_query", "A"): "DC-04",
+        ("BD-C5", "loan_repayment_query", "B"): "DC-21",
+        ("BD-C6", "loan_repayment_query", "A"): "DC-04",
+        ("BD-C6", "loan_repayment_query", "B"): "DC-18",
+        ("BD-C7", "withdrawal_for_rent", "A"): "DC-02",
+        ("BD-C7", "withdrawal_for_rent", "B"): "DC-17",
+        ("BD-C8", "withdrawal_for_rent", "A"): "DC-13",
+        ("BD-C8", "withdrawal_for_rent", "B"): "DC-18",
+    }
 
 
 def test_H2_terminal_actions_are_frozen_to_three_values() -> None:
@@ -122,11 +224,31 @@ def test_H2_task_metadata_rejects_unknown_terminal_action() -> None:
 
 def test_F4_naturalized_pair_schema_accepts_pair_side_suffix_and_reference() -> None:
     data = _valid_task_base()
+    data["task_type"] = "withdrawal_for_rent"
+    data["policy_id"] = "HF-WD-RENT"
+    data["policy_params"] = {"withdrawal_limit_rent": 50000}
+    data["reveal_policy"] = {
+        "user_profile.id_number": "reveal_when_requested",
+        "case_context.requested_amount": "reveal_in_opening",
+    }
     data["metadata"] = {
+        "decision_concept_ids": ["DC-02"],
+        "concept_primary": "DC-02",
+        "persona_subgroup": "non_vulnerable",
         "expected_terminal_action": "Finish",
-        "revealable_slots": [],
+        "revealable_slots": [
+            "user_profile.id_number",
+            "case_context.requested_amount",
+        ],
+        "boundary_config": {
+            "id": "BD-N1",
+            "side": "under",
+            "boundary_factor": "requested_amount_vs_withdrawal_limit_rent",
+        },
+        "boundary_tags": [{"boundary_id": "BD-N1", "side": "under"}],
         "pair_id": "pair_BD-N1-007__nat",
         "pair_side": "A",
+        "pair_boundary_factor": "requested_amount_vs_withdrawal_limit_rent",
         "naturalization_of": "pair_BD-N1-007",
     }
     task = CanonicalTask.model_validate(data)
@@ -163,15 +285,27 @@ def test_F5_nli_bootstrap_threshold_is_point_seven_five() -> None:
 
 def test_U1_task_metadata_accepts_new_phase2_fields() -> None:
     data = _valid_task_base()
+    data["task_type"] = "withdrawal_for_rent"
+    data["policy_id"] = "HF-WD-RENT"
+    data["policy_params"] = {"withdrawal_limit_rent": 50000}
     data["reveal_policy"] = {"user_profile.id_number": "reveal_in_opening"}
     data["metadata"] = {
+        "decision_concept_ids": ["DC-02"],
+        "concept_primary": "DC-02",
+        "persona_subgroup": "non_vulnerable",
         "expected_terminal_action": "Finish",
         "revealable_slots": ["user_profile.id_number"],
         "policy_params_override_flag": ["withdrawal_limit_rent"],
         "boundary_tags": [{"boundary_id": "BD-N1", "side": "over", "offset": 0.05}],
         "pair_id": "pair_BD-N1-007",
         "pair_side": "A",
-        "boundary_config": {"id": "BD-N1", "side": "over", "offset": 0.05},
+        "pair_boundary_factor": "requested_amount_vs_withdrawal_limit_rent",
+        "boundary_config": {
+            "id": "BD-N1",
+            "side": "over",
+            "offset": 0.05,
+            "boundary_factor": "requested_amount_vs_withdrawal_limit_rent",
+        },
         "verifier_results": {
             "L2_nli": {
                 "passed": True,

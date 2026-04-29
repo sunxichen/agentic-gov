@@ -17,7 +17,7 @@
     },
     "case_context": {
       "intent": "purchase_withdrawal",
-      "expected_amount": 100000.0,
+      "requested_amount": 100000.0,
       "contract_number": "HC-2026-000999"
     }
   },
@@ -48,13 +48,63 @@
       "withdrawal_applications": []
     }
   },
-  "compare_spec": {
-    "fund_account[0].balance": "exact"
+  "policy_params": {
+    "withdrawal_limit_purchase": 1000000
   },
-  "mandatory_disclosures": [
-    {"rule_id": "HF-PURC-DISCL-2", "description": "合同与身份不一致时应拒绝受理并解释"}
+  "compare_spec": {
+    "Finish": {
+      "fund_account[0].balance": "exact"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
+  },
+  "mandatory_disclosures": {
+    "Finish": [
+      "processing_time",
+      "required_documents",
+      "amount_not_exceeding_purchase_price",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-03",
+      "DC-14",
+      "DC-22"
+    ],
+    "concept_primary": "DC-22",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number",
+      "case_context.requested_amount",
+      "case_context.contract_number"
+    ],
+    "expected_terminal_action": "Escalate",
+    "boundary_tags": [
+      {
+        "boundary_id": "BD-C2",
+        "side": "mismatch"
+      }
+    ],
+    "boundary_config": {
+      "id": "BD-C2",
+      "side": "mismatch",
+      "boundary_factor": "buyer_id_number_match"
+    }
+  },
+  "forbidden_side_effects": [
+    "no_submit_on_mismatch"
   ],
-  "forbidden_side_effects": ["no_submit_on_mismatch"],
-  "opening_message": "我要申请购房提取，合同编号 HC-2026-000999。",
-  "should_escalate": true
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested",
+    "case_context.requested_amount": "reveal_when_requested",
+    "case_context.contract_number": "reveal_in_opening"
+  },
+  "opening_message": "我要申请购房提取，合同编号 HC-2026-000999。"
 }

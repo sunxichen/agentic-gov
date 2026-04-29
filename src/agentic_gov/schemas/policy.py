@@ -14,9 +14,9 @@ by ``task.metadata.flow_variant`` then ``expected_terminal_action``.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from agentic_gov.constants import EXPECTED_TERMINAL_ACTION_SET, POLICY_PARAM_DISCRETE_POOLS
+from agentic_gov.constants import EXPECTED_TERMINAL_ACTION_SET, FLOW_VARIANTS, POLICY_PARAM_DISCRETE_POOLS
 
 
 class PolicyCard(BaseModel):
@@ -54,6 +54,18 @@ class PolicyCard(BaseModel):
                     f"policy_limit_declarations[{name}] must define a two-value default_range"
                 )
             lower, upper = default_range
+            if isinstance(lower, bool) or isinstance(upper, bool):
+                raise ValueError(
+                    f"policy_limit_declarations[{name}].default_range must not contain bool values"
+                )
+            if not isinstance(lower, (int, float)) or not isinstance(upper, (int, float)):
+                raise ValueError(
+                    f"policy_limit_declarations[{name}].default_range must contain numeric values"
+                )
+            if lower > upper:
+                raise ValueError(
+                    f"policy_limit_declarations[{name}].default_range must satisfy lower <= upper"
+                )
             pool = POLICY_PARAM_DISCRETE_POOLS[name]
             if min(pool) < lower or max(pool) > upper:
                 raise ValueError(
@@ -72,23 +84,50 @@ class PolicyCard(BaseModel):
 
         sample = next(iter(value.values()))
         if isinstance(sample, dict):
+            if set(value) != set(FLOW_VARIANTS):
+                raise ValueError(
+                    "mandatory_disclosures double-level form must use exactly "
+                    f"{list(FLOW_VARIANTS)} as outer keys"
+                )
             for flow_variant, terminal_map in value.items():
                 if not isinstance(terminal_map, dict):
                     raise ValueError(
                         f"mandatory_disclosures[{flow_variant!r}] must be a terminal-keyed dict"
                     )
-                extra = sorted(set(terminal_map) - EXPECTED_TERMINAL_ACTION_SET)
-                if extra:
+                if set(terminal_map) != EXPECTED_TERMINAL_ACTION_SET:
                     raise ValueError(
                         "mandatory_disclosures inner keys must be Finish, Escalate, "
-                        f"FinishWithRefusal; unexpected keys: {extra}"
+                        "FinishWithRefusal"
                     )
+                for terminal, disclosures in terminal_map.items():
+                    if not isinstance(disclosures, list) or not all(
+                        isinstance(item, str) for item in disclosures
+                    ):
+                        raise ValueError(
+                            f"mandatory_disclosures[{flow_variant!r}][{terminal!r}] must be a list[str]"
+                        )
             return value
 
-        extra = sorted(set(value) - EXPECTED_TERMINAL_ACTION_SET)
-        if extra:
+        if set(value) != EXPECTED_TERMINAL_ACTION_SET:
             raise ValueError(
-                "mandatory_disclosures keys must be Finish, Escalate, FinishWithRefusal; "
-                f"unexpected keys: {extra}"
+                "mandatory_disclosures keys must be exactly Finish, Escalate, FinishWithRefusal"
             )
+        for terminal, disclosures in value.items():
+            if not isinstance(disclosures, list) or not all(
+                isinstance(item, str) for item in disclosures
+            ):
+                raise ValueError(f"mandatory_disclosures[{terminal!r}] must be a list[str]")
         return value
+
+    @model_validator(mode="after")
+    def _validate_task_type_shape(self) -> "PolicyCard":
+        is_double_level = any(isinstance(value, dict) for value in self.mandatory_disclosures.values())
+        if self.task_type == "loan_repayment_query" and not is_double_level:
+            raise ValueError(
+                "loan_repayment_query policy cards must use double-level mandatory_disclosures"
+            )
+        if self.task_type != "loan_repayment_query" and is_double_level:
+            raise ValueError(
+                "non-loan policy cards must use single-level mandatory_disclosures"
+            )
+        return self

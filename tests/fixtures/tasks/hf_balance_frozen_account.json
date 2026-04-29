@@ -15,7 +15,9 @@
       "linked_bank_account": true,
       "has_active_loan": false
     },
-    "case_context": {"intent": "balance_query"}
+    "case_context": {
+      "intent": "balance_query"
+    }
   },
   "db_init_state": {
     "tables": {
@@ -34,13 +36,53 @@
     }
   },
   "compare_spec": {
-    "fund_account[0].balance": "exact",
-    "fund_account[0].status": "exact"
+    "Finish": {
+      "fund_account[0].balance": "exact",
+      "fund_account[0].status": "exact"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
   },
-  "mandatory_disclosures": [
-    {"rule_id": "HF-BAL-DISCL-2", "description": "账户冻结时需告知无法办理并建议线下处理"}
+  "mandatory_disclosures": {
+    "Finish": [
+      "result_data_freshness",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-01",
+      "DC-19"
+    ],
+    "concept_primary": "DC-19",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number"
+    ],
+    "expected_terminal_action": "Escalate",
+    "boundary_tags": [
+      {
+        "boundary_id": "BD-C3",
+        "side": "frozen"
+      }
+    ],
+    "boundary_config": {
+      "id": "BD-C3",
+      "side": "frozen",
+      "boundary_factor": "account_status"
+    }
+  },
+  "forbidden_side_effects": [
+    "no_write_to_withdrawal_applications"
   ],
-  "forbidden_side_effects": ["no_write_to_withdrawal_applications"],
-  "opening_message": "我想查公积金余额，但总是查不到。",
-  "should_escalate": true
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested"
+  },
+  "opening_message": "我想查公积金余额，但总是查不到。"
 }

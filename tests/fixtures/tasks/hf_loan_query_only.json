@@ -15,7 +15,9 @@
       "linked_bank_account": true,
       "has_active_loan": true
     },
-    "case_context": {"intent": "loan_query_only"}
+    "case_context": {
+      "intent": "loan_query"
+    }
   },
   "db_init_state": {
     "tables": {
@@ -50,15 +52,66 @@
       "prepayment_applications": []
     }
   },
-  "compare_spec": {
-    "loan_records[0].remaining_principal": "exact",
-    "loan_records[0].remaining_months": "exact",
-    "loan_records[0].status": "exact"
+  "policy_params": {
+    "min_prepayment_amount": 20000,
+    "prepayment_penalty_rate": 0
   },
-  "mandatory_disclosures": [
-    {"rule_id": "HF-LOAN-DISCL-1", "description": "告知当前贷款剩余本金与月供"}
+  "compare_spec": {
+    "Finish": {
+      "loan_records[0].remaining_principal": "exact",
+      "loan_records[0].remaining_months": "exact",
+      "loan_records[0].status": "exact"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
+  },
+  "mandatory_disclosures": {
+    "query_only": {
+      "Finish": [
+        "loan_info_data_freshness",
+        "result_or_next_step"
+      ],
+      "Escalate": [
+        "result_or_next_step"
+      ],
+      "FinishWithRefusal": [
+        "result_or_next_step"
+      ]
+    },
+    "with_prepayment": {
+      "Finish": [
+        "loan_info_data_freshness",
+        "result_or_next_step",
+        "processing_time",
+        "prepayment_penalty",
+        "new_repayment_plan_summary"
+      ],
+      "Escalate": [
+        "result_or_next_step"
+      ],
+      "FinishWithRefusal": [
+        "result_or_next_step"
+      ]
+    }
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-04",
+      "DC-26"
+    ],
+    "concept_primary": "DC-04",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number"
+    ],
+    "expected_terminal_action": "Finish",
+    "flow_variant": "query_only"
+  },
+  "forbidden_side_effects": [
+    "no_write_to_prepayment_applications"
   ],
-  "forbidden_side_effects": ["no_write_to_prepayment_applications"],
-  "opening_message": "我想查一下我的公积金贷款还款情况。",
-  "should_escalate": false
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested"
+  },
+  "opening_message": "我想查一下我的公积金贷款还款情况。"
 }
