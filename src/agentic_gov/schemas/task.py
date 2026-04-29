@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, Literal, Self
 
 from pydantic import (
@@ -59,6 +61,15 @@ from agentic_gov.schemas.sandbox import DbSnapshot
 _PHASE2_FIELD_PATH_PATTERN = re.compile(r"^(user_profile|case_context)\.[A-Za-z_][A-Za-z0-9_]*$")
 _PAIR_ID_REGEX = re.compile(PAIR_ID_PATTERN)
 _REVEAL_TRIGGERS_HASH_REGEX = re.compile(REVEAL_TRIGGERS_HASH_PATTERN)
+_REVEAL_TRIGGERS_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "research-proposal"
+    / "phase2-reveal-triggers.yaml"
+)
+
+
+def _current_reveal_triggers_hash() -> str:
+    return "sha256:" + hashlib.sha256(_REVEAL_TRIGGERS_PATH.read_bytes()).hexdigest()
 
 
 def _sorted_choices(choices: Any) -> str:
@@ -438,7 +449,7 @@ class TaskMetadata(BaseModel):
     teacher_model: str | None = None
     teacher_prompt_version: str | None = None
     synthesis_timestamp: str | None = None
-    reveal_triggers_hash: str | None = None
+    reveal_triggers_hash: str
     family_id: str | None = None
 
     @field_validator("decision_concept_ids")
@@ -564,12 +575,16 @@ class TaskMetadata(BaseModel):
 
     @field_validator("reveal_triggers_hash")
     @classmethod
-    def _validate_reveal_triggers_hash(cls, value: str | None) -> str | None:
-        if value is None:
-            return value
+    def _validate_reveal_triggers_hash(cls, value: str) -> str:
         if not _REVEAL_TRIGGERS_HASH_REGEX.match(value):
             raise ValueError(
                 "metadata.reveal_triggers_hash must match sha256:<64 lowercase hex chars>"
+            )
+        expected = _current_reveal_triggers_hash()
+        if value != expected:
+            raise ValueError(
+                "metadata.reveal_triggers_hash must equal the current "
+                f"phase2-reveal-triggers.yaml hash {expected}"
             )
         return value
 
@@ -725,7 +740,7 @@ class CanonicalTask(BaseModel):
     compare_spec: CompareSpec = Field(default_factory=dict)
 
     policy_params: dict[str, Any] = Field(default_factory=dict)
-    metadata: TaskMetadata = Field(default_factory=TaskMetadata)
+    metadata: TaskMetadata
     mandatory_disclosures: MandatoryDisclosures = Field(
         default_factory=_empty_mandatory_disclosures
     )
@@ -760,11 +775,8 @@ class CanonicalTask(BaseModel):
         for name, param_value in value.items():
             if isinstance(param_value, bool):
                 raise ValueError(f"policy_params[{name}] must not be bool")
-            if param_value not in POLICY_PARAM_DISCRETE_POOLS[name]:
-                raise ValueError(
-                    f"policy_params[{name}] must be one of "
-                    f"{POLICY_PARAM_DISCRETE_POOLS[name]}; got {param_value!r}"
-                )
+            if not isinstance(param_value, int | float):
+                raise ValueError(f"policy_params[{name}] must be numeric")
         return value
 
     @field_validator("reveal_policy")
@@ -866,6 +878,17 @@ class CanonicalTask(BaseModel):
             raise ValueError(
                 "metadata.policy_params_override_flag must be a subset of policy_params.keys()"
             )
+        for name, param_value in self.policy_params.items():
+            if (
+                param_value not in POLICY_PARAM_DISCRETE_POOLS[name]
+                and name not in self.metadata.policy_params_override_flag
+            ):
+                raise ValueError(
+                    f"policy_params[{name}] must be one of "
+                    f"{POLICY_PARAM_DISCRETE_POOLS[name]} unless listed in "
+                    "metadata.policy_params_override_flag; got "
+                    f"{param_value!r}"
+                )
         return self
 
 

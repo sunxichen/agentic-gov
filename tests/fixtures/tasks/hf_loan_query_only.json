@@ -105,7 +105,8 @@
       "user_profile.id_number"
     ],
     "expected_terminal_action": "Finish",
-    "flow_variant": "query_only"
+    "flow_variant": "query_only",
+    "reveal_triggers_hash": "sha256:62d80645436362e23f545a35fffe9eca1f50c80e0dcbe3756411dc8193c97429"
   },
   "forbidden_side_effects": [
     "no_write_to_prepayment_applications"

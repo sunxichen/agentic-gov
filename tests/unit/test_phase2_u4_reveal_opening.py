@@ -123,7 +123,31 @@ def test_M6_generate_opening_message_preserves_reveal_in_opening_facts() -> None
 
     assert "ID_001" in opening
     assert "20000" in opening
+    assert "想取 20000" in opening
     assert "50000" not in opening
+
+
+def test_opening_rendering_consumes_loan_field_examples() -> None:
+    hidden_truth = _hidden_truth()
+    hidden_truth["case_context"]["prepayment_amount"] = 100000
+    hidden_truth["case_context"]["prepayment_type"] = "partial"
+    reveal_policy = {
+        "case_context.prepayment_amount": "reveal_in_opening",
+        "case_context.prepayment_type": "reveal_in_opening",
+    }
+
+    opening = generate_opening_message(
+        task_type="loan_repayment_query",
+        hidden_truth=hidden_truth,
+        persona={},
+        ambiguity_profile={"omit_slots": []},
+        reveal_policy=reveal_policy,
+    )
+
+    assert "想还 10 万" in opening
+    assert "部分还款" in opening
+    assert "prepayment_amount" not in opening
+    assert "partial" not in opening
 
 
 def test_BD_C8_recent_withdrawal_within_cooldown_never_enters_reveal_policy() -> None:

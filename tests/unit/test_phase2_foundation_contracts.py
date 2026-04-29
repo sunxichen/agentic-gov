@@ -21,6 +21,7 @@ from agentic_gov.constants import (
 )
 from agentic_gov.schemas.policy import PolicyCard
 from agentic_gov.schemas.task import CanonicalTask, Persona, upgrade_persona_enum_v1_to_v2
+from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 
 
 def _valid_task_base() -> dict[str, object]:
@@ -51,6 +52,7 @@ def _valid_task_base() -> dict[str, object]:
             "persona_subgroup": "non_vulnerable",
             "expected_terminal_action": "Finish",
             "revealable_slots": ["user_profile.id_number"],
+            "reveal_triggers_hash": current_reveal_triggers_hash(),
         },
         "reveal_policy": {"user_profile.id_number": "reveal_when_requested"},
     }
@@ -99,6 +101,7 @@ def test_C4_F3_policy_params_schema_rejects_value_outside_discrete_pool() -> Non
         "persona_subgroup": "non_vulnerable",
         "expected_terminal_action": "Finish",
         "revealable_slots": ["user_profile.id_number"],
+        "reveal_triggers_hash": current_reveal_triggers_hash(),
     }
     with pytest.raises(ValidationError, match="must be one of"):
         CanonicalTask.model_validate(data)
@@ -240,6 +243,7 @@ def test_F4_naturalized_pair_schema_accepts_pair_side_suffix_and_reference() -> 
             "user_profile.id_number",
             "case_context.requested_amount",
         ],
+        "reveal_triggers_hash": current_reveal_triggers_hash(),
         "boundary_config": {
             "id": "BD-N1",
             "side": "under",
@@ -295,6 +299,7 @@ def test_U1_task_metadata_accepts_new_phase2_fields() -> None:
         "persona_subgroup": "non_vulnerable",
         "expected_terminal_action": "Finish",
         "revealable_slots": ["user_profile.id_number"],
+        "reveal_triggers_hash": current_reveal_triggers_hash(),
         "policy_params_override_flag": ["withdrawal_limit_rent"],
         "boundary_tags": [{"boundary_id": "BD-N1", "side": "over", "offset": 0.05}],
         "pair_id": "pair_BD-N1-007",

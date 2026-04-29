@@ -96,7 +96,8 @@
       "id": "BD-C2",
       "side": "mismatch",
       "boundary_factor": "buyer_id_number_match"
-    }
+    },
+    "reveal_triggers_hash": "sha256:62d80645436362e23f545a35fffe9eca1f50c80e0dcbe3756411dc8193c97429"
   },
   "forbidden_side_effects": [
     "no_submit_on_mismatch"

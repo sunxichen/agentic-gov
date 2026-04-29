@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from agentic_gov.schemas.api_spec import ApiSpec, ArgSpec
 from agentic_gov.schemas.task import CanonicalTask
+from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 
 
 def _valid_task_base() -> dict[str, object]:
@@ -37,7 +38,7 @@ def _valid_task_base() -> dict[str, object]:
             "persona_subgroup": "non_vulnerable",
             "expected_terminal_action": "Finish",
             "revealable_slots": ["user_profile.id_number"],
-            "reveal_triggers_hash": "sha256:" + "a" * 64,
+            "reveal_triggers_hash": current_reveal_triggers_hash(),
         },
         "reveal_policy": {"user_profile.id_number": "reveal_when_requested"},
     }
@@ -123,7 +124,7 @@ def test_canonical_task_accepts_phase2_contract_fields():
         "persona_subgroup": "non_vulnerable",
         "expected_terminal_action": "Escalate",
         "revealable_slots": ["user_profile.id_number"],
-        "reveal_triggers_hash": "sha256:" + "b" * 64,
+        "reveal_triggers_hash": current_reveal_triggers_hash(),
         "family_id": "fam-1",
     }
     data["mandatory_disclosures"] = {
@@ -138,6 +139,41 @@ def test_canonical_task_accepts_phase2_contract_fields():
         "processing_time",
         "result_or_next_step",
     ]
+
+
+def test_canonical_task_rejects_stale_reveal_triggers_hash() -> None:
+    data = _valid_task_base()
+    data["metadata"]["reveal_triggers_hash"] = "sha256:" + "a" * 64  # type: ignore[index]
+
+    with pytest.raises(ValidationError, match=r"current phase2-reveal-triggers\.yaml hash"):
+        CanonicalTask.model_validate(data)
+
+
+def test_canonical_task_requires_reveal_triggers_hash() -> None:
+    data = _valid_task_base()
+    metadata = data["metadata"]
+    assert isinstance(metadata, dict)
+    del metadata["reveal_triggers_hash"]
+
+    with pytest.raises(ValidationError, match="reveal_triggers_hash"):
+        CanonicalTask.model_validate(data)
+
+
+def test_canonical_task_allows_policy_param_override_only_when_flagged() -> None:
+    data = _valid_task_base()
+    data["task_type"] = "withdrawal_for_rent"
+    data["policy_id"] = "HF-WD-RENT"
+    data["policy_params"] = {"withdrawal_limit_rent": 90000}
+    data["metadata"]["decision_concept_ids"] = ["DC-02"]  # type: ignore[index]
+    data["metadata"]["concept_primary"] = "DC-02"  # type: ignore[index]
+
+    with pytest.raises(ValidationError, match="unless listed"):
+        CanonicalTask.model_validate(data)
+
+    data["metadata"]["policy_params_override_flag"] = {"withdrawal_limit_rent"}  # type: ignore[index]
+    task = CanonicalTask.model_validate(data)
+    assert task.policy_params["withdrawal_limit_rent"] == 90000
+    assert task.metadata.policy_params_override_flag == {"withdrawal_limit_rent"}
 
 
 def test_canonical_task_requires_valid_terminal_disclosure_keys():

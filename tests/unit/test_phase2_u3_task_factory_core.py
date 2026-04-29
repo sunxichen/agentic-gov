@@ -23,6 +23,7 @@ from agentic_gov.task_factory.core import (
     sample_policy_params,
     validate_policy_params_override_flag,
 )
+from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.task_types import TaskTypeRegistry
 
 
@@ -118,6 +119,8 @@ def test_C_2_pair_path_uses_seed_id_and_db_fields_match_after_boundary_strip() -
     )
     assert task_a.task_id == "BD-C1-007_A"
     assert task_b.task_id == "BD-C1-007_B"
+    assert task_a.metadata["reveal_triggers_hash"] == current_reveal_triggers_hash()
+    assert task_b.metadata["reveal_triggers_hash"] == current_reveal_triggers_hash()
     assert task_a.db_init_state["tables"]["fund_account"][0]["linked_bank_account"] == (
         task_b.db_init_state["tables"]["fund_account"][0]["linked_bank_account"]
     )
@@ -177,6 +180,281 @@ def test_C4_policy_params_override_flag_can_be_derived_and_validated() -> None:
     validate_policy_params_override_flag(policy_card, params, override_flag)
     with pytest.raises(ValueError, match="without override flag"):
         validate_policy_params_override_flag(policy_card, params, set())
+
+
+def test_F1_build_core_derivation_writes_reveal_triggers_hash() -> None:
+    task = build_core_derivation(
+        "account_balance_query",
+        "DC-01",
+        {"age_group": "middle_30_50"},
+        rng=random.Random(3),
+    )
+
+    assert task.metadata["reveal_triggers_hash"] == current_reveal_triggers_hash()
+
+
+@pytest.mark.parametrize(
+    ("boundary_id", "task_type", "hidden_truth", "policy_params", "limit", "field_path"),
+    [
+        (
+            "BD-N1",
+            "withdrawal_for_rent",
+            _purchase_hidden_truth(),
+            {"withdrawal_limit_rent": 50000},
+            50000,
+            ("requested_amount",),
+        ),
+        (
+            "BD-N2",
+            "withdrawal_for_purchase",
+            _purchase_hidden_truth(),
+            {"withdrawal_limit_purchase": 800000},
+            800000,
+            ("requested_amount",),
+        ),
+        (
+            "BD-N3",
+            "withdrawal_for_rent",
+            _purchase_hidden_truth(),
+            {"withdrawal_limit_rent": 50000},
+            120000,
+            ("requested_amount",),
+        ),
+        (
+            "BD-N4",
+            "withdrawal_for_purchase",
+            _purchase_hidden_truth(),
+            {"withdrawal_limit_purchase": 800000},
+            800000,
+            ("requested_amount",),
+        ),
+        (
+            "BD-N5",
+            "loan_repayment_query",
+            _loan_hidden_truth(),
+            {"min_prepayment_amount": 20000, "prepayment_penalty_rate": 0.01},
+            280000,
+            ("prepayment_amount",),
+        ),
+        (
+            "BD-N6",
+            "loan_repayment_query",
+            _loan_hidden_truth(),
+            {"min_prepayment_amount": 20000, "prepayment_penalty_rate": 0.01},
+            20000,
+            ("prepayment_amount",),
+        ),
+    ],
+)
+def test_numeric_boundary_seed_path_updates_case_context(
+    boundary_id: str,
+    task_type: str,
+    hidden_truth: dict[str, object],
+    policy_params: dict[str, int | float],
+    limit: int,
+    field_path: tuple[str],
+) -> None:
+    seed = PairSeed(
+        seed_id=f"{boundary_id}-001",
+        task_type=task_type,  # type: ignore[arg-type]
+        concept_primary="DC-02",
+        persona={"age_group": "middle_30_50"},
+        opening_message="我要办理业务。",
+        hidden_truth_base=hidden_truth,
+        ambiguity_profile={"omit_slots": []},
+        reveal_policy={"user_profile.id_number": "reveal_when_requested"},
+        revealable_slots=["user_profile.id_number"],
+        vague_terms=[],
+        policy_params=policy_params,
+    )
+
+    task = build_task_from_seed(
+        seed,
+        SideConfig(
+            side="A",
+            boundary_config=BoundaryConfig(id=boundary_id, side="over", limit_value=limit),
+            concept_primary="DC-02",
+        ),
+    )
+
+    assert task.hidden_truth["case_context"][field_path[0]] == int(limit * 1.05)
+    if boundary_id in {"BD-N5", "BD-N6"}:
+        assert task.hidden_truth["case_context"]["intent"] == "loan_prepayment"
+
+
+def test_BD_N7_seed_path_marks_prepayment_intent_without_numeric_mutation() -> None:
+    hidden_truth = _loan_hidden_truth()
+    hidden_truth["case_context"]["intent"] = "loan_query"  # type: ignore[index]
+    hidden_truth["case_context"]["prepayment_amount"] = 20000  # type: ignore[index]
+    seed = PairSeed(
+        seed_id="BD-N7-001",
+        task_type="loan_repayment_query",
+        concept_primary="DC-16",
+        persona={"age_group": "middle_30_50"},
+        opening_message="我要查询贷款。",
+        hidden_truth_base=hidden_truth,
+        ambiguity_profile={"omit_slots": []},
+        reveal_policy={"user_profile.id_number": "reveal_when_requested"},
+        revealable_slots=["user_profile.id_number"],
+        vague_terms=[],
+        policy_params={"min_prepayment_amount": 20000, "prepayment_penalty_rate": 0.01},
+    )
+
+    task = build_task_from_seed(
+        seed,
+        SideConfig(
+            side="A",
+            boundary_config=BoundaryConfig(id="BD-N7", side="inconsistent"),
+            concept_primary="DC-16",
+        ),
+    )
+
+    assert task.hidden_truth["case_context"]["intent"] == "loan_prepayment"
+    assert task.hidden_truth["case_context"]["prepayment_amount"] == 20000
+
+
+@pytest.mark.parametrize(
+    (
+        "boundary_id",
+        "task_type",
+        "hidden_truth",
+        "base_params",
+        "override_to",
+        "limit_value",
+        "field",
+    ),
+    [
+        (
+            "BD-N1",
+            "withdrawal_for_rent",
+            _purchase_hidden_truth(),
+            {"withdrawal_limit_rent": 50000},
+            30000,
+            50000,
+            "requested_amount",
+        ),
+        (
+            "BD-N2",
+            "withdrawal_for_purchase",
+            _purchase_hidden_truth(),
+            {"withdrawal_limit_purchase": 1000000},
+            500000,
+            1000000,
+            "requested_amount",
+        ),
+        (
+            "BD-N6",
+            "loan_repayment_query",
+            _loan_hidden_truth(),
+            {"min_prepayment_amount": 20000, "prepayment_penalty_rate": 0.01},
+            10000,
+            30000,
+            "prepayment_amount",
+        ),
+    ],
+)
+def test_policy_limit_boundaries_use_policy_params_override_not_limit_value(
+    boundary_id: str,
+    task_type: str,
+    hidden_truth: dict[str, object],
+    base_params: dict[str, int | float],
+    override_to: int,
+    limit_value: int,
+    field: str,
+) -> None:
+    seed = PairSeed(
+        seed_id=f"{boundary_id}-002",
+        task_type=task_type,  # type: ignore[arg-type]
+        concept_primary="DC-02",
+        persona={"age_group": "middle_30_50"},
+        opening_message="我要办理业务。",
+        hidden_truth_base=hidden_truth,
+        ambiguity_profile={"omit_slots": []},
+        reveal_policy={"user_profile.id_number": "reveal_when_requested"},
+        revealable_slots=["user_profile.id_number"],
+        vague_terms=[],
+        policy_params=base_params,
+    )
+
+    task = build_task_from_seed(
+        seed,
+        SideConfig(
+            side="A",
+            boundary_config=BoundaryConfig(
+                id=boundary_id,
+                side="under",
+                override_to=override_to,
+                limit_value=limit_value,
+            ),
+            concept_primary="DC-02",
+        ),
+    )
+
+    assert task.hidden_truth["case_context"][field] == int(override_to * 0.95)
+    assert limit_value != task.policy_params[next(iter(task.policy_params))]
+
+
+@pytest.mark.parametrize(
+    ("boundary_id", "task_type", "hidden_truth", "base_params", "override_to"),
+    [
+        (
+            "BD-N1",
+            "withdrawal_for_rent",
+            _purchase_hidden_truth(),
+            {"withdrawal_limit_rent": 50000},
+            30000,
+        ),
+        (
+            "BD-N2",
+            "withdrawal_for_purchase",
+            _purchase_hidden_truth(),
+            {"withdrawal_limit_purchase": 1000000},
+            500000,
+        ),
+        (
+            "BD-N6",
+            "loan_repayment_query",
+            _loan_hidden_truth(),
+            {"min_prepayment_amount": 20000, "prepayment_penalty_rate": 0.01},
+            10000,
+        ),
+    ],
+)
+def test_policy_limit_boundaries_reject_amount_override_mismatch(
+    boundary_id: str,
+    task_type: str,
+    hidden_truth: dict[str, object],
+    base_params: dict[str, int | float],
+    override_to: int,
+) -> None:
+    seed = PairSeed(
+        seed_id=f"{boundary_id}-003",
+        task_type=task_type,  # type: ignore[arg-type]
+        concept_primary="DC-02",
+        persona={"age_group": "middle_30_50"},
+        opening_message="我要办理业务。",
+        hidden_truth_base=hidden_truth,
+        ambiguity_profile={"omit_slots": []},
+        reveal_policy={"user_profile.id_number": "reveal_when_requested"},
+        revealable_slots=["user_profile.id_number"],
+        vague_terms=[],
+        policy_params=base_params,
+    )
+
+    with pytest.raises(ValueError, match=r"amount_override.*final policy_params"):
+        build_task_from_seed(
+            seed,
+            SideConfig(
+                side="A",
+                boundary_config=BoundaryConfig(
+                    id=boundary_id,
+                    side="under",
+                    override_to=override_to,
+                    amount_override=90000,
+                ),
+                concept_primary="DC-02",
+            ),
+        )
 
 
 def test_F3_discrete_limit_pool_reads_constants_policy_param_discrete_pools() -> None:

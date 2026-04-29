@@ -48,6 +48,7 @@ _CHINESE_DIGITS = {
     9: "九",
     10: "十",
 }
+_OPENING_RENDERING_CACHE: dict[str, list[str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -349,6 +350,9 @@ def _validate_field_path(field_path: str) -> None:
 
 def _render_fact(field_path: str, value: Any) -> str:
     field_key = field_path.split(".", 1)[1]
+    rendered = _render_from_opening_rendering(field_key, value)
+    if rendered is not None:
+        return rendered
     labels = {
         "id_number": "身份证号",
         "requested_amount": "金额",
@@ -363,9 +367,87 @@ def _render_fact(field_path: str, value: Any) -> str:
     return f"{labels.get(field_key, field_key)}{value}"
 
 
+def _render_from_opening_rendering(field_key: str, value: Any) -> str | None:
+    examples = _opening_rendering_examples().get(field_key, [])
+    for example in examples:
+        if field_key == "id_number" and "ID_888" in example:
+            return example.replace("ID_888", str(value))
+        if field_key == "contract_number" and "CONTRACT_2026_001" in example:
+            return example.replace("CONTRACT_2026_001", str(value))
+        if field_key in {"requested_amount", "prepayment_amount"}:
+            rendered_amount = _render_amount_example(example, value)
+            if rendered_amount is not None:
+                return rendered_amount
+        if field_key == "prepayment_type":
+            rendered_prepayment_type = _render_prepayment_type_example(example, value)
+            if rendered_prepayment_type is not None:
+                return rendered_prepayment_type
+    return None
+
+
+def _render_amount_example(example: str, value: Any) -> str | None:
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    if re.search(r"\d+\s*万", example):
+        if value % 10000 != 0:
+            return None
+        return re.sub(r"\d+(\s*)万", rf"{int(value // 10000)}\1万", example, count=1)
+    if re.search(r"\d+", example):
+        return re.sub(r"\d+", str(int(value)), example, count=1)
+    return None
+
+
+def _render_prepayment_type_example(example: str, value: Any) -> str | None:
+    if value == "partial" and "部分" in example:
+        return example
+    if value == "full" and ("全部" in example or "还清" in example):
+        return example
+    return None
+
+
+def _opening_rendering_examples() -> dict[str, list[str]]:
+    global _OPENING_RENDERING_CACHE
+    if _OPENING_RENDERING_CACHE is not None:
+        return _OPENING_RENDERING_CACHE
+
+    examples: dict[str, list[str]] = {}
+    in_section = False
+    current_field: str | None = None
+    collecting_examples = False
+    for raw_line in REVEAL_TRIGGERS_PATH.read_text(encoding="utf-8").splitlines():
+        line = raw_line.rstrip()
+        if line == "opening_rendering:":
+            in_section = True
+            current_field = None
+            collecting_examples = False
+            continue
+        if not in_section:
+            continue
+        if line and not line.startswith(" "):
+            break
+        stripped = line.strip()
+        if raw_line.startswith("  ") and not raw_line.startswith("    ") and stripped.endswith(":"):
+            current_field = stripped[:-1]
+            examples.setdefault(current_field, [])
+            collecting_examples = False
+            continue
+        if current_field is None:
+            continue
+        if stripped == "example_phrasing:":
+            collecting_examples = True
+            continue
+        if collecting_examples and stripped.startswith("- "):
+            examples[current_field].append(stripped[2:].strip('"'))
+
+    _OPENING_RENDERING_CACHE = examples
+    return examples
+
+
 def _opening_contains_value(opening: str, field_path: str, value: Any) -> bool:
     if field_path in _AMOUNT_PATHS:
         return _contains_amount(opening, value)
+    if field_path == "case_context.prepayment_type":
+        return _contains_prepayment_type(opening, value)
     return str(value) in opening
 
 
@@ -377,7 +459,17 @@ def _contains_amount(opening: str, value: Any) -> bool:
     if value % 10000 != 0:
         return False
     wan_value = int(value // 10000)
-    candidates = {f"{wan_value}万"}
+    candidates = {f"{wan_value}万", f"{wan_value} 万"}
     if wan_value in _CHINESE_DIGITS:
         candidates.add(f"{_CHINESE_DIGITS[wan_value]}万")
     return any(candidate in opening for candidate in candidates)
+
+
+def _contains_prepayment_type(opening: str, value: Any) -> bool:
+    if str(value) in opening:
+        return True
+    if value == "partial":
+        return "部分" in opening
+    if value == "full":
+        return "全部" in opening or "还清" in opening
+    return False

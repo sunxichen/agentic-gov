@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from agentic_gov import constants
 from agentic_gov.schemas.policy import PolicyCard
+from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.task_types import TaskTypeRegistry
 
 TaskType = Literal[
@@ -58,6 +59,7 @@ class BoundaryConfig:
     boundary_factor: str | None = None
     override_to: int | float | None = None
     limit_value: int | float | None = None
+    amount_override: int | float | None = None
 
     def __post_init__(self) -> None:
         if self.id not in constants.BOUNDARY_ID_SET:
@@ -718,6 +720,7 @@ def build_core_derivation(
             "flow_variant": flow_variant,
             "boundary_config": boundary_config,
             "boundary_tags": [boundary_config.to_tag()] if boundary_config else [],
+            "reveal_triggers_hash": current_reveal_triggers_hash(),
         },
     )
 
@@ -725,10 +728,14 @@ def build_core_derivation(
 def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CoreTask:
     task_id = f"{seed.seed_id}_{side.side}"
     hidden_truth = copy.deepcopy(seed.hidden_truth_base)
-    apply_boundary_to_hidden_truth(hidden_truth, side.boundary_config)
     policy_card = TaskTypeRegistry.get(seed.task_type).policy_card
     policy_params, override_flag = apply_side_policy_overrides(
         seed.policy_params, side.boundary_config, policy_card
+    )
+    apply_boundary_to_hidden_truth(
+        hidden_truth,
+        side.boundary_config,
+        policy_params=policy_params,
     )
     db_init_state = derive_db_init_state(
         seed.seed_id,
@@ -758,6 +765,7 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CoreTask:
             "pair_side": side.side,
             "pair_boundary_factor": side.boundary_config.boundary_factor,
             "adversarial_flag": side.adversarial_flag,
+            "reveal_triggers_hash": current_reveal_triggers_hash(),
         },
         opening_message=seed.opening_message,
         ambiguity_profile=copy.deepcopy(seed.ambiguity_profile),
@@ -766,11 +774,56 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CoreTask:
 
 
 def apply_boundary_to_hidden_truth(
-    hidden_truth: dict[str, Any], boundary_config: BoundaryConfig | None
+    hidden_truth: dict[str, Any],
+    boundary_config: BoundaryConfig | None,
+    *,
+    policy_params: dict[str, int | float] | None = None,
 ) -> None:
     if boundary_config is None:
         return
     user_profile = hidden_truth.setdefault("user_profile", {})
+    case_context = hidden_truth.setdefault("case_context", {})
+    latent = hidden_truth.setdefault("latent", {})
+    policy_params = policy_params or {}
+
+    if boundary_config.id == "BD-N1":
+        case_context["requested_amount"] = _boundary_amount(
+            boundary_config,
+            fallback_limit=policy_params.get("withdrawal_limit_rent"),
+            allow_amount_override=False,
+        )
+    elif boundary_config.id == "BD-N2":
+        case_context["requested_amount"] = _boundary_amount(
+            boundary_config,
+            fallback_limit=policy_params.get("withdrawal_limit_purchase"),
+            allow_amount_override=False,
+        )
+    elif boundary_config.id == "BD-N3":
+        case_context["requested_amount"] = _boundary_amount(
+            boundary_config,
+            fallback_limit=user_profile.get("fund_balance"),
+        )
+    elif boundary_config.id == "BD-N4":
+        case_context["requested_amount"] = _boundary_amount(
+            boundary_config,
+            fallback_limit=boundary_config.limit_value or case_context.get("requested_amount"),
+        )
+    elif boundary_config.id == "BD-N5":
+        case_context["intent"] = "loan_prepayment"
+        case_context["prepayment_amount"] = _boundary_amount(
+            boundary_config,
+            fallback_limit=latent.get("remaining_principal"),
+        )
+    elif boundary_config.id == "BD-N6":
+        case_context["intent"] = "loan_prepayment"
+        case_context["prepayment_amount"] = _boundary_amount(
+            boundary_config,
+            fallback_limit=policy_params.get("min_prepayment_amount"),
+            allow_amount_override=False,
+        )
+    elif boundary_config.id == "BD-N7":
+        case_context["intent"] = "loan_prepayment"
+
     if boundary_config.id == "BD-C3":
         if boundary_config.side == "frozen":
             user_profile["account_status"] = "frozen"
@@ -787,6 +840,31 @@ def apply_boundary_to_hidden_truth(
             "cooldown",
             "ineligible",
         }
+
+
+def _boundary_amount(
+    boundary_config: BoundaryConfig,
+    *,
+    fallback_limit: Any,
+    allow_amount_override: bool = True,
+) -> int:
+    limit = fallback_limit
+    if limit is None:
+        limit = boundary_config.limit_value
+    if limit is None:
+        raise ValueError(f"{boundary_config.id} requires limit_value or amount_override")
+    derived_amount = int(float(limit) * (1 + _offset(boundary_config)))
+    if boundary_config.amount_override is None:
+        return derived_amount
+    override_amount = int(boundary_config.amount_override)
+    if not allow_amount_override:
+        if override_amount != derived_amount:
+            raise ValueError(
+                f"{boundary_config.id} amount_override must match amount derived from "
+                "final policy_params"
+            )
+        return derived_amount
+    return override_amount
 
 
 BOUNDARY_DB_FIELD_MAP: dict[str, set[tuple[str | int, ...]]] = {

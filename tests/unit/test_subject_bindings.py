@@ -25,6 +25,7 @@ from agentic_gov.schemas.sandbox import (
     SandboxResult,
     ToolCallRecord,
 )
+from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 
 
 # ---------------------------------------------------------------------------
@@ -302,6 +303,7 @@ def _phase2_minimal_task_dict(**overrides: object) -> dict[str, object]:
             "persona_subgroup": "non_vulnerable",
             "expected_terminal_action": "Finish",
             "revealable_slots": ["user_profile.id_number"],
+            "reveal_triggers_hash": current_reveal_triggers_hash(),
         },
         "reveal_policy": {"user_profile.id_number": "reveal_when_requested"},
     }
