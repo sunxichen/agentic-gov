@@ -29,3 +29,6 @@ coverage.xml
 # uv / pip
 pip-wheel-metadata/
 *.egg-info/
+
+# .env files
+.env
