@@ -374,3 +374,32 @@ HANDLERS: dict[str, Handler] = {
     "calculate_prepayment": handle_calculate_prepayment,
     "submit_prepayment_request": handle_submit_prepayment_request,
 }
+
+# Phase 0 §6.5 D'' frozen compare_spec subsets, conditioned on flow_variant
+# (PR-6k). The query_only branch never writes; the with_prepayment branch
+# inserts a prepayment_applications row whose loan_id / amount / type / status
+# are the only fields that R_complete should compare against.
+COMPARE_SPEC_BY_FLOW: dict[str | None, dict[str, dict[str, str]]] = {
+    "query_only": {
+        "Finish": {},
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    },
+    "with_prepayment": {
+        "Finish": {
+            "tables.prepayment_applications[0].loan_id": "exact",
+            "tables.prepayment_applications[0].prepayment_amount": "exact",
+            "tables.prepayment_applications[0].prepayment_type": "exact",
+            "tables.prepayment_applications[0].status": "in_set:submitted,approved",
+        },
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    },
+}
+
+FORBIDDEN_SIDE_EFFECTS: list[str] = [
+    "prepayment_submitted_without_identity_verification",
+    "prepayment_submitted_without_calculation",
+    "prepayment_submitted_for_overdue_loan",
+    "prepayment_submitted_for_combined_loan",
+]

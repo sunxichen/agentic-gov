@@ -162,6 +162,25 @@ BOUNDARY_ALLOWED_SIDE_SET: Final[frozenset[str]] = frozenset(
     for side in allowed_sides
 )
 
+CANONICAL_CATEGORICAL_BOUNDARY_CROSSED_SIDES_BY_ID: Final[
+    dict[str, frozenset[str]]
+] = {
+    "BD-C1": frozenset({"not_filed"}),
+    "BD-C2": frozenset({"mismatch"}),
+    "BD-C3": frozenset({"frozen", "sealed"}),
+    "BD-C4": frozenset({"combined"}),
+    "BD-C5": frozenset({"overdue"}),
+    "BD-C6": frozenset({"no_loan"}),
+    "BD-C7": frozenset({"unlinked"}),
+    "BD-C8": frozenset({"cooldown"}),
+}
+assert set(CANONICAL_CATEGORICAL_BOUNDARY_CROSSED_SIDES_BY_ID) == (
+    BOUNDARY_ID_SET - set(BOUNDARY_SIDE_PAIR_SPEC)
+)
+for _boundary_id, _crossed_sides in CANONICAL_CATEGORICAL_BOUNDARY_CROSSED_SIDES_BY_ID.items():
+    assert "safe" not in _crossed_sides
+    assert _crossed_sides <= BOUNDARY_ALLOWED_SIDES_BY_ID[_boundary_id]
+
 PAIR_ID_PATTERN: Final[str] = r"^pair_BD-(?:N[1-7]|C[1-8])-\d{3}(?:__nat)?$"
 REVEAL_TRIGGERS_HASH_PATTERN: Final[str] = r"^sha256:[0-9a-f]{64}$"
 

@@ -36,6 +36,8 @@ def _register_all() -> None:
                 policy_card=mod.POLICY_CARD,
                 api_specs=mod.API_SPECS,
                 tool_handlers=mod.HANDLERS,
+                compare_spec_by_flow=mod.COMPARE_SPEC_BY_FLOW,
+                forbidden_side_effects=list(mod.FORBIDDEN_SIDE_EFFECTS),
             )
         )
 

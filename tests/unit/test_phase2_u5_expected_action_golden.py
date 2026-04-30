@@ -133,7 +133,7 @@ def test_H2_derive_expected_terminal_action_maps_api_escalate_and_refusal() -> N
 
 
 def test_C3_all_explicit_F_9_3_boundary_registry_keys_are_implemented() -> None:
-    assert len(EXPLICIT_BOUNDARY_REGISTRY_KEYS) == 45
+    assert len(EXPLICIT_BOUNDARY_REGISTRY_KEYS) == 49
     assert set(GOLDEN_CHAINS_BOUNDARY) == EXPLICIT_BOUNDARY_REGISTRY_KEYS
 
     for (task_type, _boundary_id, _side), chain_fn in GOLDEN_CHAINS_BOUNDARY.items():

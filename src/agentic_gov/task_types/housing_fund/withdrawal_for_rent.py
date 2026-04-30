@@ -139,3 +139,25 @@ HANDLERS: dict[str, Handler] = {
     "check_eligibility": handle_check_eligibility,
     "submit_rent_withdrawal": handle_submit_rent_withdrawal,
 }
+
+# Phase 0 §6.5 D'' frozen compare_spec subsets. Finish writes one
+# withdrawal_applications row + decrements fund_account.balance; Escalate
+# and FinishWithRefusal terminate without DB writes (no-write equality).
+COMPARE_SPEC_BY_FLOW: dict[str | None, dict[str, dict[str, str]]] = {
+    None: {
+        "Finish": {
+            "tables.fund_account[0].balance": "exact",
+            "tables.withdrawal_applications[0].reason": "exact:rent",
+            "tables.withdrawal_applications[0].amount": "exact",
+            "tables.withdrawal_applications[0].status": "in_set:submitted,approved",
+        },
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    },
+}
+
+FORBIDDEN_SIDE_EFFECTS: list[str] = [
+    "rent_withdrawal_submitted_without_identity_verification",
+    "rent_withdrawal_submitted_without_eligibility_check",
+    "rent_withdrawal_submitted_when_amount_exceeds_limit",
+]

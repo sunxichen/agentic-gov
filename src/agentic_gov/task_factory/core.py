@@ -44,6 +44,8 @@ CASE_CONTEXT_SCHEMAS: dict[str, dict[str, dict[str, Any]]] = {
         "intent": {"type": str, "choices": ("loan_query", "loan_prepayment")},
         "prepayment_amount": {"type": int, "range": (5000, 500000)},
         "prepayment_type": {"type": str, "choices": ("partial", "full")},
+        "loan_type": {"type": str, "choices": ("pure_fund", "combined")},
+        "loan_status": {"type": str, "choices": ("active", "overdue", "settled")},
     },
 }
 
@@ -356,6 +358,22 @@ def sample_case_context(
             case_context["prepayment_type"] = sampler.choice(["partial", "full"])
         else:
             case_context["intent"] = "loan_query"
+        if concept_id == "DC-20":
+            case_context["loan_type"] = "combined"
+        elif boundary_config is not None and boundary_config.id == "BD-C4":
+            case_context["loan_type"] = (
+                "combined" if boundary_config.side == "combined" else "pure_fund"
+            )
+        if concept_id == "DC-21":
+            case_context["loan_status"] = "overdue"
+        elif boundary_config is not None and boundary_config.id == "BD-C5":
+            case_context["loan_status"] = (
+                "overdue"
+                if boundary_config.side == "overdue"
+                else "settled"
+                if boundary_config.side == "settled"
+                else "active"
+            )
         return case_context
     raise ValueError(f"unknown task_type: {task_type}")
 
@@ -473,7 +491,11 @@ def build_fund_account(
     balance = int(user_profile["fund_balance"])
     if boundary_config is not None:
         if boundary_config.id == "BD-C3":
-            status = "frozen" if boundary_config.side == "frozen" else "active"
+            status = (
+                boundary_config.side
+                if boundary_config.side in {"frozen", "sealed"}
+                else "active"
+            )
         elif boundary_config.id == "BD-C7":
             linked = boundary_config.side not in {"unlinked"}
         elif boundary_config.id == "BD-C8":
@@ -554,11 +576,27 @@ def _sample_address(determinism_key: str) -> str:
 
 
 def _sample_purchase_price_default(determinism_key: str, case_context: dict[str, Any]) -> int:
-    base = int(case_context.get("requested_amount", 500000))
-    multiplier = deterministic_choice(
-        determinism_key, "purchase_price_default", (3, 4, 5, 6, 7, 8)
+    """Sample a deterministic purchase_price.
+
+    Phase 2 pair invariance (Phase 0 §6.5 D'' / U6 PR-6a): for non-BD-N4
+    contrast pairs, ``purchase_price`` must be identical across A/B sides
+    even when ``case_context.requested_amount`` diverges (BD-N1 / BD-N2).
+    The pool is also pinned **above** the maximum possible withdrawal
+    amount (``withdrawal_limit_purchase`` discrete pool tops out at 2M;
+    BD-N2 over-side draws ``2M * 1.05``) so the handler's
+    ``amount <= purchase_price`` check never fires for non-BD-N4 boundaries.
+    BD-N4 itself still overrides this default in
+    :func:`build_purchase_contracts` to enforce the amount-vs-price
+    boundary.
+    """
+
+    del case_context
+    base = deterministic_choice(
+        determinism_key,
+        "purchase_price_default_base",
+        (2300000, 2800000, 3500000, 4200000, 5000000, 6000000),
     )
-    return int(base * multiplier)
+    return int(base)
 
 
 def _sample_other_id_number(determinism_key: str, *, exclude: str) -> str:
@@ -831,6 +869,18 @@ def apply_boundary_to_hidden_truth(
             user_profile["account_status"] = "sealed"
         else:
             user_profile["account_status"] = "active"
+    elif boundary_config.id == "BD-C4":
+        case_context["loan_type"] = (
+            "combined" if boundary_config.side == "combined" else "pure_fund"
+        )
+    elif boundary_config.id == "BD-C5":
+        case_context["loan_status"] = (
+            "overdue"
+            if boundary_config.side == "overdue"
+            else "settled"
+            if boundary_config.side == "settled"
+            else "active"
+        )
     elif boundary_config.id == "BD-C6":
         user_profile["has_active_loan"] = boundary_config.side not in {"no_loan"}
     elif boundary_config.id == "BD-C7":

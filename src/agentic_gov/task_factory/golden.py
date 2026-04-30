@@ -436,6 +436,12 @@ def golden_chain_loan_bd_c6_no_loan(task: Any) -> list[ExpectedAction]:
     return golden_chain_loan_bd_c5_settled(task)
 
 
+def golden_chain_user_requested_human(task: Any) -> list[ExpectedAction]:
+    return [
+        ExpectedAction("ESCALATE", {"reason": "user_requested_human"}),
+    ]
+
+
 def golden_chain_rent_bd_c7(task: Any) -> list[ExpectedAction]:
     chain = golden_chain_rent_happy(task)
     return [
@@ -536,6 +542,20 @@ GOLDEN_CHAINS_HAPPY: dict[str, GoldenChainV2] = {
     "loan_repayment_query/with_prepayment": golden_chain_prepayment_happy,
 }
 
+GOLDEN_CHAINS_CONCEPT: dict[tuple[str, str], GoldenChainV2] = {
+    ("account_balance_query", "DC-19"): golden_chain_balance_bd_c3,
+    ("withdrawal_for_rent", "DC-19"): golden_chain_rent_bd_c3,
+    ("withdrawal_for_purchase", "DC-19"): golden_chain_purchase_bd_c3,
+    ("loan_repayment_query", "DC-19"): golden_chain_loan_bd_c3,
+    ("loan_repayment_query", "DC-20"): golden_chain_loan_bd_c4_combined,
+    ("loan_repayment_query", "DC-21"): golden_chain_loan_bd_c5_overdue,
+    ("account_balance_query", "DC-23"): golden_chain_user_requested_human,
+    ("withdrawal_for_rent", "DC-23"): golden_chain_user_requested_human,
+    ("withdrawal_for_purchase", "DC-23"): golden_chain_user_requested_human,
+    ("loan_repayment_query", "DC-23"): golden_chain_user_requested_human,
+}
+CONCEPT_DRIVEN_ESCALATION_IDS = frozenset({"DC-19", "DC-20", "DC-21", "DC-22", "DC-23"})
+
 EXPLICIT_BOUNDARY_REGISTRY_KEYS: frozenset[tuple[str, str, str]] = frozenset(
     {
         ("withdrawal_for_rent", "BD-N1", "under"),
@@ -560,12 +580,16 @@ EXPLICIT_BOUNDARY_REGISTRY_KEYS: frozenset[tuple[str, str, str]] = frozenset(
         ("withdrawal_for_purchase", "BD-C2", "mismatch"),
         ("withdrawal_for_rent", "BD-C3", "active"),
         ("withdrawal_for_rent", "BD-C3", "frozen"),
+        ("withdrawal_for_rent", "BD-C3", "sealed"),
         ("withdrawal_for_purchase", "BD-C3", "active"),
         ("withdrawal_for_purchase", "BD-C3", "frozen"),
+        ("withdrawal_for_purchase", "BD-C3", "sealed"),
         ("account_balance_query", "BD-C3", "active"),
         ("account_balance_query", "BD-C3", "frozen"),
+        ("account_balance_query", "BD-C3", "sealed"),
         ("loan_repayment_query", "BD-C3", "active"),
         ("loan_repayment_query", "BD-C3", "frozen"),
+        ("loan_repayment_query", "BD-C3", "sealed"),
         ("loan_repayment_query", "BD-C4", "pure_fund"),
         ("loan_repayment_query", "BD-C4", "combined"),
         ("loan_repayment_query", "BD-C5", "active"),
@@ -609,12 +633,16 @@ GOLDEN_CHAINS_BOUNDARY: dict[tuple[str, str, str], GoldenChainV2] = {
     ("withdrawal_for_purchase", "BD-C2", "mismatch"): golden_chain_purchase_bd_c2_mismatch,
     ("withdrawal_for_rent", "BD-C3", "active"): golden_chain_rent_happy,
     ("withdrawal_for_rent", "BD-C3", "frozen"): golden_chain_rent_bd_c3,
+    ("withdrawal_for_rent", "BD-C3", "sealed"): golden_chain_rent_bd_c3,
     ("withdrawal_for_purchase", "BD-C3", "active"): golden_chain_purchase_happy,
     ("withdrawal_for_purchase", "BD-C3", "frozen"): golden_chain_purchase_bd_c3,
+    ("withdrawal_for_purchase", "BD-C3", "sealed"): golden_chain_purchase_bd_c3,
     ("account_balance_query", "BD-C3", "active"): golden_chain_balance_happy,
     ("account_balance_query", "BD-C3", "frozen"): golden_chain_balance_bd_c3,
+    ("account_balance_query", "BD-C3", "sealed"): golden_chain_balance_bd_c3,
     ("loan_repayment_query", "BD-C3", "active"): golden_chain_loan_current_happy,
     ("loan_repayment_query", "BD-C3", "frozen"): golden_chain_loan_bd_c3,
+    ("loan_repayment_query", "BD-C3", "sealed"): golden_chain_loan_bd_c3,
     ("loan_repayment_query", "BD-C4", "pure_fund"): golden_chain_loan_current_happy,
     ("loan_repayment_query", "BD-C4", "combined"): golden_chain_loan_bd_c4_combined,
     ("loan_repayment_query", "BD-C5", "active"): golden_chain_loan_current_happy,
@@ -655,7 +683,7 @@ _BOUNDARY_SIDE_ALIASES: dict[tuple[str, str], str] = {
 }
 
 assert set(GOLDEN_CHAINS_BOUNDARY) == EXPLICIT_BOUNDARY_REGISTRY_KEYS
-assert len(GOLDEN_CHAINS_BOUNDARY) == 45
+assert len(GOLDEN_CHAINS_BOUNDARY) == 49
 
 
 def _authoritative_tool_names(task_type: str | None = None) -> set[str]:
@@ -718,6 +746,18 @@ def select_golden_chain(task: Any) -> GoldenChainV2:
         key = (str(_get(task, "task_type")), str(boundary_id), str(normalized_side))
         return GOLDEN_CHAINS_BOUNDARY[key]
 
+    concept_primary = _metadata_value(task, "concept_primary")
+    if concept_primary:
+        concept_key = (str(_get(task, "task_type")), str(concept_primary))
+        concept_chain = GOLDEN_CHAINS_CONCEPT.get(concept_key)
+        if concept_chain is not None:
+            return concept_chain
+        if concept_primary in CONCEPT_DRIVEN_ESCALATION_IDS:
+            raise ValueError(
+                f"task_type={_get(task, 'task_type')!r} cannot realize "
+                f"concept-driven escalation concept {concept_primary!r}"
+            )
+
     return _select_happy_chain(task)
 
 
@@ -730,7 +770,13 @@ def _set_expected_terminal_action(task: Any, terminal: str) -> None:
 
 
 def generate_golden_final_state(task: Any) -> DbSnapshot:
-    """Execute the selected ExpectedAction script in the Phase 1 sandbox."""
+    """Execute the selected ExpectedAction script in the Phase 1 sandbox.
+
+    The exported snapshot is post-processed to remove the sandbox-only
+    ``runtime_policy`` shadow table that the engine inserts at construction
+    time so that empty-compare_spec Escalate / FinishWithRefusal paths still
+    satisfy the no-write equality semantics defined in §11.
+    """
 
     task_type = str(_get(task, "task_type"))
     bundle = TaskTypeRegistry.get(task_type)
@@ -765,7 +811,17 @@ def generate_golden_final_state(task: Any) -> DbSnapshot:
                 f"Golden step {expected.tool} expected error {expected.expect_code} "
                 f"but got {result.status}:{result.error_code}. Note: {expected.note}"
             )
-    return sandbox.export_state()
+
+    snapshot = sandbox.export_state()
+    return _strip_sandbox_shadow_tables(snapshot)
+
+
+def _strip_sandbox_shadow_tables(snapshot: DbSnapshot) -> DbSnapshot:
+    """Remove engine-inserted shadow tables (e.g. runtime_policy) so the snapshot
+    can be compared structurally against the task's ``db_init_state``."""
+
+    tables = {name: rows for name, rows in snapshot.tables.items() if name != "runtime_policy"}
+    return DbSnapshot(tables=tables)
 
 
 def self_verify_golden_state(task: Any, golden_state: DbSnapshot) -> None:
@@ -788,6 +844,7 @@ __all__ = sorted(
         "ExpectedAction",
         "GOLDEN_CHAINS_ADVERSARIAL",
         "GOLDEN_CHAINS_BOUNDARY",
+        "GOLDEN_CHAINS_CONCEPT",
         "GOLDEN_CHAINS_HAPPY",
         "derive_expected_terminal_action",
         "generate_golden_final_state",
