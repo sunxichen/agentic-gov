@@ -32,3 +32,6 @@ pip-wheel-metadata/
 
 # .env files
 .env
+
+# Thoughts
+docs/thoughts/
