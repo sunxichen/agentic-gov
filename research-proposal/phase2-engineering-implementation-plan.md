@@ -189,6 +189,23 @@ Agent 4D：NLI Service / Calibration
 Agent 4E：RPCR Detector  
 负责 U11。重点是 C1/C2/F1/F2，尤其金额模糊词不算 reveal。
 
+### Step 4.5：回补 U4/U6 表达层最小实现
+
+可与 Step 4 并行，但 **必须在 Step 5 前完成**。
+
+背景：Step 3 smoke 允许 U0-U6 先以“表达层不违约”的最小版本过门禁，但 Phase 2 研究需要的 task-level 用户表达信号（opening fuzzification、persona 风格、chatty / late-reveal / vague_terms 等）仍然属于 U4/U6 的职责，而不是 U13/U15 的职责。
+
+重点：
+
+- `ambiguity_profile` 不再长期固定为全空默认值，按 concept / persona 真实产出 `omit_slots` / `late_reveal_fields` / `vague_terms`
+- `generate_opening_message` 不再长期依赖纯模板 fallback，至少要能稳定体现 persona 风格、字段级 opening_rendering 和 omit / reveal 约束
+- adversarial 类 1/2 若差异只在 utterance 层，需明确由 U13 user prompt 注入；但 task 自身的 opening 仍应保持与 persona / reveal_policy 一致
+
+验收标准：
+
+- 重新跑 Step 3 smoke 时，表达层不再只剩 schema 通过；至少能在人类抽查中看到 chatty / vulnerable / late-reveal 等信号已经落到 task JSON 的 opening 或 ambiguity_profile 上
+- 该回补不改变 U6 已冻结的结构契约：schema、pair invariant、expected terminal、compare_spec、mandatory_disclosures 仍保持兼容
+
 ### Step 5：开 1 个 Pipeline Agent
 
 任务：实现 U14 + U13。
@@ -285,6 +302,13 @@ Agent 4E：RPCR Detector
 - `assert_minimal_pair_invariant` 能覆盖 contrast pair。
 - `golden_final_state` 能由 ExpectedAction executor 跑通。
 - `reveal_policy` / `policy_params` / `expected_terminal_action` 与设计契约一致。
+
+附加说明（避免把 Step 3 门禁误读成“表达层已完整落地”）：
+
+- 本轮 smoke test 只要求表达层**不违约**，不把 opening 自然度、persona 风格丰富度、多轮行为多样性当作阻塞门禁。
+- 如果 U0-U6 当前采用“最小化表达实现”（例如 `ambiguity_profile` 默认空、`opening_message` 先走模板化 fallback），可先放行进入 Step 4 分支开发。
+- 但这不表示表达层问题已被解决。`U13 trajectory synthesis` 只会消费已有 task 的 opening / ambiguity / reveal 设定，**不会自动补回** task 级缺失的表达信号。
+- 因此，U4/U6 的表达层回补（至少包括 `ambiguity_profile` 真实采样、`generate_opening_message` 不长期停留在纯模板 fallback）必须在 Step 5 / Step 6 前完成。
 
 建议规模：20-50 条 task。
 
