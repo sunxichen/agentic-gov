@@ -106,7 +106,7 @@
     ],
     "expected_terminal_action": "Finish",
     "flow_variant": "query_only",
-    "reveal_triggers_hash": "sha256:62d80645436362e23f545a35fffe9eca1f50c80e0dcbe3756411dc8193c97429"
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45"
   },
   "forbidden_side_effects": [
     "no_write_to_prepayment_applications"

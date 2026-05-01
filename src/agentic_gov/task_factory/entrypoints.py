@@ -315,6 +315,14 @@ def _harden_pair_seed_for_numeric_boundary(
         current_balance = int(user_profile.get("fund_balance", 0) or 0)
         if current_balance == 0 or current_balance > max_balance:
             user_profile["fund_balance"] = max_balance
+    elif boundary_config.id == "BD-N4":
+        # BD-N4 is amount-vs-purchase-price. Keep the non-boundary binding
+        # constraints (account balance and withdrawal_limit_purchase) above the
+        # over-side amount so the intended purchase-price error is reached.
+        price = int(boundary_config.limit_value or 1500000)
+        max_over_amount = int(price * 1.2)
+        if int(user_profile.get("fund_balance", 0) or 0) < max_over_amount:
+            user_profile["fund_balance"] = max_over_amount
     elif boundary_config.id == "BD-N5":
         # BD-N5 boundary: amount-vs-remaining. The boundary makes
         # prepayment_amount diverge from remaining_principal, which is

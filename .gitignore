@@ -25,6 +25,7 @@ coverage.xml
 .DS_Store
 .factory/
 .claude/
+.amp/
 
 # uv / pip
 pip-wheel-metadata/

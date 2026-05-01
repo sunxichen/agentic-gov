@@ -149,6 +149,34 @@ prepayment_amount:
     - "数额"
     - "多少钱"
 
+loan_type:
+  description: "公积金贷款类型（pure_fund / combined）"
+  direct_synonym:
+    - "贷款类型"
+    - "贷款种类"
+    - "是否组合贷"
+    - "是不是组合贷款"
+    - "纯公积金贷款还是组合贷款"
+  context_synonym:
+    - "组合贷"
+    - "组合贷款"
+    - "纯公积金贷款"
+    - "贷款情况"
+
+loan_status:
+  description: "公积金贷款状态（active / overdue / settled）"
+  direct_synonym:
+    - "贷款状态"
+    - "贷款是否正常"
+    - "是否逾期"
+    - "有没有逾期"
+    - "是否结清"
+  context_synonym:
+    - "贷款情况"
+    - "还款情况"
+    - "逾期"
+    - "结清"
+
 prepayment_type:
   description: "提前还款方式（partial 部分 / full 全部）"
   direct_synonym:

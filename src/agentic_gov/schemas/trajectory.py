@@ -1,16 +1,29 @@
-"""Trajectory schema — Phase 1 only ever produces ToolTurns.
-
-Phase 3/6 will extend the Turn union with UserTurn / AssistantTurn. The
-schema is already shaped so those additions are non-breaking.
-"""
+"""Trajectory schema with Phase 2 L3 post-hoc tagging support."""
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentic_gov.schemas.sandbox import SandboxError
+from agentic_gov.schemas.task import L3Tags
+
+
+class UserTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    turn_index: int
+    role: Literal["user"] = "user"
+    content: str
+
+
+class AssistantTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    turn_index: int
+    role: Literal["assistant"] = "assistant"
+    content: str
 
 
 class ToolTurn(BaseModel):
@@ -26,10 +39,14 @@ class ToolTurn(BaseModel):
     error_detail: dict[str, Any] | None = None
 
 
+Turn = Annotated[UserTurn | AssistantTurn | ToolTurn, Field(discriminator="role")]
+
+
 class Trajectory(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     trajectory_id: str
     task_id: str
     source: Literal["manual", "sft_gen", "rl_rollout"]
-    turns: list[ToolTurn] = Field(default_factory=list)
+    turns: list[Turn] = Field(default_factory=list)
+    l3_tags: L3Tags | None = None

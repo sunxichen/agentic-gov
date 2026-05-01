@@ -23,7 +23,14 @@ _SENSITIVE_USER_FIELDS = frozenset(
         "linked_bank_account",
     }
 )
-_SYSTEM_ONLY_FIELDS = frozenset({"recent_withdrawal_within_cooldown"})
+_SYSTEM_ONLY_FIELDS = frozenset(
+    {
+        "recent_withdrawal_within_cooldown",
+        # Internal routing field. It is not a user-revealed hidden fact and is
+        # intentionally absent from the RPCR trigger glossary.
+        "intent",
+    }
+)
 _AMOUNT_PATHS = frozenset(
     {
         "case_context.requested_amount",

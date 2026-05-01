@@ -90,6 +90,14 @@ PR-6b 完成 API 名对齐后，跨文档 review 又揪出三处契约语义层�
 
 **跨文档联动**：Phase 0 §6.5 D'' / D''' 新增 compare_spec 终局条件化 + mandatory_disclosures flow_variant 维度；`phase2-task-instance-generation.md` §12.2 `build_contrast_pair` 签名变更 + invariant 校验扩展；`phase2-verifier-pipeline.md` §3.3 `derive_p_hypotheses` 升级双层 dict。
 
+## 0.5 U7 实施收敛（2026-05-01，BD-N4 canonical pool 收窄）
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §4.2.3 BD-N4 `purchase_price` 池从 `{1500000,2500000,3500000}` 收窄为 `{300000,350000,400000}` | **U7-BD-N4** | canonical BD-N4 必须把目标分叉归因到 `requested_amount > purchase_contracts.purchase_price`；若 purchase_price 过高，over-side `price × 1.20` 会先被 `withdrawal_limit_purchase ≤ 2000000` 截断为 `AMOUNT_EXCEEDS_LIMIT`，破坏 BD-N4 的 contrast attribution。高房价导致政策上限先触发的 interaction 样本不进入 U7 canonical 264，可另放主池或 interaction slice。 | **已落地** |
+
+**本节引用的 Contract 清单**：C3 minimal pair / C-2 非 boundary 字段一致 / PR-6k A/B 显式 BoundaryConfig / BD-N4 目标分叉可归因。
+
 ---
 
 ## 1. 本文档定位
@@ -413,7 +421,7 @@ def generate_contrast_pairs_bd_n1(pair_count=12):
 | BD-N1 | {30000, 45000, 50000, 60000, 80000}（= scenario-design §3.2 `withdrawal_limit_rent`）|
 | BD-N2 | {500000, 800000, 1000000, 1500000, 2000000}（= scenario-design §3.2 `withdrawal_limit_purchase`）|
 | BD-N3 | {20000, 40000, 55000, 90000, 120000}（= 随机 fund_balance；非 policy_limit）|
-| BD-N4 | {1500000, 2500000, 3500000}（= 随机 purchase_price；非 policy_limit）|
+| BD-N4 | {300000, 350000, 400000}（= canonical 随机 purchase_price；非 policy_limit；收窄以保证 `price × 1.20 < min(withdrawal_limit_purchase)=500000`，避免政策上限先于 purchase_price 抢先触发）|
 | BD-N5 | {150000, 280000, 500000}（= 随机 remaining_principal；非 policy_limit）|
 | BD-N6 | {5000, 10000, 20000, 30000}（= scenario-design §3.2 `min_prepayment_amount`）|
 | BD-N7 | 无独立 limit，是 submit ↔ calculate 入参一致性检查（PR-6g 重定义；差异由 golden_chain 的 ExpectedAction 脚本在 B 侧 submit 步硬编码 ±1 元偏移） |
@@ -909,3 +917,8 @@ BD-N7 无相对距离 X 轴，另报 consistent → inconsistent 的 consistency
      - `phase2-task-instance-generation.md` §12.2 `build_contrast_pair` 示例：`concept_id_A='DC-17', concept_id_B='DC-13', boundary_config_B=BD_N1_over_config` → `concept_id_A='DC-13', concept_id_B='DC-19', boundary_config_B=BD_C3_frozen_config`（同步 §6.1 选用类别型示例使 A/B concept 差异更直观）。
 
   **联动**：本 PR 完成后，contrast-set-spec.md / scenario-design.md / task-instance-generation.md / data-streams.md / 最终研究方案.md 在 concept_primary 派位、expected_terminal_action 字段、boundary factor 字段 reveal_policy 三件事上保持单一真相源。Phase 2 开发开跑前的契约层修补工作至此全部收口。
+
+- **2026-05-01 U7-BD-N4（implementation feedback）**：
+  - §0.5 新增 U7 实施收敛记录。
+  - §4.2.3 BD-N4 `purchase_price` 池从 `{1500000, 2500000, 3500000}` 收窄为 `{300000, 350000, 400000}`。
+  - 理由：canonical BD-N4 的目标分叉是 `AMOUNT_EXCEEDS_PURCHASE_PRICE`；若 price pool 过高，B 侧 `price × 1.20` 会被 `withdrawal_limit_purchase ≤ 2000000` 抢先截断为 `AMOUNT_EXCEEDS_LIMIT`，导致 pair 归因不纯。高房价 × 政策上限 interaction 不进入 U7 canonical 264，后续可进入主池或 interaction slice。
