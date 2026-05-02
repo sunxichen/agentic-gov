@@ -208,6 +208,15 @@ Agent 4E：RPCR Detector
 - 重新跑 Step 3 smoke 时，表达层不再只剩 schema 通过；至少能在人类抽查中看到 chatty / vulnerable / late-reveal 等信号已经落到 task JSON 的 opening 或 ambiguity_profile 上
 - 该回补不改变 U6 已冻结的结构契约：schema、pair invariant、expected terminal、compare_spec、mandatory_disclosures 仍保持兼容
 
+**Step 4.5 第一轮 review（2026-05-02）已采纳的硬化项**：lint clean、LLM client 显式 timeout + max_retries=0 + 指数退避 + jitter、错误分类（fatal vs transient，401/403/400/404/422 不重试）、`_build_llm_prompt` 注入字段级 opening_rendering 提示（id/contract verbatim、amount 列出 X万 等可选措辞且禁止换数）、opening 长度上限校验（LLM ≤80 字符 / offline ≤140 字符）、LLM path 6 项 monkeypatch 单测覆盖 transient retry / 3 次失败 raise / verification 第三次成功 / auth 错误 fail-fast / 超长 reject / prompt 渲染 hint。
+
+**进入 Step 5 前必须补齐（Step 5 prep gate，本轮显式 defer）**：
+- B2 opening cache（key 含 determinism_key/task_type/persona/reveal_policy/ambiguity_profile/facts/model/prompt_version）+ batch checkpoint（逐 task 捕获 `OpeningGenerationError` 落 diagnose pool，不让一次失败终止整批）。
+- W1/W2 fallback 策略冻结：在"严格 hard-fail"与"受控 fallback + fallback rate <10% gate"之间选定一个，并把 env opt-in 改成显式 mode enum（如 `AGENTIC_GOV_OPENING_MODE=llm_required|offline_test|llm_then_offline_metered`）。
+- W4 无 PII 结构化指标：attempts / latency p50/p95 / verification fail / network fail / fatal fail / offline-fallback count，按 task_type / model 维度落 batch report。
+- W6 amount-like 表达统计：U17 quality report 增加 "non-opening amount-like expression count" 维度。
+- 50–100 条 live LLM 压测：报告通过率、平均/分位耗时、失败原因分布、预估 5520 全量成本 — 作为 Step 5 dry-run 启动前最后一道门。
+
 ### Step 5：开 1 个 Pipeline Agent
 
 任务：实现 U14 + U13。

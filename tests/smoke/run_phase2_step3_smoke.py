@@ -37,7 +37,7 @@ import traceback
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from agentic_gov.constants import (
     EXPECTED_TERMINAL_ACTION_SET,
@@ -531,9 +531,11 @@ def _check_factory_contracts(record: TaskRecord) -> None:
     if isinstance(md, dict):
         inner_sample = next(iter(md.values()), None)
         if isinstance(inner_sample, dict):  # double-level (loan)
+            terminal_map = cast(dict[str, dict[str, list[str]]], md)
             outer_keys_ok = task.task_type == "loan_repayment_query"
             terminal_keys_ok = all(
-                set(v.keys()) == EXPECTED_TERMINAL_ACTION_SET for v in md.values()
+                set(v.keys()) == EXPECTED_TERMINAL_ACTION_SET
+                for v in terminal_map.values()
             )
             _record_check(
                 record,
@@ -588,6 +590,15 @@ def _check_factory_contracts(record: TaskRecord) -> None:
 
 def _run_validator_check(record: TaskRecord) -> None:
     """Run validate_task_instance and capture the outcome."""
+    if record.task is None:
+        _record_check(
+            record,
+            "U6.validate",
+            "validate_task_instance passes",
+            False,
+            "task is None",
+        )
+        return
 
     try:
         validate_task_instance(record.task)
@@ -609,6 +620,15 @@ def _run_golden_chain_check(record: TaskRecord) -> None:
     pseudo-terminal "no-write equality" path stays consistent)."""
 
     task = record.task
+    if task is None:
+        _record_check(
+            record,
+            "U5.golden_chain",
+            "golden_final_state populated after build",
+            False,
+            "task is None",
+        )
+        return
     if task.golden_final_state is None:
         _record_check(
             record,

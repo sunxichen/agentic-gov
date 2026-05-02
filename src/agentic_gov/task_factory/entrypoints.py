@@ -33,6 +33,7 @@ import copy
 import json
 import random
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
@@ -62,6 +63,13 @@ from agentic_gov.task_factory.core import (
     build_core_derivation,
     derive_db_init_state,
 )
+from agentic_gov.task_factory.expression import (
+    OpeningGenerationResult,
+    assert_opening_within_post_signal_cap,
+    generate_opening_result_v2,
+    sample_ambiguity_profile,
+    validate_opening_contract,
+)
 from agentic_gov.task_factory.golden import (
     derive_expected_terminal_action,
     generate_golden_final_state,
@@ -72,7 +80,7 @@ from agentic_gov.task_factory.reveal import (
     _locate_required_slot_path,
     current_reveal_triggers_hash,
     derive_reveal_policy,
-    generate_opening_message,
+    facts_to_reveal,
     resolve_nested,
 )
 from agentic_gov.task_types import TaskTypeRegistry
@@ -424,22 +432,34 @@ def _persona_dict(persona: dict[str, Any]) -> dict[str, Any]:
     return Persona.model_validate(dict(persona)).model_dump()
 
 
-def _default_ambiguity_profile(persona: dict[str, Any]) -> dict[str, Any]:
-    """Minimal ambiguity profile.
+def _build_ambiguity_profile(
+    *,
+    task_type: str,
+    concept_id: str,
+    persona: dict[str, Any],
+    hidden_truth: dict[str, Any],
+    determinism_key: str,
+) -> dict[str, Any]:
+    """Step 4.5 ambiguity_profile sampling (no longer the empty default).
 
-    U6 owns wiring, not sampling. This keeps reveal_policy derivation working
-    end-to-end (omit_slots == [] means each required slot defaults to
-    ``reveal_in_opening``). Pair builders and adversarial samplers may override
-    this profile via the higher-level samplers in U2/U7/U8.
+    Delegates to :func:`agentic_gov.task_factory.expression.sample_ambiguity_profile`,
+    which produces persona-/concept-driven ``omit_slots`` /
+    ``late_reveal_fields`` / ``vague_terms`` / ``persona_cooperation``.
+    The function is deterministic in ``determinism_key``, so contrast pair
+    sides reuse one sampled profile via the shared seed.
     """
 
-    cooperation = persona.get("cooperation_level")
-    return {
-        "omit_slots": [],
-        "late_reveal_fields": [],
-        "vague_terms": [],
-        "persona_cooperation": cooperation,
-    }
+    bundle_required_slots = list(
+        TaskTypeRegistry.get(task_type).policy_card.required_slots
+    )
+    return sample_ambiguity_profile(
+        task_type=task_type,
+        concept_id=concept_id,
+        persona=persona,
+        required_slots=bundle_required_slots,
+        hidden_truth=hidden_truth,
+        determinism_key=determinism_key,
+    )
 
 
 def _default_opening_message(task_type: str) -> str:
@@ -504,8 +524,17 @@ def _opening_with_concept_signal(opening_message: str, concept_id: str) -> str:
     if concept_id != "DC-23":
         return opening_message
     if "人工" in opening_message:
-        return opening_message
-    return f"{opening_message} 另外,我明确要求转人工处理。"
+        decorated = opening_message
+    else:
+        stripped = opening_message.rstrip()
+        terminal = ""
+        if stripped.endswith(("。", "！", "!", "？", "?")):  # noqa: RUF001
+            terminal = stripped[-1]
+            stripped = stripped[:-1].rstrip()
+        separator = "，" if stripped and not stripped.endswith(("，", ",")) else ""  # noqa: RUF001
+        decorated = f"{stripped}{separator}并且我想转人工处理{terminal or '。'}"
+    assert_opening_within_post_signal_cap(decorated)
+    return decorated
 
 
 def _inject_pair_boundary_case_context_fields(
@@ -766,6 +795,7 @@ def build_task(
     *,
     rng: random.Random | None = None,
     task_id: str | None = None,
+    opening_observer: Callable[[OpeningGenerationResult], None] | None = None,
 ) -> CanonicalTask:
     """Concept-driven Phase 2 Task Factory entry.
 
@@ -827,9 +857,16 @@ def build_task(
         boundary_config=boundary_config,
     )
 
-    # Step 4: ambiguity profile (default lightweight; main-line samplers may
-    # override via U2 in higher-level pipelines).
-    ambiguity_profile = _default_ambiguity_profile(core_task.persona)
+    # Step 4 (Phase 2 Step 4.5): persona-/concept-driven ambiguity_profile
+    # sampling. Deterministic in actual_task_id so caller-stable task_ids
+    # reproduce the same profile.
+    ambiguity_profile = _build_ambiguity_profile(
+        task_type=task_type,
+        concept_id=concept_id,
+        persona=core_task.persona,
+        hidden_truth=core_task.hidden_truth,
+        determinism_key=actual_task_id,
+    )
 
     # Step 5: reveal policy (U4) using two-segment paths.
     case_context_schema = CASE_CONTEXT_SCHEMAS.get(task_type, {})
@@ -846,15 +883,33 @@ def build_task(
         concept_id=concept_id,
     )
 
-    # Step 6: opening message (U4).
-    opening_message = generate_opening_message(
+    # Step 6: opening message (U4) — LLM path when configured, else
+    # opt-in offline rich-template path. Raises if neither is available
+    # (Step 4.5 hard requirement: no silent template-only fallback).
+    opening_result = generate_opening_result_v2(
         task_type=task_type,
         hidden_truth=core_task.hidden_truth,
         persona=core_task.persona,
         ambiguity_profile=ambiguity_profile,
         reveal_policy=reveal_policy,
+        determinism_key=actual_task_id,
     )
+    if opening_observer is not None:
+        opening_observer(opening_result)
+    opening_message = opening_result.opening_message
     opening_message = _opening_with_concept_signal(opening_message, concept_id)
+    validate_opening_contract(
+        opening=opening_message,
+        hidden_truth=core_task.hidden_truth,
+        facts_to_reveal=facts_to_reveal(core_task.hidden_truth, reveal_policy),
+        ambiguity_profile=ambiguity_profile,
+        max_chars=180,
+        mode=opening_result.mode,
+        source="post_concept_signal",
+        cache_key_hash=opening_result.cache_key_hash,
+        prompt_hash=opening_result.prompt_hash,
+        model=opening_result.model,
+    )
 
     flow_variant = _derive_flow_variant(task_type, core_task.hidden_truth.get("case_context", {}))
 
@@ -971,6 +1026,7 @@ def build_contrast_pair(
     boundary_config_B: BoundaryConfig,
     seed_id: str | None = None,
     seed_overrides: dict[str, Any] | None = None,
+    opening_observer: Callable[[OpeningGenerationResult], None] | None = None,
 ) -> tuple[CanonicalTask, CanonicalTask]:
     """Construct a minimal contrast pair from explicit A/B BoundaryConfig.
 
@@ -1061,7 +1117,14 @@ def build_contrast_pair(
     base_policy_params: dict[str, int | float] = dict(base_core.policy_params)
 
     ambiguity_profile = overrides.get(
-        "ambiguity_profile", _default_ambiguity_profile(base_core.persona)
+        "ambiguity_profile",
+        _build_ambiguity_profile(
+            task_type=task_type,
+            concept_id=concept_id_A,
+            persona=base_core.persona,
+            hidden_truth=base_core.hidden_truth,
+            determinism_key=seed_uuid,
+        ),
     )
     case_context_schema = CASE_CONTEXT_SCHEMAS.get(task_type, {})
     reveal_policy_default, revealable_slots_default = derive_reveal_policy(
@@ -1082,16 +1145,19 @@ def build_contrast_pair(
     )
     revealable_slots = overrides.get("revealable_slots", revealable_slots_default)
 
-    opening_message = overrides.get(
-        "opening_message",
-        generate_opening_message(
+    opening_message = overrides.get("opening_message")
+    if opening_message is None:
+        opening_result = generate_opening_result_v2(
             task_type=task_type,
             hidden_truth=base_core.hidden_truth,
             persona=base_core.persona,
             ambiguity_profile=ambiguity_profile,
             reveal_policy=reveal_policy,
-        ),
-    )
+            determinism_key=seed_uuid,
+        )
+        if opening_observer is not None:
+            opening_observer(opening_result)
+        opening_message = opening_result.opening_message
 
     seed = PairSeed(
         seed_id=seed_uuid,

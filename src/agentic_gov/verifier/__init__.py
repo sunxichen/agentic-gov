@@ -3,9 +3,9 @@
 from agentic_gov.verifier.nli import (
     BOOTSTRAP_CONFIG_PATH,
     FROZEN_CONFIG_PATH,
-    HttpNliChecker,
     VERIFIER_CONFIG_DIR,
     VERSION_CONFIG_PATH,
+    HttpNliChecker,
     append_bootstrap_drop_record,
     calibrate_frozen_thresholds,
     derive_n1_hypotheses,
@@ -30,19 +30,21 @@ from agentic_gov.verifier.rpcr import (
 )
 
 __all__ = [
+    "BOOTSTRAP_CONFIG_PATH",
+    "FROZEN_CONFIG_PATH",
+    "VERIFIER_CONFIG_DIR",
+    "VERSION_CONFIG_PATH",
+    "HttpNliChecker",
     "aggregate_field_leak_rates",
     "any_assistant_asks_field_direct",
     "any_assistant_asks_field_or_context",
     "append_bootstrap_drop_record",
-    "BOOTSTRAP_CONFIG_PATH",
     "calibrate_frozen_thresholds",
     "derive_n1_hypotheses",
     "derive_p_hypotheses",
     "detect_leaks",
     "extract_amounts",
     "find_first_user_mention",
-    "FROZEN_CONFIG_PATH",
-    "HttpNliChecker",
     "is_reveal_legal",
     "load_bootstrap_bundle",
     "load_frozen_bundle",
@@ -52,6 +54,4 @@ __all__ = [
     "rescan_l2_nli_with_frozen_thresholds",
     "run_l2_nli_verifier",
     "run_rpcr_verifier",
-    "VERIFIER_CONFIG_DIR",
-    "VERSION_CONFIG_PATH",
 ]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -56,6 +57,7 @@ _CHINESE_DIGITS = {
     10: "十",
 }
 _OPENING_RENDERING_CACHE: dict[str, list[str]] | None = None
+_OPENING_FUZZY_ALLOWED_CACHE: dict[str, bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -174,20 +176,74 @@ def generate_opening_message(
     persona: Any,
     ambiguity_profile: Any,
     reveal_policy: Mapping[str, str],
+    *,
+    determinism_key: str | None = None,
 ) -> str:
-    """Generate an opening message without external LLM calls."""
+    """Generate an opening message through the Step 4.5/v2 expression path.
 
-    opening_facts = facts_to_reveal(hidden_truth, reveal_policy)
-    opening = fallback_template_opening(task_type, opening_facts, persona)
-    check = verify_opening_entities(
-        opening=opening,
-        hidden_truth=hidden_truth,
-        facts_to_reveal=opening_facts,
-        ambiguity_profile=ambiguity_profile,
+    Kept for backward compatibility with older U4 callers, but intentionally
+    delegates to ``expression.generate_opening_message_v2`` so no production
+    path can silently fall back to the old pure template opening.
+    """
+
+    from agentic_gov.task_factory.expression import generate_opening_message_v2
+
+    return generate_opening_message_v2(
+        task_type=task_type,
+        hidden_truth=_as_mapping_payload(hidden_truth),
+        persona=_as_mapping_payload(persona),
+        ambiguity_profile=_as_mapping_payload(ambiguity_profile),
+        reveal_policy=dict(reveal_policy),
+        determinism_key=determinism_key
+        or _stable_legacy_opening_determinism_key(
+            task_type=task_type,
+            hidden_truth=hidden_truth,
+            persona=persona,
+            ambiguity_profile=ambiguity_profile,
+            reveal_policy=reveal_policy,
+        ),
     )
-    if not check.valid:
-        raise ValueError(check.reason or "opening entity verification failed")
-    return opening
+
+
+def _as_mapping_payload(value: Any) -> Mapping[str, Any]:
+    if isinstance(value, Mapping):
+        return value
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        dumped = model_dump(mode="json")
+        if isinstance(dumped, Mapping):
+            return dumped
+    raise TypeError(f"expected mapping-compatible payload, got {type(value)!r}")
+
+
+def _stable_legacy_opening_determinism_key(
+    *,
+    task_type: str,
+    hidden_truth: Any,
+    persona: Any,
+    ambiguity_profile: Any,
+    reveal_policy: Mapping[str, str],
+) -> str:
+    payload = {
+        "task_type": task_type,
+        "hidden_truth": _json_safe_payload(hidden_truth),
+        "persona": _json_safe_payload(persona),
+        "ambiguity_profile": _json_safe_payload(ambiguity_profile),
+        "reveal_policy": dict(reveal_policy),
+    }
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return f"legacy_opening:{hashlib.sha256(encoded.encode('utf-8')).hexdigest()}"
+
+
+def _json_safe_payload(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {str(k): _json_safe_payload(v) for k, v in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray):
+        return [_json_safe_payload(item) for item in value]
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        return _json_safe_payload(model_dump(mode="json"))
+    return value
 
 
 def verify_opening_entities(
@@ -413,11 +469,24 @@ def _render_prepayment_type_example(example: str, value: Any) -> str | None:
 
 
 def _opening_rendering_examples() -> dict[str, list[str]]:
-    global _OPENING_RENDERING_CACHE
-    if _OPENING_RENDERING_CACHE is not None:
-        return _OPENING_RENDERING_CACHE
+    _load_opening_rendering()
+    assert _OPENING_RENDERING_CACHE is not None
+    return _OPENING_RENDERING_CACHE
+
+
+def _opening_fuzzy_allowed() -> dict[str, bool]:
+    _load_opening_rendering()
+    assert _OPENING_FUZZY_ALLOWED_CACHE is not None
+    return _OPENING_FUZZY_ALLOWED_CACHE
+
+
+def _load_opening_rendering() -> None:
+    global _OPENING_RENDERING_CACHE, _OPENING_FUZZY_ALLOWED_CACHE
+    if _OPENING_RENDERING_CACHE is not None and _OPENING_FUZZY_ALLOWED_CACHE is not None:
+        return
 
     examples: dict[str, list[str]] = {}
+    fuzzy_allowed: dict[str, bool] = {}
     in_section = False
     current_field: str | None = None
     collecting_examples = False
@@ -433,12 +502,19 @@ def _opening_rendering_examples() -> dict[str, list[str]]:
         if line and not line.startswith(" "):
             break
         stripped = line.strip()
+        # strip trailing YAML inline comments before scalar parsing
+        scalar_line = re.sub(r"\s+#.*$", "", stripped)
         if raw_line.startswith("  ") and not raw_line.startswith("    ") and stripped.endswith(":"):
             current_field = stripped[:-1]
             examples.setdefault(current_field, [])
             collecting_examples = False
             continue
         if current_field is None:
+            continue
+        if scalar_line.startswith("fuzzy_allowed:"):
+            value = scalar_line.split(":", 1)[1].strip().lower()
+            fuzzy_allowed[current_field] = value in {"true", "yes", "1"}
+            collecting_examples = False
             continue
         if stripped == "example_phrasing:":
             collecting_examples = True
@@ -447,7 +523,7 @@ def _opening_rendering_examples() -> dict[str, list[str]]:
             examples[current_field].append(stripped[2:].strip('"'))
 
     _OPENING_RENDERING_CACHE = examples
-    return examples
+    _OPENING_FUZZY_ALLOWED_CACHE = fuzzy_allowed
 
 
 def _opening_contains_value(opening: str, field_path: str, value: Any) -> bool:

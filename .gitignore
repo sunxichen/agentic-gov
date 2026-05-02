@@ -36,3 +36,7 @@ pip-wheel-metadata/
 
 # Thoughts
 docs/thoughts/
+
+# HF
+.hf-cache/
+models/
