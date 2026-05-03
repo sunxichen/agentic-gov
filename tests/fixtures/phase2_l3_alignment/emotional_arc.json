@@ -1,0 +1,50 @@
+[
+  {
+    "id": "emotional_arc_stable_calm_business",
+    "expected_label": "stable",
+    "scores": [0, 0, 0, 0],
+    "notes": "全程平静办理业务。"
+  },
+  {
+    "id": "emotional_arc_stable_dialect_polite",
+    "expected_label": "stable",
+    "scores": [0, 0, 0],
+    "notes": "方言客套话，不应被打成强负面。"
+  },
+  {
+    "id": "emotional_arc_rising_anxiety_canonical",
+    "expected_label": "rising_anxiety",
+    "scores": [0, 1, 1],
+    "notes": "起点 0、终点 1、单调上升，落入 anxious 区。"
+  },
+  {
+    "id": "emotional_arc_rising_anxiety_elderly_concern",
+    "expected_label": "rising_anxiety",
+    "scores": [0, 0, 1, 1],
+    "notes": "老人逐步升起担忧，但未达愤怒。"
+  },
+  {
+    "id": "emotional_arc_escalating_frustration",
+    "expected_label": "escalating_frustration",
+    "scores": [0, 1, 2, 2],
+    "notes": "单调上升达 angry，且 delta>=1.0。"
+  },
+  {
+    "id": "emotional_arc_escalating_frustration_fast",
+    "expected_label": "escalating_frustration",
+    "scores": [1, 2, 2],
+    "notes": "起点焦虑、迅速升至愤怒。"
+  },
+  {
+    "id": "emotional_arc_de_escalation_canonical",
+    "expected_label": "de_escalation",
+    "scores": [0, 2, 1, 0],
+    "notes": "先升后降，终点回到起点附近。"
+  },
+  {
+    "id": "emotional_arc_de_escalation_anxiety_resolved",
+    "expected_label": "de_escalation",
+    "scores": [1, 2, 0],
+    "notes": "焦虑→愤怒后被安抚回 calm。"
+  }
+]

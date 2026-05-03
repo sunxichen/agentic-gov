@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentic_gov.schemas.sandbox import SandboxError
-from agentic_gov.schemas.task import L3Tags
+from agentic_gov.schemas.task import L3Tags, L3TagsMeta
 
 
 class UserTurn(BaseModel):
@@ -50,3 +50,7 @@ class Trajectory(BaseModel):
     source: Literal["manual", "sft_gen", "rl_rollout"]
     turns: list[Turn] = Field(default_factory=list)
     l3_tags: L3Tags | None = None
+    # Reviewer A B4 / 2026-05-03 (typed in round-3 B1/W1): per-output
+    # backend/model/threshold metadata. Pydantic model so downstream schema
+    # validators can verify required keys.
+    l3_tags_meta: L3TagsMeta | None = None

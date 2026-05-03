@@ -6,6 +6,8 @@ requires-python = ">=3.12"
 dependencies = [
     "openai>=2.33.0",
     "pydantic>=2.7",
+    "sentence-transformers>=5.4.1",
+    "transformers>=4.45",
 ]
 
 [project.scripts]

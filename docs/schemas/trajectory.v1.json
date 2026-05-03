@@ -1,5 +1,190 @@
 {
   "$defs": {
+    "AssistantTurn": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_index": {
+          "title": "Turn Index",
+          "type": "integer"
+        },
+        "role": {
+          "const": "assistant",
+          "default": "assistant",
+          "title": "Role",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_index",
+        "content"
+      ],
+      "title": "AssistantTurn",
+      "type": "object"
+    },
+    "L3Tags": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_count_bucket": {
+          "title": "Turn Count Bucket",
+          "type": "string"
+        },
+        "info_release_pattern": {
+          "title": "Info Release Pattern",
+          "type": "string"
+        },
+        "topic_drift": {
+          "title": "Topic Drift",
+          "type": "string"
+        },
+        "correction_pattern": {
+          "title": "Correction Pattern",
+          "type": "string"
+        },
+        "emotional_arc": {
+          "title": "Emotional Arc",
+          "type": "string"
+        },
+        "utterance_length_profile": {
+          "title": "Utterance Length Profile",
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_count_bucket",
+        "info_release_pattern",
+        "topic_drift",
+        "correction_pattern",
+        "emotional_arc",
+        "utterance_length_profile"
+      ],
+      "title": "L3Tags",
+      "type": "object"
+    },
+    "L3TagsMeta": {
+      "additionalProperties": false,
+      "description": "Per-output U9 backend / model / version metadata.\n\nReviewer 2026-05-03 round 3 B1+W1: ``l3_tags_meta`` was previously a bare\n``dict[str, str]``, which let CanonicalTask reject ``metadata.l3_tags_meta``\non writes from ``annotate_trajectory_payload`` (TaskMetadata is\nextra='forbid'). Promoting it to a typed model:\n\n1. lets TaskMetadata explicitly accept the field, and\n2. lets schema-only downstream validators check that backend / model\n   hash / threshold version were actually written, not just that some\n   string-string map showed up.",
+      "properties": {
+        "backend": {
+          "title": "Backend",
+          "type": "string"
+        },
+        "topic_drift_backend": {
+          "title": "Topic Drift Backend",
+          "type": "string"
+        },
+        "emotional_arc_backend": {
+          "title": "Emotional Arc Backend",
+          "type": "string"
+        },
+        "emotional_arc_audit_backend": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emotional Arc Audit Backend"
+        },
+        "topic_drift_model_hash_prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic Drift Model Hash Prefix"
+        },
+        "emotional_arc_model_hash_prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emotional Arc Model Hash Prefix"
+        },
+        "topic_vocab_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic Vocab Version"
+        },
+        "topic_drift_alignment_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic Drift Alignment Version"
+        },
+        "topic_drift_threshold_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic Drift Threshold Version"
+        },
+        "emotional_arc_alignment_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emotional Arc Alignment Version"
+        },
+        "emotional_arc_threshold_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emotional Arc Threshold Version"
+        }
+      },
+      "required": [
+        "backend",
+        "topic_drift_backend",
+        "emotional_arc_backend"
+      ],
+      "title": "L3TagsMeta",
+      "type": "object"
+    },
     "SandboxError": {
       "description": "Closed set of error codes a sandbox call may return.\n\nPer §5.5 the set is frozen for Phase 1; adding a code is a schema bump.",
       "enum": [
@@ -16,6 +201,7 @@
         "CONTRACT_OWNER_MISMATCH",
         "AMOUNT_EXCEEDS_LIMIT",
         "AMOUNT_EXCEEDS_PURCHASE_PRICE",
+        "BANK_ACCOUNT_NOT_LINKED",
         "NO_ACTIVE_LOAN",
         "BELOW_MINIMUM_PREPAYMENT",
         "AMOUNT_EXCEEDS_REMAINING",
@@ -101,6 +287,31 @@
       ],
       "title": "ToolTurn",
       "type": "object"
+    },
+    "UserTurn": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_index": {
+          "title": "Turn Index",
+          "type": "integer"
+        },
+        "role": {
+          "const": "user",
+          "default": "user",
+          "title": "Role",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_index",
+        "content"
+      ],
+      "title": "UserTurn",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -124,10 +335,50 @@
     },
     "turns": {
       "items": {
-        "$ref": "#/$defs/ToolTurn"
+        "discriminator": {
+          "mapping": {
+            "assistant": "#/$defs/AssistantTurn",
+            "tool": "#/$defs/ToolTurn",
+            "user": "#/$defs/UserTurn"
+          },
+          "propertyName": "role"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/UserTurn"
+          },
+          {
+            "$ref": "#/$defs/AssistantTurn"
+          },
+          {
+            "$ref": "#/$defs/ToolTurn"
+          }
+        ]
       },
       "title": "Turns",
       "type": "array"
+    },
+    "l3_tags": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/L3Tags"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "l3_tags_meta": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/L3TagsMeta"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

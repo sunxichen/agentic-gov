@@ -480,7 +480,7 @@ topic_drift:
   - 低于 0.4 且持续 2 轮以上 → chitchat 或 vent（由情感分类区分）
 
 emotional_arc:
-  - 使用预训练中文情感分类（如 erlangshen-roberta-110m-sentiment）
+  - **2026-05-02 (Step 4.6 Q1) 修订**：主后端改为 zero-shot NLI（`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`，已本地化），用 calm/anxious/angry 三条描述性 hypothesis（不裸标签）做 entailment 推断；alignment layer 把 entailment 概率映射到 {calm=0, anxious=1, angry=2}。`IDEA-CCNL/Erlangshen-Roberta-110M-Sentiment` 是二分类（Negative/Positive）与本研究 3 类语义不匹配，仅保留为可选审计/对照信号，不再是主分类器。Step 6 dry-run 后冻结 margin/threshold/version。
   - 每轮 user 话语打情绪分 ∈ {calm=0, anxious=1, angry=2}
   - 整条轨迹取情绪序列 (s_1, s_2, ..., s_n)，按下列规则化 shape 分类器输出 4 值之一：
       * 所有差分 |s_{i+1} − s_i| ≤ 0.3 且 max − min ≤ 0.5 → "stable"

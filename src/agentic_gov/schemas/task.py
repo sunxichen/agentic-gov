@@ -391,6 +391,37 @@ class L3Tags(BaseModel):
         )
 
 
+class L3TagsMeta(BaseModel):
+    """Per-output U9 backend / model / version metadata.
+
+    Reviewer 2026-05-03 round 3 B1+W1: ``l3_tags_meta`` was previously a bare
+    ``dict[str, str]``, which let CanonicalTask reject ``metadata.l3_tags_meta``
+    on writes from ``annotate_trajectory_payload`` (TaskMetadata is
+    extra='forbid'). Promoting it to a typed model:
+
+    1. lets TaskMetadata explicitly accept the field, and
+    2. lets schema-only downstream validators check that backend / model
+       hash / threshold version were actually written, not just that some
+       string-string map showed up.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    backend: str
+    topic_drift_backend: str
+    emotional_arc_backend: str
+    # The model_v1 path supplies the keys below; rules_v1 path leaves them
+    # unset (None) so the same model serves both backends.
+    emotional_arc_audit_backend: str | None = None
+    topic_drift_model_hash_prefix: str | None = None
+    emotional_arc_model_hash_prefix: str | None = None
+    topic_vocab_version: str | None = None
+    topic_drift_alignment_version: str | None = None
+    topic_drift_threshold_version: str | None = None
+    emotional_arc_alignment_version: str | None = None
+    emotional_arc_threshold_version: str | None = None
+
+
 class VerifierStageResult(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -435,6 +466,7 @@ class TaskMetadata(BaseModel):
     boundary_tags: list[BoundaryTag] = Field(default_factory=list)
     revealable_slots: list[str] = Field(default_factory=list)
     l3_tags: L3Tags | None = None
+    l3_tags_meta: L3TagsMeta | None = None
     adversarial_flag: str | None = None
     expected_terminal_action: str | None = None
     flow_variant: str | None = None

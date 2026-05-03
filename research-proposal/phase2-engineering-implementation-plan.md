@@ -217,6 +217,38 @@ Agent 4E：RPCR Detector
 - W6 amount-like 表达统计：U17 quality report 增加 "non-opening amount-like expression count" 维度。
 - 50–100 条 live LLM 压测：报告通过率、平均/分位耗时、失败原因分布、预估 5520 全量成本 — 作为 Step 5 dry-run 启动前最后一道门。
 
+### Step 4.6：补齐 U9 模型后端
+
+在 Step 5 前先完成 U9 的真实模型后端，而不是继续把 `rules_v1` 带入第一轮 synthesis。这里的"最小"不是临时脚手架，而是研究闭环所需的最小完整实现：可复现、可批处理、可缓存、可回扫、可对照规则版输出。
+
+任务范围：
+
+- 保留 `rules_v1` 作为单测和无模型环境 fallback，但新增 `model_v1` 后端。
+- 进程内加载本地 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`（topic_drift）与 `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`（emotional_arc 主分类器，zero-shot NLI，2026-05-02 Q1 决策；详见 `phase2-scenario-design.md` §4.4）。`IDEA-CCNL/Erlangshen-Roberta-110M-Sentiment` 为 binary sentiment，与本研究 3 类情绪语义不匹配，仅保留为可选审计/对照后端，不再是主分类器。暂不拆独立 HTTP 服务，除非后续出现多进程共享 GPU / 跨语言调用 / 统一 Serving 运维的硬需求。
+- 提供 batch API，例如 `tag_tasks(...)` / `tag_trajectories(...)`，禁止逐条重复加载模型或逐条无缓存推理。
+- embedding、sentiment logits、最终 `l3_tags` 都要有 cache key，至少包含规范化文本、model id/path、model file hash 或 revision、backend version、threshold version。
+- 每条输出写满 6 个 `l3_tags`，并显式记录 `topic_drift_backend`、`emotional_arc_backend`、模型版本、阈值版本。
+- `topic_drift` 先以 task/opening 文本和后续 trajectory 文本的 embedding 距离为基础；`emotional_arc` 先以多轮 utterance 情感 logits 的变化映射到 4 值 enum。阈值先给 `bootstrap` 版本，后续 dry-run 后冻结。
+- 必须实现模型输出到研究标签的 alignment layer，禁止把 embedding 相似度、sentiment label/logits 等原始模型输出直接写入 `l3_tags`。alignment layer 至少包含：
+  - `topic_drift`：主题向量相似度、持续轮数、澄清关键词、情绪/发泄信号共同映射到 `on_topic / mid_clarify / chitchat / vent`。
+  - `emotional_arc`：每轮 sentiment logits 或 calibrated score 序列映射到 `stable / rising_anxiety / escalating_frustration / de_escalation`。
+  - 文本规范化、主题词/主题向量、阈值表、fallback tie-break 规则都要有版本号；同一输入多次打标必须 deterministic。
+- 新增 alignment fixtures：每个 `topic_drift` 值和每个 `emotional_arc` 值至少 2 条固定样例，覆盖方言、老人焦虑表达、正常业务澄清、闲聊、发泄。fixtures 只验研究标签语义和 enum 合法性，不依赖模型随机输出。
+
+首轮 sanity check 可以复用 `docs/thoughts/phase2-opening-dry-run-live/tasks` 下已经生成的 50 条 opening dry-run task，不需要重新合成。原因是这些 JSON 已包含 `opening_message`、`persona`、`ambiguity_profile`、`task_type`、boundary / adversarial 元数据，足够检查模型是否能稳定加载、批处理、缓存、产出合法 enum，以及标签分布是否明显离谱。
+
+这轮 sanity check 要看：
+
+- 模型能否在当前机器稳定加载并完成 50 条批处理，记录总耗时和 p50/p95。
+- 6 个 tag 是否全部写满，enum 是否全合法，backend/version 是否完整。
+- `rules_v1` 与 `model_v1` 的分布差异：哪些样本从 non-drift 变成 drift、哪些情绪从 neutral 变成 anxious/frustrated，抽 10 条人工看是否符合直觉。
+- `topic_drift` 是否把正常业务 opening 大量误判为跑题；如果误判率明显高，先调 bootstrap 阈值，不要带入 Step 5。
+- `emotional_arc` 是否把方言、老人表达、客气话系统性误判成强负面；如果 vulnerable persona 被明显偏置，必须记录为 Step 6 校准风险。
+- alignment 是否符合研究语义：抽样核对 raw model score / alignment reason / 最终研究标签三者是否一致，尤其检查 `mid_clarify` 不被误归为 `chitchat`、焦虑求助不被误归为 `vent`。
+- cache 命中、模型 hash、阈值版本能否写入 report，保证后续可回扫。
+
+注意：这不是最终 trajectory 分布验收。opening dry-run 只能验证 U9 模型后端和 task-level 文本标签的合理性；真正的多轮 `topic_drift` / `emotional_arc` 分布仍需在 Step 6 的 50–100 条 synthesis dry-run 后再做一次，并据此冻结阈值。
+
 ### Step 5：开 1 个 Pipeline Agent
 
 任务：实现 U14 + U13。

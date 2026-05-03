@@ -6,6 +6,7 @@ from __future__ import annotations
 from agentic_gov.constants import L3_TAG_DIMENSIONS, L3_TAG_VALUE_ENUMS
 from agentic_gov.l3_tagger import (
     EMOTIONAL_ARC_BACKEND,
+    TARGET_EMOTIONAL_ARC_AUDIT_BACKEND,
     TARGET_EMOTIONAL_ARC_BACKEND,
     TARGET_TOPIC_DRIFT_BACKEND,
     TOPIC_DRIFT_BACKEND,
@@ -28,7 +29,7 @@ def test_U9_writes_all_six_l3_tags_with_frozen_enums() -> None:
             {"turn_index": 2, "role": "user", "content": "金额是 20000 元。"},
         ],
     }
-    annotated = annotate_trajectory_payload(trajectory)
+    annotated = annotate_trajectory_payload(trajectory, backend="rules_v1")
 
     assert set(annotated["l3_tags"]) == set(L3_TAG_DIMENSIONS)
     validate_l3_tags(annotated)
@@ -56,7 +57,7 @@ def test_U9_record_payload_writes_l3_tags_to_task_metadata_and_trajectory() -> N
         },
     }
 
-    annotated = annotate_trajectory_payload(record)
+    annotated = annotate_trajectory_payload(record, backend="rules_v1")
 
     trajectory_tags = annotated["trajectory"]["l3_tags"]
     assert set(trajectory_tags) == set(L3_TAG_DIMENSIONS)
@@ -74,7 +75,7 @@ def test_U9_rule_tags_cover_turn_count_info_release_correction_and_length() -> N
             {"turn_index": 5, "role": "assistant", "content": "收到。"},
         ],
     }
-    tags = tag_trajectory(trajectory)
+    tags = tag_trajectory(trajectory, backend="rules_v1")
 
     assert tags.turn_count_bucket == "medium"
     assert tags.info_release_pattern == "chunked_2_3"
@@ -91,8 +92,8 @@ def test_U9_topic_drift_and_emotional_arc_are_deterministic_four_value_enum() ->
             {"turn_index": 3, "role": "assistant", "content": "抱歉，我继续处理。"},
         ],
     }
-    first = tag_trajectory(trajectory)
-    second = tag_trajectory(trajectory)
+    first = tag_trajectory(trajectory, backend="rules_v1")
+    second = tag_trajectory(trajectory, backend="rules_v1")
 
     assert first == second
     assert first.topic_drift == "vent"
@@ -106,16 +107,33 @@ def test_U9_topic_drift_and_emotional_arc_are_deterministic_four_value_enum() ->
 
 
 def test_U9_classifier_backend_versions_are_exposed() -> None:
-    backends = classifier_backend_versions()
-
-    assert backends == {
+    # 2026-05-03 (Reviewer A B1): default backend is now model_v1; rules_v1 is
+    # only reported when explicitly requested.
+    rules_backends = classifier_backend_versions(backend="rules_v1")
+    assert rules_backends == {
+        "backend": "rules_v1",
         "topic_drift_backend": "rules_v1",
         "emotional_arc_backend": "rules_v1",
     }
+    model_backends = classifier_backend_versions(backend="model_v1")
+    assert model_backends["backend"] == "model_v1"
+    assert (
+        model_backends["topic_drift_backend"]
+        == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    )
+    assert (
+        model_backends["emotional_arc_backend"] == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
+    )
     assert TOPIC_DRIFT_BACKEND == "rules_v1"
     assert EMOTIONAL_ARC_BACKEND == "rules_v1"
     assert (
         TARGET_TOPIC_DRIFT_BACKEND
         == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     )
-    assert TARGET_EMOTIONAL_ARC_BACKEND == "IDEA-CCNL/Erlangshen-Roberta-110M-Sentiment"
+    # 2026-05-02 (Q1): primary emotional backend switched from Erlangshen
+    # binary sentiment to mDeBERTa zero-shot NLI; Erlangshen retained as audit.
+    assert TARGET_EMOTIONAL_ARC_BACKEND == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
+    assert (
+        TARGET_EMOTIONAL_ARC_AUDIT_BACKEND
+        == "IDEA-CCNL/Erlangshen-Roberta-110M-Sentiment"
+    )

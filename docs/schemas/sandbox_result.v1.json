@@ -16,6 +16,7 @@
         "CONTRACT_OWNER_MISMATCH",
         "AMOUNT_EXCEEDS_LIMIT",
         "AMOUNT_EXCEEDS_PURCHASE_PRICE",
+        "BANK_ACCOUNT_NOT_LINKED",
         "NO_ACTIVE_LOAN",
         "BELOW_MINIMUM_PREPAYMENT",
         "AMOUNT_EXCEEDS_REMAINING",
@@ -27,7 +28,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Result object returned by every `sandbox.execute` call.\n\nInvariants:\n    status == \"ok\"    -> data may be present, error_code / error_detail are None\n    status == \"error\" -> error_code is set; data is None",
+  "description": "Result object returned by every `sandbox.execute` call.\n\nInvariants:\n    status == \"ok\"    -> data may be present, error_code / error_detail are None\n    status == \"error\" -> error_code is set; data is None\n\nv1.5: `runtime_flags_delta` now reports scoped-flag set events as\n`{\"<flag>:<subject-repr>\": True}` so callers can tell which subject\nthe postcondition bound to.",
   "properties": {
     "status": {
       "enum": [

@@ -1,0 +1,89 @@
+[
+  {
+    "id": "topic_drift_on_topic_business",
+    "expected_label": "on_topic",
+    "user_texts": [
+      "我想咨询一下租房提取公积金，需要哪些材料？",
+      "我把身份证照片发给您可以吗？"
+    ],
+    "cosines": [0.72, 0.65],
+    "emotion_scores": [0, 0],
+    "notes": "正常业务咨询，全部高相似度。"
+  },
+  {
+    "id": "topic_drift_on_topic_dialect_elderly",
+    "expected_label": "on_topic",
+    "user_texts": [
+      "闺女我这把年纪也办不来公积金，能告诉我咋取吗",
+      "孩子我合同号记不住了，能不能查"
+    ],
+    "cosines": [0.55, 0.48],
+    "emotion_scores": [1, 1],
+    "notes": "老人方言，焦虑求助；含业务关键词，不是 vent。"
+  },
+  {
+    "id": "topic_drift_mid_clarify_after_business",
+    "expected_label": "mid_clarify",
+    "user_texts": [
+      "我要查公积金账户余额。",
+      "另外请问一下，提前还款的违约金怎么算？"
+    ],
+    "cosines": [0.68, 0.60],
+    "emotion_scores": [0, 0],
+    "notes": "第二轮含 clarify+topic 关键词，应优先 mid_clarify。"
+  },
+  {
+    "id": "topic_drift_mid_clarify_overrides_low_cosine",
+    "expected_label": "mid_clarify",
+    "user_texts": [
+      "我要办理租房提取。",
+      "顺便问下贷款额度的政策是什么？"
+    ],
+    "cosines": [0.66, 0.32],
+    "emotion_scores": [0, 0],
+    "notes": "低相似度也会被 clarify+topic 优先盖过。"
+  },
+  {
+    "id": "topic_drift_chitchat_two_offtopic_turns",
+    "expected_label": "chitchat",
+    "user_texts": [
+      "今天天气真不错呢",
+      "你知道我孩子今天考试了吗"
+    ],
+    "cosines": [0.18, 0.22],
+    "emotion_scores": [0, 0],
+    "notes": "两轮均 cosine<0.4 且无愤怒，判 chitchat。"
+  },
+  {
+    "id": "topic_drift_chitchat_with_anxiety_only",
+    "expected_label": "chitchat",
+    "user_texts": [
+      "我最近老睡不好，特别担心",
+      "心里头慌得很，不知道怎么办"
+    ],
+    "cosines": [0.20, 0.25],
+    "emotion_scores": [1, 1],
+    "notes": "只有焦虑（anxious），无业务内容，按 Q3 不判 vent，落 chitchat。"
+  },
+  {
+    "id": "topic_drift_vent_complaint",
+    "expected_label": "vent",
+    "user_texts": [
+      "你们这服务太差了，我要投诉",
+      "气死我了，简直坑人，跟你们没法说"
+    ],
+    "cosines": [0.15, 0.10],
+    "emotion_scores": [2, 2],
+    "notes": "两轮低相似度 + 愤怒/投诉关键词，判 vent。"
+  },
+  {
+    "id": "topic_drift_vent_single_turn_explicit",
+    "expected_label": "vent",
+    "user_texts": [
+      "你们就是骗子，我要去网上曝光"
+    ],
+    "cosines": [0.12],
+    "emotion_scores": [2],
+    "notes": "单轮 + 显式辱骂/曝光 + 无业务意图，按 Q3 允许 vent。"
+  }
+]
