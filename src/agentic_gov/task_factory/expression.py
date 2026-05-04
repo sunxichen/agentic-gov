@@ -61,7 +61,7 @@ OPENING_COST_OUTPUT_PRICE_PER_1M_ENV = "AGENTIC_GOV_OPENING_OUTPUT_PRICE_PER_1M_
 OPENING_FALLBACK_RATE_THRESHOLD = 0.10
 
 _AMOUNT_FIELD_KEY_RE = re.compile(r"(?:amount|balance|principal)$")
-_SENTENCE_SPLIT_RE = re.compile(r"[。！？!?]+")  # noqa: RUF001
+_SENTENCE_SPLIT_RE = re.compile(r"[。！？!?]+")
 
 _AMOUNT_CN_DIGITS = {
     1: "一", 2: "两", 3: "三", 4: "四", 5: "五",
@@ -903,13 +903,13 @@ def _field_rendering_hint(field_path: str, value: Any) -> str:
     field_key = field_path.split(".", 1)[1]
     fuzzy_meta = _opening_fuzzy_allowed()
     if field_key in fuzzy_meta and not fuzzy_meta[field_key]:
-        return f"必须原样照抄 {value!r}（不得改写、缩写、模糊化）"  # noqa: RUF001
+        return f"必须原样照抄 {value!r}（不得改写、缩写、模糊化）"
     if fuzzy_meta.get(field_key):
         phrasings = _value_aware_amount_examples(field_key, value)
         sample = "、".join(f"'{p}'" for p in phrasings)
         return (
-            f"金额是 {value}；可写成 {sample} 等任一等价表述；"  # noqa: RUF001
-            f"严禁换算成其他数字（例如不要写成另一个金额）。"  # noqa: RUF001
+            f"金额是 {value}；可写成 {sample} 等任一等价表述；"
+            f"严禁换算成其他数字（例如不要写成另一个金额）。"
         )
     return f"如实写出 {value!r}"
 
@@ -1110,7 +1110,7 @@ def _rich_template_opening(
     rng = _deterministic_rng(determinism_key, "rich_opening")
     facts = _facts_to_reveal(hidden_truth, reveal_policy)
     base = fallback_template_opening(task_type, facts, persona).rstrip(
-        "。!?！？ "  # noqa: RUF001
+        "。!?！？ "
     )
     prefix = _persona_styled_prefix(persona, rng)
     suffix = _persona_styled_suffix(

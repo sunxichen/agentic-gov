@@ -10,7 +10,6 @@ Covers:
 * (model-gated) end-to-end model_v1 inference on a tiny synthetic input,
   skipped when model snapshots are absent.
 """
-# ruff: noqa: RUF001
 
 from __future__ import annotations
 

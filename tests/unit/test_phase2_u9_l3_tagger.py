@@ -1,5 +1,4 @@
 """Phase 2 U9 L3 post-hoc tagger contract tests."""
-# ruff: noqa: RUF001
 
 from __future__ import annotations
 

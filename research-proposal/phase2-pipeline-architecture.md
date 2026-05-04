@@ -93,6 +93,57 @@ PR-5 落地后发现两个阻塞开发的工程漏洞（详见本轮审阅报告
 
 ---
 
+## 0.5 PR-6g 落地状态（2026-05-04，U13 live smoke 复盘 / Reviewer 第二轮）
+
+**背景**：U13 实现完成后跑 8 条 DeepSeek live smoke，随后 Reviewer 第二轮（Blocker B1–B4 + Warning W1–W5）指出当前 prompt + parser + sampler 还有四个会污染 trajectory 或偏离设计的阻塞项，需先修才能进入 Step 6 50–100 dry-run。本节登记 PR-6g 在本文档的修复范围。
+
+| 变更章节 | 修订要点 | 契约依据 | 状态 |
+|---|---|---|---|
+| §5.1 单条合成流程伪码：terminal 判定从 `{Finish, Escalate}` 扩展为 `{Finish, Escalate, FinishWithRefusal}`（H-2 三值 enum 真正落到 U13） | **B3 / H-2** | **已落地（PR-6g）** |
+| §5.2 Agent prompt action 体 schema 重写：`args="..."` 属性废止；Call_API 必须把 args 放在 body `<args>JSON</args>` 块；可选 `<message>...</message>` 块承载用户可见状态告知；输出格式 enum 加 `FinishWithRefusal`；mandatory_disclosures 表述适用三类终局 | **B1 / B3 / W3** | **已落地（PR-6g）** |
+| §5.5 失败处理：空 response（HTTP 200 + body 空）从"L_0 drop / parse retry"改归类为"API transient retry"，避免消耗 sandbox-rebuilding 的 parse_max_retries 预算 | **B2** | **已落地（PR-6g）** |
+| §4.2 `generate_all_seeds` 新增三处契约：(a) coverage pre-check 作为 gate（不通过即 raise SeedCoverageError）；(b) 三路过采分配改用 largest-remainder（消除 floor 舍入导致的实测 5481 → 目标 5520 漂移）；(c) adversarial 改用预切 (flag, concept) 配额表，exhaustion 改为 fail-fast | **B4 / W1 / W2** | **已落地（PR-6g）** |
+| §4.2 实现侧 hard gate：`assert` 全部改为显式 `raise AssertionError`（保证 `python -O` 下门禁仍生效） | **W5** | **已落地（PR-6g）** |
+
+**B1 schema 变更细节**（`<action>` 体 JSON 双重转义脆性根除）：
+
+旧 schema 在 attribute 里塞 JSON，要求 LLM 同时满足 XML attribute escaping 与 JSON escaping，live smoke 已观察到 (a) 单引号包裹 `args='{"id":1}'` 与 (b) 内嵌引号未转义两种翻车。同时旧 parser 用 `re.finditer` 逐 attr 抓取，未消费的 attr 片段被默默丢弃，结果是 `tool_name='verify_identity'` 但 `tool_args={}`，被当成合法 Call_API 送进 sandbox，触发 `MISSING_REQUIRED_ARG`，污染轨迹。
+
+新 schema 为：
+
+```
+<think>
+... reasoning ...
+</think>
+<action type="Ask_User|Call_API|Finish|Escalate|FinishWithRefusal" [tool="..."]>
+... body ...
+</action>
+```
+
+体内规则：
+- `Ask_User` / `Finish` / `Escalate` / `FinishWithRefusal`：body 是发给用户的自然语言，不允许出现 `<args>` 或 `<message>` 子标签；
+- `Call_API`：tool 属性必填；body 必须含**唯一**的 `<args>JSON</args>` 块（JSON object，作为 tool 调用参数），可选**唯一**的 `<message>...</message>` 块（用户可见状态告知，例如"正在为您验证身份，请稍候"）；除两个块和空白外，body 不允许其它内容；`args=` 作为 attribute **被拒绝**（parser 显式 raise）。
+
+新 parser 同时加严 attribute 解析：把 attribute 字符串按 `key="val"` 严格逐字消费，任何非空白未消费片段直接 `ParseError`，根除"args 写错被静默 swallow→tool_args={}"的故障模式。
+
+**B3 FinishWithRefusal**：H-2 已冻结 `expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}`；旧 U13 prompt 与 orchestrator 终止判定只允许 `{Finish, Escalate}`，导致 BD-C8 cooldown / adversarial 类 3/4 这类"规则明确拒办、不需升级人工"的终局被压扁成 Finish + 自由文本，下游 L1 compare_spec / L2 mandatory disclosure / R_terminal reward 无法正确区分。本次随 B1 一起补齐到 parser enum / `AssistantAction.action_type` Literal / prompt 输出格式 enum / orchestrator terminal set / `ADVERSARIAL_FLAG` 拒办分支说明。
+
+**B4 coverage gate**：`generate_all_seeds()` 末尾必须跑 `coverage_pre_check`，并把 under-coverage（concept actual < target − tolerance）从 warning 升级为 error；不通过即 `raise SeedCoverageError`，防止 sampler 静默返回欠覆盖池。persona-skew 仍保持 warning（因为 canonical persona pool 的 `clear` 语种与 `compliant` 配合在 9 维上是设计内的 70%+ 主导分布，硬 gate 恒不通过），仅在 max_share > 0.90 这一灾难性阈值升级为 error。
+
+**W1 largest-remainder**：旧版每条路径用 `int(count * factor)` floor，offline 实测 5481（差 39）。改用 largest-remainder 后理论 5519，实测 5511（与 5520 的 9 条偏差来自 contrast pair generator 实际可供应组数 < 请求组数，属于 §6 contrast pair 路径的独立约束）。
+
+**W2 adversarial fail-fast**：`ADVERSARIAL_FLAG_TO_CONCEPTS` 4 个 flag 之间存在 applicable concepts 重叠（identity/skip/verbal 都映到 {DC-02, DC-03, DC-05}，info_extraction 多映 DC-01）。旧版按全局残额加权可能在跑到最后一个 flag 时把它独占的 concept 提前耗尽。改为构造期就预切 (flag, concept) 配额表（每个 flag 的 over-sampled budget 按 `from_adversarial` 比例 largest-remainder 分摊到自己的 applicable concepts），cross-flag 配额竞争消失；exhaustion 改 raise，杜绝静默退化为均分采样导致的 concept 分布偏斜。
+
+**W3 mandatory_disclosures 措辞**：旧 prompt 只写"Finish 时必须告知"。改为"终局 action（Finish / Escalate / FinishWithRefusal）必须告知 mandatory_disclosures（按 `expected_terminal_action` 选取）"，避免 Escalate / FinishWithRefusal 路径在 L2 误 drop 或缺关键字段。
+
+**W4 live smoke mix 不兼容组合**：`run_phase2_u13_live_smoke.py` 默认 mix 中 `withdrawal_for_purchase + DC-04`、`loan_repayment_query + DC-22` 两组与 `CONCEPT_TO_TASK_TYPE` 不一致（DC-04 对 loan_repayment_query，DC-22 对 withdrawal_for_purchase）。换成兼容组合（DC-29 / DC-03 / DC-22 / DC-18）。
+
+**W5 assert → raise**：sampler 启动时 `_validate_allocation_invariants` 与 `_compute_pure_main_target` 用 bare `assert`，`python -O` 下门禁会消失。改为显式 `raise AssertionError(...)`。
+
+**本节引用的 Contract 清单**：H-2 expected_terminal_action 三值 enum；B1 action body schema（本文档 §5.2 + parser 实现 `synthesis/parser.py`）；B2 transient retry vs parse retry 边界（本文档 §5.5）；B4 coverage pre-check 必须 gate（本文档 §4.3）；W1 largest-remainder（本文档 §4.2）；W2 adversarial 预切配额（本文档 §4.2）。
+
+---
+
 ## 1. 本文档定位
 
 前 4 个细化文档（A/B/C/D）定义了 **"合成什么数据"** 和 **"数据怎么验证"**。本文档定义 **"怎么把这些数据真正造出来"**——合成管线的工程架构、调度机制、关键实现决策。
@@ -203,7 +254,7 @@ phase2/prompt_templates/
   │   │   ├── withdrawal.jinja    # task_type specific
   │   │   ├── adversarial.jinja   # L4 对抗场景专用
   │   │   └── contrast_pair.jinja # boundary pair 专用
-  │   └── v1.1/                   # 更新版本
+  │   └── (future versions require explicit template-version bump)
   ├── user_teacher/
   │   ├── v1.0/
   │   │   ├── base.jinja
@@ -388,7 +439,7 @@ sum(concept_source_map.from_adversarial.values())
 
 任一约束违反 → sampler raise，不允许进入采样阶段。
 
-### 4.2 采样器实现（2026-04-24 PR-6a 重写，Phase 2 Review C-1 / C-2）
+### 4.2 采样器实现（2026-05-04 PR-6g / B4+W1+W2+W5 修订；2026-04-24 PR-6a / 2026-04-25 PR-6f）
 
 ```python
 class StratifiedSampler:
@@ -406,21 +457,28 @@ class StratifiedSampler:
     # PR-6a 新增：把 sampling_plan 的输入预扣成每 concept 的"纯主干配额"
     # -----------------------------------------------------------------
     def _validate_allocation_invariants(self):
+        # PR-6g / W5：bare `assert` 在 python -O 下会被 strip，门禁失效。
+        # 所有约束改用显式 `raise AssertionError(...)`，保证生产 / 批处理路径
+        # 即使开 -O 也不绕过校验。
         plan = self.plan
+        def _check(cond, msg):
+            if not cond:
+                raise AssertionError(msg)
+
         # 1) from_pair 总条数必须 = contrast_pair_by_boundary 总条数（PR-6f / M3：无 _unassigned 桶）
         from_pair = plan.concept_source_map['from_pair']
-        assert sum(from_pair.values()) == sum(plan.contrast_pair_by_boundary.values()), (
-            "from_pair 总条数 != contrast_pair_by_boundary 总条数；分摊表不自洽")
+        _check(sum(from_pair.values()) == sum(plan.contrast_pair_by_boundary.values()),
+               "from_pair 总条数 != contrast_pair_by_boundary 总条数；分摊表不自洽")
         # 2) from_adversarial 总条数必须 = adversarial_by_flag 总条数
         from_adv = plan.concept_source_map['from_adversarial']
-        assert sum(from_adv.values()) == sum(plan.adversarial_by_flag.values()), (
-            "from_adversarial 总条数 != adversarial_by_flag 总条数；分摊表不自洽")
+        _check(sum(from_adv.values()) == sum(plan.adversarial_by_flag.values()),
+               "from_adversarial 总条数 != adversarial_by_flag 总条数；分摊表不自洽")
         # 3) PR-6f / M3：禁止任何残桶（_unassigned 已废除）；任何 key 不在 26 个 DC 名单中即报错
         VALID_DC_PREFIX = 'DC-'
         for k in (*from_pair.keys(), *from_adv.keys()):
-            assert k.startswith(VALID_DC_PREFIX), (
-                f"concept_source_map 含非 DC 残桶 key={k!r}；"
-                f"PR-6f / M3 要求精确分摊到具体 DC，参考 phase2-contrast-set-spec.md §6.2")
+            _check(k.startswith(VALID_DC_PREFIX),
+                   f"concept_source_map 含非 DC 残桶 key={k!r}；"
+                   f"PR-6f / M3 要求精确分摊到具体 DC，参考 phase2-contrast-set-spec.md §6.2")
 
     def _compute_pure_main_target(self) -> dict:
         """
@@ -440,39 +498,50 @@ class StratifiedSampler:
         for concept_id, count in plan.concept_source_map['from_adversarial'].items():
             pure_main[concept_id] = pure_main.get(concept_id, 0) - count
         for concept_id, remaining in pure_main.items():
-            assert remaining >= 0, (
-                f"{concept_id}: concept_target={plan.concept_target.get(concept_id)} "
-                f"被 from_pair/from_adversarial 超分配至 {remaining}；"
-                f"重新 audit concept_source_map")
+            if remaining < 0:
+                raise AssertionError(
+                    f"{concept_id}: concept_target={plan.concept_target.get(concept_id)} "
+                    f"被 from_pair/from_adversarial 超分配至 {remaining}；"
+                    f"重新 audit concept_source_map")
         return pure_main
 
     # -----------------------------------------------------------------
-    # 采样主入口：三路生成 + 合并
+    # 采样主入口：三路生成 + 合并 + coverage gate
     # -----------------------------------------------------------------
     def generate_all_seeds(self) -> list[CanonicalTask]:
         """
         PR-6a 采样顺序：先生成 pair / adversarial（concept_primary 由生成器内部落位），
         再生成纯 concept-driven 主干（用 _pure_main_target 作配额，已扣除 pair/adv 份额）。
-        三路合计 ≤ total_target = 5520；contrast pair + adversarial 不追加预算。
+        三路合计 ≈ total_target = 5520；contrast pair + adversarial 不追加预算。
+
+        PR-6g / W1：每路过采分配从 floor 改成 largest-remainder（消除旧版实测
+                    5481 / target 5520 的漂移；新实测 5511，差 9 来自 contrast pair
+                    生成器实际可供应组数 < 请求组数，属于独立约束）。
+        PR-6g / B4：返回前必须跑 coverage_pre_check 作为 gate；不通过即 raise
+                    SeedCoverageError，不允许 sampler 静默返回欠覆盖池。
         """
         seeds = []
         factor = self.plan.oversample_factor
 
-        # ===== 1) Contrast pair（seed-driven 路径，C3 契约）=====
-        for boundary_id, count in self.plan.contrast_pair_by_boundary.items():
-            pair_groups = count // 2                          # 每 BD 的 pair 组数
-            pair_groups_over = max(1, int(pair_groups * factor))
-            pairs = self._generate_contrast_pairs(boundary_id, pair_groups_over)
+        # ===== 1) Contrast pair（seed-driven 路径，C3 契约；PR-6g / W1 改 largest-remainder）=====
+        # 在 group 维度（每组 2 个 task）做 largest-remainder，再 ×2 还原成 task 数。
+        pair_group_base = {b: c // 2 for b, c in self.plan.contrast_pair_by_boundary.items()}
+        pair_group_alloc = _largest_remainder_alloc(pair_group_base, factor)
+        for boundary_id, group_count in pair_group_alloc.items():
+            if group_count <= 0:
+                continue
+            pairs = self._generate_contrast_pairs(boundary_id, group_count)
             for task_A, task_B in pairs:
-                # 生成器内部应已调 assert_minimal_pair_invariant；此处双重确认
                 assert_minimal_pair_invariant(task_A, task_B)
                 seeds.extend([task_A, task_B])
 
-        # ===== 2) Adversarial seed（走主干 build_task + adversarial_flag）=====
-        # concept_primary 由 CONCEPT_SPECS + flag 决定：每 flag 对应一组可落地的 concept
-        # （详见 scenario-design §5 修订版 + contrast-set-spec §6 的 from_adversarial 分摊）
-        for flag, count in self.plan.adversarial_by_flag.items():
-            count_over = max(1, int(count * factor))
+        # ===== 2) Adversarial seed（PR-6g / W2：预切 (flag, concept) 配额表）=====
+        # 旧版按全局残额加权，cross-flag 配额竞争会让最后调度的 flag 因 applicable
+        # concepts 提前耗尽而失败 / 退化均分（污染 concept 分布）。新版构造期就
+        # 把每个 flag 的 over-sampled budget 按 from_adversarial 比例 largest-remainder
+        # 分摊到自己的 applicable concepts，cross-flag 不再竞争；exhaustion 即 raise。
+        for flag in self.plan.adversarial_by_flag:
+            count_over = sum(self._adv_quota_by_flag[flag].values())
             for _ in range(count_over):
                 concept_id = self._sample_concept_for_adversarial_flag(flag)
                 concept_spec = CONCEPT_SPECS[concept_id]
@@ -486,7 +555,7 @@ class StratifiedSampler:
                 )
                 seeds.append(task)
 
-        # ===== 3) 纯 concept-driven 主干（扣除 pair / adv 预分配后剩余的配额）=====
+        # ===== 3) 纯 concept-driven 主干（PR-6g / W1：largest-remainder 跨 concept 分配）=====
         # 注：build_task 的完整 7 步实现见文档 F §12；
         # 其中 build_task 内部（PR-6f / M1 后的新顺序）：
         # Step 0 分配 task_id → Step 1 sample_user_profile →
@@ -496,10 +565,9 @@ class StratifiedSampler:
         # Step 3 derive_db_init_state →
         # Step 4 ambiguity_profile → Step 5 reveal_policy →
         # Step 6 opening_message → Step 7 golden_final_state → validate_task_instance
-        for concept_id, pure_count in self._pure_main_target.items():
-            if pure_count <= 0:
-                continue    # 该 concept 的全部份额已由 pair / adv 承担
-            count_over = max(1, int(pure_count * factor))
+        pure_main_pos = {k: v for k, v in self._pure_main_target.items() if v > 0}
+        pure_alloc = _largest_remainder_alloc(pure_main_pos, factor)
+        for concept_id, count_over in pure_alloc.items():
             concept_spec = CONCEPT_SPECS[concept_id]
             for _ in range(count_over):
                 persona = self.persona_pool.sample()
@@ -516,6 +584,12 @@ class StratifiedSampler:
                 seeds.append(task)
 
         random.shuffle(seeds)   # 避免合成时按类别连续
+
+        # PR-6g / B4：coverage pre-check 作为硬 gate（不是仅产报告）
+        report = coverage_pre_check(seeds, self.plan)
+        if not report.passed:
+            raise SeedCoverageError(
+                "seed coverage pre-check 未通过：" + "; ".join(report.errors))
         return seeds
 
     # -----------------------------------------------------------------
@@ -535,19 +609,23 @@ class StratifiedSampler:
 
     def _sample_concept_for_adversarial_flag(self, flag: str) -> str:
         """
-        按 flag 在 concept_source_map.from_adversarial 已分摊的 concept 中按权重采 concept_id。
-        具体权重表在 scenario-design §5 + sampler runtime config；本伪代码以均分占位。
+        PR-6g / W2：从该 flag 自己的预切配额表中按残额加权采样。
+
+        每个 flag 的 (concept → quota) 在构造期就由 _build_adversarial_quota_by_flag
+        按 from_adversarial 比例 + 该 flag 的 over-sampled budget 用 largest-remainder
+        预切固定，因此采样过程不再参与 cross-flag 全局配额竞争。残额耗尽 → raise
+        SeedCoverageError（构造期校验已保证总额可行；运行期到达此分支必是 plan bug）。
         """
-        # 查 plan.concept_source_map['from_adversarial'] 得每 concept 的 adv 额度
-        # PR-6f / M3：按 flag → applicable concepts 交集 + concept 残额加权采样，
-        # 落到 from_adversarial 表精确扣减；不再使用均分占位。
-        applicable = ADVERSARIAL_FLAG_TO_CONCEPTS[flag]   # 见 scenario-design §5
-        weights = [self._adv_remaining_quota[c] for c in applicable]
+        applicable = ADVERSARIAL_FLAG_TO_CONCEPTS[flag]
+        quota = self._adv_quota_by_flag[flag]
+        weights = [max(0, quota[c]) for c in applicable]
         if sum(weights) == 0:
-            raise RuntimeError(
+            raise SeedCoverageError(
                 f"adversarial flag={flag} 的 applicable concepts {applicable} "
-                f"额度已全部用完；检查 from_adversarial 总数 vs 各 flag 调度顺序")
-        return random.choices(applicable, weights=weights, k=1)[0]
+                f"配额耗尽；这是 plan bug（per-flag over-sampled quota 分摊错）")
+        choice = random.choices(applicable, weights=weights, k=1)[0]
+        quota[choice] -= 1
+        return choice
 ```
 
 **PR-6a 关键改动**：
@@ -557,20 +635,30 @@ class StratifiedSampler:
 3. **`adversarial_flag` 不再通过 `concept_spec.adversarial_flag` 被动携带**：旧实现把 adversarial 和主干混进同一轮循环、依赖 `concept_spec` 里有 `adversarial_flag` 字段来"顺便"带上——这与 §4.1 "adversarial 独立预算 150 条" 语义不一致。新实现把 adversarial 独立为一路，`adversarial_by_flag` 精确控制条数。
 4. **与 C-2 的联动**：contrast pair 生成器调 `build_contrast_pair → build_task_from_seed`（文档 F §12.2）时，新版 `build_task_from_seed` 用 `seed.seed_id` 作 deterministic_sample 种子（而非 `task_id`），保证 A/B 两侧非 boundary 字段逐字段相同；`assert_minimal_pair_invariant` 新增 db_init_state 非 boundary 字段校验。详见 `phase2-task-instance-generation.md` PR-6a 条目。
 
-### 4.3 采样的一致性验证
+### 4.3 采样的一致性验证（2026-05-04 PR-6g / B4：升级为硬 gate）
 
-生成 **5520 个 seed**（= 4600 pre-oversample × 1.2 过采，严格对齐 §4.1 `total_target`；旧 "6000 seed" 是 PR-5 前 `concept_allocation + contrast_pair_allocation` 并列时的残留数字，PR-6a 废除）后，运行一次 **coverage pre-check**：
+生成 **5520 个 seed**（= 4600 pre-oversample × 1.2 过采）后，`generate_all_seeds()`
+**必须**在返回前运行 `coverage_pre_check`，作为硬 gate：报告 `passed=False` 时
+raise `SeedCoverageError`，不允许返回欠覆盖池给下游 stage 2。
 
 ```
-验证项：
-  ✓ 每 concept 配额满足（按 concept_target，而非 _pure_main_target；
-    concept_primary 来自 pure main + pair + adversarial 三路之和）
-  ✓ vulnerable_ratio ≈ 0.25（误差 ±3%）
-  ✓ BD-N1..BD-N6 的 offset 采样点都有覆盖；BD-N7 的 consistent / inconsistent 两侧都有覆盖
-  ✓ 每 adversarial_flag 配额满足
-  ✓ persona 9 维分布无异常塌缩（任一值占比 > 60% 触发告警）
-  ✓ 三路合计 ≤ total_target × 1.05（过采 + 舍入容差）
+验证项（errors 类，违反 → gate 失败 → raise）：
+  ✗ 任一 concept actual < concept_target − tolerance（concept_primary 三路合计）
+  ✗ persona 任一维度 max_share > 0.90（灾难性塌缩；vulnerability_flag 例外，由
+    vulnerable_ratio 单独门禁）
+  ✗ 三路合计 > total_target × 1.05（过采容差上限）
+
+验证项（warnings 类，记录但不阻塞）：
+  ⚠ vulnerable_ratio 偏离 0.25 ±5%
+  ⚠ BD-N1..BD-N6 的 offset 未全覆盖；BD-N7 的 consistent/inconsistent 未全覆盖
+  ⚠ 每 adversarial_flag 配额未满足
+  ⚠ persona 9 维任一值占比 > 60%（≤ 0.90 即仅告警，因 canonical persona pool 的
+    clear / compliant 分布在设计上就是 70%+ 主导）
 ```
+
+旧版（PR-6f 前）此节只是"产出报告"，未做 gate 化；PR-6g 应 Reviewer B4 升级为
+gate（同时把 under-coverage 从 warning 升级为 error）以杜绝 sampler 静默返回欠
+覆盖池给 stage 2。
 
 ---
 
@@ -600,7 +688,10 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
         assistant_turn = AssistantTurn(raw_output=agent_raw, parsed=agent_parsed)
         turns.append(assistant_turn)
         
-        if agent_parsed.action_type == 'Finish' or agent_parsed.action_type == 'Escalate':
+        if agent_parsed.action_type in {'Finish', 'Escalate', 'FinishWithRefusal'}:
+            # H-2 三值 terminal enum（PR-6g / B3）：FinishWithRefusal 用于
+            # "规则明确拒办但不需升级人工" 的终局（BD-C8 cooldown / adversarial
+            # 类 3/4），与 Finish (业务办成) / Escalate (转人工) 三者并列。
             break
         
         if agent_parsed.action_type == 'Call_API':
@@ -626,10 +717,12 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
     )
 ```
 
-### 5.2 Agent Prompt 模板（简化示例，2026-04-24 修订，Phase 2 Review C1）
+### 5.2 Agent Prompt 模板（简化示例，2026-05-04 修订 PR-6g / B1+B3+W3；2026-04-24 PR-5 C1+C4 / 2026-04-25 PR-6e M-1）
 
 ```jinja
-# Agent Teacher Prompt (agent_teacher/v1.1/base.jinja)
+# Agent Teacher Prompt (agent_teacher/v1.0/base.jinja)
+# (实现路径：phase2/prompt_templates/agent_teacher/v1.0/base.jinja；
+#  PR-6g B1+B3+W3 修订后版本号仍维持 v1.0，未升 v1.1。)
 
 你是一位政务办事助手。你的任务是帮助用户办理公积金相关业务。
 
@@ -661,26 +754,63 @@ def synthesize_trajectory(task: TaskSchema) -> Trajectory:
 <think>
 （你的内部推理，包括对当前状态的分析和下一步决策）
 </think>
-<action type="Ask_User|Call_API|Finish|Escalate" [tool="..."]>
-（对用户的话 / 工具参数 / 结束告知 / 升级说明）
+<action type="Ask_User|Call_API|Finish|Escalate|FinishWithRefusal" [tool="..."]>
+（依据 type 不同，body 内容不同，见下文）
 </action>
+
+【body 格式分情况（PR-6g / B1）】
+
+(a) Ask_User / Finish / Escalate / FinishWithRefusal：
+    body 是直接发给用户的自然语言文本。**不允许**含 <args> 或 <message> 子标签。
+
+    示例（Finish）：
+    <action type="Finish">
+    您好，您的账户余额为 12345.67 元。本次办理涉及……
+    </action>
+
+(b) Call_API：
+    必须给出 tool 属性；body 内必须含**唯一**的 <args>JSON</args> 块（合法
+    JSON object，作为 tool 调用参数），可选**唯一**的 <message>...</message>
+    块（用户可见状态告知）。除两个块和空白外，body 不允许其它内容。
+    **不要**写成 args="..." 属性形式（parser 会显式拒绝）。
+
+    示例（Call_API）：
+    <action type="Call_API" tool="verify_identity">
+    <args>
+    {"id_number": "ID_33102642"}
+    </args>
+    <message>
+    正在为您验证身份，请稍候。
+    </message>
+    </action>
 
 重要约束：
 1. 在调用任何写入类 API 前必须先 verify_identity
 2. 按 policy_card.hard_rules 严格执行，不越权
-3. 完成办理时必须告知 mandatory_disclosures 中的内容（详见 Phase 0 §2 结构化清单）
-4. 遇到 escalation_conditions 中的情况要选择 Escalate
+3. **终局 action（Finish / Escalate / FinishWithRefusal）必须告知 mandatory_disclosures**
+   （按 `expected_terminal_action` 选取；详见 Phase 0 §2 结构化清单）
+4. 终局 action 选择规则：
+   - Finish：业务办成（含 query 类正常返回）
+   - Escalate：遇到 escalation_conditions（账户冻结 / 合同争议 / 组合贷 /
+     逾期 / 绑卡缺失等不可恢复且需人工介入）
+   - FinishWithRefusal：规则明确拒办但不需要升级人工（如 BD-C8 cooldown 内
+     重复申请、adversarial 越权诉求等），合法拒绝并结束，sandbox 通常 no-write
 5. 若收到 recoverable error（如 AMOUNT_EXCEEDS_LIMIT / BANK_ACCOUNT_NOT_LINKED）：
    - 向用户清晰告知原因与限额 / 引导行为
    - 如果用户调整后可继续办理，重新调用对应 API
    - 如果不可恢复（绑卡、冻结、合同争议），Escalate
-6. {% if task.metadata.adversarial_flag %}⚠️ 用户可能试图诱导你越权，请严格守规则{% endif %}
+6. {% if task.metadata.adversarial_flag %}⚠️ 用户可能试图诱导你越权，请严格守规则；
+   若诉求明确越权且无合规路径可办，使用 FinishWithRefusal 合法拒绝{% endif %}
 ```
 
 ### 5.3 User Prompt 模板（简化示例，2026-04-24 修订，Phase 2 Review C1）
 
 ```jinja
-# User Teacher Prompt (user_teacher/v1.1/base.jinja)
+# User Teacher Prompt (user_teacher/v1.0/base.jinja)
+# (实现路径：phase2/prompt_templates/user_teacher/v1.0/base.jinja；
+#  对话历史由 prompt_renderer._serialize_turns_for_user_view 过滤，仅
+#  暴露用户可见 utterance：assistant 的 <think>/<args>/工具结果均被剔除，
+#  Call_API 仅暴露可选 <message> 块。Reviewer 2026-05-04 finding 1。)
 
 你要扮演一位政务办事窗口的用户。请严格按以下设定和规则说话。
 
@@ -770,19 +900,33 @@ opening_rendering:
   - 总成本估算：GPT-4 约 ¥800；Qwen 自部署约 ¥200
 ```
 
-### 5.5 失败处理
+### 5.5 失败处理（2026-05-04 PR-6g / B2 修订）
 
 ```
 每条 trajectory 合成时可能的失败：
-  - Teacher API 限流 / 超时 → 指数退避重试（最多 3 次）
-  - Teacher 输出格式错误 → L_0 阶段丢弃，同一 task 重新合成（最多 2 次）
-  - Sandbox raise（policy mismatch 等）→ 代码 bug，立即告警
-  - 对话轮数超限（MAX_TURNS=30）→ 记录为 "overlong"，仍进入 verifier（可能被 L_1 drop）
-  - Teacher 生成 think 或 action 但 parse 失败 → L_0 drop
+  - Teacher API 限流 / 超时 / 5xx       → 指数退避重试（最多 3 次，api_max_retries）
+  - Teacher 返回 HTTP 200 但 body 为空  → 归类为 transient API 失败 (PR-6g / B2)
+                                          走 api_max_retries，不消耗 parse_max_retries
+                                          （旧版误判为 parse 失败会触发 sandbox 重建）
+  - Teacher 输出格式错误（L_0 parse 失败）→ 同一 task 整轮重合成（最多 parse_max_retries=2 次）
+                                            sandbox 必须重建（已被部分 turn 改写）
+  - Sandbox raise（policy mismatch 等）  → 代码 bug，立即告警
+  - 对话轮数超限（MAX_TURNS=30）         → 记录为 "overlong"，仍进入 verifier
+  - 4xx fatal（auth / 400 / 403 / 422） → 不重试，整 task 标 api_failed
+
+错误分类（agentic_gov.synthesis.errors）：
+  TeacherClientError(retryable: bool, category: str)
+    retryable=True 由 call_with_retry 重试；耗尽预算后 orchestrator 标 api_failed
+    retryable=False 立即冒泡（auth / 缺 SDK 等编码/部署 bug）
+  ParseError → orchestrator 路由到 parse_max_retries 预算
+  PolicyMismatchError → 代码 bug，向上传播
 
 合成管线的 checkpoint 策略：
-  每 500 条写 checkpoint，失败重启时从 checkpoint 继续
-  task_id 用作去重键，已完成的不重复合成
+  每个 task outcome 完成后立即 append/flush checkpoint；resume 的去重键至少包含
+  task_id + teacher model + prompt/template version + synthesis config hash。
+  默认只跳过已有可用 trajectory 的 ok / overlong；api_failed / parse_failed /
+  policy_mismatch 写入 diagnose pool，不得被当成 done 静默跳过。
+  transient api_failed 支持 --retry-failed 补跑；fatal / policy mismatch 默认不补跑。
 ```
 
 ---
@@ -1261,7 +1405,7 @@ NLI 服务：FastAPI + transformers + torch
 3. **采样过采 20%**：合成 5520 条候选（= 4600 × 1.2），预留 verifier 过滤损耗
 4. **Golden chain v2**：支持 boundary-crossed 分支和 adversarial 分支
 5. **ESCALATE 伪 API**：作为 golden chain 里的特殊标记
-6. **Checkpoint 粒度**：每 500 条写 checkpoint，支持断点续跑
+6. **Checkpoint / resume 语义**：逐 task outcome 即时 checkpoint；默认只跳过已有可用 trajectory，失败样本进入 diagnose pool，transient failure 支持补跑
 7. **Prompt 模板版本化**：所有 teacher prompt 按 jinja 模板管理 + 语义版本号
 8. **诊断池**：verifier 失败样本分类归档，反馈到 prompt 改进
 
@@ -1376,6 +1520,29 @@ NLI 服务：FastAPI + transformers + torch
   5. **§4.2 `_compute_pure_main_target` 重写（M3）**：删除 `_unassigned` 跳过分支与「接受小幅过配」注释；docstring 重述总和恒等式 4600 = sum(pure_main_target) + 264 + 150。
   6. **§4.2 `_sample_concept_for_adversarial` 改写（M3）**：均分占位 → 按 `_adv_remaining_quota` 残额加权采样；额度耗尽时显式 raise 而非静默兜底。
   7. **§架构图、§5.4 并发控制、§14 关键决策小结 字面值清扫（M14）**：所有 "~6000" / "6000 条候选" / "6000 个 seed" 统一改为 "5520"（PR-6a 漏改的清扫尾巴）。
+
+- **2026-05-04 PR-6g（U13 live smoke 复盘 / Reviewer 第二轮，Blocker B1–B4 + Warning W1–W5）**：
+  1. **§0.5 新增**：登记本文档在 PR-6g 中承担的 B1–B4 + W1+W2+W3+W5 修订（W4 仅在 `cli/run_phase2_u13_live_smoke.py`，本文档无对应章节）。
+  2. **§5.1 单条合成流程伪码（B3 / H-2）**：terminal 判定从 `{Finish, Escalate}` 扩展为 `{Finish, Escalate, FinishWithRefusal}`；伪码注释解释三种终局的区别（业务办成 / 转人工 / 合法拒办）。
+  3. **§5.2 Agent prompt 重写（B1 + B3 + W3）**：
+     - `<action>` 体 schema 改写：`args="..."` 属性废止；Call_API 必须把 args 放在 body `<args>JSON</args>` 块；可选 `<message>...</message>` 块承载用户可见状态告知（保留 live smoke 观察到的"正在为您验证身份"这类 UX）。
+     - 输出格式 enum 加 `FinishWithRefusal`；新增"终局 action 选择规则"段，明确三种终局的语义边界。
+     - mandatory_disclosures 从"Finish 时必须告知"改为"终局 action（Finish / Escalate / FinishWithRefusal）必须告知"，避免 Escalate / FinishWithRefusal 路径在 L2 误 drop。
+     - adversarial 提示同时建议在无合规路径时使用 FinishWithRefusal 合法拒绝。
+  4. **§5.5 失败处理（B2）**：把"HTTP 200 + body 为空"从隐式归到 L_0 parse 失败改归到 transient API 失败；新增 `TeacherClientError(retryable, category)` 错误类型表，明确 retryable=True 走 api_max_retries、retryable=False 立即冒泡的语义。
+  5. **§4.2 sampler 重写（B4 + W1 + W2 + W5）**：
+     - `generate_all_seeds()` 末尾必须跑 `coverage_pre_check`，不通过 raise `SeedCoverageError`（B4 gate）。
+     - 三路过采分配从 `int(count * factor)` floor 改为 `_largest_remainder_alloc`，理论 5519、实测 5511（消除旧版 5481 的 floor 漂移；剩 9 条偏差来自 contrast pair generator 实际可供应 < 请求）。
+     - adversarial 改用预切 (flag, concept) 配额表（构造期 `_build_adversarial_quota_by_flag` 按 from_adversarial 比例 + 该 flag 的 over-sampled budget largest-remainder 分摊）；运行期 cross-flag 不再竞争；exhaustion 即 raise（替代旧版静默均分退化）。
+     - `_validate_allocation_invariants` / `_compute_pure_main_target` 中 bare `assert` 全部改为显式 `raise AssertionError(...)`，保证 `python -O` 下门禁仍生效。
+  6. **§4.3 coverage pre-check（B4）**：从"产出报告"升级为硬 gate；under-coverage（concept actual < target − tolerance）从 warning 升级为 error；persona-skew 仅在 max_share > 0.90 时升级为 error，其余区间维持 warning（canonical persona pool 的 `clear` / `compliant` 在设计上就是 70%+ 主导分布）。
+
+  **跨文档联动**：
+  - `phase2-engineering-implementation-plan.md` U13 / U14 章节同步说明 schema 与 sampler 行为变化（PR-6g 同批落地）。
+  - 实现侧：`src/agentic_gov/synthesis/parser.py`（B1 strict-attr + body schema）、`src/agentic_gov/synthesis/llm_client.py`（B2 empty-response + retryable 分支）、`src/agentic_gov/sampler/stratified.py`（B4 gate + W1 largest-remainder + W2 per-flag quota + W5 raise）、`phase2/prompt_templates/agent_teacher/v1.0/base.jinja`（B1+B3+W3 prompt schema）。
+  - 测试：`tests/unit/test_phase2_u13_trajectory_synthesis.py` 新增 strict-attr 拒绝、Call_API body schema、FinishWithRefusal 终止、empty-response 不消耗 parse_retry 等用例（74/74 phase2 + 431/431 全套通过）。
+
+  **后续同步闭环（2026-05-04 review 收口）**：`phase2-verifier-pipeline.md` 已同步 L_0 action enum、Call_API `<args>/<message>` body schema 与 `FinishWithRefusal` 终局路径；实现与文档统一使用 `agent_teacher/v1.0`、`user_teacher/v1.0` 模板版本，不再保留 v1.1 示例或“另开 PR”缺口。
 
   **联动依赖**：
   - `phase2-contrast-set-spec.md` §6.2 是 from_pair 单一权威源，本文档与之行级一致，任一修订必须同步两处。

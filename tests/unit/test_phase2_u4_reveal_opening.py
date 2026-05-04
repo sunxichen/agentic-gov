@@ -90,7 +90,7 @@ def test_M6_verify_opening_entities_requires_two_segment_fact_keys_and_hidden_tr
 
     assert set(opening_facts) == {"user_profile.id_number", "case_context.requested_amount"}
     assert verify_opening_entities(
-        opening="我身份证号是 ID_001，想取两万。",  # noqa: RUF001
+        opening="我身份证号是 ID_001，想取两万。",
         hidden_truth=hidden_truth,
         facts_to_reveal=opening_facts,
         ambiguity_profile={"omit_slots": ["case_context.prepayment_type"]},

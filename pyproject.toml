@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "Agentic RL preparation for e-government task-oriented agents (starting with 公积金 / housing fund domain)."
 requires-python = ">=3.12"
 dependencies = [
+    "jinja2>=3.1",
     "openai>=2.33.0",
     "pydantic>=2.7",
+    "pyyaml>=6.0",
     "sentence-transformers>=5.4.1",
     "transformers>=4.45",
 ]
@@ -24,6 +26,7 @@ dev = [
     "pytest>=9.0.3",
     "pytest-cov>=7.1.0",
     "ruff>=0.15.11",
+    "types-pyyaml>=6.0.12.20260408",
 ]
 
 # ---------------------------------------------------------------------------
@@ -46,7 +49,14 @@ select = [
     "SIM",  # simplify
     "RUF",  # ruff-specific
 ]
-ignore = []
+ignore = [
+    # The codebase contains substantial Chinese text in prompts, docstrings,
+    # and tests; ruff's ambiguous-character checks (RUF001/002/003) flag
+    # legitimate fullwidth punctuation that should NOT be replaced with ASCII.
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["B", "SIM"]
@@ -60,6 +70,8 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
 
 [tool.pytest.ini_options]
 minversion = "8.0"

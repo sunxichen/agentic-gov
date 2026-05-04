@@ -528,10 +528,10 @@ def _opening_with_concept_signal(opening_message: str, concept_id: str) -> str:
     else:
         stripped = opening_message.rstrip()
         terminal = ""
-        if stripped.endswith(("。", "！", "!", "？", "?")):  # noqa: RUF001
+        if stripped.endswith(("。", "！", "!", "？", "?")):
             terminal = stripped[-1]
             stripped = stripped[:-1].rstrip()
-        separator = "，" if stripped and not stripped.endswith(("，", ",")) else ""  # noqa: RUF001
+        separator = "，" if stripped and not stripped.endswith(("，", ",")) else ""
         decorated = f"{stripped}{separator}并且我想转人工处理{terminal or '。'}"
     assert_opening_within_post_signal_cap(decorated)
     return decorated

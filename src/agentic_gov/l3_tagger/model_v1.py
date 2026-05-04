@@ -23,7 +23,6 @@ Batch behavior (Reviewer A B3 / 2026-05-03):
     AGENTIC_GOV_U9_EMOTION_BATCH_SIZE (default 8)
     AGENTIC_GOV_U9_DEVICE             (cpu|mps, default cpu)
 """
-# ruff: noqa: RUF001
 
 from __future__ import annotations
 

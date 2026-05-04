@@ -186,16 +186,27 @@
 
 **输入**：一条原始 trajectory（从 teacher 生成管线出来的 JSON）。
 
-**检查项**：
+**检查项**（2026-05-04 PR-6g body schema 对齐）：
 ```
 1. 顶层必须包含 trajectory_id / task_id / turns / actual_final_state 等字段
 2. 每个 assistant turn 必须包含 raw_output 和 parsed 两个字段
 3. raw_output 必须能被解析出 <think>...</think> + <action ...>...</action> 结构
-4. <action> 的 type ∈ {Ask_User, Call_API, Finish, Escalate}
-5. type=Call_API 时 args 必须是合法 JSON
-6. parsed 字段 = 从 raw_output 抽取的结构化结果，不允许为空
-7. 每个 user turn 必须包含 content（非空字符串）
-8. 每个 tool turn 必须包含 tool_name 和 content（dict）
+4. <action> 的 type ∈ {Ask_User, Call_API, Finish, Escalate, FinishWithRefusal}
+   （H-2 终局三值 Finish / Escalate / FinishWithRefusal 全部纳入；
+    见 phase2-pipeline-architecture.md PR-6g B3）
+5. type=Call_API 时：
+   - 必须有 tool="..." attribute（非空字符串）
+   - body 必须包含且只能包含一个 <args>JSON</args> 块；JSON 必须 decode 为 dict
+   - body 可选包含一个 <message>...</message> 块（用户可见状态告知）
+   - body 中除 <args> / <message> 外不允许其他内容（除空白）
+   - 严格拒绝 <action args="..."> attribute 形式（PR-6g B1 P0：
+     避免 args 写错→tool_args={} 静默故障）
+6. type ∈ {Ask_User, Finish, Escalate, FinishWithRefusal} 时：
+   - body 不允许出现 <args> 或 <message> 子标签
+   - body 即 user-facing 自然语言文本
+7. parsed 字段 = 从 raw_output 抽取的结构化结果，不允许为空
+8. 每个 user turn 必须包含 content（非空字符串）
+9. 每个 tool turn 必须包含 tool_name 和 content（dict）
 ```
 
 **失败处理**：直接 drop。一般只在 teacher 输出不稳定时失败，占比预期 < 1%。

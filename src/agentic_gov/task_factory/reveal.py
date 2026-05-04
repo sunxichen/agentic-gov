@@ -164,10 +164,10 @@ def fallback_template_opening(
     if not opening_facts:
         return f"{intent}。"
 
-    rendered_facts = "，".join(  # noqa: RUF001 - Chinese opening text intentionally uses Chinese punctuation.
+    rendered_facts = "，".join(
         _render_fact(field_path, value) for field_path, value in sorted(opening_facts.items())
     )
-    return f"{intent}，{rendered_facts}。"  # noqa: RUF001
+    return f"{intent}，{rendered_facts}。"
 
 
 def generate_opening_message(

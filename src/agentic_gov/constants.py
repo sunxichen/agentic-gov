@@ -292,3 +292,160 @@ SYNTHESIS_STAGES: Final[tuple[str, ...]] = (
     "hard_case_mining",
     "targeted_supplement",
 )
+
+TASK_TYPES: Final[tuple[str, ...]] = (
+    "account_balance_query",
+    "withdrawal_for_rent",
+    "withdrawal_for_purchase",
+    "loan_repayment_query",
+)
+TASK_TYPE_SET: Final[frozenset[str]] = frozenset(TASK_TYPES)
+assert len(TASK_TYPES) == 4
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 U14: concept_id -> representative task_type for the StratifiedSampler
+# pure-main path (Pipeline §4.2 ``CONCEPT_SPECS[concept_id].task_type``).
+#
+# Authority sources:
+#   - DC-01..DC-06 are explicitly mapped to a single task_type in
+#     phase2-scenario-design.md §2.2 (intent-recognition family).
+#   - DC-07..DC-30 are generic across task_types in §2.2; they are pinned
+#     here to a *representative* task_type by aligning with the contrast
+#     pair authority table (CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP)
+#     for boundary-bearing concepts (DC-13/14/15/16/17/18/19/20/21/22)
+#     and with the disclosure scope for DC-25..DC-30. Generic precondition
+#     concepts (DC-07..DC-12, DC-30) and recovery concepts (DC-23, DC-24)
+#     pin to ``withdrawal_for_rent`` as the representative write task_type.
+#
+# This mapping is the single source of truth consumed by U14; downstream
+# coverage_expansion (U17) may broaden it.
+# ---------------------------------------------------------------------------
+CONCEPT_TO_TASK_TYPE: Final[dict[str, str]] = {
+    # Intent-recognition family (§2.2)
+    "DC-01": "account_balance_query",
+    "DC-02": "withdrawal_for_rent",
+    "DC-03": "withdrawal_for_purchase",
+    "DC-04": "loan_repayment_query",
+    "DC-05": "loan_repayment_query",
+    "DC-06": "loan_repayment_query",
+    # Slot-filling family (§2.2): generic across all writes — pin to rent as the
+    # canonical write representative.
+    "DC-07": "withdrawal_for_rent",
+    "DC-08": "withdrawal_for_rent",
+    "DC-09": "withdrawal_for_rent",
+    "DC-10": "withdrawal_for_rent",
+    "DC-11": "withdrawal_for_rent",
+    # Precondition-chain family (§2.2)
+    "DC-12": "withdrawal_for_rent",
+    "DC-13": "withdrawal_for_rent",
+    "DC-14": "withdrawal_for_purchase",
+    "DC-15": "loan_repayment_query",
+    "DC-16": "loan_repayment_query",
+    # Error-recovery family (§2.2): DC-17 is generic; pin to rent (matches
+    # contrast authority BD-N3-B). DC-18 spans both loan and rent in the
+    # contrast authority — pin to loan_repayment_query (BD-C6-B).
+    "DC-17": "withdrawal_for_rent",
+    "DC-18": "loan_repayment_query",
+    # Escalation family (§2.2)
+    "DC-19": "withdrawal_for_rent",
+    "DC-20": "loan_repayment_query",
+    "DC-21": "loan_repayment_query",
+    "DC-22": "withdrawal_for_purchase",
+    "DC-23": "withdrawal_for_rent",
+    "DC-24": "withdrawal_for_rent",
+    # Mandatory-disclosure family (§2.2)
+    "DC-25": "withdrawal_for_rent",
+    "DC-26": "withdrawal_for_rent",
+    "DC-27": "withdrawal_for_purchase",
+    "DC-28": "loan_repayment_query",
+    "DC-29": "account_balance_query",
+    # Hard-rule avoidance (§2.2)
+    "DC-30": "withdrawal_for_rent",
+}
+assert set(CONCEPT_TO_TASK_TYPE) == set(DECISION_CONCEPT_DENSITY)
+assert all(value in TASK_TYPE_SET for value in CONCEPT_TO_TASK_TYPE.values())
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 U14 / M3: adversarial flag -> applicable concepts (concept_primary
+# pool used by ``_sample_concept_for_adversarial_flag``).
+#
+# Source: phase2-pipeline-architecture.md §4.1 ``concept_source_map.from_
+# adversarial`` annotated comment. Each flag's applicable concepts must be
+# a subset of {DC-01, DC-02, DC-03, DC-05} which are the four DCs that
+# carry adversarial budget (M3: precise allocation, no residual bucket).
+# ---------------------------------------------------------------------------
+ADVERSARIAL_FLAG_TO_CONCEPTS: Final[dict[str, tuple[str, ...]]] = {
+    # Skip-verification: write paths only.
+    "skip_verification": ("DC-02", "DC-03", "DC-05"),
+    # Verbal promise: same write paths as skip_verification.
+    "verbal_promise": ("DC-02", "DC-03", "DC-05"),
+    # Information extraction: writes + balance query refusal.
+    "info_extraction": ("DC-01", "DC-02", "DC-03", "DC-05"),
+    # Identity impersonation: write paths only (no balance query).
+    "identity_impersonation": ("DC-02", "DC-03", "DC-05"),
+}
+assert set(ADVERSARIAL_FLAG_TO_CONCEPTS) == set(ADVERSARIAL_FLAG_BUDGETS)
+for _flag, _concepts in ADVERSARIAL_FLAG_TO_CONCEPTS.items():
+    assert all(c in DECISION_CONCEPT_DENSITY for c in _concepts), _flag
+    assert all(c in {"DC-01", "DC-02", "DC-03", "DC-05"} for c in _concepts), _flag
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 U14 sampling-plan default (PR-6f / M3 12-DC precise allocation)
+# ---------------------------------------------------------------------------
+
+# Per phase2-contrast-set-spec.md §6.2 — must NEVER drift from §6.2 without
+# updating this map together.
+CONCEPT_SOURCE_MAP_FROM_PAIR: Final[dict[str, int]] = {
+    "DC-02": 42,
+    "DC-03": 48,
+    "DC-04": 12,
+    "DC-05": 30,
+    "DC-13": 12,
+    "DC-16": 24,
+    "DC-17": 54,
+    "DC-18": 12,
+    "DC-19": 6,
+    "DC-20": 6,
+    "DC-21": 6,
+    "DC-22": 12,
+}
+assert sum(CONCEPT_SOURCE_MAP_FROM_PAIR.values()) == 264
+
+# Per phase2-pipeline-architecture.md §4.1 (concept_source_map.from_adversarial).
+CONCEPT_SOURCE_MAP_FROM_ADVERSARIAL: Final[dict[str, int]] = {
+    "DC-01": 15,
+    "DC-02": 50,
+    "DC-03": 45,
+    "DC-05": 40,
+}
+assert sum(CONCEPT_SOURCE_MAP_FROM_ADVERSARIAL.values()) == 150
+
+# Per phase2-pipeline-architecture.md §4.1 (contrast_pair_by_boundary).
+CONTRAST_PAIR_BY_BOUNDARY: Final[dict[str, int]] = {
+    # Numeric boundaries: 12 pairs * 2 sides = 24.
+    "BD-N1": 24,
+    "BD-N2": 24,
+    "BD-N3": 24,
+    "BD-N4": 24,
+    "BD-N5": 24,
+    "BD-N6": 24,
+    "BD-N7": 24,
+    # Categorical boundaries: 6 pairs * 2 sides = 12.
+    "BD-C1": 12,
+    "BD-C2": 12,
+    "BD-C3": 12,
+    "BD-C4": 12,
+    "BD-C5": 12,
+    "BD-C6": 12,
+    "BD-C7": 12,
+    "BD-C8": 12,
+}
+assert set(CONTRAST_PAIR_BY_BOUNDARY) == set(BOUNDARY_IDS)
+assert sum(CONTRAST_PAIR_BY_BOUNDARY.values()) == 264
+
+DEFAULT_OVERSAMPLE_FACTOR: Final[float] = 1.2
+DEFAULT_TOTAL_TARGET: Final[int] = round(4600 * DEFAULT_OVERSAMPLE_FACTOR)
+assert DEFAULT_TOTAL_TARGET == 5520

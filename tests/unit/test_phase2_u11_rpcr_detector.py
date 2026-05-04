@@ -1,5 +1,4 @@
 """Phase 2 U11 RPCR detector tests."""
-# ruff: noqa: RUF001
 
 from __future__ import annotations
 

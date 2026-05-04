@@ -1,5 +1,4 @@
 """Phase 2 U10 NLI service + calibration workflow tests."""
-# ruff: noqa: RUF001
 
 from __future__ import annotations
 

@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentic_gov.schemas.sandbox import SandboxError
+from agentic_gov.schemas.sandbox import DbSnapshot, SandboxError
 from agentic_gov.schemas.task import L3Tags, L3TagsMeta
 
 
@@ -18,12 +18,39 @@ class UserTurn(BaseModel):
     content: str
 
 
+class AssistantAction(BaseModel):
+    """Parsed `<action>` element of an assistant turn (U13 / L0 contract).
+
+    Body semantics by action_type (post-2026-05-04 schema, see B1 fix):
+      - Ask_User / Finish / Escalate / FinishWithRefusal: ``body`` is the
+        natural-language text shown to the user (no nested tags).
+      - Call_API: ``tool_args`` is the parsed JSON from a required
+        ``<args>`` body block; ``body`` carries the optional ``<message>``
+        block (a user-visible status update such as "正在为您验证身份").
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    action_type: Literal[
+        "Ask_User",
+        "Call_API",
+        "Finish",
+        "Escalate",
+        "FinishWithRefusal",
+    ]
+    body: str = ""
+    tool_name: str | None = None
+    tool_args: dict[str, Any] | None = None
+
+
 class AssistantTurn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     turn_index: int
     role: Literal["assistant"] = "assistant"
     content: str
+    think: str | None = None
+    action: AssistantAction | None = None
 
 
 class ToolTurn(BaseModel):
@@ -42,6 +69,23 @@ class ToolTurn(BaseModel):
 Turn = Annotated[UserTurn | AssistantTurn | ToolTurn, Field(discriminator="role")]
 
 
+class SynthesisMetadata(BaseModel):
+    """U13 synthesis provenance / version snapshot per E §11.2."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    teacher_agent_model: str
+    teacher_user_model: str
+    teacher_agent_prompt_version: str
+    teacher_user_prompt_version: str
+    synthesis_timestamp: str
+    sandbox_version: str | None = None
+    status: Literal["ok", "overlong", "parse_failed"] = "ok"
+    parse_retry_count: int = 0
+    api_retry_count: int = 0
+    turn_count: int = 0
+
+
 class Trajectory(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -54,3 +98,6 @@ class Trajectory(BaseModel):
     # backend/model/threshold metadata. Pydantic model so downstream schema
     # validators can verify required keys.
     l3_tags_meta: L3TagsMeta | None = None
+    # U13: terminal sandbox snapshot + synthesis provenance.
+    actual_final_state: DbSnapshot | None = None
+    synthesis_metadata: SynthesisMetadata | None = None

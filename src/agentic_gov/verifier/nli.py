@@ -1,5 +1,4 @@
 """Phase 2 U10 NLI service, calibration, and frozen-rescan workflow."""
-# ruff: noqa: RUF001
 
 from __future__ import annotations
 

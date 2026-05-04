@@ -518,6 +518,51 @@ _BOUNDARY_GENERATORS: dict[str, Any] = {
 }
 
 
+_CATEGORICAL_TASK_TYPE_BY_BOUNDARY: dict[str, str] = {
+    "BD-C1": "withdrawal_for_purchase",
+    "BD-C2": "withdrawal_for_purchase",
+    "BD-C3": "withdrawal_for_rent",
+    "BD-C4": "loan_repayment_query",
+    "BD-C5": "loan_repayment_query",
+    "BD-C6": "loan_repayment_query",
+    "BD-C7": "withdrawal_for_rent",
+    "BD-C8": "withdrawal_for_rent",
+}
+
+
+def generate_contrast_pairs_for_boundary(
+    boundary_id: str,
+    pair_count: int | None = None,
+    *,
+    rng: random.Random | None = None,
+) -> list[tuple[CanonicalTask, CanonicalTask]]:
+    """U14 dispatcher entry: generate contrast pairs for one boundary.
+
+    ``pair_count`` is the number of pair groups (each group is two tasks A/B).
+    When ``None``, the generator uses the boundary's canonical default (12
+    for BD-N*, 6 for BD-C*). The function calls ``build_contrast_pair`` →
+    ``build_task_from_seed`` → ``assert_minimal_pair_invariant`` per the C3
+    seed-driven path contract.
+    """
+
+    sampler = rng or random.Random()
+    if boundary_id in _BOUNDARY_GENERATORS:
+        generator = _BOUNDARY_GENERATORS[boundary_id]
+        kwargs: dict[str, Any] = {"rng": sampler}
+        if pair_count is not None:
+            kwargs["pair_count"] = pair_count
+        result: list[tuple[CanonicalTask, CanonicalTask]] = generator(**kwargs)
+        return result
+    if boundary_id in _CATEGORICAL_TASK_TYPE_BY_BOUNDARY:
+        task_type = _CATEGORICAL_TASK_TYPE_BY_BOUNDARY[boundary_id]
+        if pair_count is None:
+            return _generate_categorical_pairs(boundary_id, task_type, rng=sampler)
+        return _generate_categorical_pairs(
+            boundary_id, task_type, pair_count=pair_count, rng=sampler
+        )
+    raise ValueError(f"Unknown boundary_id={boundary_id!r}")
+
+
 def generate_all_contrast_pairs(
     *,
     rng: random.Random | None = None,
