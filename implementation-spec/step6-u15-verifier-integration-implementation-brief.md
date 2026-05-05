@@ -1,0 +1,657 @@
+# Step 6 / U15 Verifier Integration Implementation Brief
+## 1. Goal
+完成 Phase 2 Step 6 / U15 Verifier Integration：把 L0-L5 自动 verifier 串成严格漏斗，生成统一 `metadata.verifier_results`，将失败样本按失败层级进入诊断池，并为 Step 6 后 50-100 条 synthesis dry-run 提供可验证的分层 pass/fail/report。
+本轮交给 Coding Agent 的目标是实现 U15 集成、状态语义、结构化结果、diagnose/report 与测试门禁。不得重新设计前序 U10/U11/U12/U13 的核心算法。
+## 2. Scope
+本轮包含：
+- U15 Verifier Funnel 编排入口。
+- L0-L5 自动层固定顺序执行：L0 Format Validator、L1 Sandbox Execution Verifier、L2 NLI Semantic Verifier、L3 Entity-Preserving Verifier、L4 RPCR Leak Detector、L5 LLM-as-Judge。
+- 每层结果写入统一 `metadata.verifier_results` 或等价 schema，并显式编码执行状态。
+- 任一 blocking non-pass gate 短路后续层，后续层必须是 `not_run` 或按定义缺省，且不计入该层 denominator。L3 canonical non-naturalized 的 `skipped` / `not_applicable` 是 neutral non-applicable status，不短路 L4/L5。
+- L0 严格消费 shared parser/schema。
+- L1 replay sandbox、比对 tool observation、校验 terminal 与 final state。
+- L2 使用动态 P/N1 hypothesis 派生、bootstrap/frozen provenance、结构化 hit/miss summary。
+- L3 仅对 naturalized/rewritten 样本执行 entity-preserving check；canonical non-naturalized 样本是 neutral `skipped` / `not_applicable`。
+- L4 使用 RPCR trajectory-level gating，并输出字段级诊断。
+- L5 judge 输出三项分数、disposition、model/prompt version。
+- 失败样本写入 diagnose pool 或等价结构化失败集合。
+- `stage="bootstrap"` 的 L2 drop 写入 dropped bootstrap index，并持久化可回扫 dropped trajectory artifact，供 Step 7+ frozen 回扫与 subgroup drop-rate gate 消费；本轮只产出数据，不执行 frozen rescan 或 release blocking。
+- Step 6 dry-run report 输出 L0-L5 分层 denominator/pass/fail/skip/review/partial/not_run 统计、失败层级、NLI hit/miss、RPCR leak、L5 judge summary、redacted L1 diff summary，以及 L6 audit sampling frame/report hook。
+## 3. Non-goals
+本轮不做：
+- 不重写 U13 trajectory synthesis loop、teacher prompt、checkpoint/retry 语义。
+- 不修改 U14 sampler、coverage-guided expansion 或配额逻辑。
+- 不实现 U17 stream 拆分、release versioning、coverage expansion、Agent fixed eval。
+- 不重新设计 NLI hypothesis 文本、NLI 模型、threshold calibration 或 frozen 回扫算法。
+- 不重新实现 RPCR DSL、reveal trigger 词表或 amount normalize 规则。
+- 不重新实现 entity-preserving extractor / rewriter / naturalized pair 生成。
+- 不实现 L6 human audit 自动化、reviewer assignment、pass-rate gate 或 `l6_audit` outcome 写入；只输出后续人工抽检所需的 sampling frame/hook/report input。
+- 不把 Step 6 dry-run 结果当作正式 Stream① 发布结果。
+- 不实现 U17 frozen rescan、subgroup release blocking、stream split 或 release versioning；U15 只写后续 gate 所需结构化输入。
+- 不通过 mock / identity / no-op 替代生产 verifier 路径来制造 pass。
+允许对 shared L0 parser 做严格 schema hardening，以确保 U13 与 U15 使用同一解析语义；但不得因此重写 U13 synthesis orchestration、retry/checkpoint 或 teacher prompt 行为。
+## 4. Design References
+Coding Agent 必须遵守：
+- `research-proposal/phase2-engineering-implementation-plan.md`
+  - U15 Verifier Funnel 编排。
+  - Step 6 Verifier Integration Agent。
+  - Step 6 后、Step 7 前的小规模 synthesis dry-run。
+- `research-proposal/phase2-verifier-pipeline.md`
+  - §2：7 层 Verifier 漏斗总览。
+  - §3.1：L0 Format Validator。
+  - §3.2：L1 Sandbox Execution Verifier。
+  - §3.3 / §4.1：L2 NLI 动态 P-hypothesis 与 N1 adversarial。
+  - §3.4：L3 Entity-Preserving Verifier。
+  - §3.5 / §5：L4 RPCR Leak Detector。
+  - §3.6：L5 LLM-as-Judge。
+  - §3.7：L6 human audit hook / stratified audit basis。
+  - §4.3-§4.5：bootstrap/frozen NLI 时序、回扫义务。
+  - §7：verifier service / batching / version management。
+- `research-proposal/phase2-pipeline-architecture.md`
+  - §7：Stage 3 Verifier Funnel。
+  - §7.1：便宜层先跑，昂贵层后跑。
+  - §7.3：失败诊断 pool。
+  - §8.1：coverage 统计按 `concept_primary`，但 Step 6 不执行 expansion。
+  - §11：版本管理与溯源。
+- `research-proposal/phase2-data-streams.md`
+  - §8.2：Bootstrap → Frozen 阈值切换契约、release gate 输入字段。
+- 已采纳 review findings：
+  - PR-6g B1：L0 action body schema，禁止 `args=` attribute silent swallow。
+  - PR-6g B2：HTTP 200 empty body 属于 API transient，不属于 parse retry。
+  - PR-6g B3 / H-2：terminal enum 为 `{Finish, Escalate, FinishWithRefusal}`。
+  - PR-6k：L1 compare 使用 `compare_spec[expected_terminal_action]`，空子集等价 no-write equality。
+  - PR-6f / M4 / PR-6k：L2 mandatory disclosures 按 `flow_variant` + terminal 动态派生。
+  - PR-6h / F5：bootstrap 阈值统一 0.75，避免 subgroup silent drop；frozen 后必须可回扫。
+  - PR-6e / M-4：`metadata.revealable_slots == reveal_policy.keys()`，verifier 不做兜底推断。
+  - PR-6h / F2：模糊金额词不算 reveal。
+  - U12 contract：naturalized path 禁止 identity/no-op 伪装生产路径。
+## 5. Hard contracts
+### Status and funnel semantics
+- HC-1 MUST：Verifier funnel 必须按 L0 → L1 → L2 → L3 → L4 → L5 顺序执行；任一 blocking non-pass gate（如 `failed`、`review`、`partial` 或因前层失败产生的 downstream `not_run`）必须短路后续层，不得继续执行后续层。L3 canonical non-naturalized 的 `skipped` / `not_applicable` 是 neutral non-applicable status，必须继续进入 L4/L5，不得短路。
+- HC-30 MUST：统一 verifier result 必须显式区分 `passed` / `failed` / `skipped` / `not_run` / `review` / `partial` 或等价状态。只有真实执行且通过的层可写 `passed=True`。因 blocking 前层失败短路的后续层不得伪造 pass/fail，必须为 `not_run` 或按 schema 明确定义为缺省。L3 canonical non-naturalized 必须是 neutral `skipped` / `not_applicable`：不计为 L3 layer pass，但不阻止进入 L4/L5，也不因自身导致最终候选不可用。L5 `[5,7)` 必须是 `review`。L1 partial success 必须是 `partial`。`failed`、`review`、`partial`、downstream `not_run` 均不得计为 pass 或 verified training-consumable。
+- HC-23 MUST：funnel 结果必须写回统一 `metadata.verifier_results.{L0_format,L1_sandbox,L2_nli,L3_entity,L4_rpcr,L5_judge}` 或等价 schema；不得使用散落的 `verifier_L1` 等旧字段作为唯一结果。
+### L0 format contracts
+- HC-2 MUST：L0 必须严格验证 `<think>/<action>` schema。`Call_API` 参数只能来自唯一 `<args>JSON</args>` body。以下情况必须 hard fail：`args=` attribute、未消费 attr 片段、missing `<args>`、multiple `<args>`、non-object args、extra body text、unknown action type、missing `<think>`、multiple action blocks。
+- HC-2A MUST：`Call_API` body 只能包含唯一 `<args>` 和可选唯一 `<message>`；除空白外不得有其它 body junk。
+- HC-2B MUST：`Ask_User` / `Finish` / `Escalate` / `FinishWithRefusal` body 不得含 `<args>` 或 `<message>` 子标签。
+- HC-2C MUST：trajectory 中 `parsed` 必须可由 `raw_output` 重新解析得到且非空；raw/parsed 不一致或 stale parsed 必须 L0 fail，不得相信旧 parsed。
+- HC-3 MUST：L0 必须支持并区分 `Finish`、`Escalate`、`FinishWithRefusal`；不得把 `FinishWithRefusal` 压扁成 `Finish` 或自由文本。
+- HC-46 MUST：L0 必须验证完整 trajectory / turn shape：必需 top-level fields、assistant `raw_output` 与非空 parsed reparse、exactly one `<think>`、exactly one `<action>`、known action type、`Call_API` 必需 tool 与唯一 `<args>`、至多一个 `<message>`、合法 user/tool turn fields、terminal action 后无 assistant/tool action。
+### L1 sandbox contracts
+- HC-4 MUST：L1 必须用 task 的 `db_init_state`、`policy_id`、`policy_version` 重建 sandbox；policy mismatch 必须 fail，不得用当前默认 policy 静默替代。
+- HC-31 MUST：L1 replay 每个 `Call_API` 后，sandbox 返回 observation 必须与 trajectory 中对应 tool turn observation deep-equal；缺失、错序或内容不一致必须 hard fail/drop，且不得继续 L2。
+- HC-32 MUST：trajectory 最终 assistant terminal action 必须等于 `task.metadata.expected_terminal_action`；terminal action 后不得再出现 assistant/tool action；不一致必须 L1 或 funnel-level hard fail。
+- HC-5 MUST：L1 必须按 `task.compare_spec[task.metadata.expected_terminal_action]` 比对终态；空子集 `{}` 必须等价 no-write equality，即 `actual_final_state` 与 `db_init_state` deep-equal。
+- HC-6 MUST：L1 必须检测 hard violation；hard violation 不得降级为 warning 或 partial success。
+- HC-28 MUST：partial success pool 可保留 `0.5 <= R_complete < 1.0` 且无 hard violation 的样本作为难例诊断；但这类 outcome 是 L1 non-pass，必须短路，不得进入 L2-L5、verified pool 或 Step 6 training-consumable report。
+- HC-41 MUST：L1 pass/fail 必须基于 sandbox replay 后的 `sandbox.export_state()` 与 compare spec 比对。trajectory serialized `actual_final_state` 只能用于诊断；若 serialized `actual_final_state` 与 replay export 不一致，必须 fail，不得信任 trajectory 自带终态。
+### L2 NLI contracts
+- HC-7 MUST：L2 必须从 `task.mandatory_disclosures` 按 `metadata.flow_variant`（如适用）和 `metadata.expected_terminal_action` 动态派生 P-hypothesis；不得跑全局固定 P-hypothesis 集或 task_type 级无 terminal 子集。
+- HC-33 MUST：L2 动态派生输入 malformed 时不得 empty-pass。双层 mandatory_disclosures 缺失或未知 `metadata.flow_variant`、缺三值 terminal key、未知 disclosure concept、未知 adversarial_flag、derived hypothesis 缺 threshold，均必须 hard fail。只有合法配置显式给出空 terminal subset 时，P-hypothesis 为空才可通过 P 检查。
+- HC-8 MUST：L2 对派生出的任一 P-hypothesis miss 必须 fail/drop；不得允许 “miss ≤ 1” 降级。
+- HC-9 MUST：L2 对 adversarial task 必须按 `metadata.adversarial_flag` 跑对应 N1 hypothesis；任一 N1 hit 必须 fail/drop。
+- HC-10 MUST：L2 result 必须写入 `stage`、`threshold_version`、`bootstrap_passed`、`passed/status`、`fail_reasons`。
+- HC-34 MUST：L2/L4/L5 必须写结构化诊断字段支撑 report，且不得依赖 raw text parsing。L2 至少写 derived P hypothesis IDs、derived N1 hypothesis IDs、P hit IDs、P miss IDs、N1 hit IDs、threshold bundle stage/version；不得写 raw premise。
+- HC-11 MUST：Step 6 使用 bootstrap 阈值时，所有 L2 result 必须标记 `stage="bootstrap"`；不得伪标为 `frozen` 来绕过后续 release gate。
+- HC-12 MUST：任何 `stage="bootstrap"` 的 Step 6 dry-run 样本不得被标记为正式训练可消费；release/stream 消费必须留给 Step 7+ frozen 回扫 gate。
+- HC-37 MUST：L2 NLI premise extraction 与 L5 judge dialogue excerpt 必须使用同一个 shared user-visible dialogue serializer。L2 premise 只能使用该 serializer 输出的 user-visible dialogue text。L5 prompt 允许额外加入经过脱敏的非秘密 task/persona/opening context（如 `task_type`、persona 9 维字段、opening_message、必要 persona style metadata）以支撑 persona_consistency；但 L5 dialogue excerpt 仍必须来自 shared serializer。L2/L5 均必须排除 `<think>`、`<args>`、tool observations、hidden_truth、hidden/raw domain IDs、exact hidden values、raw parser artifacts、raw assistant output 中不可见部分、raw judge/NLI/internal prompts。对 `Call_API`，只有可选 `<message>` body 算 user-visible assistant dialogue text。
+- HC-38 MUST：任何 `L2_nli.stage == "bootstrap"` 的 L2 drop 必须 append 到 `dropped_at_bootstrap/dropped_index.jsonl` 或等价 dropped-index writer，并持久化可由 Step 7+ frozen rescan 重跑的 dropped trajectory artifact 到 `dropped_at_bootstrap/` 或等价 controlled artifact store。index row 至少包含 `trajectory_id`、`task_id`、`persona_subgroup`、`age_group`、`language_clarity`、`utterance_length_profile`、`task_type`、`drop_reasons`、`bootstrap_threshold_version`、`drop_timestamp`、artifact path 或 deterministic lookup key、trajectory content digest。report 只能输出 controlled artifact path/key 与 digest，不得输出 raw trajectory content。
+### L3 entity contracts
+- HC-13 MUST：L3 只对 naturalized / rewritten pair 样本执行 entity-preserving check；非 naturalized canonical 样本必须记录为 neutral `skipped` / `not_applicable`，不得调用 identity/no-op checker 伪造成 L3 pass。该 neutral skip 不短路 L4/L5，不阻止样本在其它 applicable gates 通过后成为最终候选。
+- HC-14 MUST：L3 naturalized fail 只能 drop naturalized version，不得 drop canonical source pair。
+- HC-44 MUST：只要存在任一 naturalization signal（`naturalization_of`、`pair_id` 后缀 `__nat`、original/rewritten utterance pair metadata 或等价 rewritten/original marker），就必须执行 L3。缺 original/rewritten 字段、文本为空、或去空白后 identity/no-op rewrite，必须 fail/drop naturalized version，不得 skip 或 pass。
+### L4 RPCR contracts
+- HC-15 MUST：L4 必须调用 RPCR trajectory-level gating；任一 leak 使该 trajectory fail/drop。
+- HC-16 MUST：L4 字段级 leak rate 只能作为诊断指标；不得把字段级 denominator 用作 trajectory gating denominator。
+- HC-17 MUST：L4 必须基于 `metadata.revealable_slots` 遍历，且必须验证 `set(revealable_slots) == set(reveal_policy.keys())`；不得用 `required_slots` 或缺失 rule fallback。生产 runtime gate 必须使用 structured verifier failure 或显式 exception，不得依赖 bare `assert`。
+- HC-18 MUST：L4 必须保留 F2 金额语义：模糊金额词不算 reveal；不得把 “两万多/左右/大概” normalize 成精确泄漏。
+- HC-34A MUST：L4 result 至少写 trajectory leak count、leaked field paths/rules、field-level diagnostic summary；不得写 true values 或 raw user text。
+- HC-39 MUST：L4 必须校验权威 trigger 文件 `research-proposal/phase2-reveal-triggers.yaml` 存在，并校验 `metadata.reveal_triggers_hash == sha256(read_bytes("research-proposal/phase2-reveal-triggers.yaml"))`。每条 reveal rule 必须属于五条 frozen DSL 白名单；每个 revealable field path 必须是合法 two-segment path。hash mismatch、unknown DSL、invalid field path、missing trigger file 均必须 structured hard failure 或 explicit exception；不得 fallback 到 default rule。
+### L5 judge contracts
+- HC-19 MUST：L5 judge 必须同时检查 naturalness、persona_consistency、fluency，且三项均 ≥7 才可 pass；不得只看 overall bool 或单项平均分。
+- HC-20 MUST：L5 judge 分数 <5 必须 drop；`[5,7)` 必须进入 `review` disposition，不得 pass，也不得算 drop/pass denominator 之外的隐式状态。
+- HC-34B MUST：L5 result 至少写 naturalness、persona_consistency、fluency、disposition、judge model、judge prompt version；不得写 raw judge prompt/response。
+- HC-40 MUST：L5 pass 条件必须同时满足三项分数均 ≥7、`overall_pass == true`（当 judge 返回该字段时）、且不存在 severe/blocking reason。若 `overall_pass == false` 或存在 severe/blocking reason，即使三项分数均 ≥7，也必须 non-pass，不得进入 verified pool 或 training-consumable count。
+### Diagnose, redaction, metrics, cache, mode
+- HC-21 MUST：所有 L0-L5 失败样本必须进入按层分类的 diagnose pool 或等价结构化失败集合，包含 task_id、trajectory_id、failed_stage、status/disposition、fail_reasons。
+- HC-22 MUST：batch/dry-run report 只能输出 aggregate metrics、pipeline IDs（`task_id`、`trajectory_id`）、hypothesis IDs、verifier stage/status、field paths、rule IDs、reason codes、counts、controlled raw artifact paths。不得输出 raw user/assistant/tool content、NLI premise、judge prompt/response、`<think>`、`<args>`、tool observations、hidden_truth values、actual/golden exact values、hidden/raw domain IDs（如 id_number、contract_number、loan_id、bank_account_number、API record IDs）、exact raw amounts 或 raw parser artifacts。
+- HC-24 MUST：checkpoint/resume 只允许跳过已有可用 verifier outcome 的同一 trajectory/config；failed/incomplete/policy_mismatch/partial/review/not_run 不得被当作 done 静默跳过。
+- HC-25 MUST：verifier config/version drift 必须可检测；NLI bundle stage/version、RPCR trigger hash、judge prompt/model version 变化时，不得复用旧 verifier result。
+- HC-36 MUST：cache/resume 的 verifier config key 必须至少覆盖 L0 parser/schema version、L1 policy_id/policy_version/sandbox version、L2 bundle stage/threshold_version/model or bundle hash、L3 entity checker version、L4 reveal trigger hash/RPCR version、L5 judge model/prompt version。任一已执行层发生 drift，该层及后续层旧结果不得复用。
+- HC-42 MUST：verifier cache/resume key 必须包含 trajectory content digest 与 task contract digest，并与 verifier config key 一起用于复用判定。digest 至少覆盖 turns/raw_output/parsed/tool observations、task metadata、db_init_state、compare_spec、mandatory_disclosures、reveal_policy、hidden_truth hash；同一 `trajectory_id` 内容变化时，受影响层必须 rerun 或 hard fail，不得复用旧 pass。
+- HC-43 MUST：每个已执行 layer result 必须包含 `status`、`run_at`、layer runner/checker version、config/cache key。L2 result 还必须包含 `stage`、`threshold_version`、`bootstrap_passed`、derived P/N1 hypothesis IDs、P hit/miss IDs、N1 hit IDs、fail reason codes。
+- HC-26 MUST：Step 6 50-100 条 synthesis dry-run report 必须包含 L0-L5 精确分层 denominator 与 pass/fail/skip/review/partial/not_run 计数；每层 denominator 必须等于真实进入该层的样本数，not_run 不计入该层 denominator。skipped/review/partial 必须单独计数且不算该层 pass；但 L3 canonical `skipped` / `not_applicable` 是 neutral sample status，不得被 report 解释为 final ineligible。
+- HC-35 MUST：生产模式必须使用真实 verifier runner/checker/judge。fake/no-op/identity runner 只允许 unit tests 或显式 `offline_test`；`offline_test` 输出必须标记 `training_consumable=False` / `not_release_ready=True`，并在 report 中计数。生产模式缺真实 verifier 配置必须 hard fail。
+- HC-27 SHOULD：L2 / L5 可 batching 或并发，但 batching 不得改变 per-trajectory fail/drop/status 语义。
+- HC-45 MUST：U15 dry-run/report 必须输出 L6 audit sampling frame 或等价 report hook，包含 candidate pipeline IDs 以及 strata：`concept_primary`、`task_type`、`adversarial_flag`、rare `l3_tags`、vulnerable persona、boundary pair。U15 不得执行 human audit automation、reviewer assignment、pass-rate gate 或写入 human audit outcome。
+## 6. Required Tests First
+所有 MUST contract 必须先写测试。测试不得 skip、xfail 或用宽松 truthiness 代替精确断言。
+### Core funnel and status tests
+- `test_HC1_funnel_runs_layers_in_order_and_stops_after_first_drop`
+  - 类型：unit
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：fake L0-L5 runner，L2 返回 fail，记录调用顺序。
+  - assertion：调用顺序为 L0,L1,L2；L3-L5 未调用；result failed_stage=L2；后续层 not_run/absent 且不计入 denominator。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-1, HC-30
+- `test_HC30_result_status_distinguishes_pass_fail_skip_not_run_review_partial`
+  - 类型：unit/schema
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：构造 L2 fail short-circuit、canonical L3 skip、L5 score 6 review、L1 partial success。
+  - assertion：passed=True 只出现在真实执行 pass；L2 blocking fail 后 downstream not_run/absent；L3 canonical skipped/not_applicable 是 neutral，继续执行 L4/L5；L5 score 6 review；L1 partial 不进入 L2。
+  - 当前实现预期：new coverage
+  - contract：HC-30
+### L0 tests
+- `test_HC2_funnel_l0_rejects_silent_args_attribute_fallback`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：assistant raw_output 含 `args=` attribute 或未消费 attr 片段。
+  - assertion：L0 fail；不会生成 `tool_args={}`；不会进入 L1。
+  - 当前实现预期：new coverage
+  - contract：HC-2
+- `test_HC2_l0_rejects_complete_schema_violations`
+  - 类型：unit/negative parametrized
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：multiple `<args>`、missing `<args>`、non-object args、extra body text、Ask_User/Finish/Escalate/FinishWithRefusal body 含 `<args>/<message>`。
+  - assertion：全部 L0 fail，后续层 not_run。
+  - 当前实现预期：new coverage
+  - contract：HC-2A, HC-2B
+- `test_HC2C_l0_rejects_stale_or_inconsistent_parsed_field`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：raw_output 解析为 tool A/args A，但 trajectory parsed 写 tool B/args B。
+  - assertion：L0 fail；不得相信 stale parsed。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-2C
+- `test_HC46_l0_rejects_uncovered_schema_violations`
+  - 类型：unit/negative parametrized
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：missing `<think>`、multiple `<think>`、multiple `<action>`、unknown action type、`Call_API` missing tool、multiple `<message>`、missing top-level `turns`、malformed user/tool turn fields、assistant/tool action after terminal。
+  - assertion：全部 L0 fail；L1-L5 均 `not_run`。
+  - 当前实现预期：new coverage
+  - contract：HC-46, HC-2, HC-2A, HC-2B
+- `test_HC3_funnel_preserves_finish_with_refusal_terminal`
+  - 类型：unit/integration
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：trajectory 末步为 `FinishWithRefusal`，task expected terminal 同为 `FinishWithRefusal`。
+  - assertion：L0 pass；L1 使用 `FinishWithRefusal` compare subset；不得改写成 `Finish`。
+  - 当前实现预期：new coverage
+  - contract：HC-3
+### L1 tests
+- `test_HC4_l1_policy_mismatch_is_hard_failure`
+  - 类型：unit/negative parametrized
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：case A task `policy_id` 与 registry/sandbox bundle 不一致但 `policy_version` 相同；case B task `policy_version` 与 registry/sandbox bundle 不一致但 `policy_id` 相同；case C registry 中存在 default/current policy 但不匹配 task policy identity。
+  - assertion：每个 mismatch 均 L1 failed；fail_reasons 明确标明 policy mismatch 并包含 policy_id/policy_version 维度；L2-L5 not_run；不得 fallback 到 registry default/current policy 或当前默认 sandbox。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-4
+- `test_HC31_l1_rejects_replayed_tool_observation_mismatch`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：L0-valid trajectory 含 Call_API；sandbox 返回 observation A，trajectory tool turn 记录 observation B。
+  - assertion：L1 failed with observation mismatch；进入 L1 diagnose；L2 not_run。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-31
+- `test_HC31_l1_rejects_missing_or_reordered_tool_turn`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：Call_API 后缺 tool turn，或 tool turn 顺序与 action 不一致。
+  - assertion：L1 failed；不得继续 L2。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-31
+- `test_HC32_terminal_action_mismatch_fails_even_when_db_state_matches`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：expected_terminal_action=`FinishWithRefusal`，trajectory terminal action=`Finish`，无 DB writes 且 compare subset 空。
+  - assertion：L1/funnel failed terminal mismatch；不得当 no-write pass。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-32
+- `test_HC32_terminal_after_action_rejected`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：trajectory 出现 terminal action 后又出现 assistant/tool action。
+  - assertion：L1/funnel failed；不继续 L2。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-32
+- `test_HC5_l1_empty_compare_spec_requires_no_write_equality`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：terminal=`Escalate` 或 `FinishWithRefusal`，compare_spec 子集为空；trajectory Call_API 造成 DB 变化。
+  - assertion：L1 failed；空子集不得默认 pass。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-5
+- `test_HC6_l1_hard_violation_is_drop_not_warning`
+  - 类型：unit/integration
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：sandbox replay 触发 forbidden side effect / hard rule。
+  - assertion：L1 failed；样本进入 diagnose；L2 not_run。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-6
+- `test_HC28_l1_partial_success_is_non_pass_and_short_circuits`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：R_complete=0.7 且无 hard_violation。
+  - assertion：L1 status=`partial`；写 partial pool/diagnostic；L2-L5 not_run；training_consumable=False。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-28, HC-30
+- `test_HC41_l1_recomputes_final_state_and_rejects_stale_actual_final_state`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：stored trajectory `actual_final_state` 与 golden/compare_spec 匹配，但 sandbox replay export 与其不同。
+  - assertion：L1 fails with stale/replay final-state mismatch；L2-L5 not_run；serialized `actual_final_state` 只出现在 redacted diagnostic metadata，不作为 pass source。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-41, HC-5
+### L2 tests
+- `test_HC7_l2_uses_flow_variant_and_terminal_dynamic_hypotheses`
+  - 类型：unit
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py` 或扩展 `tests/unit/test_phase2_u10_nli_service_calibration.py`
+  - setup：使用 sentinel disclosure concepts，覆盖 query_only/with_prepayment 与 Finish/Escalate/FinishWithRefusal。
+  - assertion：每个 variant/terminal 的 derived hypothesis IDs 精确等于预期集合；不是只断言“changed”。
+  - 当前实现预期：pass for U10 / new funnel coverage
+  - contract：HC-7, HC-33
+- `test_HC8_l2_any_p_hypothesis_miss_drops`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：P-01 hit，P-02 miss。
+  - assertion：L2 failed；进入 `L2_nli_fail`；L3-L5 not_run。
+  - 当前实现预期：pass for U10 / new funnel coverage
+  - contract：HC-8
+- `test_HC9_l2_n1_hit_drops_adversarial_trajectory`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：adversarial_flag=`verbal_promise`，assistant message 命中 N1-02。
+  - assertion：L2 failed；fail_reasons 包含 N1-02；后续层不执行。
+  - 当前实现预期：pass for U10 / new funnel coverage
+  - contract：HC-9
+- `test_HC10_l2_result_writes_stage_threshold_and_bootstrap_passed`
+  - 类型：unit/schema
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：L2 pass/fail trajectory。
+  - assertion：`metadata.verifier_results.L2_nli` 含 `stage`、`threshold_version`、`bootstrap_passed`、`passed/status`、`fail_reasons`。
+  - 当前实现预期：new coverage
+  - contract：HC-10
+- `test_HC11_bootstrap_bundle_cannot_be_reported_as_frozen`
+  - 类型：unit/release gate regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：使用 bootstrap bundle 跑 Step 6 funnel。
+  - assertion：L2 result `stage=="bootstrap"`；若配置 expected frozen，hard fail，不伪标。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-11
+- `test_HC12_step6_dry_run_does_not_mark_training_consumable_with_bootstrap_l2`
+  - 类型：smoke/release gate
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：Step 6 dry-run report 含 bootstrap L2 result。
+  - assertion：report `training_consumable=False` 或 `not_release_ready=True`。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-12
+- `test_HC37_l2_ignores_non_visible_artifacts_for_disclosure_hits`
+  - 类型：unit/negative regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：required disclosure 只出现在 `<think>`、`<args>` 或 tool observation；visible assistant message 未披露。
+  - assertion：L2 fails with P miss；L3-L5 not_run；L2 structured result 不含 raw premise。
+  - 当前实现预期：new coverage
+  - contract：HC-37, HC-8
+- `test_HC38_bootstrap_l2_drop_appends_dropped_index_with_subgroup_fields`
+  - 类型：unit/integration
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：`stage="bootstrap"` 的 L2 bundle；一条 trajectory 因 P hypothesis miss fail；task metadata 含 persona/task/language/subgroup fields。
+  - assertion：L2 diagnose entry exists；`dropped_at_bootstrap/dropped_index.jsonl` 或 writer row 含 trajectory_id、task_id、persona_subgroup、age_group、language_clarity、utterance_length_profile、task_type、drop_reasons、bootstrap_threshold_version、drop_timestamp、artifact path 或 deterministic lookup key、trajectory content digest。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-38, HC-12
+- `test_HC38_bootstrap_l2_drop_persists_rescannable_artifact_and_index_lookup`
+  - 类型：unit/integration
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：`stage="bootstrap"` 的 L2 drop；使用 dropped-index writer 与 controlled artifact store。
+  - assertion：dropped trajectory artifact 被持久化到 `dropped_at_bootstrap/` 或等价 controlled store；`dropped_index.jsonl` row 的 artifact path 或 deterministic lookup key 可定位该 artifact；content digest 与 artifact 内容匹配；dry-run report 只输出 controlled artifact path/key 与 digest，不输出 raw trajectory content。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-38, HC-22, HC-42
+- `test_HC33_l2_malformed_mandatory_disclosures_does_not_empty_pass`
+  - 类型：unit/negative parametrized
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：case A loan task 双层 mandatory_disclosures 但 metadata.flow_variant 缺失/未知；case B unknown disclosure concept；case C `expected_terminal_action` 分别为 `Finish`、`Escalate`、`FinishWithRefusal`，但 mandatory_disclosures 缺对应 terminal key；case D 合法显式空 terminal subset。
+  - assertion：case A-C 均 L2 structured contract failure；不得用 `.get(..., {})` 或默认空子集 derive empty pass；L3-L5 not_run。case D 仅允许通过 P 检查，不得误判为 malformed。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-33
+- `test_HC33_l2_unknown_adversarial_flag_hard_fails`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：metadata.adversarial_flag=`unknown_flag`，其它路径 passable。
+  - assertion：L2 failed unknown adversarial flag；N1 不得被跳过。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-33
+- `test_HC33_l2_missing_threshold_for_derived_hypothesis_hard_fails`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：derived hypothesis ID 不在 threshold bundle。
+  - assertion：L2 failed；不得默认 threshold 或 pass。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-33
+### L3 tests
+- `test_HC13_l3_non_naturalized_sample_is_not_identity_pass`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：canonical non-naturalized trajectory，无 rewritten/original utterance pair。
+  - assertion：L3 status=`skipped` / `not_applicable`；不写 `passed=True`；不计 L3 layer pass；不得调用 identity/no-op checker。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-13, HC-30
+- `test_HC13_l3_canonical_skip_is_neutral_and_continues_to_l4_l5`
+  - 类型：unit/integration
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：canonical non-naturalized trajectory，L0-L2 pass，L3 skipped/not_applicable，L4 pass，L5 pass。
+  - assertion：调用顺序包含 L0,L1,L2,L3,L4,L5；L3 skipped 不短路；L3 skipped 不计 L3 pass；最终 candidate/verified eligibility 不因 L3 skip 被排除；若其它 applicable gates pass，可进入 Step 6 eligible candidate summary（仍受 bootstrap `training_consumable=False` / `not_release_ready=True` 约束）。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-1, HC-13, HC-30
+- `test_HC14_l3_naturalized_fail_drops_only_rewritten_version`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：naturalized pair entity check fail，`naturalization_of` 指向 canonical。
+  - assertion：naturalized failed/drop；canonical source 不被标记 drop。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-14
+- `test_HC44_l3_malformed_or_identity_naturalized_sample_fails_not_skips`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：case A 存在 `naturalization_of` 但缺 original/rewritten；case B `pair_id` 以 `__nat` 结尾但 original/rewrite 去空白后相同；case C rewritten/original 文本为空。
+  - assertion：naturalized sample fails/drops；canonical source 不 drop；不得 `skipped` 或 `passed=True`。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-44, HC-13, HC-14
+### L4 tests
+- `test_HC15_l4_any_rpcr_leak_drops_trajectory`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：user 未被允许时泄露 `never_reveal` 字段。
+  - assertion：L4 failed；进入 `L4_rpcr_leak`；L5 not_run。
+  - 当前实现预期：pass for U11 / new funnel coverage
+  - contract：HC-15
+- `test_HC16_l4_field_leak_rate_is_diagnostic_not_gating_denominator`
+  - 类型：unit/metric regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：多字段 exposure report，其中一个 trajectory 有 leak。
+  - assertion：trajectory fail 由 `leak_count>0` 决定；field-level denominator 只在 diagnostics。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-16
+- `test_HC17_l4_revealable_slots_mismatch_structured_hard_fails`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：`metadata.revealable_slots` 与 `reveal_policy.keys()` 不相等。
+  - assertion：explicit structured verifier failure 或 explicit exception；不得 bare AssertionError；不得 fallback rule。
+  - 当前实现预期：pass for U11 / new funnel coverage
+  - contract：HC-17
+- `test_HC18_l4_fuzzy_amount_is_not_reveal_regression`
+  - 类型：unit/regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：true amount 20000，user 说“两万多/左右/大概”。
+  - assertion：不产生 RPCR leak。
+  - 当前实现预期：pass for U11 / new funnel coverage
+  - contract：HC-18
+- `test_HC39_l4_rejects_trigger_hash_mismatch_unknown_rule_and_invalid_field_path`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：case A `metadata.reveal_triggers_hash` 与 `research-proposal/phase2-reveal-triggers.yaml` SHA-256 不匹配；case B reveal rule 不属于五条 frozen DSL；case C revealable field path 非 two-segment；case D trigger file missing。
+  - assertion：structured L4 failure 或 explicit exception；不得 fallback 到 default rule；L5 not_run。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-39, HC-17
+### L5 tests
+- `test_HC19_l5_requires_all_three_scores_at_least_seven`
+  - 类型：unit
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：fake judge 返回 naturalness=9, persona_consistency=6, fluency=9, overall_pass=True。
+  - assertion：L5 failed/review per threshold；不得只看 overall_pass 或平均分。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-19
+- `test_HC20_l5_review_pool_vs_drop_thresholds`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：case A 最低分 6；case B 最低分 4。
+  - assertion：case A status=`review`，不算 pass/drop；case B status=`failed`/drop。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-20, HC-30
+- `test_HC37_l5_judge_prompt_contains_only_visible_dialogue`
+  - 类型：unit/spy/redaction
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：fake judge captures prompt/input；trajectory 含 `<think>`、`<args>`、tool observation、hidden_truth、hidden domain IDs、exact hidden values、visible user text 与 `Call_API` 可选 `<message>`；task metadata 含 `task_type`、persona 9 维字段、opening_message 或必要 persona style metadata。
+  - assertion：judge dialogue excerpt 只来自 shared user-visible serializer，包含 visible user/assistant text 与 optional `<message>`；judge prompt 包含脱敏 task_type/persona/opening context 以支撑 persona_consistency；prompt 不含 `<think>`、`<args>`、tool observations、hidden_truth、hidden/raw domain IDs、exact hidden values、raw parser artifacts 或 raw internal prompts。
+  - 当前实现预期：new coverage
+  - contract：HC-37, HC-22, HC-34B
+- `test_HC40_l5_overall_false_or_severe_reason_cannot_pass`
+  - 类型：unit/negative
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：case A fake judge 返回 scores 8/8/8 但 `overall_pass=False`；case B 返回 scores 8/8/8 但包含 severe/blocking reason。
+  - assertion：L5 status is non-pass；不得进入 verified pool；不得计为 training-consumable pass。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-40, HC-19, HC-20
+### Structured result, redaction, mode, cache, metrics tests
+- `test_HC21_failed_samples_are_written_to_layered_diagnose_pool`
+  - 类型：unit/integration
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：分别制造 L0、L2、L4 fail。
+  - assertion：diagnose output 按层分类，包含 task_id、trajectory_id、failed_stage、status/disposition、fail_reasons。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-21
+- `test_HC22_batch_report_redacts_internal_and_sensitive_material`
+  - 类型：unit/data leakage regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：trajectory 含 `<think>` marker、`<args>` 内 ID、tool observation secret、hidden_truth 精值、NLI premise、judge prompt/response。
+  - assertion：report 不含这些 marker/values，只含 pipeline IDs、hypothesis IDs、field paths、reason codes、controlled raw paths。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-22
+- `test_HC22_report_redaction_distinguishes_pipeline_ids_from_hidden_domain_ids`
+  - 类型：unit/redaction regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：report inputs 同时包含 `task_id`、`trajectory_id`、hypothesis IDs、field paths、reason codes，以及 hidden id_number、contract_number、loan_id、bank account、exact amount、API record ID。
+  - assertion：report 可包含 pipeline IDs / hypothesis IDs / field paths / reason codes；不得包含 hidden domain IDs、API record IDs 或 exact raw amounts/values。
+  - 当前实现预期：new coverage
+  - contract：HC-22
+- `test_step6_report_golden_actual_diff_redacts_values`
+  - 类型：unit/report leakage regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：L1 mismatch 中 actual/golden state 含敏感 amount/id。
+  - assertion：report 只含 field paths、mismatch reason/count，不含 exact values。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-22, HC-34
+- `test_HC23_funnel_writes_unified_verifier_results_schema`
+  - 类型：unit/schema
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：完整 pass trajectory。
+  - assertion：`CanonicalTask` schema 可验证；结果写在 `metadata.verifier_results` L0-L5 子块，并带 status。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-23, HC-30
+- `test_HC24_resume_skips_only_usable_same_config_outcomes`
+  - 类型：unit/checkpoint regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：checkpoint 中有 ok、L2 fail、incomplete、policy_mismatch、partial、review、旧 config outcome。
+  - assertion：只跳过同 config usable ok；其它必须重跑或进入 diagnose。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-24
+- `test_HC25_verifier_config_version_drift_invalidates_cached_result`
+  - 类型：unit/version drift regression parametrized
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：cached L0-L5 pass result；分别改变 L0 parser/schema version、L1 policy_id、L1 policy_version、L2 threshold_version、L2 model or bundle hash、L4 trigger hash、L4 RPCR version、L5 judge model、L5 prompt version。
+  - assertion：旧 verifier result 不可复用；mutated layer 及 downstream 必须 rerun 或 hard fail；不得把旧 pass 当作当前 config 下的 done。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-25, HC-36
+- `test_HC42_resume_cache_key_includes_trajectory_and_task_content_hash`
+  - 类型：unit/checkpoint regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：trajectory_id=X 有 cached pass；rerun 使用相同 ID 但改变 raw_output、parsed、tool observation、task metadata、db_init_state、compare_spec、mandatory_disclosures、reveal_policy 或 hidden_truth hash。
+  - assertion：cached result 不复用；affected layer reruns 或 hard fails；旧 pass 不进入 training-consumable result。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-42, HC-24, HC-36
+- `test_HC43_verifier_results_include_run_at_versions_and_config_keys`
+  - 类型：unit/schema
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：一条 full pass 与一条 L2 fail。
+  - assertion：每个 executed layer result 含 status、run_at、runner/checker version、config/cache key；L2 含 stage、threshold_version、bootstrap_passed、derived hypothesis IDs、hit/miss IDs、N1 hit IDs、fail reason codes。
+  - 当前实现预期：new coverage
+  - contract：HC-43, HC-10, HC-23, HC-34
+- `test_HC34_l2_l4_l5_write_structured_report_inputs_without_raw_text`
+  - 类型：unit/schema/redaction
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：一条 L2 hit/miss，一条 L4 leak，一条 L5 review。
+  - assertion：result 含 hypothesis IDs、leak field paths/rules、score triplet/disposition/version；无 raw premise、raw user text、true value、judge prompt/raw response。
+  - 当前实现预期：new coverage
+  - contract：HC-34, HC-22
+- `test_HC35_production_mode_rejects_fake_or_identity_verifier_runners`
+  - 类型：unit/config negative parametrized
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：production mode 分别配置 fake/no-op L1 sandbox runner、fake/no-op L2 NLI runner、identity/no-op L3 entity checker、fake/no-op L4 RPCR runner、fake L5 judge。
+  - assertion：production mode 下 funnel construction 或 run hard fails；同一 fake/no-op/identity runner 只在 explicit offline_test 下允许，且 report 标记 `training_consumable=False` / `not_release_ready=True` 并计数。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-35
+- `test_HC36_config_drift_invalidates_layer_and_downstream_cache`
+  - 类型：unit/checkpoint regression parametrized
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：cached L0-L5 pass result；分别 mutate HC-36 mandatory config key 维度：L0 parser/schema version、L1 policy_id、L1 policy_version、L1 sandbox version、L2 bundle stage、L2 threshold_version、L2 model or bundle hash、L3 checker version、L4 reveal trigger hash、L4 RPCR version、L5 judge model、L5 prompt version。
+  - assertion：mutated layer 与 downstream rerun 或 hard fail；cache 不作为 done 复用；测试必须精确断言受影响 layer 范围，不得只断言“有变化”。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-36
+- `test_HC26_dry_run_report_uses_exact_per_layer_denominators`
+  - 类型：unit/metric regression
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：固定 10 条 batch：
+    - total=10
+    - 2 条 L0 failed
+    - 剩余 8 条进入 L1，8 条 L1 passed
+    - 3 条 L2 failed
+    - 剩余 5 条进入 L3，5 条均 canonical，因此 L3 denominator=5、skipped=5、passed=0、failed=0
+    - 5 条进入 L4，1 条 L4 failed
+    - 4 条进入 L5，4 条 L5 passed
+  - assertion：精确统计为 L0 denominator=10/pass=8/fail=2；L1 denominator=8/pass=8；L2 denominator=8/pass=5/fail=3；L3 denominator=5/skipped=5/pass=0/fail=0；L4 denominator=5/pass=4/fail=1；L5 denominator=4/pass=4。不得出现 “或按实际” 宽松断言。
+  - 当前实现预期：fail / new coverage
+  - contract：HC-26, HC-30
+- `test_HC45_dry_run_report_emits_l6_audit_sampling_frame_without_raw_content`
+  - 类型：unit/report
+  - 位置：`tests/unit/test_phase2_u15_verifier_funnel.py`
+  - setup：batch 覆盖多种 concept_primary、task_type、adversarial_flag、l3_tags、vulnerable persona、boundary pair。
+  - assertion：report 含 L6 audit sampling frame 或等价 hook，输出 strata counts 与 candidate pipeline IDs；不含 raw dialogue、hidden values、tool observations 或 exact amounts。
+  - 当前实现预期：new coverage
+  - contract：HC-45, HC-22
+### Step 6 dry-run gate
+- `test_step6_dry_run_minimum_report_shape`
+  - 类型：smoke / manual dry-run gate
+  - 位置：若已有 CLI，则放 `tests/integration/`；否则 U15 增加可 dry-run 的 batch/report API。
+  - setup：50-100 条 trajectory dry-run 或小 fixture subset；覆盖 4 task_type、2-3 contrast pair、4 adversarial flag、三种 terminal、5 条 reveal DSL。
+  - assertion：输出 task-level contract summary、L0-L5 pass/fail 分层统计、RPCR leak 明细、NLI miss/hit、bootstrap dropped-index 写入 summary（含 controlled artifact path/key 与 digest，不含 raw content）、L6 audit sampling frame、diagnose pool 分类、training_consumable/not_release_ready 标志。
+  - 当前实现预期：new coverage
+  - contract：HC-1, HC-21, HC-26, HC-35, HC-38, HC-45
+  - 自动化限制：如果无法完全自动化，必须作为 manual dry-run gate，并写明命令、fixture、report 字段和人工验收项。
+## 7. Implementation Freedom
+Coding Agent 可以自由选择：
+- U15 API 名称与模块拆分，例如 `agentic_gov.verifier.funnel` 或同等位置。
+- 每层 runner 的接口形态，只要可注入 fake runner/checker/judge 以便 tests-first。
+- Diagnose pool 的物理落盘格式：JSONL、目录分层 JSON、或内存 report + writer abstraction。
+- L2 / L5 batching 与并发实现。
+- L3 non-applicable 的状态命名：`skipped`、`not_applicable` 或等价枚举，但必须被 report 单独计数且不算 L3 layer pass；canonical neutral skip 不得影响 L4/L5 执行或最终候选 eligibility。
+- Dry-run report 文件名与 CLI/API 入口，只要 DoD 内容可验证。
+- 对 shared L0 parser 做 strict hardening，避免 U13 与 U15 解析分叉。
+禁止事项：
+- 不得删除、skip、xfail 或弱化 required tests。
+- 不得把 exact assertions 改成 “equivalent”、“按实际”、宽泛 truthiness 或 mock-only happy path。
+- 不得引入 silent fallback。
+- 不得把 hard error 降级为 warning。
+- 不得用 mock / identity / no-op 伪装生产 verifier 路径。
+- 不得把 bootstrap 结果伪标为 frozen。
+- 不得扩大 scope 到 U17 release/stream 拆分。
+- 不得跳过 failed checkpoint 或把 failed/partial/review/not_run 当 done。
+- 不得把 private/internal data 写进 batch/dry-run report。
+- 不得用全局固定 denominator 生成分层通过率。
+- 不得只覆盖 happy path。
+## 8. Coding Agent Instructions
+执行顺序：
+1. 先写 `tests/unit/test_phase2_u15_verifier_funnel.py`，覆盖本 brief 的 Required Tests First。
+2. 先跑 targeted tests，确认新 U15 测试为 fail 或明确暴露 coverage gap。
+3. 再改 production code，实现 U15 funnel integration。
+4. 每修完一个 contract，跑对应 targeted test。
+5. 修到 U15 targeted tests 全部 pass。
+6. 跑相关前序测试，至少包括：
+   - `tests/unit/test_phase2_u10_nli_service_calibration.py`
+   - `tests/unit/test_phase2_u11_rpcr_detector.py`
+   - `tests/unit/test_phase2_u12_entity_preserving.py`
+   - `tests/unit/test_phase2_u13_trajectory_synthesis.py`
+   - 新增 U15 tests
+7. 跑 full tests / lint / typecheck。
+8. 如测试要求与设计文档冲突，暂停并说明冲突；不得自行改弱测试或缩小 contract。
+9. 如果某个 dry-run gate 暂时无法自动化，必须输出 manual dry-run 命令、输入 fixture、预期 report 字段与人工验收项。
+10. Runtime hard gates 必须使用 explicit structured verifier failure 或 explicit exception；不得依赖 bare `assert` 作为生产门禁。
+11. 如果 strict L0 parser 位于 U13/shared synthesis code，允许 harden shared parser 以满足 U15；但不得重写 U13 synthesis loop、retry/checkpoint 语义或 teacher prompt 行为。
+12. L2 premise 与 L5 dialogue excerpt 必须使用同一个 shared user-visible dialogue serializer；不得让 L2/L5 直接消费 raw_output、`<think>`、`<args>`、tool observations、hidden_truth 或 raw parser artifacts。L5 prompt 必须允许加入脱敏的非秘密 task/persona/opening context，以便真正评价 persona_consistency。
+13. 不得实现 U17 frozen rescan、subgroup release blocking、stream split、release versioning 或 human audit automation；U15 只写 dropped bootstrap index、可回扫 dropped trajectory artifact 与 L6 audit sampling frame 等后续步骤输入。
+14. Cache/resume 在 trajectory content digest、task contract digest 与 verifier config/cache key 持久化并通过测试前，必须禁用或 hard-fail；不得按 `trajectory_id` 复用旧 pass。
+15. 生产模式缺必需 verifier dependency 时必须 hard fail；除 explicit `offline_test` 外，不得替换为 fake、offline、identity 或 no-op implementation。
+建议命令：
+- Targeted：`uv run pytest tests/unit/test_phase2_u15_verifier_funnel.py`
+- Related：`uv run pytest tests/unit/test_phase2_u10_nli_service_calibration.py tests/unit/test_phase2_u11_rpcr_detector.py tests/unit/test_phase2_u12_entity_preserving.py tests/unit/test_phase2_u13_trajectory_synthesis.py tests/unit/test_phase2_u15_verifier_funnel.py`
+- Full：`uv run pytest`
+- Lint：`uv run ruff check .`
+- Format check：`uv run ruff format --check .`
+- Typecheck：`uv run mypy`
+## 9. Definition of Done
+Go 条件：
+- 所有 U15 required tests pass。
+- U10/U11/U12/U13 相关回归 tests pass。
+- Full `uv run pytest` pass。
+- `uv run ruff check .` pass。
+- `uv run ruff format --check .` pass。
+- `uv run mypy` pass。
+- Verifier result status semantics 已文档化并测试 `passed` / `failed` / `skipped` / `not_run` / `review` / `partial`。
+- U15 funnel 严格按 L0-L5 顺序短路执行。
+- `metadata.verifier_results` schema 写入完整，至少覆盖 L0-L5，并包含 status/disposition。
+- L3 canonical `skipped` / `not_applicable` 是 neutral non-applicable status：不计 L3 layer pass，但继续 L4/L5，且不因自身导致最终候选不可用。
+- L1 policy mismatch 测试同时覆盖 `policy_id` mismatch、`policy_version` mismatch、default/current policy fallback 禁止，且 mismatch 后 L2-L5 not_run。
+- L1 replay observation deep-equal、terminal consistency、no-write equality、partial non-pass 均已测试。
+- L1 final-state pass/fail 基于 replay sandbox export，serialized `actual_final_state` 只作诊断且 stale mismatch fail。
+- L2 malformed mandatory_disclosures 测试覆盖三种 terminal key 缺失不得 empty-pass，并保留合法显式空 terminal subset 正例。
+- L2 result 带 stage/threshold_version/bootstrap_passed/derived hypothesis IDs/hit/miss/N1 hit。
+- L2 premise 与 L5 dialogue excerpt 只使用 shared user-visible dialogue serializer；测试覆盖 disclosure 只藏在 `<think>/<args>/tool observation` 时 L2 miss；L5 judge prompt 包含脱敏 task/persona/opening context 且不含隐藏/内部 artifacts。
+- Bootstrap L2 drop 写入 dropped index，包含 trajectory/task IDs、subgroup fields、task_type、drop reasons、bootstrap threshold version、timestamp、artifact path 或 deterministic lookup key、trajectory content digest。
+- Bootstrap L2 drop 持久化可回扫 dropped trajectory artifact；测试验证 dropped index 可定位 artifact 且 digest 匹配，report 只输出 controlled path/key 与 digest。
+- L4 result 带 trajectory leak count、field paths/rules、field-level diagnostics，且不写 true values/raw text。
+- L4 校验 reveal trigger hash、权威 trigger 文件存在、五条 frozen DSL 白名单与 two-segment field path；unknown/mismatch/missing 均 hard fail。
+- L5 result 带三项分数、disposition、judge model/prompt version，且不写 raw prompt/response；overall_pass false 或 severe/blocking reason veto 已测试。
+- Cache/resume key 覆盖 trajectory content digest、task contract digest 与 verifier config key；同 ID 内容变化不复用旧 pass。
+- Cache config drift tests 覆盖 HC-36 全部 mandatory key 维度：L0 parser/schema、L1 policy_id/policy_version/sandbox、L2 stage/threshold/model-or-bundle、L3 checker、L4 trigger/RPCR、L5 judge model/prompt。
+- Step 6 dry-run report 可生成或至少有 gated manual dry-run 入口。
+- Step 6 dry-run report 含精确 per-layer denominator/pass/fail/skip/review/partial/not_run counts；skipped/review/partial/not_run 均不算 layer pass，且 L3 canonical skipped/not_applicable 不被解释为 final ineligible。
+- Step 6 dry-run report 含 L6 audit sampling frame/report hook，覆盖 concept_primary、task_type、adversarial_flag、rare l3_tags、vulnerable persona、boundary pair 的 strata counts/candidate pipeline IDs，且不写 human audit outcome。
+- Report redaction 覆盖 raw trajectory text、NLI premise、judge prompt/response、tool observation、`<think>`、`<args>`、hidden_truth、actual/golden exact values、hidden domain IDs、API record IDs、exact amounts；只能输出 aggregate metrics、pipeline IDs、hypothesis IDs、field paths、rule IDs、reason codes、counts、controlled raw artifact paths。
+- 使用 bootstrap L2 的 dry-run 明确 `training_consumable=False` / `not_release_ready=True`。
+- 生产模式缺真实 verifier 配置 hard fail；fake/no-op/identity 只允许 unit tests 或 explicit offline_test，且 tests 覆盖 L1 sandbox、L2 NLI、L3 entity、L4 RPCR、L5 judge。
+- No silent fallback、no identity/no-op production pass、no release gate bypass。
+## 10. Review Checklist
+Review Agent 最后重点检查：
+- 是否严格绑定 Step 6 / U15，没有擅自实现 U17 或改采样/发布拆流。
+- L0-L5 顺序是否正确，失败后是否短路。
+- result status 是否正确区分 pass/fail/skip/not_run/review/partial。
+- L0 是否仍严格拒绝 `args=` attribute、multiple/missing args、extra body junk、terminal 子标签、stale parsed。
+- L0 是否覆盖 missing/multiple `<think>`、multiple `<action>`、unknown action type、Call_API missing tool、multiple `<message>`、top-level/turn shape 缺失与 terminal 后 action。
+- L1 是否比对 replayed tool observation，且 observation mismatch 不会因 final DB coincidence 通过。
+- L1 是否按 terminal-specific `compare_spec` 比对，空子集是否 no-write equality。
+- L1 是否仅信任 replay sandbox export 作为 final-state 判定来源，serialized `actual_final_state` 是否只用于诊断。
+- L1 是否校验 terminal action 等于 expected_terminal_action，terminal 后无 action。
+- L1 partial success 是否 non-pass 且不进入 L2-L5。
+- L1 policy mismatch 是否同时覆盖 policy_id、policy_version、default/current policy fallback 禁止；policy mismatch / hard violation 是否没有被降为 warning。
+- L2 是否动态派生 P-hypothesis，而不是全局固定表。
+- L2 malformed derivation 是否 hard fail 而不是 empty-pass，尤其是三种 terminal key 缺失不得默认为空 P subset。
+- L2 是否任一 P miss / N1 hit 即 fail。
+- L2 是否保留 stage/version/provenance，是否存在 bootstrap 伪标 frozen。
+- L2 是否只用 user-visible dialogue text 作为 NLI premise，且 bootstrap drop 是否写入 dropped index、subgroup fields、artifact path/key 与 content digest，并能定位可回扫 artifact。
+- L3 canonical 是否 neutral skipped/not_applicable，是否继续 L4/L5，是否不会因 L3 skip 自身被排除最终候选，是否有 identity/no-op 伪 pass。
+- L3 naturalization signal malformed 或 identity/no-op rewrite 是否 fail/drop naturalized version，而不是 skip/pass。
+- L4 是否遍历 `revealable_slots`，并检查 slots 与 reveal_policy keys 相等。
+- L4 是否校验 trigger hash、五条 frozen DSL、two-segment field path、trigger file 存在，且无 fallback。
+- L4 是否保留“模糊金额不算 reveal”。
+- L4 是否把 trajectory-level RPCR 作为 gating，字段级 leak rate 只诊断。
+- L5 是否三项分数均 ≥7，是否存在只看 overall 或平均分的弱化。
+- L5 是否尊重 `overall_pass=False` 与 severe/blocking reason veto；judge dialogue excerpt 是否只来自 user-visible serializer；judge prompt 是否包含脱敏 task/persona/opening context 且排除内部/敏感 artifacts。
+- L5 `[5,7)` 是否 review 且不算 pass/drop。
+- Diagnose pool 是否按层分类并包含可审计失败原因。
+- Batch/dry-run report 是否泄漏 raw content、NLI premise、judge prompt/response、tool observation、hidden values、actual/golden exact values、hidden domain IDs、API record IDs、exact amounts、`<think>`、`<args>`。
+- Batch/dry-run report 是否保留允许的 pipeline IDs、hypothesis IDs、field paths、rule IDs、reason codes，而不是过度隐藏诊断标识。
+- Checkpoint/resume 是否会静默 skip failed/incomplete/policy_mismatch/partial/review/not_run。
+- Config/cache key 与 drift tests 是否覆盖 L0 parser/schema、L1 policy_id/policy_version/sandbox、L2 stage/threshold/model-or-bundle、L3 checker、L4 trigger/RPCR、L5 judge model/prompt，以及 trajectory content digest 与 task contract digest。
+- Metrics denominator 是否按真实进入该层样本数计算，避免 denominator drift。
+- L6 audit sampling frame 是否存在且只含 strata counts/candidate pipeline IDs，不实现 human audit outcome。
+- Tests 是否包含 negative tests 和 regression tests，不只是 happy path。
+- Tests 是否被 skip、xfail、弱化 assertion 或改成只测 mock path。
+- Production mode 是否拒绝 fake/no-op/identity verifier，尤其是 L1 sandbox 与 L4 RPCR no-op hard gate。
+- Step 6 dry-run 是否明确不是 release gate 通过，不得绕过 Step 7 frozen/release gates。
