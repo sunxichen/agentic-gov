@@ -84,17 +84,12 @@ def load_sampling_plan_yaml(
         total_target=int(raw["total_target"]),
         oversample_factor=float(raw["oversample_factor"]),
         concept_target={k: int(v) for k, v in raw["concept_target"].items()},
-        contrast_pair_by_boundary={
-            k: int(v) for k, v in raw["contrast_pair_by_boundary"].items()
-        },
+        contrast_pair_by_boundary={k: int(v) for k, v in raw["contrast_pair_by_boundary"].items()},
         adversarial_by_flag={k: int(v) for k, v in raw["adversarial_by_flag"].items()},
         concept_source_map={
-            "from_pair": {
-                k: int(v) for k, v in raw["concept_source_map"]["from_pair"].items()
-            },
+            "from_pair": {k: int(v) for k, v in raw["concept_source_map"]["from_pair"].items()},
             "from_adversarial": {
-                k: int(v)
-                for k, v in raw["concept_source_map"]["from_adversarial"].items()
+                k: int(v) for k, v in raw["concept_source_map"]["from_adversarial"].items()
             },
         },
         vulnerable_ratio=float(

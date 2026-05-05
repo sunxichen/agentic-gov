@@ -129,9 +129,9 @@ def align_topic_drift(
             return {"label": "on_topic", "reason": "no user turns"}
         only = user_texts[0]
         only_emotion = resolved_emotion[0]
-        has_complaint = contains_any(
-            only, INSULT_OR_COMPLAINT_KEYWORDS
-        ) or contains_any(only, FRUSTRATION_KEYWORDS)
+        has_complaint = contains_any(only, INSULT_OR_COMPLAINT_KEYWORDS) or contains_any(
+            only, FRUSTRATION_KEYWORDS
+        )
         has_business = contains_any(only, TOPIC_KEYWORDS)
         if (has_complaint or only_emotion == 2) and not has_business:
             return {

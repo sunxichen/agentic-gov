@@ -120,19 +120,13 @@ def test_U9_classifier_backend_versions_are_exposed() -> None:
         model_backends["topic_drift_backend"]
         == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     )
-    assert (
-        model_backends["emotional_arc_backend"] == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
-    )
+    assert model_backends["emotional_arc_backend"] == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
     assert TOPIC_DRIFT_BACKEND == "rules_v1"
     assert EMOTIONAL_ARC_BACKEND == "rules_v1"
     assert (
-        TARGET_TOPIC_DRIFT_BACKEND
-        == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+        TARGET_TOPIC_DRIFT_BACKEND == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     )
     # 2026-05-02 (Q1): primary emotional backend switched from Erlangshen
     # binary sentiment to mDeBERTa zero-shot NLI; Erlangshen retained as audit.
     assert TARGET_EMOTIONAL_ARC_BACKEND == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
-    assert (
-        TARGET_EMOTIONAL_ARC_AUDIT_BACKEND
-        == "IDEA-CCNL/Erlangshen-Roberta-110M-Sentiment"
-    )
+    assert TARGET_EMOTIONAL_ARC_AUDIT_BACKEND == "IDEA-CCNL/Erlangshen-Roberta-110M-Sentiment"

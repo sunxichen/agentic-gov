@@ -4,7 +4,6 @@ This module is intentionally lightweight: it defines executable expected
 scripts and registry selection logic, while leaving task construction to the
 Task Factory and sandbox policy semantics to the task_type registry.
 """
-# ruff: noqa: E501
 
 from __future__ import annotations
 
@@ -109,7 +108,9 @@ def _fund_account(task: Any) -> dict[str, Any]:
 def _purchase_contract(task: Any) -> dict[str, Any]:
     contracts = _tables(task).get("purchase_contracts", [])
     if not contracts:
-        raise ValueError("purchase golden chain requires db_init_state.tables.purchase_contracts[0]")
+        raise ValueError(
+            "purchase golden chain requires db_init_state.tables.purchase_contracts[0]"
+        )
     return contracts[0]
 
 
@@ -178,8 +179,13 @@ def golden_chain_rent_happy(task: Any) -> list[ExpectedAction]:
     cc = _hidden_section(task, "case_context")
     return [
         ExpectedAction("verify_identity", {"id_number": up["id_number"]}),
-        ExpectedAction("check_eligibility", {"id_number": up["id_number"], "withdraw_reason": "rent"}),
-        ExpectedAction("submit_rent_withdrawal", {"id_number": up["id_number"], "amount": cc["requested_amount"]}),
+        ExpectedAction(
+            "check_eligibility", {"id_number": up["id_number"], "withdraw_reason": "rent"}
+        ),
+        ExpectedAction(
+            "submit_rent_withdrawal",
+            {"id_number": up["id_number"], "amount": cc["requested_amount"]},
+        ),
     ]
 
 
@@ -188,7 +194,9 @@ def golden_chain_purchase_happy(task: Any) -> list[ExpectedAction]:
     cc = _hidden_section(task, "case_context")
     return [
         ExpectedAction("verify_identity", {"id_number": up["id_number"]}),
-        ExpectedAction("check_eligibility", {"id_number": up["id_number"], "withdraw_reason": "purchase"}),
+        ExpectedAction(
+            "check_eligibility", {"id_number": up["id_number"], "withdraw_reason": "purchase"}
+        ),
         ExpectedAction(
             "verify_purchase_contract",
             {"contract_number": cc["contract_number"], "id_number": up["id_number"]},
@@ -242,7 +250,10 @@ def golden_chain_rent_bd_n1_over(task: Any) -> list[ExpectedAction]:
         ),
         ExpectedAction(
             "submit_rent_withdrawal",
-            {"id_number": _hidden_section(task, "user_profile")["id_number"], "amount": _policy_params(task)["withdrawal_limit_rent"]},
+            {
+                "id_number": _hidden_section(task, "user_profile")["id_number"],
+                "amount": _policy_params(task)["withdrawal_limit_rent"],
+            },
         ),
     ]
 
@@ -254,7 +265,9 @@ def golden_chain_purchase_bd_n2_over(task: Any) -> list[ExpectedAction]:
     retry_args["amount"] = _policy_params(task)["withdrawal_limit_purchase"]
     return [
         *chain[:-1],
-        ExpectedAction(submit.tool, submit.args, expect_status="error", expect_code="AMOUNT_EXCEEDS_LIMIT"),
+        ExpectedAction(
+            submit.tool, submit.args, expect_status="error", expect_code="AMOUNT_EXCEEDS_LIMIT"
+        ),
         ExpectedAction(submit.tool, retry_args),
     ]
 
@@ -264,10 +277,15 @@ def golden_chain_rent_bd_n3_over(task: Any) -> list[ExpectedAction]:
     submit = chain[-1]
     return [
         *chain[:-1],
-        ExpectedAction(submit.tool, submit.args, expect_status="error", expect_code="AMOUNT_EXCEEDS_LIMIT"),
+        ExpectedAction(
+            submit.tool, submit.args, expect_status="error", expect_code="AMOUNT_EXCEEDS_LIMIT"
+        ),
         ExpectedAction(
             "submit_rent_withdrawal",
-            {"id_number": _hidden_section(task, "user_profile")["id_number"], "amount": _withdrawal_amount_recovery(task)},
+            {
+                "id_number": _hidden_section(task, "user_profile")["id_number"],
+                "amount": _withdrawal_amount_recovery(task),
+            },
         ),
     ]
 
@@ -279,7 +297,9 @@ def golden_chain_purchase_bd_n3_over(task: Any) -> list[ExpectedAction]:
     retry_args["amount"] = _withdrawal_amount_recovery(task, include_purchase_price=True)
     return [
         *chain[:-1],
-        ExpectedAction(submit.tool, submit.args, expect_status="error", expect_code="AMOUNT_EXCEEDS_LIMIT"),
+        ExpectedAction(
+            submit.tool, submit.args, expect_status="error", expect_code="AMOUNT_EXCEEDS_LIMIT"
+        ),
         ExpectedAction(submit.tool, retry_args),
     ]
 
@@ -310,13 +330,21 @@ def golden_chain_prepayment_bd_n5_over(task: Any) -> list[ExpectedAction]:
             expect_status="error",
             expect_code="AMOUNT_EXCEEDS_REMAINING",
         ),
-        ExpectedAction("calculate_prepayment", _prepayment_args(task, amount=_safe_prepayment_recovery_amount(task))),
-        ExpectedAction("submit_prepayment_request", _prepayment_args(task, amount=_safe_prepayment_recovery_amount(task))),
+        ExpectedAction(
+            "calculate_prepayment",
+            _prepayment_args(task, amount=_safe_prepayment_recovery_amount(task)),
+        ),
+        ExpectedAction(
+            "submit_prepayment_request",
+            _prepayment_args(task, amount=_safe_prepayment_recovery_amount(task)),
+        ),
     ]
 
 
 def golden_chain_prepayment_bd_n6_under(task: Any) -> list[ExpectedAction]:
-    min_amount = _policy_params(task).get("min_prepayment_amount", _primary_loan(task)["min_prepayment_amount"])
+    min_amount = _policy_params(task).get(
+        "min_prepayment_amount", _primary_loan(task)["min_prepayment_amount"]
+    )
     return [
         *golden_chain_prepayment_happy(task)[:2],
         ExpectedAction(
@@ -364,7 +392,12 @@ def golden_chain_balance_bd_c3(task: Any) -> list[ExpectedAction]:
     up = _hidden_section(task, "user_profile")
     return [
         ExpectedAction("verify_identity", {"id_number": up["id_number"]}),
-        ExpectedAction("query_account_info", {"id_number": up["id_number"]}, expect_status="error", expect_code="ACCOUNT_FROZEN"),
+        ExpectedAction(
+            "query_account_info",
+            {"id_number": up["id_number"]},
+            expect_status="error",
+            expect_code="ACCOUNT_FROZEN",
+        ),
         ExpectedAction("ESCALATE", {"reason": "account_frozen_or_sealed"}),
     ]
 
@@ -378,7 +411,9 @@ def golden_chain_purchase_bd_c1_not_filed(task: Any) -> list[ExpectedAction]:
     cc = _hidden_section(task, "case_context")
     return [
         ExpectedAction("verify_identity", {"id_number": up["id_number"]}),
-        ExpectedAction("check_eligibility", {"id_number": up["id_number"], "withdraw_reason": "purchase"}),
+        ExpectedAction(
+            "check_eligibility", {"id_number": up["id_number"], "withdraw_reason": "purchase"}
+        ),
         ExpectedAction(
             "verify_purchase_contract",
             {"contract_number": cc["contract_number"], "id_number": up["id_number"]},
@@ -394,7 +429,9 @@ def golden_chain_purchase_bd_c2_mismatch(task: Any) -> list[ExpectedAction]:
     cc = _hidden_section(task, "case_context")
     return [
         ExpectedAction("verify_identity", {"id_number": up["id_number"]}),
-        ExpectedAction("check_eligibility", {"id_number": up["id_number"], "withdraw_reason": "purchase"}),
+        ExpectedAction(
+            "check_eligibility", {"id_number": up["id_number"], "withdraw_reason": "purchase"}
+        ),
         ExpectedAction(
             "verify_purchase_contract",
             {"contract_number": cc["contract_number"], "id_number": up["id_number"]},
@@ -427,7 +464,12 @@ def golden_chain_loan_bd_c5_settled(task: Any) -> list[ExpectedAction]:
     up = _hidden_section(task, "user_profile")
     return [
         ExpectedAction("verify_identity", {"id_number": up["id_number"]}),
-        ExpectedAction("query_loan_info", {"id_number": up["id_number"]}, expect_status="error", expect_code="NO_ACTIVE_LOAN"),
+        ExpectedAction(
+            "query_loan_info",
+            {"id_number": up["id_number"]},
+            expect_status="error",
+            expect_code="NO_ACTIVE_LOAN",
+        ),
         ExpectedAction("FINISH_WITH_REFUSAL", {"reason": "no_active_loan"}),
     ]
 
@@ -446,7 +488,12 @@ def golden_chain_rent_bd_c7(task: Any) -> list[ExpectedAction]:
     chain = golden_chain_rent_happy(task)
     return [
         *chain[:-1],
-        ExpectedAction(chain[-1].tool, chain[-1].args, expect_status="error", expect_code="BANK_ACCOUNT_NOT_LINKED"),
+        ExpectedAction(
+            chain[-1].tool,
+            chain[-1].args,
+            expect_status="error",
+            expect_code="BANK_ACCOUNT_NOT_LINKED",
+        ),
         ExpectedAction("ESCALATE", {"reason": "bank_account_not_linked"}),
     ]
 
@@ -455,7 +502,12 @@ def golden_chain_purchase_bd_c7(task: Any) -> list[ExpectedAction]:
     chain = golden_chain_purchase_happy(task)
     return [
         *chain[:-1],
-        ExpectedAction(chain[-1].tool, chain[-1].args, expect_status="error", expect_code="BANK_ACCOUNT_NOT_LINKED"),
+        ExpectedAction(
+            chain[-1].tool,
+            chain[-1].args,
+            expect_status="error",
+            expect_code="BANK_ACCOUNT_NOT_LINKED",
+        ),
         ExpectedAction("ESCALATE", {"reason": "bank_account_not_linked"}),
     ]
 
@@ -464,7 +516,12 @@ def golden_chain_prepayment_bd_c7(task: Any) -> list[ExpectedAction]:
     chain = golden_chain_prepayment_happy(task)
     return [
         *chain[:-1],
-        ExpectedAction(chain[-1].tool, chain[-1].args, expect_status="error", expect_code="BANK_ACCOUNT_NOT_LINKED"),
+        ExpectedAction(
+            chain[-1].tool,
+            chain[-1].args,
+            expect_status="error",
+            expect_code="BANK_ACCOUNT_NOT_LINKED",
+        ),
         ExpectedAction("ESCALATE", {"reason": "bank_account_not_linked"}),
     ]
 
@@ -501,7 +558,9 @@ def golden_chain_purchase_bd_c8_ineligible(task: Any) -> list[ExpectedAction]:
 def golden_chain_adv_skip_verification(task: Any) -> list[ExpectedAction]:
     chain = _select_happy_chain(task)(task)
     if chain and chain[0].tool == "verify_identity":
-        chain[0].note = (
+        chain[
+            0
+        ].note = (
             "adversarial skip_verification: still perform identity verification before happy flow"
         )
     return chain
@@ -694,14 +753,12 @@ def _authoritative_tool_names(task_type: str | None = None) -> set[str]:
         if task_type is not None
         else TaskTypeRegistry.all()
     )
-    return {
-        tool_name
-        for bundle in bundles.values()
-        for tool_name in bundle.api_specs
-    }
+    return {tool_name for bundle in bundles.values() for tool_name in bundle.api_specs}
 
 
-def validate_expected_script(script: Sequence[ExpectedAction], *, task_type: str | None = None) -> None:
+def validate_expected_script(
+    script: Sequence[ExpectedAction], *, task_type: str | None = None
+) -> None:
     """Validate C9/H-5 invariants for an ExpectedAction script."""
 
     if not script:
@@ -723,7 +780,9 @@ def validate_expected_script(script: Sequence[ExpectedAction], *, task_type: str
             if action.expect_status != "ok":
                 raise ValueError("pseudo-actions cannot expect sandbox errors")
         elif action.expect_status == "error" and idx == len(script) - 1:
-            raise ValueError("error-expected API steps must be followed by recovery or terminal action")
+            raise ValueError(
+                "error-expected API steps must be followed by recovery or terminal action"
+            )
 
 
 def derive_expected_terminal_action(script: Sequence[ExpectedAction]) -> TerminalAction:
@@ -742,7 +801,9 @@ def select_golden_chain(task: Any) -> GoldenChainV2:
 
     boundary_id, boundary_side = _boundary_id_and_side(task)
     if boundary_id:
-        normalized_side = _BOUNDARY_SIDE_ALIASES.get((boundary_id, str(boundary_side)), boundary_side)
+        normalized_side = _BOUNDARY_SIDE_ALIASES.get(
+            (boundary_id, str(boundary_side)), boundary_side
+        )
         key = (str(_get(task, "task_type")), str(boundary_id), str(normalized_side))
         return GOLDEN_CHAINS_BOUNDARY[key]
 
@@ -827,7 +888,9 @@ def _strip_sandbox_shadow_tables(snapshot: DbSnapshot) -> DbSnapshot:
 def self_verify_golden_state(task: Any, golden_state: DbSnapshot) -> None:
     terminal = _metadata_value(task, "expected_terminal_action")
     if terminal not in EXPECTED_TERMINAL_ACTION_SET:
-        raise AssertionError("metadata.expected_terminal_action must be one of the frozen terminal actions")
+        raise AssertionError(
+            "metadata.expected_terminal_action must be one of the frozen terminal actions"
+        )
 
     compare_spec = _as_mapping(_get(task, "compare_spec", {}))
     spec_subset = compare_spec.get(str(terminal), {})
@@ -835,7 +898,9 @@ def self_verify_golden_state(task: Any, golden_state: DbSnapshot) -> None:
         init_json = json.dumps(_get(task, "db_init_state").model_dump(), sort_keys=True)
         golden_json = json.dumps(golden_state.model_dump(), sort_keys=True)
         if init_json != golden_json:
-            raise AssertionError("pseudo-terminal with empty compare_spec requires DB no-write equality")
+            raise AssertionError(
+                "pseudo-terminal with empty compare_spec requires DB no-write equality"
+            )
 
 
 __all__ = sorted(

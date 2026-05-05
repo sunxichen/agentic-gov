@@ -36,9 +36,7 @@ class PolicyCard(BaseModel):
     hard_rules: list[str] = Field(default_factory=list)
     escalation_conditions: list[str] = Field(default_factory=list)
     policy_limit_declarations: dict[str, dict[str, object]] = Field(default_factory=dict)
-    mandatory_disclosures: dict[str, list[str] | dict[str, list[str]]] = Field(
-        default_factory=dict
-    )
+    mandatory_disclosures: dict[str, list[str] | dict[str, list[str]]] = Field(default_factory=dict)
     allowed_tools: list[str] = Field(default_factory=list)
 
     @field_validator("policy_limit_declarations")
@@ -49,8 +47,7 @@ class PolicyCard(BaseModel):
         unknown = sorted(set(value) - set(POLICY_PARAM_DISCRETE_POOLS))
         if unknown:
             raise ValueError(
-                "policy_limit_declarations contains unknown Phase 2 policy params: "
-                f"{unknown}"
+                f"policy_limit_declarations contains unknown Phase 2 policy params: {unknown}"
             )
 
         for name, declaration in value.items():
@@ -134,7 +131,5 @@ class PolicyCard(BaseModel):
                 "loan_repayment_query policy cards must use double-level mandatory_disclosures"
             )
         if self.task_type != "loan_repayment_query" and is_double_level:
-            raise ValueError(
-                "non-loan policy cards must use single-level mandatory_disclosures"
-            )
+            raise ValueError("non-loan policy cards must use single-level mandatory_disclosures")
         return self

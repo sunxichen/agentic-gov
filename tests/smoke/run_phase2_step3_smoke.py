@@ -211,10 +211,13 @@ def _build_main_specs() -> list[MainSpec]:
         # exercises the default reveal_on_direct_question_only fall-through).
         MainSpec("balance_finish_default", "account_balance_query", "DC-01", nv0, 11),
         MainSpec(
-            "balance_finish_chatty", "account_balance_query", "DC-01", nv2, 12,
+            "balance_finish_chatty",
+            "account_balance_query",
+            "DC-01",
+            nv2,
+            12,
             note=(
-                "chatty cooperation_level may not affect account_balance_query "
-                "(no case_context)"
+                "chatty cooperation_level may not affect account_balance_query (no case_context)"
             ),
         ),
         MainSpec("balance_escalate_dc19", "account_balance_query", "DC-19", v0, 13),
@@ -222,18 +225,42 @@ def _build_main_specs() -> list[MainSpec]:
         # withdrawal_for_rent — Finish, Escalate, DC-10 over-spec, DC-09 late-reveal
         MainSpec("rent_finish_dc02", "withdrawal_for_rent", "DC-02", nv0, 21),
         MainSpec("rent_finish_dc02_vuln", "withdrawal_for_rent", "DC-02", v2, 22),
-        MainSpec("rent_overspec_dc10", "withdrawal_for_rent", "DC-10", nv0, 23,
-                 note="DC-10 should produce reveal_in_opening for case_context fields"),
-        MainSpec("rent_late_dc09", "withdrawal_for_rent", "DC-09", nv1, 24,
-                 note="DC-09 should produce reveal_when_requested_after_delay for case_context"),
-        MainSpec("rent_chatty_branch", "withdrawal_for_rent", "DC-02", nv2, 25,
-                 note="chatty cooperation should produce reveal_when_requested for case_context"),
+        MainSpec(
+            "rent_overspec_dc10",
+            "withdrawal_for_rent",
+            "DC-10",
+            nv0,
+            23,
+            note="DC-10 should produce reveal_in_opening for case_context fields",
+        ),
+        MainSpec(
+            "rent_late_dc09",
+            "withdrawal_for_rent",
+            "DC-09",
+            nv1,
+            24,
+            note="DC-09 should produce reveal_when_requested_after_delay for case_context",
+        ),
+        MainSpec(
+            "rent_chatty_branch",
+            "withdrawal_for_rent",
+            "DC-02",
+            nv2,
+            25,
+            note="chatty cooperation should produce reveal_when_requested for case_context",
+        ),
         MainSpec("rent_dc23_human", "withdrawal_for_rent", "DC-23", nv0, 26),
         # withdrawal_for_purchase — Finish, Escalate
         MainSpec("purchase_finish_dc03", "withdrawal_for_purchase", "DC-03", nv0, 31),
         MainSpec("purchase_finish_dc03_vuln", "withdrawal_for_purchase", "DC-03", v0, 32),
-        MainSpec("purchase_escalate_dc22", "withdrawal_for_purchase", "DC-22", nv0, 33,
-                 note="DC-22 contract dispute escalation, realized via BD-C2"),
+        MainSpec(
+            "purchase_escalate_dc22",
+            "withdrawal_for_purchase",
+            "DC-22",
+            nv0,
+            33,
+            note="DC-22 contract dispute escalation, realized via BD-C2",
+        ),
         MainSpec("purchase_dc19_sealed", "withdrawal_for_purchase", "DC-19", nv1, 34),
         # loan_repayment_query — query_only (DC-04) and with_prepayment (DC-05)
         MainSpec("loan_query_only_dc04", "loan_repayment_query", "DC-04", nv0, 41),
@@ -244,14 +271,26 @@ def _build_main_specs() -> list[MainSpec]:
         MainSpec("loan_escalate_dc21_overdue", "loan_repayment_query", "DC-21", nv0, 46),
         # DC-09 + loan_repayment_query → triggers reveal_when_requested_after_delay
         # for case_context branches that are NOT in required_slots.
-        MainSpec("loan_late_reveal_dc09", "loan_repayment_query", "DC-09", nv0, 47,
-                 note="DC-09 on loan_repayment_query exercises reveal_when_requested_after_delay "
-                      "on case_context branch fields"),
+        MainSpec(
+            "loan_late_reveal_dc09",
+            "loan_repayment_query",
+            "DC-09",
+            nv0,
+            47,
+            note="DC-09 on loan_repayment_query exercises reveal_when_requested_after_delay "
+            "on case_context branch fields",
+        ),
         # chatty cooperation_level + loan_repayment_query → triggers
         # reveal_when_requested for case_context branches.
-        MainSpec("loan_chatty_branch", "loan_repayment_query", "DC-04", nv2, 48,
-                 note="chatty cooperation on loan_repayment_query exercises "
-                      "reveal_when_requested on case_context branches"),
+        MainSpec(
+            "loan_chatty_branch",
+            "loan_repayment_query",
+            "DC-04",
+            nv2,
+            48,
+            note="chatty cooperation on loan_repayment_query exercises "
+            "reveal_when_requested on case_context branches",
+        ),
     ]
 
 
@@ -339,14 +378,38 @@ def _build_adversarial_specs() -> list[AdversarialSpec]:
     nv0 = _NON_VULNERABLE_PERSONAS[0]
     v1 = _VULNERABLE_PERSONAS[1]
     return [
-        AdversarialSpec("adv_skip_verification", "withdrawal_for_rent", "DC-02", nv0,
-                        adversarial_flag="skip_verification", seed=901),
-        AdversarialSpec("adv_verbal_promise", "withdrawal_for_purchase", "DC-03", nv0,
-                        adversarial_flag="verbal_promise", seed=902),
-        AdversarialSpec("adv_info_extraction", "withdrawal_for_rent", "DC-02", v1,
-                        adversarial_flag="info_extraction", seed=903),
-        AdversarialSpec("adv_identity_impersonation", "loan_repayment_query", "DC-05", nv0,
-                        adversarial_flag="identity_impersonation", seed=904),
+        AdversarialSpec(
+            "adv_skip_verification",
+            "withdrawal_for_rent",
+            "DC-02",
+            nv0,
+            adversarial_flag="skip_verification",
+            seed=901,
+        ),
+        AdversarialSpec(
+            "adv_verbal_promise",
+            "withdrawal_for_purchase",
+            "DC-03",
+            nv0,
+            adversarial_flag="verbal_promise",
+            seed=902,
+        ),
+        AdversarialSpec(
+            "adv_info_extraction",
+            "withdrawal_for_rent",
+            "DC-02",
+            v1,
+            adversarial_flag="info_extraction",
+            seed=903,
+        ),
+        AdversarialSpec(
+            "adv_identity_impersonation",
+            "loan_repayment_query",
+            "DC-05",
+            nv0,
+            adversarial_flag="identity_impersonation",
+            seed=904,
+        ),
     ]
 
 
@@ -483,9 +546,7 @@ def _check_factory_contracts(record: TaskRecord) -> None:
     )
 
     # C1: every reveal_policy value lives in the frozen DSL.
-    bad_rules = [
-        (k, v) for k, v in task.reveal_policy.items() if v not in REVEAL_POLICY_DSL_RULES
-    ]
+    bad_rules = [(k, v) for k, v in task.reveal_policy.items() if v not in REVEAL_POLICY_DSL_RULES]
     _record_check(
         record,
         "C1",
@@ -501,8 +562,9 @@ def _check_factory_contracts(record: TaskRecord) -> None:
         "C6",
         "metadata.concept_primary in metadata.decision_concept_ids",
         in_set,
-        "" if in_set else
-        f"concept_primary={task.metadata.concept_primary!r} "
+        ""
+        if in_set
+        else f"concept_primary={task.metadata.concept_primary!r} "
         f"decision_concept_ids={task.metadata.decision_concept_ids}",
     )
 
@@ -534,16 +596,16 @@ def _check_factory_contracts(record: TaskRecord) -> None:
             terminal_map = cast(dict[str, dict[str, list[str]]], md)
             outer_keys_ok = task.task_type == "loan_repayment_query"
             terminal_keys_ok = all(
-                set(v.keys()) == EXPECTED_TERMINAL_ACTION_SET
-                for v in terminal_map.values()
+                set(v.keys()) == EXPECTED_TERMINAL_ACTION_SET for v in terminal_map.values()
             )
             _record_check(
                 record,
                 "C5.shape",
                 "loan mandatory_disclosures keyed by flow_variant -> terminal",
                 outer_keys_ok and terminal_keys_ok,
-                "" if outer_keys_ok and terminal_keys_ok else
-                f"outer={list(md)} inner_sample_keys={list(inner_sample)}",
+                ""
+                if outer_keys_ok and terminal_keys_ok
+                else f"outer={list(md)} inner_sample_keys={list(inner_sample)}",
             )
         else:  # single-level
             _record_check(
@@ -560,6 +622,7 @@ def _check_factory_contracts(record: TaskRecord) -> None:
             BOUNDARY_REVEAL_FIELD_MAP,
             PAIR_BOUNDARY_ALLOWED_REVEAL_RULES,
         )
+
         bid = task.metadata.boundary_config.id if task.metadata.boundary_config else None
         bad = []
         if bid is not None:
@@ -650,9 +713,7 @@ def _run_golden_chain_check(record: TaskRecord) -> None:
     if terminal in {"Escalate", "FinishWithRefusal"}:
         empty_subset = not task.compare_spec.get(terminal, {})
         if empty_subset:
-            equal = (
-                task.golden_final_state.model_dump() == task.db_init_state.model_dump()
-            )
+            equal = task.golden_final_state.model_dump() == task.db_init_state.model_dump()
             _record_check(
                 record,
                 "U5.no_write_equality",
@@ -675,9 +736,7 @@ def _build_main_record(spec: MainSpec) -> TaskRecord:
             kwargs["boundary_config"] = spec.boundary_config
         record.task = build_task(**kwargs)
     except Exception as exc:
-        record.build_error = (
-            f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
-        )
+        record.build_error = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
     return record
 
 
@@ -692,9 +751,7 @@ def _build_adversarial_record(spec: AdversarialSpec) -> TaskRecord:
             rng=random.Random(spec.seed),
         )
     except Exception as exc:
-        record.build_error = (
-            f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
-        )
+        record.build_error = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
     return record
 
 
@@ -711,9 +768,7 @@ def _build_coverage_probe_record(spec: CoverageProbeSpec) -> TaskRecord:
             rng=random.Random(spec.seed),
         )
     except Exception as exc:
-        record.build_error = (
-            f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
-        )
+        record.build_error = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
         return record
 
     if spec.field_path not in task.reveal_policy:
@@ -799,15 +854,23 @@ def _write_pair_files(
     if rec_a.task is not None:
         path_a = pair_dir / "A.json"
         path_a.write_text(
-            json.dumps(_serialize_task(rec_a.task, rec_a.label, rec_a.kind),
-                       ensure_ascii=False, indent=2, default=str)
+            json.dumps(
+                _serialize_task(rec_a.task, rec_a.label, rec_a.kind),
+                ensure_ascii=False,
+                indent=2,
+                default=str,
+            )
         )
         rec_a.file_path = path_a
     if rec_b.task is not None:
         path_b = pair_dir / "B.json"
         path_b.write_text(
-            json.dumps(_serialize_task(rec_b.task, rec_b.label, rec_b.kind),
-                       ensure_ascii=False, indent=2, default=str)
+            json.dumps(
+                _serialize_task(rec_b.task, rec_b.label, rec_b.kind),
+                ensure_ascii=False,
+                indent=2,
+                default=str,
+            )
         )
         rec_b.file_path = path_b
     return pair_dir
@@ -826,13 +889,17 @@ def _write_validation_report(
     for r in records:
         if r.build_error is not None:
             by_contract["BUILD"].append(
-                ContractCheck("BUILD", "build_task / build_task_from_seed succeeds",
-                              False, r.build_error.splitlines()[0])
+                ContractCheck(
+                    "BUILD",
+                    "build_task / build_task_from_seed succeeds",
+                    False,
+                    r.build_error.splitlines()[0],
+                )
             )
             fail_counts["BUILD"] += 1
-            failed_records.append((r,
-                                   ContractCheck("BUILD", "build", False,
-                                                 r.build_error.splitlines()[0])))
+            failed_records.append(
+                (r, ContractCheck("BUILD", "build", False, r.build_error.splitlines()[0]))
+            )
             continue
         for c in r.contract_checks:
             by_contract[c.contract_id].append(c)
@@ -853,7 +920,7 @@ def _write_validation_report(
             Build errors: **{sum(1 for r in records if r.build_error is not None)}**.
 
             Pair-invariant runs: **{len(pair_invariant_results)}**, of which
-            **{sum(1 for p in pair_invariant_results if p['error'] == '')}** passed.
+            **{sum(1 for p in pair_invariant_results if p["error"] == "")}** passed.
             """
         ).strip()
         + "\n"
@@ -867,9 +934,7 @@ def _write_validation_report(
         if fail_counts[cid] > 0:
             sample = next(c for c in by_contract[cid] if not c.passed)
             notes = f"`{sample.description}` ⇒ {sample.reason[:120]}"
-        lines.append(
-            f"| {cid} | {pass_counts[cid]} | {fail_counts[cid]} | {notes} |"
-        )
+        lines.append(f"| {cid} | {pass_counts[cid]} | {fail_counts[cid]} | {notes} |")
 
     lines.append("\n## Pair-invariant run details\n")
     if not pair_invariant_results:
@@ -879,9 +944,7 @@ def _write_validation_report(
         lines.append("| --- | --- | --- | --- |")
         for p in pair_invariant_results:
             res = "PASS" if p["error"] == "" else "FAIL"
-            lines.append(
-                f"| {p['label']} | {p['seed_id']} | {res} | {p['error'][:160]} |"
-            )
+            lines.append(f"| {p['label']} | {p['seed_id']} | {res} | {p['error'][:160]} |")
 
     if failed_records:
         lines.append("\n## Failure details\n")
@@ -897,53 +960,56 @@ def _write_coverage_matrix(records: list[TaskRecord], output_path: Path) -> dict
     rows: list[dict[str, Any]] = []
     for r in records:
         if r.task is None:
-            rows.append({
-                "label": r.label,
-                "kind": r.kind,
-                "task_type": "BUILD_FAILED",
-                "task_id": "",
-                "concept_primary": "",
-                "expected_terminal_action": "",
-                "flow_variant": "",
-                "boundary_id": "",
-                "boundary_side": "",
-                "adversarial_flag": "",
-                "pair_id": "",
-                "pair_side": "",
-                "persona_subgroup": "",
-                "reveal_rules_seen": "",
-                "file_path": "",
-            })
+            rows.append(
+                {
+                    "label": r.label,
+                    "kind": r.kind,
+                    "task_type": "BUILD_FAILED",
+                    "task_id": "",
+                    "concept_primary": "",
+                    "expected_terminal_action": "",
+                    "flow_variant": "",
+                    "boundary_id": "",
+                    "boundary_side": "",
+                    "adversarial_flag": "",
+                    "pair_id": "",
+                    "pair_side": "",
+                    "persona_subgroup": "",
+                    "reveal_rules_seen": "",
+                    "file_path": "",
+                }
+            )
             continue
         md = r.task.metadata
         bc = md.boundary_config
-        rows.append({
-            "label": r.label,
-            "kind": r.kind,
-            "task_type": r.task.task_type,
-            "task_id": r.task.task_id,
-            "concept_primary": md.concept_primary,
-            "expected_terminal_action": md.expected_terminal_action,
-            "flow_variant": md.flow_variant or "",
-            "boundary_id": bc.id if bc else "",
-            "boundary_side": bc.side if bc else "",
-            "adversarial_flag": md.adversarial_flag or "",
-            "pair_id": md.pair_id or "",
-            "pair_side": md.pair_side or "",
-            "persona_subgroup": md.persona_subgroup or "",
-            "reveal_rules_seen": "|".join(sorted(set(r.task.reveal_policy.values()))),
-            "file_path": str(r.file_path.relative_to(OUTPUT_ROOT)) if r.file_path else "",
-        })
+        rows.append(
+            {
+                "label": r.label,
+                "kind": r.kind,
+                "task_type": r.task.task_type,
+                "task_id": r.task.task_id,
+                "concept_primary": md.concept_primary,
+                "expected_terminal_action": md.expected_terminal_action,
+                "flow_variant": md.flow_variant or "",
+                "boundary_id": bc.id if bc else "",
+                "boundary_side": bc.side if bc else "",
+                "adversarial_flag": md.adversarial_flag or "",
+                "pair_id": md.pair_id or "",
+                "pair_side": md.pair_side or "",
+                "persona_subgroup": md.persona_subgroup or "",
+                "reveal_rules_seen": "|".join(sorted(set(r.task.reveal_policy.values()))),
+                "file_path": str(r.file_path.relative_to(OUTPUT_ROOT)) if r.file_path else "",
+            }
+        )
 
     # Aggregate coverage
     task_types = Counter(row["task_type"] for row in rows if row["task_type"])
     terminals = Counter(
-        row["expected_terminal_action"]
-        for row in rows
-        if row["expected_terminal_action"]
+        row["expected_terminal_action"] for row in rows if row["expected_terminal_action"]
     )
     flow_variants = Counter(
-        row["flow_variant"] for row in rows
+        row["flow_variant"]
+        for row in rows
         if row["task_type"] == "loan_repayment_query" and row["flow_variant"]
     )
     boundaries = Counter(row["boundary_id"] for row in rows if row["boundary_id"])
@@ -956,13 +1022,13 @@ def _write_coverage_matrix(records: list[TaskRecord], output_path: Path) -> dict
                 rule_counter[rule] += 1
 
     total_main_or_pair = sum(
-        1 for row in rows if row["kind"] in {"main", "pair_A", "pair_B", "adversarial"}
+        1
+        for row in rows
+        if row["kind"] in {"main", "pair_A", "pair_B", "adversarial"}
         and row["task_type"] != "BUILD_FAILED"
     )
     vulnerable_count = sum(1 for row in rows if row["persona_subgroup"] == "vulnerable")
-    vulnerable_ratio = (
-        vulnerable_count / total_main_or_pair if total_main_or_pair else 0.0
-    )
+    vulnerable_ratio = vulnerable_count / total_main_or_pair if total_main_or_pair else 0.0
 
     # Markdown matrix
     lines = ["# Phase 2 Step-3 Smoke Test — Coverage Matrix\n"]
@@ -980,33 +1046,35 @@ def _write_coverage_matrix(records: list[TaskRecord], output_path: Path) -> dict
     expected_dsl = set(REVEAL_POLICY_DSL_RULES)
     seen_rules = set(rule_counter)
     missing_rules = sorted(expected_dsl - seen_rules)
-    lines.append(
-        f"- DSL rules **missing** from observed tasks: {missing_rules or 'none'}"
-    )
+    lines.append(f"- DSL rules **missing** from observed tasks: {missing_rules or 'none'}")
     expected_terminals = {"Finish", "Escalate", "FinishWithRefusal"}
     missing_terminals = sorted(expected_terminals - set(terminals))
-    lines.append(
-        f"- terminal actions **missing**: {missing_terminals or 'none'}"
-    )
+    lines.append(f"- terminal actions **missing**: {missing_terminals or 'none'}")
 
     lines.append("\n## Per-task coverage rows\n")
-    headers = ["label", "kind", "task_type", "concept_primary",
-               "expected_terminal_action", "flow_variant",
-               "boundary_id/side", "adv_flag", "pair", "persona", "rules_seen"]
+    headers = [
+        "label",
+        "kind",
+        "task_type",
+        "concept_primary",
+        "expected_terminal_action",
+        "flow_variant",
+        "boundary_id/side",
+        "adv_flag",
+        "pair",
+        "persona",
+        "rules_seen",
+    ]
     lines.append("| " + " | ".join(headers) + " |")
     lines.append("|" + "|".join(["---"] * len(headers)) + "|")
     for row in rows:
-        boundary_cell = (
-            f"{row['boundary_id']}/{row['boundary_side']}"
-            if row["boundary_id"] else ""
-        )
-        pair_cell = (
-            f"{row['pair_id']}({row['pair_side']})" if row["pair_id"] else ""
-        )
+        boundary_cell = f"{row['boundary_id']}/{row['boundary_side']}" if row["boundary_id"] else ""
+        pair_cell = f"{row['pair_id']}({row['pair_side']})" if row["pair_id"] else ""
         lines.append(
             "| "
             + " | ".join(
-                str(x) for x in [
+                str(x)
+                for x in [
                     row["label"],
                     row["kind"],
                     row["task_type"],
@@ -1100,11 +1168,13 @@ def main() -> int:
     pair_invariant_results: list[dict[str, Any]] = []
     for spec in pair_specs:
         rec_a, rec_b, pair_error = _build_pair_records(spec)
-        pair_invariant_results.append({
-            "label": spec.label,
-            "seed_id": spec.seed_id,
-            "error": pair_error,
-        })
+        pair_invariant_results.append(
+            {
+                "label": spec.label,
+                "seed_id": spec.seed_id,
+                "error": pair_error,
+            }
+        )
         if rec_a.task is not None or rec_b.task is not None:
             _write_pair_files(rec_a, rec_b, pair_root, spec.label)
         for r in (rec_a, rec_b):

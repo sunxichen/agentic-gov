@@ -377,9 +377,7 @@ def _extract_schema_fields(case_context_schema: Any) -> set[str]:
             if isinstance(field, str)
             and isinstance(spec, Mapping)
             and bool(
-                spec.get("revealable")
-                or spec.get("revealable_slot")
-                or spec.get("branch_field")
+                spec.get("revealable") or spec.get("revealable_slot") or spec.get("branch_field")
             )
         }
         if flagged_fields:
@@ -398,16 +396,13 @@ def _validate_reveal_policy(reveal_policy: Mapping[str, str]) -> None:
     for field_path, rule in reveal_policy.items():
         _validate_field_path(field_path)
         if rule not in REVEAL_POLICY_DSL_RULE_SET:
-            raise ValueError(
-                f"reveal_policy[{field_path}]={rule!r} is not in the frozen C1 DSL"
-            )
+            raise ValueError(f"reveal_policy[{field_path}]={rule!r} is not in the frozen C1 DSL")
 
 
 def _validate_field_path(field_path: str) -> None:
     if not _TWO_SEGMENT_PATH_RE.match(field_path):
         raise ValueError(
-            "field_path must be two-segment user_profile.* or case_context.*; "
-            f"got {field_path!r}"
+            f"field_path must be two-segment user_profile.* or case_context.*; got {field_path!r}"
         )
 
 

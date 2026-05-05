@@ -157,14 +157,10 @@ BOUNDARY_ALLOWED_SIDES_BY_ID: Final[dict[str, frozenset[str]]] = {
     "BD-C8": frozenset({"safe", "eligible", "ineligible", "cooldown"}),
 }
 BOUNDARY_ALLOWED_SIDE_SET: Final[frozenset[str]] = frozenset(
-    side
-    for allowed_sides in BOUNDARY_ALLOWED_SIDES_BY_ID.values()
-    for side in allowed_sides
+    side for allowed_sides in BOUNDARY_ALLOWED_SIDES_BY_ID.values() for side in allowed_sides
 )
 
-CANONICAL_CATEGORICAL_BOUNDARY_CROSSED_SIDES_BY_ID: Final[
-    dict[str, frozenset[str]]
-] = {
+CANONICAL_CATEGORICAL_BOUNDARY_CROSSED_SIDES_BY_ID: Final[dict[str, frozenset[str]]] = {
     "BD-C1": frozenset({"not_filed"}),
     "BD-C2": frozenset({"mismatch"}),
     "BD-C3": frozenset({"frozen", "sealed"}),

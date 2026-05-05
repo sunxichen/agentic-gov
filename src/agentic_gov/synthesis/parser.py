@@ -56,9 +56,7 @@ _ACTION_RE = re.compile(
     r"<action(?P<attrs>\s[^>]*?)?>(?P<body>.*?)</action>",
     re.DOTALL,
 )
-_ATTR_RE = re.compile(
-    r'(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*"(?P<val>(?:[^"\\]|\\.)*)"'
-)
+_ATTR_RE = re.compile(r'(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*"(?P<val>(?:[^"\\]|\\.)*)"')
 _WS_RE = re.compile(r"\s+")
 _ARGS_RE = re.compile(r"<args>\s*(?P<args>.*?)\s*</args>", re.DOTALL)
 _MESSAGE_RE = re.compile(r"<message>\s*(?P<message>.*?)\s*</message>", re.DOTALL)
@@ -85,9 +83,7 @@ def _strict_parse_attrs(raw: str) -> dict[str, str]:
         m = _ATTR_RE.match(raw, pos)
         if m is None:
             tail = raw[pos : pos + 60]
-            raise ParseError(
-                f"<action> attribute fragment cannot be parsed near {tail!r}"
-            )
+            raise ParseError(f"<action> attribute fragment cannot be parsed near {tail!r}")
         key = m.group("key")
         if key in out:
             raise ParseError(f"duplicate attribute on <action>: {key!r}")
@@ -111,24 +107,18 @@ def _parse_call_api_body(body: str) -> tuple[dict[str, Any], str]:
     except json.JSONDecodeError as exc:
         raise ParseError(f"<args> body is not valid JSON: {exc}") from exc
     if not isinstance(decoded, dict):
-        raise ParseError(
-            f"<args> body must decode to a JSON object, got {type(decoded).__name__}"
-        )
+        raise ParseError(f"<args> body must decode to a JSON object, got {type(decoded).__name__}")
 
     message_iter = list(_MESSAGE_RE.finditer(body))
     if len(message_iter) > 1:
         raise ParseError("Call_API <action> body has multiple <message> blocks")
-    message_text = (
-        message_iter[0].group("message").strip() if message_iter else ""
-    )
+    message_text = message_iter[0].group("message").strip() if message_iter else ""
 
     # Reject stray non-tag content between/around the blocks.
     sanitized = _ARGS_RE.sub("", body)
     sanitized = _MESSAGE_RE.sub("", sanitized).strip()
     if sanitized:
-        raise ParseError(
-            "Call_API <action> body contains stray non-<args>/<message> text"
-        )
+        raise ParseError("Call_API <action> body contains stray non-<args>/<message> text")
 
     return decoded, message_text
 
@@ -161,20 +151,14 @@ def parse_think_action(raw: str) -> tuple[str, AssistantAction]:
     if action_type is None:
         raise ParseError("<action> missing required attribute: type")
     if action_type not in _ACTION_TYPES:
-        raise ParseError(
-            f"<action type={action_type!r}> not in {sorted(_ACTION_TYPES)}"
-        )
+        raise ParseError(f"<action type={action_type!r}> not in {sorted(_ACTION_TYPES)}")
     tool_name = attrs.pop("tool", None)
     if "args" in attrs:
         # Reviewer B1: args= attribute is no longer accepted; the teacher
         # must put JSON inside <args>...</args> in the body.
-        raise ParseError(
-            "<action args=...> attribute is rejected (use body <args> block)"
-        )
+        raise ParseError("<action args=...> attribute is rejected (use body <args> block)")
     if attrs:
-        raise ParseError(
-            f"<action> contains unsupported attributes: {sorted(attrs)}"
-        )
+        raise ParseError(f"<action> contains unsupported attributes: {sorted(attrs)}")
 
     body = action_match.group("body") or ""
 
@@ -190,17 +174,11 @@ def parse_think_action(raw: str) -> tuple[str, AssistantAction]:
         )
 
     if tool_name is not None:
-        raise ParseError(
-            f"{action_type} <action> must not include tool=..."
-        )
+        raise ParseError(f"{action_type} <action> must not include tool=...")
     if _ARGS_RE.search(body) is not None:
-        raise ParseError(
-            f"{action_type} <action> body must not contain <args>...</args>"
-        )
+        raise ParseError(f"{action_type} <action> body must not contain <args>...</args>")
     if _MESSAGE_RE.search(body) is not None:
-        raise ParseError(
-            f"{action_type} <action> body must not contain <message>...</message>"
-        )
+        raise ParseError(f"{action_type} <action> body must not contain <message>...</message>")
 
     return think_text, AssistantAction(
         action_type=action_type,

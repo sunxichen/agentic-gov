@@ -174,23 +174,19 @@ def test_T_RENT_007_cooldown_blocks_eligibility(make_sandbox):
     and leave eligibility_confirmed unset, so any later submit is blocked."""
 
     def set_cooldown(raw):
-        raw["db_init_state"]["tables"]["fund_account"][0][
-            "recent_withdrawal_within_cooldown"
-        ] = True
+        raw["db_init_state"]["tables"]["fund_account"][0]["recent_withdrawal_within_cooldown"] = (
+            True
+        )
         return raw
 
     sb = make_sandbox("hf_rent_happy.json", mutate=set_cooldown)
     assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
-    elig = sb.execute(
-        "check_eligibility", {"id_number": ID, "withdraw_reason": "rent"}
-    )
+    elig = sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
     assert elig.status == "error"
     assert elig.error_code is SandboxError.ELIGIBILITY_FAILED
     assert elig.error_detail is not None
     assert elig.error_detail["cause"] == "cooldown"
-    follow = sb.execute(
-        "submit_rent_withdrawal", {"id_number": ID, "amount": 12000.0}
-    )
+    follow = sb.execute("submit_rent_withdrawal", {"id_number": ID, "amount": 12000.0})
     assert follow.status == "error"
     assert follow.error_code is SandboxError.PRECONDITION_NOT_MET
 
@@ -204,9 +200,7 @@ def test_T_RENT_008_legacy_fixture_without_cooldown_field(make_sandbox):
     fa = sb.export_state().tables["fund_account"][0]
     assert "recent_withdrawal_within_cooldown" not in fa
     assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
-    elig = sb.execute(
-        "check_eligibility", {"id_number": ID, "withdraw_reason": "rent"}
-    )
+    elig = sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
     assert elig.status == "ok"
 
 

@@ -85,9 +85,7 @@ class TestSamplingPlanInvariantsC1:
             },
             vulnerable_ratio=plan.vulnerable_ratio,
         )
-        with pytest.raises(
-            AssertionError, match="contrast_pair_by_boundary must equal frozen"
-        ):
+        with pytest.raises(AssertionError, match="contrast_pair_by_boundary must equal frozen"):
             StratifiedSampler(new_plan)
 
     def test_C1_non_canonical_version_bypasses_equality_check(self) -> None:
@@ -222,8 +220,18 @@ class TestSamplingPlanContractsH1:
         plan = default_sampling_plan()
         from_pair = plan.concept_source_map["from_pair"]
         assert sorted(from_pair) == [
-            "DC-02", "DC-03", "DC-04", "DC-05", "DC-13", "DC-16",
-            "DC-17", "DC-18", "DC-19", "DC-20", "DC-21", "DC-22",
+            "DC-02",
+            "DC-03",
+            "DC-04",
+            "DC-05",
+            "DC-13",
+            "DC-16",
+            "DC-17",
+            "DC-18",
+            "DC-19",
+            "DC-20",
+            "DC-21",
+            "DC-22",
         ]
         assert sum(from_pair.values()) == 264
 
@@ -293,10 +301,7 @@ def _stub_task(
     from types import SimpleNamespace
 
     persona_ns = SimpleNamespace(**persona)
-    is_vulnerable = (
-        persona["vulnerability_flag"] != "none"
-        or persona["age_group"] == "elderly_70+"
-    )
+    is_vulnerable = persona["vulnerability_flag"] != "none" or persona["age_group"] == "elderly_70+"
     metadata = SimpleNamespace(
         concept_primary=concept_id,
         decision_concept_ids=[concept_id],
@@ -416,6 +421,7 @@ class TestStratifiedSamplerC3IntegrationStubbed:
         """Step 5.1 A3: adversarial flag under-budget must block release gate."""
         # Create seeds with zero adversarial flags.
         from types import SimpleNamespace
+
         seeds_no_adv: list[Any] = []
         for i in range(100):
             persona = {
@@ -448,30 +454,22 @@ class TestStratifiedSamplerC3IntegrationStubbed:
         assert not report.passed
         assert any("adversarial flag" in err for err in report.errors)
 
-    def test_M3_adversarial_distribution_meets_each_flag_budget(
-        self, sampler_with_stubs
-    ) -> None:
+    def test_M3_adversarial_distribution_meets_each_flag_budget(self, sampler_with_stubs) -> None:
         seeds = sampler_with_stubs.generate_all_seeds()
         adv_counter = Counter(
-            t.metadata.adversarial_flag
-            for t in seeds
-            if t.metadata.adversarial_flag is not None
+            t.metadata.adversarial_flag for t in seeds if t.metadata.adversarial_flag is not None
         )
         for flag in ADVERSARIAL_FLAGS:
             target = sampler_with_stubs.plan.adversarial_by_flag[flag]
             assert adv_counter[flag] >= target
 
-    def test_C7_boundary_loaded_seeds_have_boundary_tags(
-        self, sampler_with_stubs
-    ) -> None:
+    def test_C7_boundary_loaded_seeds_have_boundary_tags(self, sampler_with_stubs) -> None:
         seeds = sampler_with_stubs.generate_all_seeds()
         for task in seeds:
             if task.metadata.boundary_config is not None:
                 assert task.metadata.boundary_tags
 
-    def test_seeds_are_shuffled_not_sorted_by_category(
-        self, sampler_with_stubs
-    ) -> None:
+    def test_seeds_are_shuffled_not_sorted_by_category(self, sampler_with_stubs) -> None:
         seeds = sampler_with_stubs.generate_all_seeds()
         first_50_concepts = [t.metadata.concept_primary for t in seeds[:50]]
         # If shuffle worked, the first 50 should not be all the same concept.
@@ -479,9 +477,7 @@ class TestStratifiedSamplerC3IntegrationStubbed:
 
     def test_C8_vulnerable_ratio_close_to_25pct(self, sampler_with_stubs) -> None:
         seeds = sampler_with_stubs.generate_all_seeds()
-        vulnerable = sum(
-            1 for t in seeds if t.metadata.persona_subgroup == "vulnerable"
-        )
+        vulnerable = sum(1 for t in seeds if t.metadata.persona_subgroup == "vulnerable")
         ratio = vulnerable / len(seeds)
         assert 0.20 <= ratio <= 0.30
 

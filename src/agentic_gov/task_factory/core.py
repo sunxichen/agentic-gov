@@ -68,9 +68,7 @@ class BoundaryConfig:
             raise ValueError(f"unknown boundary id: {self.id}")
         allowed = constants.BOUNDARY_ALLOWED_SIDES_BY_ID[self.id]
         if self.side not in allowed:
-            raise ValueError(
-                f"invalid side {self.side!r} for {self.id}; allowed={sorted(allowed)}"
-            )
+            raise ValueError(f"invalid side {self.side!r} for {self.id}; allowed={sorted(allowed)}")
         expected_factor = constants.BOUNDARY_FACTOR_BY_ID[self.id]
         if self.boundary_factor is not None and self.boundary_factor != expected_factor:
             raise ValueError(
@@ -492,9 +490,7 @@ def build_fund_account(
     if boundary_config is not None:
         if boundary_config.id == "BD-C3":
             status = (
-                boundary_config.side
-                if boundary_config.side in {"frozen", "sealed"}
-                else "active"
+                boundary_config.side if boundary_config.side in {"frozen", "sealed"} else "active"
             )
         elif boundary_config.id == "BD-C7":
             linked = boundary_config.side not in {"unlinked"}
@@ -716,9 +712,7 @@ def build_core_derivation(
             user_profile, boundary_config, policy_params=None, rng=sampler
         )
     }
-    policy_params, override_flag = sample_policy_params(
-        policy_card, boundary_config, rng=sampler
-    )
+    policy_params, override_flag = sample_policy_params(policy_card, boundary_config, rng=sampler)
     case_context = sample_case_context(
         task_type,
         concept_id,

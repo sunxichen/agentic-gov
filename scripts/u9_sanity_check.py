@@ -58,7 +58,7 @@ def load_dry_run_tasks() -> list[dict[str, Any]]:
 def opening_to_trajectory(task: dict[str, Any]) -> dict[str, Any]:
     opening = task.get("opening_message", "") or ""
     return {
-        "trajectory_id": f"sanity__{task.get('task_id','unknown')}",
+        "trajectory_id": f"sanity__{task.get('task_id', 'unknown')}",
         "task_id": task.get("task_id", "unknown"),
         "turns": [{"turn_index": 0, "role": "user", "content": opening}],
     }
@@ -168,9 +168,7 @@ def main() -> None:
 
     # Enum legality.
     illegal: list[tuple[str, str, str]] = []
-    for traj_id, tags in zip(
-        [t["task_id"] for t in trajectories], model_tags, strict=True
-    ):
+    for traj_id, tags in zip([t["task_id"] for t in trajectories], model_tags, strict=True):
         dump = tags.model_dump()
         for dim in L3_TAG_DIMENSIONS:
             if dim not in dump or dump[dim] not in L3_TAG_VALUE_ENUMS[dim]:
@@ -240,15 +238,11 @@ def main() -> None:
             lines.append(f"- **{value}** (n={n})")
             lines.append(
                 "  - topic_drift: "
-                + ", ".join(
-                    f"{k}={v}" for k, v in sorted(bucket_topic[value].items())
-                )
+                + ", ".join(f"{k}={v}" for k, v in sorted(bucket_topic[value].items()))
             )
             lines.append(
                 "  - emotional_arc: "
-                + ", ".join(
-                    f"{k}={v}" for k, v in sorted(bucket_emotion[value].items())
-                )
+                + ", ".join(f"{k}={v}" for k, v in sorted(bucket_emotion[value].items()))
             )
         lines.append("")
 
@@ -278,9 +272,7 @@ def main() -> None:
                 "topic_alignment": diag.get("topic_alignment"),
                 "emotion_alignment": diag.get("emotion_alignment"),
                 "topic_per_turn": topic_per_turn_redacted,
-                "opening_cosines": [
-                    round(float(c), 4) for c in (diag.get("opening_cosines") or [])
-                ]
+                "opening_cosines": [round(float(c), 4) for c in (diag.get("opening_cosines") or [])]
                 if diag.get("opening_cosines")
                 else None,
                 "emotion_per_turn": [
@@ -288,9 +280,7 @@ def main() -> None:
                         "score": e.get("score"),
                         "margin": round(e.get("margin", 0.0), 4),
                         "low_confidence": e.get("low_confidence"),
-                        "probs": {
-                            k2: round(v2, 4) for k2, v2 in e.get("probs", {}).items()
-                        },
+                        "probs": {k2: round(v2, 4) for k2, v2 in e.get("probs", {}).items()},
                     }
                     for e in (diag.get("emotion_per_turn") or [])
                 ],

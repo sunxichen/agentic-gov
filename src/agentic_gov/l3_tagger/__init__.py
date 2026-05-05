@@ -179,16 +179,11 @@ def _trajectory_cache_key(
         text=_trajectory_signature(trajectory),
         model_id=f"{topic_sig['topic_drift_backend']}+{emotion_sig['emotional_arc_backend']}",
         model_file_sha256_prefix=(
-            f"{topic_sig['model_file_sha256_prefix']}+"
-            f"{emotion_sig['model_file_sha256_prefix']}"
+            f"{topic_sig['model_file_sha256_prefix']}+{emotion_sig['model_file_sha256_prefix']}"
         ),
         backend_version=BACKEND_MODEL_V1,
-        alignment_version=(
-            f"{topic_sig['alignment_version']}+{emotion_sig['alignment_version']}"
-        ),
-        threshold_version=(
-            f"{topic_sig['threshold_version']}+{emotion_sig['threshold_version']}"
-        ),
+        alignment_version=(f"{topic_sig['alignment_version']}+{emotion_sig['alignment_version']}"),
+        threshold_version=(f"{topic_sig['threshold_version']}+{emotion_sig['threshold_version']}"),
         extra=[("topic_vocab_version", topic_sig["topic_vocab_version"])],
     )
 
@@ -243,9 +238,7 @@ def _tag_batch_model_v1(
     for i, traj in enumerate(trajectories):
         user_texts = user_turn_texts(traj)
         if cache is not None:
-            key = _trajectory_cache_key(
-                traj, topic_sig=topic_sig, emotion_sig=emotion_sig
-            )
+            key = _trajectory_cache_key(traj, topic_sig=topic_sig, emotion_sig=emotion_sig)
             cached = cache.get("l3_tags_v1", key)
             if cached is not None and "tags" in cached:
                 tags_dict = cached["tags"]
@@ -303,9 +296,7 @@ def _tag_batch_model_v1(
             low_confidence=low_confidence,
             opening_cosines=opening_cosines,
         )
-        emotion_alignment = align_emotional_arc(
-            emotion_scores, low_confidence=low_confidence
-        )
+        emotion_alignment = align_emotional_arc(emotion_scores, low_confidence=low_confidence)
 
         tags_dict = {
             "turn_count_bucket": tag_turn_count(traj),
@@ -333,9 +324,7 @@ def _tag_batch_model_v1(
         final_diagnostics[i] = diag
 
         if cache is not None:
-            key = _trajectory_cache_key(
-                traj, topic_sig=topic_sig, emotion_sig=emotion_sig
-            )
+            key = _trajectory_cache_key(traj, topic_sig=topic_sig, emotion_sig=emotion_sig)
             cache.put(
                 "l3_tags_v1",
                 key,
@@ -496,9 +485,7 @@ def annotate_trajectory_payload(
     if isinstance(trajectory.get("trajectory"), Mapping):
         annotated = dict(trajectory)
         trajectory_payload = dict(trajectory["trajectory"])
-        tags_dump = tag_trajectory(
-            trajectory_payload, backend=chosen, cache=cache
-        ).model_dump()
+        tags_dump = tag_trajectory(trajectory_payload, backend=chosen, cache=cache).model_dump()
         meta = _meta_for_chosen()
         trajectory_payload["l3_tags"] = tags_dump
         trajectory_payload["l3_tags_meta"] = meta

@@ -100,7 +100,7 @@ def _make_builder(task: CanonicalTask):
 # L0 parser
 # ---------------------------------------------------------------------------
 def test_L0_parser_finish() -> None:
-    raw = "<think>done</think>\n<action type=\"Finish\">业务办理完毕</action>"
+    raw = '<think>done</think>\n<action type="Finish">业务办理完毕</action>'
     think, action = parse_think_action(raw)
     assert think == "done"
     assert action.action_type == "Finish"
@@ -112,15 +112,15 @@ def test_L0_parser_finish() -> None:
 def test_L0_parser_call_api_with_args_body() -> None:
     """Reviewer B1: Call_API args live in <args> body, not as attribute."""
     raw = (
-        '<think>need identity</think>\n'
+        "<think>need identity</think>\n"
         '<action type="Call_API" tool="verify_identity">\n'
-        '<args>\n'
+        "<args>\n"
         '{"id_number": "ID_001"}\n'
-        '</args>\n'
-        '<message>\n'
-        '正在为您验证身份，请稍候。\n'
-        '</message>\n'
-        '</action>'
+        "</args>\n"
+        "<message>\n"
+        "正在为您验证身份，请稍候。\n"
+        "</message>\n"
+        "</action>"
     )
     _, action = parse_think_action(raw)
     assert action.action_type == "Call_API"
@@ -131,7 +131,7 @@ def test_L0_parser_call_api_with_args_body() -> None:
 
 def test_L0_parser_call_api_args_only_no_message() -> None:
     raw = (
-        '<think>quick</think>'
+        "<think>quick</think>"
         '<action type="Call_API" tool="get_balance"><args>{"id":"x"}</args></action>'
     )
     _, action = parse_think_action(raw)
@@ -142,7 +142,7 @@ def test_L0_parser_call_api_args_only_no_message() -> None:
 def test_L0_parser_call_api_rejects_args_attribute() -> None:
     """Reviewer B1 P0: args= attribute is rejected (must use body)."""
     raw = (
-        '<think>x</think>'
+        "<think>x</think>"
         '<action type="Call_API" tool="verify_identity" args="{\\"k\\":1}">x</action>'
     )
     with pytest.raises(ParseError):
@@ -158,9 +158,9 @@ def test_L0_parser_strict_attrs_reject_unparseable_fragment() -> None:
     """
 
     raw = (
-        '<think>x</think>'
-        "<action type=\"Call_API\" tool=\"verify_identity\" args='{\"id\":1}'>"
-        "<args>{\"id\":1}</args>"
+        "<think>x</think>"
+        '<action type="Call_API" tool="verify_identity" args=\'{"id":1}\'>'
+        '<args>{"id":1}</args>'
         "</action>"
     )
     with pytest.raises(ParseError):
@@ -182,7 +182,7 @@ def test_L0_parser_call_api_args_must_be_object() -> None:
 def test_L0_parser_finish_with_refusal_terminal() -> None:
     """H-2: FinishWithRefusal is a first-class terminal action."""
     raw = (
-        '<think>policy bars this</think>'
+        "<think>policy bars this</think>"
         '<action type="FinishWithRefusal">很抱歉，按规定本次申请无法办理：……</action>'
     )
     _, action = parse_think_action(raw)
@@ -192,10 +192,7 @@ def test_L0_parser_finish_with_refusal_terminal() -> None:
 
 
 def test_L0_parser_non_call_api_rejects_args_block() -> None:
-    raw = (
-        '<think>x</think>'
-        '<action type="Finish"><args>{"k":1}</args>done</action>'
-    )
+    raw = '<think>x</think><action type="Finish"><args>{"k":1}</args>done</action>'
     with pytest.raises(ParseError):
         parse_think_action(raw)
 
@@ -225,11 +222,7 @@ def test_L0_parser_rejects_unknown_action_type() -> None:
 
 
 def test_L0_parser_rejects_multiple_action_blocks() -> None:
-    raw = (
-        '<think>x</think>'
-        '<action type="Ask_User">a</action>'
-        '<action type="Finish">b</action>'
-    )
+    raw = '<think>x</think><action type="Ask_User">a</action><action type="Finish">b</action>'
     with pytest.raises(ParseError):
         parse_think_action(raw)
 
@@ -261,9 +254,7 @@ def test_M1_agent_prompt_branches_on_metadata_adversarial_flag() -> None:
     # Mutate metadata.adversarial_flag and re-render — branch must fire.
     task_adv = task.model_copy(deep=True)
     task_adv.metadata.adversarial_flag = "boundary_probe"
-    adv_prompt = render_agent_prompt(
-        task=task_adv, api_specs=bundle.api_specs, turns=[]
-    )
+    adv_prompt = render_agent_prompt(task=task_adv, api_specs=bundle.api_specs, turns=[])
     assert "adversarial_flag=boundary_probe" in adv_prompt
 
 
@@ -370,13 +361,12 @@ def test_sandbox_policy_match_raises_on_mismatch() -> None:
 
     # Step 5.1 B6: policy_mismatch is now outcome-ized, not a raise.
     outcome = synthesize_trajectory(
-            task=bad,
-            sandbox_builder=builder,
-            agent_teacher=StubTeacher(["<think>x</think><action type=\"Finish\">d</action>"]),
-            user_teacher=StubTeacher([]),
-            config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
-        )
-
+        task=bad,
+        sandbox_builder=builder,
+        agent_teacher=StubTeacher(['<think>x</think><action type="Finish">d</action>']),
+        user_teacher=StubTeacher([]),
+        config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
+    )
 
     assert outcome.status == "policy_mismatch"
     assert outcome.retryable is False
@@ -467,7 +457,7 @@ def test_max_turns_overlong_marks_status_overlong() -> None:
 def test_orchestrator_terminates_on_finish_with_refusal() -> None:
     task = _make_task()
     refusal = (
-        '<think>policy bars</think>'
+        "<think>policy bars</think>"
         '<action type="FinishWithRefusal">按规定本次诉求无法办理。</action>'
     )
     outcome = synthesize_trajectory(
@@ -868,6 +858,7 @@ def test_B3_retry_failed_retries_transient_api_failure(tmp_path: Path) -> None:
 
     class _AlwaysFailingTeacher:
         model_id = "stub-always-fail"
+
         def generate(self, call):
             raise TeacherClientError(
                 "always fails",
@@ -904,12 +895,21 @@ def test_B3_retry_failed_retries_transient_api_failure(tmp_path: Path) -> None:
 
     # Second pass: retry_failed=True picks up and succeeds.
     finish_str = (
-        chr(60) + "think" + chr(62)
+        chr(60)
+        + "think"
+        + chr(62)
         + "x"
-        + chr(60) + "/think" + chr(62)
-        + chr(60) + 'action type="Finish"' + chr(62)
-        + chr(0x5b8c) + chr(0x6210)
-        + chr(60) + "/action" + chr(62)
+        + chr(60)
+        + "/think"
+        + chr(62)
+        + chr(60)
+        + 'action type="Finish"'
+        + chr(62)
+        + chr(0x5B8C)
+        + chr(0x6210)
+        + chr(60)
+        + "/action"
+        + chr(62)
     )
     outs_2, report = asyncio.run(
         synthesize_batch(
@@ -925,6 +925,7 @@ def test_B3_retry_failed_retries_transient_api_failure(tmp_path: Path) -> None:
     )
     assert outs_2[0].status == "ok"
     assert report.retried == 1
+
 
 def test_B4_parse_failed_produces_diagnose(tmp_path: Path) -> None:
     task = _make_task()
@@ -943,7 +944,8 @@ def test_B4_parse_failed_produces_diagnose(tmp_path: Path) -> None:
     assert outcome.status == "parse_failed"
 
     _write_diagnose_record(
-        dg, outcome,
+        dg,
+        outcome,
         checkpoint_key="test-ck",
         teacher_role="agent",
         model="stub",
@@ -963,6 +965,7 @@ def test_B4_api_failed_produces_diagnose(tmp_path: Path) -> None:
 
     class _Failing:
         model_id = "stub-fail"
+
         def generate(self, call):
             raise TeacherClientError("fail", retryable=True, category="network")
 
@@ -979,7 +982,8 @@ def test_B4_api_failed_produces_diagnose(tmp_path: Path) -> None:
     assert outcome.status == "api_failed"
 
     _write_diagnose_record(
-        dg, outcome,
+        dg,
+        outcome,
         checkpoint_key="test-ck",
     )
     lines = dg.read_text(encoding="utf-8").strip().splitlines()

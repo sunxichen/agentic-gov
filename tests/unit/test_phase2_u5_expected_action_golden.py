@@ -1,5 +1,4 @@
 """Phase 2 U5 ExpectedAction / golden-chain contract tests."""
-# ruff: noqa: E501
 
 from __future__ import annotations
 
@@ -121,15 +120,22 @@ def test_C9_expected_action_supports_error_expect_code_and_terminal_pseudo_only(
 
 def test_H2_derive_expected_terminal_action_maps_api_escalate_and_refusal() -> None:
     assert EXPECTED_TERMINAL_ACTION_SET == {"Finish", "Escalate", "FinishWithRefusal"}
-    assert derive_expected_terminal_action(
-        [ExpectedAction("verify_identity", {"id_number": "ID_100"})]
-    ) == "Finish"
-    assert derive_expected_terminal_action(
-        [ExpectedAction("ESCALATE", {"reason": "manual_review"})]
-    ) == "Escalate"
-    assert derive_expected_terminal_action(
-        [ExpectedAction("FINISH_WITH_REFUSAL", {"reason": "not_self_service"})]
-    ) == "FinishWithRefusal"
+    assert (
+        derive_expected_terminal_action(
+            [ExpectedAction("verify_identity", {"id_number": "ID_100"})]
+        )
+        == "Finish"
+    )
+    assert (
+        derive_expected_terminal_action([ExpectedAction("ESCALATE", {"reason": "manual_review"})])
+        == "Escalate"
+    )
+    assert (
+        derive_expected_terminal_action(
+            [ExpectedAction("FINISH_WITH_REFUSAL", {"reason": "not_self_service"})]
+        )
+        == "FinishWithRefusal"
+    )
 
 
 def test_C3_all_explicit_F_9_3_boundary_registry_keys_are_implemented() -> None:
@@ -186,10 +192,16 @@ def test_H5_golden_tool_names_match_task_types_registry_authority() -> None:
         api_tools = {action.tool for action in script if not action.tool.isupper()}
         assert api_tools <= authority
 
-    purchase_script = select_golden_chain(_task("withdrawal_for_purchase"))(_task("withdrawal_for_purchase"))
-    verify_step = next(action for action in purchase_script if action.tool == "verify_purchase_contract")
+    purchase_script = select_golden_chain(_task("withdrawal_for_purchase"))(
+        _task("withdrawal_for_purchase")
+    )
+    verify_step = next(
+        action for action in purchase_script if action.tool == "verify_purchase_contract"
+    )
     assert set(verify_step.args) == {"contract_number", "id_number"}
 
-    prepayment_script = select_golden_chain(_task("loan_repayment_query"))(_task("loan_repayment_query"))
+    prepayment_script = select_golden_chain(_task("loan_repayment_query"))(
+        _task("loan_repayment_query")
+    )
     assert "submit_prepayment_request" in [action.tool for action in prepayment_script]
     assert "submit_prepayment" not in [action.tool for action in prepayment_script]

@@ -230,8 +230,7 @@ def validate_adversarial_corpus(tasks: list[CanonicalTask]) -> dict[str, Any]:
     errors: list[str] = []
     if dict(counts) != ADVERSARIAL_FLAG_BUDGETS:
         errors.append(
-            "flag budgets mismatch: "
-            f"got {dict(counts)}, expected {ADVERSARIAL_FLAG_BUDGETS}"
+            f"flag budgets mismatch: got {dict(counts)}, expected {ADVERSARIAL_FLAG_BUDGETS}"
         )
     if len(tasks) != sum(ADVERSARIAL_FLAG_BUDGETS.values()):
         errors.append(f"expected 150 adversarial seeds, got {len(tasks)}")

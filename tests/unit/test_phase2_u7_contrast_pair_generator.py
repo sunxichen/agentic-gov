@@ -45,9 +45,11 @@ def test_U7_C3_C2_PR6k_generates_264_canonical_tasks_with_minimal_invariants() -
 def test_U7_H1_concept_primary_matches_frozen_authority_map() -> None:
     corpus = generate_all_contrast_pairs(rng=random.Random(11))
     expected_distribution: Counter[str] = Counter()
-    for (boundary_id, task_type, pair_side), concept in (
-        CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP.items()
-    ):
+    for (
+        boundary_id,
+        task_type,
+        pair_side,
+    ), concept in CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP.items():
         pair_count = (
             NUMERIC_BOUNDARY_PAIR_COUNT
             if boundary_id.startswith("BD-N")

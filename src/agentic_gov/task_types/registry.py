@@ -34,9 +34,7 @@ class TaskTypeBundle:
     policy_card: PolicyCard
     api_specs: dict[str, ApiSpec]
     tool_handlers: dict[str, Handler]
-    compare_spec_by_flow: dict[str | None, dict[str, dict[str, str]]] = field(
-        default_factory=dict
-    )
+    compare_spec_by_flow: dict[str | None, dict[str, dict[str, str]]] = field(default_factory=dict)
     forbidden_side_effects: list[str] = field(default_factory=list)
 
 

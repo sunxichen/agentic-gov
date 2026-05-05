@@ -163,8 +163,7 @@ def _failure_payload(
 def _summarize_amount_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "non_opening_amount_like_expression_count": sum(
-            int(report["non_opening_amount_like_expression_count"])
-            for report in reports
+            int(report["non_opening_amount_like_expression_count"]) for report in reports
         ),
         "fuzzy_fragment_count": sum(len(report["fuzzy_fragments"]) for report in reports),
         "hallucinated_fragment_count": sum(
@@ -317,9 +316,7 @@ def _summarize_checkpoint(
     price_source: str | None,
 ) -> dict[str, Any]:
     records = [
-        checkpoint["jobs"][spec.job_id]
-        for spec in specs
-        if spec.job_id in checkpoint["jobs"]
+        checkpoint["jobs"][spec.job_id] for spec in specs if spec.job_id in checkpoint["jobs"]
     ]
     attempt_categories: Counter[str] = Counter()
     retry_distribution: Counter[int] = Counter()
@@ -349,9 +346,7 @@ def _summarize_checkpoint(
     success_count = sum(1 for record in records if record["status"] == "success")
     failure_count = sum(1 for record in records if record["status"] != "success")
     fallback_or_offline_count = sum(
-        1
-        for record in records
-        if record.get("fallback_used") or record.get("source") == "offline"
+        1 for record in records if record.get("fallback_used") or record.get("source") == "offline"
     )
     fallback_rate = fallback_or_offline_count / len(records) if records else 0.0
     estimate = _estimate_full_run_cost(

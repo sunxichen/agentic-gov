@@ -224,9 +224,7 @@ def load_threshold_bundle(path: Path) -> ThresholdBundle:
         hypothesis_id: float(value) for hypothesis_id, value in thresholds.items()
     }
     if set(normalized_thresholds) != set(ALL_HYPOTHESES_BY_ID):
-        raise ValueError(
-            f"{path} thresholds must cover exactly {sorted(ALL_HYPOTHESES_BY_ID)}"
-        )
+        raise ValueError(f"{path} thresholds must cover exactly {sorted(ALL_HYPOTHESES_BY_ID)}")
 
     if stage == "bootstrap":
         mismatched = {
@@ -339,8 +337,7 @@ class HttpNliChecker:
         payload = {
             "premise": premise,
             "hypotheses": [
-                {"id": hyp.id, "text": hyp.text, "threshold": hyp.threshold}
-                for hyp in hypotheses
+                {"id": hyp.id, "text": hyp.text, "threshold": hyp.threshold} for hyp in hypotheses
             ],
         }
         req = request.Request(
@@ -513,12 +510,7 @@ def calibrate_frozen_thresholds(
 
         sorted_scores = sorted({score for _, score in dev_pairs})
         candidate_thresholds = {0.0, 1.0, *sorted_scores}
-        candidate_thresholds.update(
-            {
-                (left + right) / 2
-                for left, right in pairwise(sorted_scores)
-            }
-        )
+        candidate_thresholds.update({(left + right) / 2 for left, right in pairwise(sorted_scores)})
         eligible: list[CalibrationMetrics] = []
         for threshold in sorted(candidate_thresholds):
             metrics = _compute_metrics(dev_pairs, threshold)
@@ -660,9 +652,7 @@ def _build_group_counters(
 
 def _max_min_ratio(group_report: Mapping[str, Mapping[str, float]]) -> float:
     rates = [
-        float(values["drop_rate"])
-        for values in group_report.values()
-        if "drop_rate" in values
+        float(values["drop_rate"]) for values in group_report.values() if "drop_rate" in values
     ]
     if len(rates) < 2:
         return 1.0
@@ -830,14 +820,10 @@ def rescan_l2_nli_with_frozen_thresholds(
             f"bootstrap_to_frozen_flip_rate={flip_rate:.3f} exceeded the 0.30 release gate"
         )
     bad_ratios = {
-        dimension: ratio
-        for dimension, ratio in subgroup_ratio_report.items()
-        if ratio > 2.0
+        dimension: ratio for dimension, ratio in subgroup_ratio_report.items() if ratio > 2.0
     }
     if bad_ratios:
-        raise ReleaseGateError(
-            f"subgroup drop-rate ratio exceeded 2x for dimensions: {bad_ratios}"
-        )
+        raise ReleaseGateError(f"subgroup drop-rate ratio exceeded 2x for dimensions: {bad_ratios}")
     return audit_report
 
 

@@ -64,8 +64,16 @@ _AMOUNT_FIELD_KEY_RE = re.compile(r"(?:amount|balance|principal)$")
 _SENTENCE_SPLIT_RE = re.compile(r"[。！？!?]+")
 
 _AMOUNT_CN_DIGITS = {
-    1: "一", 2: "两", 3: "三", 4: "四", 5: "五",
-    6: "六", 7: "七", 8: "八", 9: "九", 10: "十",
+    1: "一",
+    2: "两",
+    3: "三",
+    4: "四",
+    5: "五",
+    6: "六",
+    7: "七",
+    8: "八",
+    9: "九",
+    10: "十",
 }
 
 
@@ -178,6 +186,7 @@ class OpeningGenerationError(RuntimeError):
             "completion_tokens": self.completion_tokens,
             "total_tokens": self.total_tokens,
         }
+
 
 # ---------------------------------------------------------------------------
 # Vague terms library (phase2-task-instance-generation.md §6.3 V1)
@@ -535,9 +544,7 @@ def _cache_result_from_record(record: Mapping[str, Any]) -> OpeningGenerationRes
         cache_hit=True,
         fallback_used=bool(result.get("fallback_used", False)),
         prompt_hash=(
-            result.get("prompt_hash")
-            if isinstance(result.get("prompt_hash"), str)
-            else None
+            result.get("prompt_hash") if isinstance(result.get("prompt_hash"), str) else None
         ),
         model=result.get("model") if isinstance(result.get("model"), str) else None,
         base_url=result.get("base_url") if isinstance(result.get("base_url"), str) else None,
@@ -674,9 +681,7 @@ def verify_opening_style(
             reason=f"opening exceeds {max_chars} chars (got {len(candidate)})",
         )
     segments = [
-        segment.strip()
-        for segment in _SENTENCE_SPLIT_RE.split(candidate)
-        if segment.strip()
+        segment.strip() for segment in _SENTENCE_SPLIT_RE.split(candidate) if segment.strip()
     ]
     if len(segments) > 1:
         return CheckResult(valid=False, reason="opening must be a single sentence")
@@ -926,11 +931,7 @@ def _build_llm_prompt(
     """Render the §8.3 opening prompt (Chinese, persona-aware)."""
 
     task_label = _TASK_TYPE_CHINESE.get(task_type, "公积金业务办理")
-    required_amount_paths = [
-        path
-        for path in sorted(facts_to_reveal)
-        if path.endswith("amount")
-    ]
+    required_amount_paths = [path for path in sorted(facts_to_reveal) if path.endswith("amount")]
     facts_lines = []
     for path, value in sorted(facts_to_reveal.items()):
         hint = _field_rendering_hint(path, value)
@@ -1109,13 +1110,9 @@ def _rich_template_opening(
 
     rng = _deterministic_rng(determinism_key, "rich_opening")
     facts = _facts_to_reveal(hidden_truth, reveal_policy)
-    base = fallback_template_opening(task_type, facts, persona).rstrip(
-        "。!?！？ "
-    )
+    base = fallback_template_opening(task_type, facts, persona).rstrip("。!?！？ ")
     prefix = _persona_styled_prefix(persona, rng)
-    suffix = _persona_styled_suffix(
-        persona, list(ambiguity_profile.get("vague_terms") or []), rng
-    )
+    suffix = _persona_styled_suffix(persona, list(ambiguity_profile.get("vague_terms") or []), rng)
     return f"{prefix}{base}{suffix}。".strip()
 
 
@@ -1569,9 +1566,7 @@ def analyze_opening_amount_like_expressions(
             hallucinated_fragments.append(fragment)
 
     non_opening_amount_like_fragments = (
-        fuzzy_fragments
-        + non_opening_exact_fragments
-        + hallucinated_fragments
+        fuzzy_fragments + non_opening_exact_fragments + hallucinated_fragments
     )
     return {
         "all_fragments": fragments,

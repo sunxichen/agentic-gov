@@ -52,8 +52,7 @@ class NaturalizedRewriter(Protocol):
     are caught downstream by ``entity_preserving_check``.
     """
 
-    def __call__(self, original: str, *, side: str, context: dict[str, object]) -> str:
-        ...
+    def __call__(self, original: str, *, side: str, context: dict[str, object]) -> str: ...
 
 
 def identity_rewriter(original: str, *, side: str, context: dict[str, object]) -> str:
@@ -113,9 +112,7 @@ def select_pairs_for_naturalization(
 def _ensure_canonical_pair_id(task: CanonicalTask) -> str:
     pair_id = task.metadata.pair_id
     if pair_id is None:
-        raise ValueError(
-            f"task {task.task_id!r} is not a canonical pair task (pair_id is None)"
-        )
+        raise ValueError(f"task {task.task_id!r} is not a canonical pair task (pair_id is None)")
     if pair_id.endswith("__nat"):
         raise ValueError(
             f"task {task.task_id!r} already references a naturalized pair_id; "

@@ -72,13 +72,15 @@ DEFAULT_MAX_TURNS = 30
 DEFAULT_PARSE_RETRIES = 2
 DEFAULT_CHECKPOINT_EVERY = 500
 
-RETRYABLE_TRANSIENT_CATEGORIES = frozenset({
-    "network",
-    "timeout",
-    "rate_limit",
-    "empty_response",
-    "transient",
-})
+RETRYABLE_TRANSIENT_CATEGORIES = frozenset(
+    {
+        "network",
+        "timeout",
+        "rate_limit",
+        "empty_response",
+        "transient",
+    }
+)
 
 
 def _resolve_default_mode() -> SynthesisMode:
@@ -102,9 +104,7 @@ class SynthesisConfig:
     agent_system_prompt: str = (
         "你是一位政务办事助手。严格按照 prompt 中的  thinking/<action> 格式输出。"
     )
-    user_system_prompt: str = (
-        "你在扮演真实办事群众。直接输出一句话，不要解释、不要标记。"
-    )
+    user_system_prompt: str = "你在扮演真实办事群众。直接输出一句话，不要解释、不要标记。"
     sandbox_version: str | None = None
     mode: SynthesisMode = field(default_factory=_resolve_default_mode)
 
@@ -151,6 +151,7 @@ class SynthesisOutcome:
 
 # ---------------------------------------------------------------- diagnose
 
+
 @dataclass
 class DiagnoseRecord:
     """Step 5.1 B4: per-task failure diagnostic record."""
@@ -175,6 +176,7 @@ class DiagnoseRecord:
 
 # ---------------------------------------------------------------- call audit
 
+
 @dataclass
 class CallAuditRecord:
     """Step 5.1 B5: per-teacher-call audit record."""
@@ -194,6 +196,7 @@ class CallAuditRecord:
 
 
 # ---------------------------------------------------------------- batch report
+
 
 @dataclass
 class BatchReport:
@@ -254,10 +257,7 @@ def _validate_policy_match(
     task: CanonicalTask,
     policy_card: PolicyCard,
 ) -> None:
-    if (
-        task.policy_id != policy_card.policy_id
-        or task.policy_version != policy_card.policy_version
-    ):
+    if task.policy_id != policy_card.policy_id or task.policy_version != policy_card.policy_version:
         raise PolicyMismatchError(
             f"task {task.task_id}: policy mismatch — "
             f"task=({task.policy_id!r},{task.policy_version!r}) "
@@ -317,6 +317,7 @@ def _write_audit_text(
 
 
 # ---------------------------------------------------------------- checkpoint key (B2)
+
 
 def _build_checkpoint_key(
     *,
@@ -620,9 +621,7 @@ def _run_one_attempt(
                             prompt_hash=user_prompt_hash,
                             template_version=config.user_template_version,
                             attempt_count=1,
-                            latency_ms=(
-                                _dt.datetime.now(tz=_dt.UTC) - t1
-                            ).total_seconds() * 1000,
+                            latency_ms=(_dt.datetime.now(tz=_dt.UTC) - t1).total_seconds() * 1000,
                             error_category=exc.category,
                             raw_prompt_path=user_prompt_path,
                         )
@@ -644,9 +643,7 @@ def _run_one_attempt(
                         prompt_hash=user_prompt_hash,
                         template_version=config.user_template_version,
                         attempt_count=user_api_retries + 1,
-                        latency_ms=(
-                            _dt.datetime.now(tz=_dt.UTC) - t1
-                        ).total_seconds() * 1000,
+                        latency_ms=(_dt.datetime.now(tz=_dt.UTC) - t1).total_seconds() * 1000,
                         prompt_tokens=user_resp.prompt_tokens,
                         completion_tokens=user_resp.completion_tokens,
                         total_tokens=user_resp.total_tokens,
@@ -654,9 +651,7 @@ def _run_one_attempt(
                         raw_response_path=user_response_path,
                     )
                 )
-            turns.append(
-                UserTurn(turn_index=len(turns), content=user_resp.text.strip())
-            )
+            turns.append(UserTurn(turn_index=len(turns), content=user_resp.text.strip()))
             continue
 
         # Unreachable: parse_think_action enforces the action_type enum.
@@ -830,6 +825,7 @@ def synthesize_trajectory(
 
 # ---------------------------------------------------------------- diagnose pool (B4)
 
+
 def _write_diagnose_record(
     diagnose_path: Path,
     outcome: SynthesisOutcome,
@@ -849,10 +845,14 @@ def _write_diagnose_record(
         checkpoint_key=checkpoint_key,
         status=outcome.status,
         failure_stage=(
-            "parse" if outcome.status == "parse_failed"
-            else "api" if outcome.status == "api_failed"
-            else "policy" if outcome.status == "policy_mismatch"
-            else "overlong" if outcome.status == "overlong"
+            "parse"
+            if outcome.status == "parse_failed"
+            else "api"
+            if outcome.status == "api_failed"
+            else "policy"
+            if outcome.status == "policy_mismatch"
+            else "overlong"
+            if outcome.status == "overlong"
             else None
         ),
         error_category=outcome.error_category,
@@ -870,11 +870,7 @@ def _write_diagnose_record(
     with diagnose_path.open("a", encoding="utf-8") as fh:
         fh.write(
             json.dumps(
-                {
-                    k: v
-                    for k, v in record.__dict__.items()
-                    if v is not None
-                },
+                {k: v for k, v in record.__dict__.items() if v is not None},
                 ensure_ascii=False,
             )
             + "\n"
@@ -922,17 +918,12 @@ def _build_batch_report(
         and o.error_category in ("network", "timeout", "rate_limit", "empty_response")
     )
     fatal_fails = sum(
-        1 for o in outcomes
-        if o.status == "api_failed" and o.error_category == "fatal"
+        1 for o in outcomes if o.status == "api_failed" and o.error_category == "fatal"
     )
     empty_resp = sum(
-        1 for o in outcomes
-        if o.status == "api_failed" and o.error_category == "empty_response"
+        1 for o in outcomes if o.status == "api_failed" and o.error_category == "empty_response"
     )
-    offline_fallback = sum(
-        1 for o in outcomes
-        if getattr(o, "offline_fallback", False)
-    )
+    offline_fallback = sum(1 for o in outcomes if getattr(o, "offline_fallback", False))
 
     # Token totals.
     prompt_total = sum(r.prompt_tokens for r in audit_log)
@@ -1077,8 +1068,7 @@ async def synthesize_batch(
             retry_failed
             and rec is not None
             and bool(rec.get("retryable"))
-            and rec.get("error_category")
-            in (retry_categories or RETRYABLE_TRANSIENT_CATEGORIES)
+            and rec.get("error_category") in (retry_categories or RETRYABLE_TRANSIENT_CATEGORIES)
         )
         if skip_on_resume and not retry_on_failure:
             skipped_count += 1
@@ -1148,19 +1138,20 @@ async def synthesize_batch(
                     outcome,
                     checkpoint_key=ck,
                     teacher_role=(
-                        "agent" if outcome.status == "parse_failed" else
-                        "agent" if outcome.status == "api_failed" else
-                        None
+                        "agent"
+                        if outcome.status == "parse_failed"
+                        else "agent"
+                        if outcome.status == "api_failed"
+                        else None
                     ),
                     model=agent_teacher.model_id,
                     prompt_template_version=cfg.agent_template_version,
                     prompt_hash_val=local_audit[-1].prompt_hash if local_audit else None,
-                    raw_response_path=(
-                        local_audit[-1].raw_response_path if local_audit else None
-                    ),
+                    raw_response_path=(local_audit[-1].raw_response_path if local_audit else None),
                     latency_ms=(
                         (local_audit[-1].latency_ms if local_audit[-1].error_category else None)
-                        if local_audit else None
+                        if local_audit
+                        else None
                     ),
                 )
 

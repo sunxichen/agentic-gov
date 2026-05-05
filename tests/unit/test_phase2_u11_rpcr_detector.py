@@ -132,9 +132,7 @@ def test_F1_all_generated_loan_revealable_slots_have_authoritative_triggers() ->
             task_id=f"rpcr_trigger_{concept_id}",
         )
         missing = [
-            slot
-            for slot in task.metadata.revealable_slots
-            if slot.split(".")[-1] not in triggers
+            slot for slot in task.metadata.revealable_slots if slot.split(".")[-1] not in triggers
         ]
         assert missing == []
 
@@ -207,6 +205,4 @@ def test_trajectory_level_rpcr_drop_and_field_level_diagnostics() -> None:
             "rule": "never_reveal",
         }
     ]
-    assert report["fail_reasons"] == [
-        "RPCR leak: user_profile.fund_balance violated never_reveal"
-    ]
+    assert report["fail_reasons"] == ["RPCR leak: user_profile.fund_balance violated never_reveal"]

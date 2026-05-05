@@ -55,9 +55,7 @@ NATURALIZATION_SYSTEM_PROMPT = (
 )
 
 REWRITE_USER_PROMPT_TEMPLATE = (
-    "请将以下政务办事大厅系统开场白改写成真实群众的口吻。\n"
-    "当前角色侧：{side}\n"
-    "原文：{opening}"
+    "请将以下政务办事大厅系统开场白改写成真实群众的口吻。\n当前角色侧：{side}\n原文：{opening}"
 )
 
 DEFAULT_REWRITE_TIMEOUT = 30.0
@@ -89,11 +87,7 @@ class ProductionNaturalizedRewriter:
             or os.environ.get("OPENAI_MODEL")
             or "gpt-4o-mini"
         )
-        self._api_key = (
-            api_key
-            or os.environ.get("OPENAI_API_KEY")
-            or os.environ.get("OPENAI_KEY")
-        )
+        self._api_key = api_key or os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY")
         self._base_url = base_url or os.environ.get("OPENAI_BASE_URL")
         self._timeout = timeout
         self._temperature = temperature
@@ -125,13 +119,9 @@ class ProductionNaturalizedRewriter:
         )
         return self._client
 
-    def __call__(
-        self, original: str, *, side: str, context: dict[str, object]
-    ) -> str:
+    def __call__(self, original: str, *, side: str, context: dict[str, object]) -> str:
         client = self._ensure_client()
-        prompt = REWRITE_USER_PROMPT_TEMPLATE.format(
-            side=side, opening=original
-        )
+        prompt = REWRITE_USER_PROMPT_TEMPLATE.format(side=side, opening=original)
         last_exc: Exception | None = None
         for attempt in range(1, self._max_retries + 1):
             try:
@@ -267,9 +257,7 @@ async def generate_naturalized_pairs(
     ) -> NaturalizationResult:
         async with sem:
             try:
-                return await asyncio.to_thread(
-                    generator.naturalize_one, pair[0], pair[1]
-                )
+                return await asyncio.to_thread(generator.naturalize_one, pair[0], pair[1])
             except Exception as exc:
                 pair_id = pair[0].metadata.pair_id or pair[0].task_id
                 return NaturalizationResult(
@@ -294,14 +282,10 @@ async def generate_naturalized_pairs(
             )
         else:
             for reason in result.drop_reasons:
-                drop_reason_counter[reason] = (
-                    drop_reason_counter.get(reason, 0) + 1
-                )
+                drop_reason_counter[reason] = drop_reason_counter.get(reason, 0) + 1
 
     # Write naturalized pairs.
-    written = write_naturalized_pairs_jsonl(
-        naturalized_pairs, config.output_path
-    )
+    written = write_naturalized_pairs_jsonl(naturalized_pairs, config.output_path)
 
     # Write diagnose records if configured.
     diagnose_errors: list[str] = []

@@ -57,9 +57,7 @@ def _make_test_generator(
     explicitly request the override.
     """
 
-    return NaturalizedPairGenerator(
-        rewriter=rewriter, allow_no_op_rewriter=allow_no_op_rewriter
-    )
+    return NaturalizedPairGenerator(rewriter=rewriter, allow_no_op_rewriter=allow_no_op_rewriter)
 
 
 # ---------------------------------------------------------------------------
@@ -243,12 +241,12 @@ class TestNaturalizedPairF4:
         assert result.naturalized_task_b is not None
         groups: dict[str | None, list[str]] = {}
         for task in (
-            canonical_a, canonical_b,
-            result.naturalized_task_a, result.naturalized_task_b,
+            canonical_a,
+            canonical_b,
+            result.naturalized_task_a,
+            result.naturalized_task_b,
         ):
-            groups.setdefault(task.metadata.pair_id, []).append(
-                task.metadata.pair_side or "<none>"
-            )
+            groups.setdefault(task.metadata.pair_id, []).append(task.metadata.pair_side or "<none>")
         for pair_id, sides in groups.items():
             assert sorted(sides) == ["A", "B"], (
                 f"GRPO group for {pair_id!r} must be 2-way (A, B); got {sides}"
@@ -261,9 +259,7 @@ class TestNaturalizedPairF4:
         original_a_opening = canonical_a.opening_message
         original_b_opening = canonical_b.opening_message
 
-        def bad_rewriter(
-            original: str, *, side: str, context: dict[str, object]
-        ) -> str:
+        def bad_rewriter(original: str, *, side: str, context: dict[str, object]) -> str:
             # Always inject a contradicting reason category that did NOT
             # appear in the canonical opening so the count check trips.
             return f"{original} 我打算提前还款顺便买房"
@@ -306,9 +302,7 @@ class TestNaturalizedPairF4:
 
         # Wrong basename -> reject.
         with pytest.raises(ValueError):
-            write_naturalized_pairs_jsonl(
-                [(nat_a, nat_b)], tmp_path / "agent_sft_main.jsonl"
-            )
+            write_naturalized_pairs_jsonl([(nat_a, nat_b)], tmp_path / "agent_sft_main.jsonl")
 
         path = tmp_path / "agent_sft_naturalized_pairs.jsonl"
         written = write_naturalized_pairs_jsonl([(nat_a, nat_b)], path)
@@ -406,9 +400,7 @@ def test_A1_generate_naturalized_pairs_writes_passed_pairs(
     """With a trivial rewriter, passed pairs are written to output."""
     canonical_a, canonical_b = _bd_n1_pair_fixture()
 
-    def trivial_rewriter(
-        original: str, *, side: str, context: dict[str, object]
-    ) -> str:
+    def trivial_rewriter(original: str, *, side: str, context: dict[str, object]) -> str:
         # Make a non-trivial change: add a side-specific prefix.
         return f"[改写{side}侧] {original}"
 
@@ -450,9 +442,7 @@ def test_A1_entity_mutation_drops_naturalized_pair(
     """If rewriter mutates an entity, the pair is dropped."""
     canonical_a, canonical_b = _bd_n1_pair_fixture()
 
-    def bad_amount_rewriter(
-        original: str, *, side: str, context: dict[str, object]
-    ) -> str:
+    def bad_amount_rewriter(original: str, *, side: str, context: dict[str, object]) -> str:
         return original.replace("1 万", "3 万")
 
     pairs = [(canonical_a, canonical_b)]
@@ -517,9 +507,7 @@ def test_A1_internal_whitespace_only_rewriter_is_no_op(
     """Whitespace-only internal changes do not count as naturalization."""
     canonical_a, canonical_b = _bd_n1_pair_fixture()
 
-    def whitespace_rewriter(
-        original: str, *, side: str, context: dict[str, object]
-    ) -> str:
+    def whitespace_rewriter(original: str, *, side: str, context: dict[str, object]) -> str:
         return original.replace("，", "， ")
 
     report = asyncio.run(
@@ -546,9 +534,7 @@ def test_A1_rewriter_exception_drops_pair_without_aborting_batch(
     """One naturalization exception drops that pair and batch still returns."""
     canonical_a, canonical_b = _bd_n1_pair_fixture()
 
-    def raising_rewriter(
-        original: str, *, side: str, context: dict[str, object]
-    ) -> str:
+    def raising_rewriter(original: str, *, side: str, context: dict[str, object]) -> str:
         raise RuntimeError("llm unavailable")
 
     report = asyncio.run(

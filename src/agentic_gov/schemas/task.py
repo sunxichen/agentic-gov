@@ -62,9 +62,7 @@ _PHASE2_FIELD_PATH_PATTERN = re.compile(r"^(user_profile|case_context)\.[A-Za-z_
 _PAIR_ID_REGEX = re.compile(PAIR_ID_PATTERN)
 _REVEAL_TRIGGERS_HASH_REGEX = re.compile(REVEAL_TRIGGERS_HASH_PATTERN)
 _REVEAL_TRIGGERS_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "research-proposal"
-    / "phase2-reveal-triggers.yaml"
+    Path(__file__).resolve().parents[3] / "research-proposal" / "phase2-reveal-triggers.yaml"
 )
 
 
@@ -207,8 +205,7 @@ class Persona(BaseModel):
     def _validate_patience_turns(cls, value: int) -> int:
         if value not in PERSONA_PATIENCE_TURNS:
             raise ValueError(
-                "persona.patience_turns must be one of "
-                f"{_sorted_choices(PERSONA_PATIENCE_TURNS)}"
+                f"persona.patience_turns must be one of {_sorted_choices(PERSONA_PATIENCE_TURNS)}"
             )
         return value
 
@@ -220,16 +217,12 @@ class Persona(BaseModel):
     @field_validator("cooperation_level")
     @classmethod
     def _validate_cooperation_level(cls, value: str) -> str:
-        return _validate_enum(
-            value, PERSONA_COOPERATION_LEVELS, "persona.cooperation_level"
-        )
+        return _validate_enum(value, PERSONA_COOPERATION_LEVELS, "persona.cooperation_level")
 
     @field_validator("digital_literacy")
     @classmethod
     def _validate_digital_literacy(cls, value: str) -> str:
-        return _validate_enum(
-            value, PERSONA_DIGITAL_LITERACY_LEVELS, "persona.digital_literacy"
-        )
+        return _validate_enum(value, PERSONA_DIGITAL_LITERACY_LEVELS, "persona.digital_literacy")
 
     @field_validator("emotional_state")
     @classmethod
@@ -239,16 +232,12 @@ class Persona(BaseModel):
     @field_validator("vulnerability_flag")
     @classmethod
     def _validate_vulnerability_flag(cls, value: str) -> str:
-        return _validate_enum(
-            value, PERSONA_VULNERABILITY_FLAGS, "persona.vulnerability_flag"
-        )
+        return _validate_enum(value, PERSONA_VULNERABILITY_FLAGS, "persona.vulnerability_flag")
 
     @field_validator("language_clarity")
     @classmethod
     def _validate_language_clarity(cls, value: str) -> str:
-        return _validate_enum(
-            value, PERSONA_LANGUAGE_CLARITY_LEVELS, "persona.language_clarity"
-        )
+        return _validate_enum(value, PERSONA_LANGUAGE_CLARITY_LEVELS, "persona.language_clarity")
 
 
 class AmbiguityProfile(BaseModel):
@@ -491,8 +480,7 @@ class TaskMetadata(BaseModel):
         unknown = [concept_id for concept_id in value if concept_id not in DECISION_CONCEPT_DENSITY]
         if unknown:
             raise ValueError(
-                "metadata.decision_concept_ids contains unknown concept ids: "
-                f"{unknown}"
+                f"metadata.decision_concept_ids contains unknown concept ids: {unknown}"
             )
         return value
 
@@ -572,9 +560,7 @@ class TaskMetadata(BaseModel):
 
     @field_validator("pair_boundary_factor")
     @classmethod
-    def _validate_pair_boundary_factor(
-        cls, value: str | None, info: ValidationInfo
-    ) -> str | None:
+    def _validate_pair_boundary_factor(cls, value: str | None, info: ValidationInfo) -> str | None:
         if value is None:
             return value
         boundary_config = info.data.get("boundary_config")
@@ -593,8 +579,7 @@ class TaskMetadata(BaseModel):
         unknown = sorted(set(value) - set(POLICY_PARAM_NAMES))
         if unknown:
             raise ValueError(
-                "metadata.policy_params_override_flag contains unknown policy params: "
-                f"{unknown}"
+                f"metadata.policy_params_override_flag contains unknown policy params: {unknown}"
             )
         return value
 
@@ -676,9 +661,7 @@ class TaskMetadata(BaseModel):
             if self.pair_boundary_factor is None:
                 raise ValueError("pair tasks must include metadata.pair_boundary_factor")
             if self.boundary_config.boundary_factor is None:
-                raise ValueError(
-                    "pair tasks must include metadata.boundary_config.boundary_factor"
-                )
+                raise ValueError("pair tasks must include metadata.boundary_config.boundary_factor")
             if self.pair_boundary_factor != self.boundary_config.boundary_factor:
                 raise ValueError(
                     "metadata.pair_boundary_factor must equal "
@@ -819,8 +802,7 @@ class CanonicalTask(BaseModel):
         ]
         if bad_paths:
             raise ValueError(
-                "reveal_policy keys must use two-segment field paths; "
-                f"rejected keys: {bad_paths}"
+                f"reveal_policy keys must use two-segment field paths; rejected keys: {bad_paths}"
             )
         bad_rules = {
             field_path: rule
@@ -871,9 +853,7 @@ class CanonicalTask(BaseModel):
                 "metadata.flow_variant is required for task_type='loan_repayment_query'"
             )
         if set(self.metadata.revealable_slots) != set(self.reveal_policy):
-            raise ValueError(
-                "metadata.revealable_slots must match reveal_policy.keys() exactly"
-            )
+            raise ValueError("metadata.revealable_slots must match reveal_policy.keys() exactly")
 
         if self.task_type == "loan_repayment_query":
             if not all(isinstance(value, dict) for value in self.mandatory_disclosures.values()):
@@ -931,10 +911,7 @@ def upgrade_persona_enum_v1_to_v2(task: dict[str, Any]) -> dict[str, Any]:
     persona = dict(upgraded.get("persona") or {})
 
     legacy_age_group = persona.get("age_group")
-    if (
-        isinstance(legacy_age_group, str)
-        and legacy_age_group in PERSONA_V1_TO_V2_AGE_GROUP_MAP
-    ):
+    if isinstance(legacy_age_group, str) and legacy_age_group in PERSONA_V1_TO_V2_AGE_GROUP_MAP:
         persona["age_group"] = PERSONA_V1_TO_V2_AGE_GROUP_MAP[legacy_age_group]
 
     persona.setdefault("knowledge_level", DEFAULT_PERSONA_KNOWLEDGE_LEVEL)

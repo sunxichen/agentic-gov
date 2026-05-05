@@ -18,9 +18,7 @@ import pytest
 def _force_offline_opening_path(tmp_path_factory: pytest.TempPathFactory) -> None:
     os.environ["AGENTIC_GOV_OPENING_MODE"] = "offline_test"
     os.environ.pop("AGENTIC_GOV_OPENING_OFFLINE", None)
-    os.environ["AGENTIC_GOV_OPENING_CACHE_DIR"] = str(
-        tmp_path_factory.mktemp("opening-cache")
-    )
+    os.environ["AGENTIC_GOV_OPENING_CACHE_DIR"] = str(tmp_path_factory.mktemp("opening-cache"))
     # Avoid accidental live calls during the test suite even if the
     # developer has the key exported in their shell.
     os.environ.pop("OPENAI_API_KEY", None)

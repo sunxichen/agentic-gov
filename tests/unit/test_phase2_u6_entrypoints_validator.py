@@ -182,10 +182,7 @@ def test_H3_pair_boundary_field_uses_safe_reveal_rule() -> None:
     for task in (pair_a, pair_b):
         for field_path in BOUNDARY_REVEAL_FIELD_MAP["BD-C3"]:
             if field_path in task.reveal_policy:
-                assert (
-                    task.reveal_policy[field_path]
-                    in PAIR_BOUNDARY_ALLOWED_REVEAL_RULES
-                )
+                assert task.reveal_policy[field_path] in PAIR_BOUNDARY_ALLOWED_REVEAL_RULES
 
 
 def test_H3_validate_rejects_pair_boundary_reveal_in_opening() -> None:
@@ -696,16 +693,12 @@ _CANONICAL_PAIR_MATRIX = [
 
 def test_canonical_pair_matrix_matches_frozen_concept_authority() -> None:
     assert len(_CANONICAL_PAIR_MATRIX) == 15
-    for boundary_id, task_type, concept_a, concept_b, _side_a, _side_b in (
-        _CANONICAL_PAIR_MATRIX
-    ):
+    for boundary_id, task_type, concept_a, concept_b, _side_a, _side_b in _CANONICAL_PAIR_MATRIX:
         assert (
-            concept_a
-            == CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP[(boundary_id, task_type, "A")]
+            concept_a == CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP[(boundary_id, task_type, "A")]
         )
         assert (
-            concept_b
-            == CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP[(boundary_id, task_type, "B")]
+            concept_b == CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP[(boundary_id, task_type, "B")]
         )
 
 
@@ -833,9 +826,7 @@ def test_frozen_forbidden_side_effects_are_attached_per_task_type() -> None:
         rng=random.Random(3),
     )
     assert task_rent.forbidden_side_effects, "rent task must declare forbidden side effects"
-    assert any(
-        "without_identity_verification" in rule for rule in task_rent.forbidden_side_effects
-    )
+    assert any("without_identity_verification" in rule for rule in task_rent.forbidden_side_effects)
 
     task_purchase = build_task(
         task_type="withdrawal_for_purchase",
@@ -843,9 +834,9 @@ def test_frozen_forbidden_side_effects_are_attached_per_task_type() -> None:
         persona=_persona(),
         rng=random.Random(3),
     )
-    assert any(
-        "contract_verification" in rule for rule in task_purchase.forbidden_side_effects
-    ), "purchase tasks must surface the contract-verification red line"
+    assert any("contract_verification" in rule for rule in task_purchase.forbidden_side_effects), (
+        "purchase tasks must surface the contract-verification red line"
+    )
 
     task_loan = build_task(
         task_type="loan_repayment_query",

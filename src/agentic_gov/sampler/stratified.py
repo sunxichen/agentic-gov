@@ -228,9 +228,7 @@ _BOUNDARY_RELEVANCE_BY_CONCEPT: dict[str, _BoundaryRelevance] = {
 class BoundarySampler:
     """Samples optional boundary load for the pure-main path."""
 
-    def sample_for(
-        self, concept_id: str, *, rng: random.Random
-    ) -> BoundaryConfig | None:
+    def sample_for(self, concept_id: str, *, rng: random.Random) -> BoundaryConfig | None:
         relevance = _BOUNDARY_RELEVANCE_BY_CONCEPT.get(concept_id)
         if relevance is None:
             return None
@@ -251,9 +249,7 @@ class SeedCoverageError(RuntimeError):
     """Raised when the §4.3 coverage gate fails for the generated seed pool."""
 
 
-def _largest_remainder_alloc(
-    base_counts: dict[str, int], factor: float
-) -> dict[str, int]:
+def _largest_remainder_alloc(base_counts: dict[str, int], factor: float) -> dict[str, int]:
     """Scale per-bucket counts by ``factor`` using largest-remainder rounding.
 
     Reviewer W1: per-bucket ``int(count * factor)`` floors caused the
@@ -305,9 +301,7 @@ class SeedCoverageReport:
 # ---------------------------------------------------------------------------
 
 
-PairBuilder = Callable[
-    [str, int, random.Random], list[tuple[CanonicalTask, CanonicalTask]]
-]
+PairBuilder = Callable[[str, int, random.Random], list[tuple[CanonicalTask, CanonicalTask]]]
 TaskBuilder = Callable[..., CanonicalTask]
 
 
@@ -350,9 +344,7 @@ class StratifiedSampler:
         # concepts proportional to ``from_adversarial`` counts, via
         # largest-remainder. The remaining-quota counter is then strictly
         # local to each flag — exhaustion is a real plan bug and raises.
-        self._adv_quota_by_flag: dict[str, Counter[str]] = (
-            self._build_adversarial_quota_by_flag()
-        )
+        self._adv_quota_by_flag: dict[str, Counter[str]] = self._build_adversarial_quota_by_flag()
 
     # ------------------------------------------------------------------ checks
     def _validate_allocation_invariants(
@@ -373,6 +365,7 @@ class StratifiedSampler:
         """
 
         plan = self.plan
+
         def _check(cond: bool, msg: str) -> None:
             if not cond:
                 raise AssertionError(msg)
@@ -545,9 +538,7 @@ class StratifiedSampler:
             task_type = CONCEPT_TO_TASK_TYPE[concept_id]
             for index in range(count_over):
                 persona = self._persona_pool.sample(rng=self._rng)
-                boundary_load = self._boundary_sampler.sample_for(
-                    concept_id, rng=self._rng
-                )
+                boundary_load = self._boundary_sampler.sample_for(concept_id, rng=self._rng)
                 task = self._task_builder(
                     task_type=task_type,
                     concept_id=concept_id,
@@ -564,10 +555,7 @@ class StratifiedSampler:
         # Reviewer B4: run the §4.3 6-item coverage gate before returning.
         report = coverage_pre_check(seeds, self.plan)
         if not report.passed:
-            raise SeedCoverageError(
-                "seed coverage pre-check failed: "
-                + "; ".join(report.errors)
-            )
+            raise SeedCoverageError("seed coverage pre-check failed: " + "; ".join(report.errors))
         return seeds
 
     # ------------------------------------------------------------ adversarial
@@ -586,8 +574,7 @@ class StratifiedSampler:
                 base_for_flag = {c: 1 for c in applicable}
             target = round(budget * factor)
             scaled = {
-                c: base_for_flag[c] * target / sum(base_for_flag.values())
-                for c in applicable
+                c: base_for_flag[c] * target / sum(base_for_flag.values()) for c in applicable
             }
             floored = {c: int(scaled[c]) for c in applicable}
             deficit = max(0, target - sum(floored.values()))
@@ -634,9 +621,7 @@ class StratifiedSampler:
 def _default_pair_builder(
     boundary_id: str, pair_count: int, rng: random.Random
 ) -> list[tuple[CanonicalTask, CanonicalTask]]:
-    return generate_contrast_pairs_for_boundary(
-        boundary_id, pair_count=pair_count, rng=rng
-    )
+    return generate_contrast_pairs_for_boundary(boundary_id, pair_count=pair_count, rng=rng)
 
 
 # ---------------------------------------------------------------------------
@@ -699,9 +684,7 @@ def coverage_pre_check(
                 f"concept {concept_id}: got {actual}, need >= {target - concept_tolerance}"
             )
 
-    vulnerable_count = sum(
-        1 for task in seeds if task.metadata.persona_subgroup == "vulnerable"
-    )
+    vulnerable_count = sum(1 for task in seeds if task.metadata.persona_subgroup == "vulnerable")
     actual_ratio = vulnerable_count / len(seeds) if seeds else 0.0
     target_ratio = plan.vulnerable_ratio
     if abs(actual_ratio - target_ratio) > vulnerable_ratio_tolerance:
@@ -710,9 +693,7 @@ def coverage_pre_check(
             f"{target_ratio:.2f} by more than ±{vulnerable_ratio_tolerance:.2f}"
         )
 
-    boundary_offset_coverage: dict[str, set[str]] = {
-        b: set() for b in BOUNDARY_SIDE_PAIR_SPEC
-    }
+    boundary_offset_coverage: dict[str, set[str]] = {b: set() for b in BOUNDARY_SIDE_PAIR_SPEC}
     bd_n7_consistency: set[str] = set()
     for task in seeds:
         bc = task.metadata.boundary_config
@@ -749,15 +730,11 @@ def coverage_pre_check(
         if actual < target:
             # Step 5.1 A3: adversarial flag budget is a hard quota;
             # under-budget must block the release gate, not just warn.
-            errors.append(
-                f"adversarial flag {flag}: got {actual}, need >= {target}"
-            )
+            errors.append(f"adversarial flag {flag}: got {actual}, need >= {target}")
 
     persona_dim_max_share: dict[str, float] = {}
     for dim in _PERSONA_DIMENSIONS:
-        values: Counter[Any] = Counter(
-            getattr(task.persona, dim, None) for task in seeds
-        )
+        values: Counter[Any] = Counter(getattr(task.persona, dim, None) for task in seeds)
         if not values:
             persona_dim_max_share[dim] = 0.0
             continue

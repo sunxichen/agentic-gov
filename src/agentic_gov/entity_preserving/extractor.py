@@ -103,9 +103,7 @@ REASON_CATEGORY_MAP: Final[dict[str, str]] = {
     "查询公积金": "balance_query",
 }
 
-_REASON_PHRASES: Final[tuple[str, ...]] = tuple(
-    sorted(REASON_CATEGORY_MAP, key=len, reverse=True)
-)
+_REASON_PHRASES: Final[tuple[str, ...]] = tuple(sorted(REASON_CATEGORY_MAP, key=len, reverse=True))
 
 
 def extract_reason_category(utterance: str) -> list[str]:
@@ -126,9 +124,7 @@ def extract_reason_category(utterance: str) -> list[str]:
             continue
         category = REASON_CATEGORY_MAP[phrase]
         # Keep earliest occurrence per category for stable ordering
-        existing_index = next(
-            (k for k, v in found.items() if v == category), None
-        )
+        existing_index = next((k for k, v in found.items() if v == category), None)
         if existing_index is None:
             found[idx] = category
         elif idx < existing_index:
@@ -140,6 +136,7 @@ def extract_reason_category(utterance: str) -> list[str]:
 # ---------------------------------------------------------------------------
 # Date extraction.
 # ---------------------------------------------------------------------------
+
 
 def normalize_date(raw: str) -> str:
     """Normalize a date fragment to ISO ``YYYY-MM-DD`` (or ``YYYY-MM``).
@@ -200,6 +197,7 @@ def extract_dates(utterance: str) -> list[str]:
 # Top-level extractor (the §5.4 contract).
 # ---------------------------------------------------------------------------
 
+
 def extract_entities(utterance: str) -> dict[str, list[str]]:
     """Extract all decision-relevant entities from ``utterance``.
 
@@ -217,10 +215,19 @@ def extract_entities(utterance: str) -> dict[str, list[str]]:
     """
 
     if not utterance:
-        return {category: [] for category in (
-            "id_number", "amount", "policy_limit_value", "contract_number",
-            "loan_id", "date", "reason_category", "bank_account",
-        )}
+        return {
+            category: []
+            for category in (
+                "id_number",
+                "amount",
+                "policy_limit_value",
+                "contract_number",
+                "loan_id",
+                "date",
+                "reason_category",
+                "bank_account",
+            )
+        }
 
     amounts = extract_amounts(utterance)
     return {

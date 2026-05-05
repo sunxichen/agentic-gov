@@ -77,9 +77,7 @@ _DEFAULT_MIX = [
 
 _THINK_TAG_RE = re.compile(r"<think>", re.IGNORECASE)
 _ACTION_TAG_RE = re.compile(r"<action\b", re.IGNORECASE)
-_TOOL_CALL_HINT_RE = re.compile(
-    r"<tool_call|<\|tool_call|<function|<call>", re.IGNORECASE
-)
+_TOOL_CALL_HINT_RE = re.compile(r"<tool_call|<\|tool_call|<function|<call>", re.IGNORECASE)
 
 
 def _load_dotenv(path: Path) -> None:

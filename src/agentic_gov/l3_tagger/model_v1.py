@@ -224,13 +224,9 @@ def encode_texts_batch(
         )
         topic_vec = _topic_vector()
         cosines = fresh_embeddings @ topic_vec
-        for (idx, text, key), cosine, emb in zip(
-            pending, cosines, fresh_embeddings, strict=True
-        ):
+        for (idx, text, key), cosine, emb in zip(pending, cosines, fresh_embeddings, strict=True):
             payload: dict[str, Any] = {
-                "text_sha256": hashlib.sha256(
-                    normalize_text(text).encode("utf-8")
-                ).hexdigest(),
+                "text_sha256": hashlib.sha256(normalize_text(text).encode("utf-8")).hexdigest(),
                 "cosine": float(cosine),
                 "embedding": [float(x) for x in emb],
             }
@@ -362,9 +358,7 @@ def score_emotion_batch(
             margin = top_prob - ranked[1][1]
             score_value = EMOTION_SCORE_MAP[top_label]
             payload: dict[str, Any] = {
-                "text_sha256": hashlib.sha256(
-                    normalize_text(text).encode("utf-8")
-                ).hexdigest(),
+                "text_sha256": hashlib.sha256(normalize_text(text).encode("utf-8")).hexdigest(),
                 "probs": probs,
                 "score": score_value,
                 "margin": margin,

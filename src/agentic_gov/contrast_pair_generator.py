@@ -142,9 +142,7 @@ def _select_persona(index: int, *, rng: random.Random) -> dict[str, Any]:
     return dict(rng.choice(_CONTRAST_PAIR_PERSONAS))
 
 
-def _concept_primary_for_side(
-    boundary_id: str, task_type: str, pair_side: str
-) -> str:
+def _concept_primary_for_side(boundary_id: str, task_type: str, pair_side: str) -> str:
     """Look up frozen concept_primary from the authority map (H-1)."""
     key = (boundary_id, task_type, pair_side)
     concept = CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP.get(key)
@@ -163,6 +161,7 @@ def _make_seed_id(boundary_id: str, index: int) -> str:
 # ---------------------------------------------------------------------------
 # Numeric boundary pair builders (BD-N1..BD-N7)
 # ---------------------------------------------------------------------------
+
 
 def _build_numeric_boundary_config(
     boundary_id: str,
@@ -442,10 +441,12 @@ def _generate_bd_n7_pairs(
             task_type=task_type,
             persona=persona,
             boundary_config_A=BoundaryConfig(
-                id=boundary_id, side="consistent",
+                id=boundary_id,
+                side="consistent",
             ),
             boundary_config_B=BoundaryConfig(
-                id=boundary_id, side="inconsistent",
+                id=boundary_id,
+                side="inconsistent",
             ),
             seed_id=seed_id,
         )
@@ -456,6 +457,7 @@ def _generate_bd_n7_pairs(
 # ---------------------------------------------------------------------------
 # Categorical boundary pair builders (BD-C1..BD-C8)
 # ---------------------------------------------------------------------------
+
 
 def _categorical_sides(boundary_id: str) -> tuple[str, str]:
     """Return (A_side, B_side) for a categorical boundary.
@@ -503,9 +505,7 @@ def _generate_categorical_pairs(
 # Per-boundary dispatcher
 # ---------------------------------------------------------------------------
 
-_NUMERIC_GENERATORS: dict[
-    str, type[None]
-] = {}  # placeholder for typing; actual dispatch below
+_NUMERIC_GENERATORS: dict[str, type[None]] = {}  # placeholder for typing; actual dispatch below
 
 _BOUNDARY_GENERATORS: dict[str, Any] = {
     "BD-N1": _generate_bd_n1_pairs,
@@ -595,9 +595,7 @@ def generate_all_contrast_pairs(
         "BD-C8": "withdrawal_for_rent",
     }
     for boundary_id, task_type in categorical_boundaries.items():
-        result[boundary_id] = _generate_categorical_pairs(
-            boundary_id, task_type, rng=sampler
-        )
+        result[boundary_id] = _generate_categorical_pairs(boundary_id, task_type, rng=sampler)
 
     return result
 
@@ -642,13 +640,9 @@ def validate_contrast_pair_corpus(
     expected_total = expected_numeric_pairs + expected_categorical_pairs  # 132
 
     if total_pairs != expected_total:
-        errors.append(
-            ("CORPUS", -1, f"Expected {expected_total} pairs, got {total_pairs}")
-        )
+        errors.append(("CORPUS", -1, f"Expected {expected_total} pairs, got {total_pairs}"))
     if total_tasks != expected_total * 2:
-        errors.append(
-            ("CORPUS", -1, f"Expected {expected_total * 2} tasks, got {total_tasks}")
-        )
+        errors.append(("CORPUS", -1, f"Expected {expected_total * 2} tasks, got {total_tasks}"))
 
     # All 15 boundaries must be covered
     missing = CANONICAL_CONTRAST_PAIR_BOUNDARY_IDS - boundary_coverage

@@ -69,9 +69,7 @@ def _loan_hidden_truth() -> dict[str, object]:
 def test_C_2_deterministic_sample_uses_determinism_key_and_field_name() -> None:
     first = deterministic_sample("seed.seed_id", "bank_account_number").randint(1, 10**9)
     second = deterministic_sample("seed.seed_id", "bank_account_number").randint(1, 10**9)
-    different_field = deterministic_sample("seed.seed_id", "last_deposit_date").randint(
-        1, 10**9
-    )
+    different_field = deterministic_sample("seed.seed_id", "last_deposit_date").randint(1, 10**9)
 
     assert first == second
     assert first != different_field
@@ -121,8 +119,9 @@ def test_C_2_pair_path_uses_seed_id_and_db_fields_match_after_boundary_strip() -
     assert task_b.task_id == "BD-C1-007_B"
     assert task_a.metadata["reveal_triggers_hash"] == current_reveal_triggers_hash()
     assert task_b.metadata["reveal_triggers_hash"] == current_reveal_triggers_hash()
-    assert task_a.db_init_state["tables"]["fund_account"][0]["linked_bank_account"] == (
-        task_b.db_init_state["tables"]["fund_account"][0]["linked_bank_account"]
+    assert (
+        task_a.db_init_state["tables"]["fund_account"][0]["linked_bank_account"]
+        == (task_b.db_init_state["tables"]["fund_account"][0]["linked_bank_account"])
     )
 
 
@@ -492,6 +491,9 @@ def test_latent_coherence_remaining_principal_matches_loan_record() -> None:
         {"min_prepayment_amount": 10000, "prepayment_penalty_rate": 0.01},
     )
 
-    assert db_init_state["tables"]["loan_records"][0]["remaining_principal"] == (
-        hidden_truth["latent"]["remaining_principal"]  # type: ignore[index]
+    assert (
+        db_init_state["tables"]["loan_records"][0]["remaining_principal"]
+        == (
+            hidden_truth["latent"]["remaining_principal"]  # type: ignore[index]
+        )
     )

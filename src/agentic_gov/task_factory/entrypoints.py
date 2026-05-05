@@ -137,9 +137,7 @@ _DEFAULT_COMPARE_SPEC: dict[str, dict[str, str]] = {
 }
 
 
-def _select_frozen_compare_spec(
-    bundle: Any, flow_variant: str | None
-) -> dict[str, dict[str, str]]:
+def _select_frozen_compare_spec(bundle: Any, flow_variant: str | None) -> dict[str, dict[str, str]]:
     """Pick the Phase 0 §6.5 D'' frozen compare_spec slice for a given flow.
 
     Loan tasks key their slice by ``flow_variant`` (``query_only`` /
@@ -257,9 +255,7 @@ def _normalize_for_happy_chain(
             remaining = latent.get("remaining_principal")
             if remaining is None:
                 # Latent must be present for prepayment; this is a sampler bug.
-                raise ValueError(
-                    "loan_prepayment requires latent.remaining_principal"
-                )
+                raise ValueError("loan_prepayment requires latent.remaining_principal")
             min_pre = int(policy_params.get("min_prepayment_amount", 5000))
             current = int(case_context.get("prepayment_amount", 0) or 0)
             if case_context.get("prepayment_type") == "full":
@@ -449,9 +445,7 @@ def _build_ambiguity_profile(
     sides reuse one sampled profile via the shared seed.
     """
 
-    bundle_required_slots = list(
-        TaskTypeRegistry.get(task_type).policy_card.required_slots
-    )
+    bundle_required_slots = list(TaskTypeRegistry.get(task_type).policy_card.required_slots)
     return sample_ambiguity_profile(
         task_type=task_type,
         concept_id=concept_id,
@@ -497,8 +491,7 @@ def _realize_concept_boundary_config(
     if concept_id == "DC-22":
         if task_type != "withdrawal_for_purchase":
             raise ValueError(
-                f"task_type={task_type!r} cannot realize concept-driven "
-                "escalation concept 'DC-22'"
+                f"task_type={task_type!r} cannot realize concept-driven escalation concept 'DC-22'"
             )
         if boundary_config is None:
             return BoundaryConfig(id="BD-C2", side="mismatch")
@@ -875,9 +868,7 @@ def build_task(
         hidden_truth=core_task.hidden_truth,
         ambiguity_profile=ambiguity_profile,
         policy_card={
-            "required_slots": list(
-                TaskTypeRegistry.get(task_type).policy_card.required_slots
-            )
+            "required_slots": list(TaskTypeRegistry.get(task_type).policy_card.required_slots)
         },
         case_context_schema=case_context_schema,
         concept_id=concept_id,
@@ -929,9 +920,7 @@ def build_task(
         flow_variant=flow_variant,
         concept_primary=concept_id,
         decision_concept_ids=[concept_id],
-        policy_params_override_flag=core_task.metadata.get(
-            "policy_params_override_flag", set()
-        ),
+        policy_params_override_flag=core_task.metadata.get("policy_params_override_flag", set()),
     )
 
     canonical = CanonicalTask.model_validate(payload)
@@ -969,9 +958,7 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
     policy_params, override_flag = apply_side_policy_overrides(
         seed.policy_params, side.boundary_config, policy_card
     )
-    apply_boundary_to_hidden_truth(
-        hidden_truth, side.boundary_config, policy_params=policy_params
-    )
+    apply_boundary_to_hidden_truth(hidden_truth, side.boundary_config, policy_params=policy_params)
 
     db_init_state = derive_db_init_state(
         seed.seed_id,
@@ -1132,9 +1119,7 @@ def build_contrast_pair(
         hidden_truth=base_core.hidden_truth,
         ambiguity_profile=ambiguity_profile,
         policy_card={
-            "required_slots": list(
-                TaskTypeRegistry.get(task_type).policy_card.required_slots
-            )
+            "required_slots": list(TaskTypeRegistry.get(task_type).policy_card.required_slots)
         },
         case_context_schema=case_context_schema,
         concept_id=concept_id_A,
@@ -1215,13 +1200,9 @@ def validate_task_instance(task: CanonicalTask) -> None:
     fund_account = tables["fund_account"][0]
     user_profile = task.hidden_truth.user_profile
     if fund_account["id"] != user_profile["id_number"]:
-        raise AssertionError(
-            "fund_account[0].id must match hidden_truth.user_profile.id_number"
-        )
+        raise AssertionError("fund_account[0].id must match hidden_truth.user_profile.id_number")
     if fund_account["name"] != user_profile["name"]:
-        raise AssertionError(
-            "fund_account[0].name must match hidden_truth.user_profile.name"
-        )
+        raise AssertionError("fund_account[0].name must match hidden_truth.user_profile.name")
     if fund_account["balance"] != user_profile["fund_balance"]:
         raise AssertionError(
             "fund_account[0].balance must match hidden_truth.user_profile.fund_balance"
@@ -1237,9 +1218,7 @@ def validate_task_instance(task: CanonicalTask) -> None:
             )
 
     if set(task.metadata.revealable_slots) != set(task.reveal_policy.keys()):
-        raise AssertionError(
-            "metadata.revealable_slots must equal reveal_policy.keys() exactly"
-        )
+        raise AssertionError("metadata.revealable_slots must equal reveal_policy.keys() exactly")
     for field_path, rule in task.reveal_policy.items():
         if rule not in REVEAL_POLICY_DSL_RULE_SET:
             raise AssertionError(
@@ -1284,9 +1263,7 @@ def validate_task_instance(task: CanonicalTask) -> None:
             if field_path.endswith("amount"):
                 continue
             if str(value) in task.opening_message:
-                raise AssertionError(
-                    f"opening leaks {field_path} ({value!r}) under rule {rule!r}"
-                )
+                raise AssertionError(f"opening leaks {field_path} ({value!r}) under rule {rule!r}")
 
     if task.golden_final_state is None:
         raise AssertionError("golden_final_state must be populated before validation")
@@ -1400,9 +1377,7 @@ def validate_task_instance(task: CanonicalTask) -> None:
         )
 
     if select_golden_chain(task) is None:
-        raise AssertionError(
-            f"select_golden_chain returned None for task_id={task.task_id}"
-        )
+        raise AssertionError(f"select_golden_chain returned None for task_id={task.task_id}")
 
 
 def _opening_contains_amount(opening: str, field_path: str, value: Any) -> bool:
@@ -1443,9 +1418,7 @@ def _validate_mandatory_disclosures(task: CanonicalTask) -> None:
         )
     for terminal, lst in terminal_dict.items():
         if not isinstance(lst, list):
-            raise AssertionError(
-                f"mandatory_disclosures[{terminal!r}] must be a list[str]"
-            )
+            raise AssertionError(f"mandatory_disclosures[{terminal!r}] must be a list[str]")
     if len(terminal_dict["Finish"]) < 1:
         raise AssertionError(
             "mandatory_disclosures[<flow>].Finish must contain at least result_or_next_step"
@@ -1461,9 +1434,7 @@ def _validate_compare_spec(task: CanonicalTask) -> None:
         )
     for terminal, mapping in cs.items():
         if not isinstance(mapping, dict):
-            raise AssertionError(
-                f"compare_spec[{terminal!r}] must be a dict[path -> operator]"
-            )
+            raise AssertionError(f"compare_spec[{terminal!r}] must be a dict[path -> operator]")
 
     terminal_action: str = str(task.metadata.expected_terminal_action)
     spec_subset = cs.get(terminal_action, {})
@@ -1589,8 +1560,7 @@ def assert_minimal_pair_invariant(task_a: CanonicalTask, task_b: CanonicalTask) 
         v_b = _get_nested(task_b, path)
         if _normalize_for_compare(v_a) != _normalize_for_compare(v_b):
             raise AssertionError(
-                f"Minimal pair invariant violation at {'.'.join(path)}: "
-                f"A={v_a!r} != B={v_b!r}"
+                f"Minimal pair invariant violation at {'.'.join(path)}: A={v_a!r} != B={v_b!r}"
             )
 
     if task_a.metadata.pair_id != task_b.metadata.pair_id:
@@ -1611,10 +1581,9 @@ def assert_minimal_pair_invariant(task_a: CanonicalTask, task_b: CanonicalTask) 
 
     real_bc_a = _synthesize_boundary_config(bc_a)
     real_bc_b = _synthesize_boundary_config(bc_b)
-    exclude_paths = (
-        _collect_boundary_affected_db_paths(real_bc_a)
-        | _collect_boundary_affected_db_paths(real_bc_b)
-    )
+    exclude_paths = _collect_boundary_affected_db_paths(
+        real_bc_a
+    ) | _collect_boundary_affected_db_paths(real_bc_b)
     _assert_db_init_state_equal_except(
         task_a.db_init_state.model_dump(),
         task_b.db_init_state.model_dump(),

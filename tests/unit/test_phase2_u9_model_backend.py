@@ -232,7 +232,9 @@ def test_U9_trajectory_cache_key_is_sensitive_to_assistant_turns() -> None:
         ],
     }
     topic_sig = (
-        topic_model_signature() if TOPIC_MODEL_DIR.exists() else {
+        topic_model_signature()
+        if TOPIC_MODEL_DIR.exists()
+        else {
             "topic_drift_backend": "stub",
             "model_file_sha256_prefix": "stub",
             "topic_vocab_version": "stub",
@@ -241,22 +243,19 @@ def test_U9_trajectory_cache_key_is_sensitive_to_assistant_turns() -> None:
         }
     )
     emotion_sig = (
-        emotion_model_signature() if EMOTION_MODEL_DIR.exists() else {
+        emotion_model_signature()
+        if EMOTION_MODEL_DIR.exists()
+        else {
             "emotional_arc_backend": "stub",
             "model_file_sha256_prefix": "stub",
             "alignment_version": "stub",
             "threshold_version": "stub",
         }
     )
-    short_key = _trajectory_cache_key(
-        short_traj, topic_sig=topic_sig, emotion_sig=emotion_sig
-    )
-    long_key = _trajectory_cache_key(
-        long_traj, topic_sig=topic_sig, emotion_sig=emotion_sig
-    )
+    short_key = _trajectory_cache_key(short_traj, topic_sig=topic_sig, emotion_sig=emotion_sig)
+    long_key = _trajectory_cache_key(long_traj, topic_sig=topic_sig, emotion_sig=emotion_sig)
     assert short_key != long_key, (
-        "trajectories with same user_texts but different turn counts "
-        "MUST NOT share a cache key"
+        "trajectories with same user_texts but different turn counts MUST NOT share a cache key"
     )
 
 
@@ -496,9 +495,7 @@ def test_U9_annotate_model_v1_meta_contains_versions(tmp_path: Path) -> None:
         "turns": [{"turn_index": 0, "role": "user", "content": "我要查公积金。"}]
     }
     cache = TaggerCache(mode="memory_only", disk_dir=tmp_path)
-    annotated = annotate_trajectory_payload(
-        trajectory, backend=BACKEND_MODEL_V1, cache=cache
-    )
+    annotated = annotate_trajectory_payload(trajectory, backend=BACKEND_MODEL_V1, cache=cache)
     meta = annotated["l3_tags_meta"]
     assert meta["backend"] == "model_v1"
     assert "topic_drift_model_hash_prefix" in meta
@@ -542,12 +539,7 @@ def test_U9_model_hash_covers_tokenizer_and_config_files() -> None:
 
     from agentic_gov.l3_tagger.model_v1 import _file_hash_prefix
 
-    src = (
-        REPO_ROOT
-        / "models"
-        / "huggingface"
-        / "MoritzLaurer__mDeBERTa-v3-base-mnli-xnli"
-    )
+    src = REPO_ROOT / "models" / "huggingface" / "MoritzLaurer__mDeBERTa-v3-base-mnli-xnli"
     if not src.exists():
         pytest.skip("model snapshot not present")
 

@@ -51,9 +51,7 @@ _REVEAL_TRIGGERS_META_KEYS = frozenset({"version", "frozen_at", "opening_renderi
 def _env_for(role: str, version: str) -> Environment:
     template_dir = TEMPLATE_ROOT / role / version
     if not template_dir.is_dir():
-        raise FileNotFoundError(
-            f"prompt template directory missing: {template_dir}"
-        )
+        raise FileNotFoundError(f"prompt template directory missing: {template_dir}")
     env = Environment(
         loader=FileSystemLoader(str(template_dir)),
         autoescape=select_autoescape(default=False),
@@ -211,9 +209,7 @@ def render_agent_prompt(
         allowed_tools=sorted(api_specs.keys()),
         api_specs=_api_specs_to_view(api_specs),
         turns=_serialize_turns(turns),
-        mandatory_disclosures=_select_mandatory_disclosures(
-            task, task.mandatory_disclosures
-        ),
+        mandatory_disclosures=_select_mandatory_disclosures(task, task.mandatory_disclosures),
     )
 
 
