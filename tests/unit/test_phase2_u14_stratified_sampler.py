@@ -91,9 +91,10 @@ class TestSamplingPlanInvariantsC1:
             StratifiedSampler(new_plan)
 
     def test_C1_non_canonical_version_bypasses_equality_check(self) -> None:
-        """The exact-equality check is gated on version=='v1.2'. Other
-        version labels (e.g. test fixtures) skip the equality gate but
-        still exercise the structural / sum / key-set checks.
+        """Non-canonical version MUST raise unless _allow_noncanonical_plan=True.
+
+        Step 5.1 A2: the version-based bypass is removed. The only escape
+        hatch is the test-only _allow_noncanonical_plan parameter.
         """
 
         plan = default_sampling_plan()
@@ -114,8 +115,12 @@ class TestSamplingPlanInvariantsC1:
             },
             vulnerable_ratio=plan.vulnerable_ratio,
         )
-        # Non-canonical version: equality check is skipped, sampler builds.
-        StratifiedSampler(new_plan)
+        # Without escape hatch: must fail (authority exact equality is always enforced).
+        with pytest.raises(AssertionError):
+            StratifiedSampler(new_plan)
+        # With escape hatch: passes.
+        sampler = StratifiedSampler(new_plan, _allow_noncanonical_plan=True)
+        assert sampler.pure_main_target is not None
 
     def test_C1_pure_main_target_overflow_raises(self) -> None:
         # Force from_pair to grossly exceed concept_target for DC-19 (only 120
@@ -146,7 +151,7 @@ class TestSamplingPlanInvariantsC1:
             vulnerable_ratio=plan.vulnerable_ratio,
         )
         with pytest.raises(AssertionError, match="over-allocated"):
-            StratifiedSampler(new_plan)
+            StratifiedSampler(new_plan, _allow_noncanonical_plan=True)
 
     def test_C1_concept_target_must_sum_to_4600(self) -> None:
         plan = default_sampling_plan()
@@ -406,6 +411,42 @@ class TestStratifiedSamplerC3IntegrationStubbed:
             )
         # No fatal coverage errors (non-fatal warnings allowed).
         assert report.errors == []
+
+    def test_C6_adversarial_under_budget_is_hard_error(self, sampler_with_stubs) -> None:
+        """Step 5.1 A3: adversarial flag under-budget must block release gate."""
+        # Create seeds with zero adversarial flags.
+        from types import SimpleNamespace
+        seeds_no_adv: list[Any] = []
+        for i in range(100):
+            persona = {
+                "age_group": "young_18_30",
+                "knowledge_level": "high",
+                "patience_turns": 8,
+                "style": "formal",
+                "cooperation_level": "compliant",
+                "digital_literacy": "high",
+                "emotional_state": "calm",
+                "vulnerability_flag": "none",
+                "language_clarity": "clear",
+            }
+            seeds_no_adv.append(
+                SimpleNamespace(
+                    task_id=f"no_adv_{i}",
+                    persona=SimpleNamespace(**persona),
+                    metadata=SimpleNamespace(
+                        concept_primary="DC-01",
+                        decision_concept_ids=["DC-01"],
+                        adversarial_flag=None,
+                        boundary_config=None,
+                        boundary_tags=[],
+                        persona_subgroup="non_vulnerable",
+                        expected_terminal_action="Finish",
+                    ),
+                )
+            )
+        report = coverage_pre_check(seeds_no_adv, sampler_with_stubs.plan)
+        assert not report.passed
+        assert any("adversarial flag" in err for err in report.errors)
 
     def test_M3_adversarial_distribution_meets_each_flag_budget(
         self, sampler_with_stubs

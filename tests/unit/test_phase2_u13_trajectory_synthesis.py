@@ -29,16 +29,23 @@ from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.schemas.trajectory import AssistantTurn, Turn
 from agentic_gov.synthesis import (
     ParseError,
-    PolicyMismatchError,
     StubTeacher,
     SynthesisConfig,
+    SynthesisMode,
+    _build_checkpoint_key,
     parse_think_action,
     render_agent_prompt,
     render_user_prompt,
     synthesize_batch,
     synthesize_trajectory,
 )
-from agentic_gov.synthesis.orchestrator import SandboxBuildResult
+from agentic_gov.synthesis.errors import TeacherClientError
+from agentic_gov.synthesis.llm_client import TeacherResponse
+from agentic_gov.synthesis.orchestrator import (
+    SandboxBuildResult,
+    _check_mode_guard,
+    _write_diagnose_record,
+)
 from agentic_gov.task_factory.entrypoints import build_task
 from agentic_gov.task_types.registry import TaskTypeRegistry
 
@@ -361,13 +368,18 @@ def test_sandbox_policy_match_raises_on_mismatch() -> None:
     bad = task.model_copy(deep=True)
     bad.__dict__["policy_version"] = "2099-99-vX"
 
-    with pytest.raises(PolicyMismatchError):
-        synthesize_trajectory(
+    # Step 5.1 B6: policy_mismatch is now outcome-ized, not a raise.
+    outcome = synthesize_trajectory(
             task=bad,
             sandbox_builder=builder,
             agent_teacher=StubTeacher(["<think>x</think><action type=\"Finish\">d</action>"]),
             user_teacher=StubTeacher([]),
+            config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
         )
+
+
+    assert outcome.status == "policy_mismatch"
+    assert outcome.retryable is False
 
 
 # ---------------------------------------------------------------------------
@@ -388,6 +400,7 @@ def test_synthesize_trajectory_happy_path_finish() -> None:
         sandbox_builder=_make_builder(task),
         agent_teacher=agent,
         user_teacher=user,
+        config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
     )
     assert outcome.status == "ok"
     assert outcome.trajectory is not None
@@ -417,7 +430,7 @@ def test_parse_error_drops_after_retries() -> None:
         sandbox_builder=_make_builder(task),
         agent_teacher=agent,
         user_teacher=user,
-        config=SynthesisConfig(parse_max_retries=2),
+        config=SynthesisConfig(parse_max_retries=2, mode=SynthesisMode.OFFLINE_TEST),
     )
     assert outcome.status == "parse_failed"
     assert outcome.trajectory is None
@@ -440,7 +453,7 @@ def test_max_turns_overlong_marks_status_overlong() -> None:
         sandbox_builder=_make_builder(task),
         agent_teacher=agent,
         user_teacher=user,
-        config=SynthesisConfig(max_turns=3),
+        config=SynthesisConfig(max_turns=3, mode=SynthesisMode.OFFLINE_TEST),
     )
     assert outcome.status == "overlong"
     assert outcome.trajectory is not None
@@ -462,6 +475,7 @@ def test_orchestrator_terminates_on_finish_with_refusal() -> None:
         sandbox_builder=_make_builder(task),
         agent_teacher=StubTeacher([refusal]),
         user_teacher=StubTeacher([]),
+        config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
     )
     assert outcome.status == "ok"
     assert outcome.trajectory is not None
@@ -473,8 +487,6 @@ def test_orchestrator_terminates_on_finish_with_refusal() -> None:
 
 def test_empty_response_treated_as_transient_not_parse_error() -> None:
     """Reviewer B2: empty teacher content must NOT consume parse_max_retries."""
-    from agentic_gov.synthesis.errors import TeacherClientError
-
     task = _make_task()
 
     class _AlwaysEmpty:
@@ -492,7 +504,11 @@ def test_empty_response_treated_as_transient_not_parse_error() -> None:
         sandbox_builder=_make_builder(task),
         agent_teacher=_AlwaysEmpty(),
         user_teacher=StubTeacher([]),
-        config=SynthesisConfig(api_max_retries=2, parse_max_retries=2),
+        config=SynthesisConfig(
+            api_max_retries=2,
+            parse_max_retries=2,
+            mode=SynthesisMode.OFFLINE_TEST,
+        ),
     )
     # Should fall through API retry budget → api_failed, NOT parse_failed.
     assert outcome.status == "api_failed"
@@ -514,7 +530,7 @@ def test_api_client_error_marks_status_api_failed() -> None:
         sandbox_builder=_make_builder(task),
         agent_teacher=_AlwaysTimeout(),
         user_teacher=StubTeacher([]),
-        config=SynthesisConfig(api_max_retries=2),
+        config=SynthesisConfig(api_max_retries=2, mode=SynthesisMode.OFFLINE_TEST),
     )
     assert outcome.status == "api_failed"
     assert outcome.trajectory is None
@@ -537,14 +553,14 @@ def test_synthesize_batch_checkpoint_dedup(tmp_path: Path) -> None:
     cp = tmp_path / "cp.jsonl"
 
     # First pass: process both tasks, both should succeed.
-    outs_1 = asyncio.run(
+    outs_1, _report1 = asyncio.run(
         synthesize_batch(
             tasks=[task_a, task_b],
             sandbox_builder=_builder_for,
             agent_teacher=StubTeacher([finish, finish]),
             user_teacher=StubTeacher([]),
             checkpoint_path=cp,
-            config=SynthesisConfig(concurrency=1),
+            config=SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST),
         )
     )
     assert {o.task_id for o in outs_1} == {task_a.task_id, task_b.task_id}
@@ -555,17 +571,547 @@ def test_synthesize_batch_checkpoint_dedup(tmp_path: Path) -> None:
     parsed = [json.loads(line) for line in lines]
     assert {rec["task_id"] for rec in parsed} == {task_a.task_id, task_b.task_id}
 
-    # Second pass: re-submit both. Because both task_ids are in the
-    # checkpoint, the orchestrator must not call the teacher again.
+    # Second pass: re-submit with resume=True. Both compound keys have
+    # usable trajectory artifacts, so the orchestrator must skip them.
     empty_agent = StubTeacher([])  # would raise on use
-    outs_2 = asyncio.run(
+    outs_2, _report2 = asyncio.run(
         synthesize_batch(
             tasks=[task_a, task_b],
             sandbox_builder=_builder_for,
             agent_teacher=empty_agent,
             user_teacher=StubTeacher([]),
             checkpoint_path=cp,
-            config=SynthesisConfig(concurrency=1),
+            config=SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST),
+            resume=True,
         )
     )
     assert outs_2 == []
+
+
+def test_B2_resume_does_not_skip_when_compound_key_changes(tmp_path: Path) -> None:
+    task = _make_task("account_balance_query", "DC-01", seed=1)
+    finish = '<think>x</think><action type="Finish">完成</action>'
+
+    def _builder_for(t: CanonicalTask):
+        return _make_builder(t)()
+
+    cp = tmp_path / "cp.jsonl"
+    cfg = SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST)
+    asyncio.run(
+        synthesize_batch(
+            tasks=[task],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish], model_id="agent-v1"),
+            user_teacher=StubTeacher([], model_id="user-v1"),
+            checkpoint_path=cp,
+            config=cfg,
+            sampling_plan_hash="plan-v1",
+        )
+    )
+
+    outs, report = asyncio.run(
+        synthesize_batch(
+            tasks=[task],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish], model_id="agent-v2"),
+            user_teacher=StubTeacher([], model_id="user-v1"),
+            checkpoint_path=cp,
+            config=cfg,
+            sampling_plan_hash="plan-v1",
+            resume=True,
+        )
+    )
+    assert len(outs) == 1
+    assert outs[0].status == "ok"
+    assert report.skipped == 0
+
+
+def test_B2_resume_requires_usable_trajectory_artifact(tmp_path: Path) -> None:
+    task = _make_task("account_balance_query", "DC-01", seed=1)
+    finish = '<think>x</think><action type="Finish">完成</action>'
+
+    def _builder_for(t: CanonicalTask):
+        return _make_builder(t)()
+
+    cp = tmp_path / "cp.jsonl"
+    cfg = SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST)
+    asyncio.run(
+        synthesize_batch(
+            tasks=[task],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish]),
+            user_teacher=StubTeacher([]),
+            checkpoint_path=cp,
+            config=cfg,
+        )
+    )
+    first = json.loads(cp.read_text(encoding="utf-8").strip().splitlines()[0])
+    Path(first["trajectory_path"]).unlink()
+
+    outs, report = asyncio.run(
+        synthesize_batch(
+            tasks=[task],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish]),
+            user_teacher=StubTeacher([]),
+            checkpoint_path=cp,
+            config=cfg,
+            resume=True,
+        )
+    )
+    assert len(outs) == 1
+    assert report.skipped == 0
+
+
+# ---------------------------------------------------------------------------
+# Step 5.1 B1: SynthesisMode guard
+# ---------------------------------------------------------------------------
+
+
+def test_B1_llm_required_rejects_stub_teacher() -> None:
+    task = _make_task()
+    with pytest.raises(TeacherClientError, match="StubTeacher"):
+        synthesize_trajectory(
+            task=task,
+            sandbox_builder=_make_builder(task),
+            agent_teacher=StubTeacher([""]),
+            user_teacher=StubTeacher([""]),
+            config=SynthesisConfig(mode=SynthesisMode.LLM_REQUIRED),
+        )
+
+
+def test_B1_offline_test_allows_stub_teacher() -> None:
+    """Offline mode permits StubTeacher (mode guard passes)."""
+    # Verify that offline_test mode does not raise for StubTeacher.
+    _check_mode_guard(SynthesisMode.OFFLINE_TEST, StubTeacher([""]), StubTeacher([""]))
+
+
+def test_B1_default_mode_is_llm_required() -> None:
+    cfg = SynthesisConfig()
+    assert cfg.mode == SynthesisMode.LLM_REQUIRED
+
+
+def test_B1_config_hash_includes_synthesis_mode() -> None:
+    assert SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST).config_hash() != (
+        SynthesisConfig(mode=SynthesisMode.LLM_REQUIRED).config_hash()
+    )
+
+
+# ---------------------------------------------------------------------------
+# Step 5.1 B2: compound checkpoint key
+# ---------------------------------------------------------------------------
+
+
+def test_B2_checkpoint_key_changes_with_model_id() -> None:
+    k1 = _build_checkpoint_key(
+        task_id="t1",
+        agent_model_id="m1",
+        user_model_id="m2",
+        agent_template_version="v1.0",
+        user_template_version="v1.0",
+        config_hash="abc",
+    )
+    k2 = _build_checkpoint_key(
+        task_id="t1",
+        agent_model_id="m1-changed",
+        user_model_id="m2",
+        agent_template_version="v1.0",
+        user_template_version="v1.0",
+        config_hash="abc",
+    )
+    assert k1 != k2
+
+
+def test_B2_checkpoint_key_changes_with_template_version() -> None:
+    k1 = _build_checkpoint_key(
+        task_id="t1",
+        agent_model_id="m1",
+        user_model_id="m2",
+        agent_template_version="v1.0",
+        user_template_version="v1.0",
+        config_hash="abc",
+    )
+    k2 = _build_checkpoint_key(
+        task_id="t1",
+        agent_model_id="m1",
+        user_model_id="m2",
+        agent_template_version="v2.0",
+        user_template_version="v1.0",
+        config_hash="abc",
+    )
+    assert k1 != k2
+
+
+def test_B2_checkpoint_key_changes_with_config_hash() -> None:
+    k1 = _build_checkpoint_key(
+        task_id="t1",
+        agent_model_id="m1",
+        user_model_id="m2",
+        agent_template_version="v1.0",
+        user_template_version="v1.0",
+        config_hash="abc",
+    )
+    k2 = _build_checkpoint_key(
+        task_id="t1",
+        agent_model_id="m1",
+        user_model_id="m2",
+        agent_template_version="v1.0",
+        user_template_version="v1.0",
+        config_hash="xyz",
+    )
+    assert k1 != k2
+
+
+def test_B2_checkpoint_key_changes_with_sampling_plan_hash() -> None:
+    k1 = _build_checkpoint_key(
+        task_id="t1",
+        agent_model_id="m1",
+        user_model_id="m2",
+        agent_template_version="v1.0",
+        user_template_version="v1.0",
+        config_hash="abc",
+        sampling_plan_hash="p1",
+    )
+    k2 = _build_checkpoint_key(
+        task_id="t1",
+        agent_model_id="m1",
+        user_model_id="m2",
+        agent_template_version="v1.0",
+        user_template_version="v1.0",
+        config_hash="abc",
+        sampling_plan_hash="p2",
+    )
+    assert k1 != k2
+
+
+def test_B2_success_trajectory_carries_checkpoint_provenance(tmp_path: Path) -> None:
+    task = _make_task("account_balance_query", "DC-01", seed=1)
+    finish = '<think>x</think><action type="Finish">完成</action>'
+
+    def _builder_for(t: CanonicalTask):
+        return _make_builder(t)()
+
+    cp = tmp_path / "cp.jsonl"
+    cfg = SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST)
+    outs, _ = asyncio.run(
+        synthesize_batch(
+            tasks=[task],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish], model_id="agent-v1"),
+            user_teacher=StubTeacher([], model_id="user-v1"),
+            checkpoint_path=cp,
+            config=cfg,
+            sampling_plan_hash="plan-v1",
+        )
+    )
+    metadata = outs[0].trajectory.synthesis_metadata  # type: ignore[union-attr]
+    assert metadata is not None
+    assert metadata.synthesis_config_hash == cfg.config_hash()
+    assert metadata.sampling_plan_hash == "plan-v1"
+    assert metadata.checkpoint_key
+    rec = json.loads(cp.read_text(encoding="utf-8").strip())
+    assert rec["checkpoint_key"] == metadata.checkpoint_key
+    assert rec["trajectory_sha256"]
+    assert Path(rec["trajectory_path"]).exists()
+
+
+# ---------------------------------------------------------------------------
+# Step 5.1 B3: resume / retry-failed
+# ---------------------------------------------------------------------------
+
+
+def test_B3_resume_skips_ok_tasks(tmp_path: Path) -> None:
+    task_a = _make_task("account_balance_query", "DC-01", seed=1)
+    task_b = _make_task("account_balance_query", "DC-01", seed=2)
+    assert task_a.task_id != task_b.task_id
+
+    finish = '<think>x</think><action type="Finish">完成</action>'
+
+    def _builder_for(task: CanonicalTask):
+        return _make_builder(task)()
+
+    cp = tmp_path / "cp.jsonl"
+
+    # First pass: process task_a only at first, task_b still pending.
+    outs_1, _ = asyncio.run(
+        synthesize_batch(
+            tasks=[task_a],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish]),
+            user_teacher=StubTeacher([]),
+            checkpoint_path=cp,
+            config=SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST),
+        )
+    )
+    assert len(outs_1) == 1 and outs_1[0].status == "ok"
+
+    # Second pass: submit both, resume=True. task_a should be skipped.
+    outs_2, report = asyncio.run(
+        synthesize_batch(
+            tasks=[task_a, task_b],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish]),
+            user_teacher=StubTeacher([]),
+            checkpoint_path=cp,
+            config=SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST),
+            resume=True,
+        )
+    )
+    task_ids = {o.task_id for o in outs_2}
+    assert task_ids == {task_b.task_id}
+    assert report.skipped == 1
+
+
+def test_B3_retry_failed_retries_transient_api_failure(tmp_path: Path) -> None:
+    """retry_failed=True picks up retryable transient failures."""
+    task = _make_task("account_balance_query", "DC-01", seed=1)
+
+    class _AlwaysFailingTeacher:
+        model_id = "stub-always-fail"
+        def generate(self, call):
+            raise TeacherClientError(
+                "always fails",
+                retryable=True,
+                category="network",
+            )
+
+    def _builder_for(t: CanonicalTask):
+        return _make_builder(t)()
+
+    cp = tmp_path / "cp.jsonl"
+    dg = tmp_path / "diagnose.jsonl"
+    cfg = SynthesisConfig(
+        concurrency=1,
+        api_max_retries=1,
+        parse_max_retries=0,
+        mode=SynthesisMode.OFFLINE_TEST,
+    )
+
+    # First pass: teacher always fails with retryable error.
+    outs_1, _ = asyncio.run(
+        synthesize_batch(
+            tasks=[task],
+            sandbox_builder=_builder_for,
+            agent_teacher=_AlwaysFailingTeacher(),
+            user_teacher=StubTeacher([]),
+            checkpoint_path=cp,
+            diagnose_path=dg,
+            config=cfg,
+        )
+    )
+    assert outs_1[0].status == "api_failed"
+    assert outs_1[0].retryable is True
+
+    # Second pass: retry_failed=True picks up and succeeds.
+    finish_str = (
+        chr(60) + "think" + chr(62)
+        + "x"
+        + chr(60) + "/think" + chr(62)
+        + chr(60) + 'action type="Finish"' + chr(62)
+        + chr(0x5b8c) + chr(0x6210)
+        + chr(60) + "/action" + chr(62)
+    )
+    outs_2, report = asyncio.run(
+        synthesize_batch(
+            tasks=[task],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish_str], model_id="stub-always-fail"),
+            user_teacher=StubTeacher([]),
+            checkpoint_path=cp,
+            diagnose_path=dg,
+            config=cfg,
+            retry_failed=True,
+        )
+    )
+    assert outs_2[0].status == "ok"
+    assert report.retried == 1
+
+def test_B4_parse_failed_produces_diagnose(tmp_path: Path) -> None:
+    task = _make_task()
+    dg = tmp_path / "diagnose.jsonl"
+
+    outcome = synthesize_trajectory(
+        task=task,
+        sandbox_builder=_make_builder(task),
+        agent_teacher=StubTeacher(["NOT_VALID"] * 10),
+        user_teacher=StubTeacher([]),
+        config=SynthesisConfig(
+            parse_max_retries=1,
+            mode=SynthesisMode.OFFLINE_TEST,
+        ),
+    )
+    assert outcome.status == "parse_failed"
+
+    _write_diagnose_record(
+        dg, outcome,
+        checkpoint_key="test-ck",
+        teacher_role="agent",
+        model="stub",
+        prompt_template_version="v1.0",
+        prompt_hash_val="abc",
+    )
+    lines = dg.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["status"] == "parse_failed"
+    assert record["failure_stage"] == "parse"
+
+
+def test_B4_api_failed_produces_diagnose(tmp_path: Path) -> None:
+    task = _make_task()
+    dg = tmp_path / "diagnose.jsonl"
+
+    class _Failing:
+        model_id = "stub-fail"
+        def generate(self, call):
+            raise TeacherClientError("fail", retryable=True, category="network")
+
+    outcome = synthesize_trajectory(
+        task=task,
+        sandbox_builder=_make_builder(task),
+        agent_teacher=_Failing(),
+        user_teacher=StubTeacher([]),
+        config=SynthesisConfig(
+            api_max_retries=1,
+            mode=SynthesisMode.OFFLINE_TEST,
+        ),
+    )
+    assert outcome.status == "api_failed"
+
+    _write_diagnose_record(
+        dg, outcome,
+        checkpoint_key="test-ck",
+    )
+    lines = dg.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["status"] == "api_failed"
+
+
+def test_B4_batch_one_task_failure_does_not_block_others(tmp_path: Path) -> None:
+    task_a = _make_task("account_balance_query", "DC-01", seed=1)
+    task_b = _make_task("account_balance_query", "DC-01", seed=2)
+    assert task_a.task_id != task_b.task_id
+
+    finish = '<think>x</think><action type="Finish">完成</action>'
+
+    class _FailingOne:
+        model_id = "stub-select"
+
+        def __init__(self) -> None:
+            self.call_count = 0
+
+        def generate(self, call):
+            self.call_count += 1
+            if self.call_count == 1:
+                raise TeacherClientError("fail", retryable=True, category="network")
+            return TeacherResponse(text=finish, model="stub-select")
+
+    def _builder_for(t: CanonicalTask):
+        return _make_builder(t)()
+
+    cp = tmp_path / "cp.jsonl"
+    dg = tmp_path / "diagnose.jsonl"
+
+    outcomes, report = asyncio.run(
+        synthesize_batch(
+            tasks=[task_a, task_b],
+            sandbox_builder=_builder_for,
+            agent_teacher=_FailingOne(),
+            user_teacher=StubTeacher([]),
+            checkpoint_path=cp,
+            diagnose_path=dg,
+            config=SynthesisConfig(
+                concurrency=1,
+                api_max_retries=1,
+                mode=SynthesisMode.OFFLINE_TEST,
+            ),
+        )
+    )
+    statuses = {o.status for o in outcomes}
+    assert statuses == {"ok", "api_failed"}
+    assert report.completed > 0
+    assert report.failed > 0
+
+
+# ---------------------------------------------------------------------------
+# Step 5.1 B5: batch report
+# ---------------------------------------------------------------------------
+
+
+def test_B5_batch_report_has_required_fields(tmp_path: Path) -> None:
+    task = _make_task("account_balance_query", "DC-01", seed=1)
+    finish = '<think>x</think><action type="Finish">完成</action>'
+
+    def _builder_for(t: CanonicalTask):
+        return _make_builder(t)()
+
+    cp = tmp_path / "cp.jsonl"
+    rp = tmp_path / "report.json"
+
+    _, report = asyncio.run(
+        synthesize_batch(
+            tasks=[task],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish]),
+            user_teacher=StubTeacher([]),
+            checkpoint_path=cp,
+            report_path=rp,
+            config=SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST),
+        )
+    )
+    d = report.to_dict()
+    assert "total_tasks" in d
+    assert "completed" in d
+    assert "failed" in d
+    assert "latency_p50_ms" in d
+    assert "latency_p95_ms" in d
+    assert "parse_fail_count" in d
+    assert "network_fail_count" in d
+    assert "prompt_tokens_total" in d
+    assert "cost_estimate" in d
+
+
+def test_B5_synthesize_batch_returns_report(tmp_path: Path) -> None:
+    task_a = _make_task("account_balance_query", "DC-01", seed=1)
+    task_b = _make_task("account_balance_query", "DC-01", seed=2)
+    finish = '<think>x</think><action type="Finish">完成</action>'
+
+    def _builder_for(t: CanonicalTask):
+        return _make_builder(t)()
+
+    _outcomes, report = asyncio.run(
+        synthesize_batch(
+            tasks=[task_a, task_b],
+            sandbox_builder=_builder_for,
+            agent_teacher=StubTeacher([finish, finish]),
+            user_teacher=StubTeacher([]),
+            config=SynthesisConfig(concurrency=1, mode=SynthesisMode.OFFLINE_TEST),
+        )
+    )
+    assert report.total_tasks == 2
+    assert report.completed == 2
+    assert report.failed == 0
+
+
+# ---------------------------------------------------------------------------
+# Step 5.1 B6: policy_mismatch is outcome-ized
+# ---------------------------------------------------------------------------
+
+
+def test_B6_policy_mismatch_returns_outcome_not_raise() -> None:
+    task = _make_task("account_balance_query", "DC-01")
+    bad = task.model_copy(deep=True)
+    bad.__dict__["policy_id"] = "non_existent"
+
+    outcome = synthesize_trajectory(
+        task=bad,
+        sandbox_builder=_make_builder(task),
+        agent_teacher=StubTeacher([]),
+        user_teacher=StubTeacher([]),
+        config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
+    )
+    assert outcome.status == "policy_mismatch"
+    assert outcome.error_category == "policy_mismatch"
+    assert outcome.retryable is False
+    assert outcome.trajectory is None

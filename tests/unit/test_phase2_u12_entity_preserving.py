@@ -11,7 +11,9 @@ Test names embed the U12 contract numbers:
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import random
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,7 @@ from agentic_gov.contrast_pair_generator import _generate_bd_n1_pairs
 from agentic_gov.entity_preserving import (
     ENTITY_CATEGORIES,
     NATURALIZATION_TARGET_FRACTION,
+    NaturalizedPairBatchConfig,
     NaturalizedPairGenerator,
     entity_preserving_check,
     extract_dates,
@@ -34,7 +37,12 @@ from agentic_gov.entity_preserving import (
     write_naturalized_pairs_jsonl,
 )
 from agentic_gov.entity_preserving.naturalized_pair import identity_rewriter
+from agentic_gov.entity_preserving.production_rewriter import (
+    ProductionNaturalizedRewriter,
+    generate_naturalized_pairs,
+)
 from agentic_gov.schemas.task import CanonicalTask
+from agentic_gov.synthesis.errors import TeacherClientError
 
 
 def _make_test_generator(
@@ -357,3 +365,206 @@ class TestEntityPreservingCheckHappyPath:
             "我想提取 2 万元用于租房",
         )
         assert ok is True
+
+
+# ---------------------------------------------------------------------------
+# Step 5.1 A1: ProductionNaturalizedRewriter + generate_naturalized_pairs
+# ---------------------------------------------------------------------------
+
+
+class TestProductionNaturalizedRewriterA1:
+    def test_A1_production_rewriter_requires_api_key(self) -> None:
+        """Production rewriter must fail-fast if no API key set."""
+        saved = os.environ.pop("OPENAI_API_KEY", None)
+        os.environ.pop("OPENAI_KEY", None)
+        try:
+            rewriter = ProductionNaturalizedRewriter()
+            with pytest.raises(TeacherClientError, match="OPENAI_API_KEY"):
+                rewriter("原文", side="A", context={})
+        finally:
+            if saved is not None:
+                os.environ["OPENAI_API_KEY"] = saved
+
+
+def test_A1_generate_naturalized_pairs_requires_rewriter(tmp_path: Path) -> None:
+    """Production entrypoint must fail-fast without explicit rewriter."""
+    with pytest.raises(TypeError, match="explicit rewriter"):
+        asyncio.run(
+            generate_naturalized_pairs(
+                canonical_pairs=[],
+                rewriter=None,
+                config=NaturalizedPairBatchConfig(
+                    output_path=tmp_path / "out.jsonl",
+                ),
+            )
+        )
+
+
+def test_A1_generate_naturalized_pairs_writes_passed_pairs(
+    tmp_path: Path,
+) -> None:
+    """With a trivial rewriter, passed pairs are written to output."""
+    canonical_a, canonical_b = _bd_n1_pair_fixture()
+
+    def trivial_rewriter(
+        original: str, *, side: str, context: dict[str, object]
+    ) -> str:
+        # Make a non-trivial change: add a side-specific prefix.
+        return f"[改写{side}侧] {original}"
+
+    pairs = [(canonical_a, canonical_b)]
+
+    out_path = tmp_path / "agent_sft_naturalized_pairs.jsonl"
+    config = NaturalizedPairBatchConfig(
+        output_path=out_path,
+        fraction=1.0,
+        min_pairs=1,
+        max_pairs=1,
+        seed=42,
+    )
+
+    report = asyncio.run(
+        generate_naturalized_pairs(
+            canonical_pairs=pairs,
+            rewriter=trivial_rewriter,
+            config=config,
+        )
+    )
+    assert report.total_canonical_pairs == 1
+    assert report.selected_for_naturalization == 1
+    assert report.passed == 1
+    assert report.total_written == 2
+
+    lines = out_path.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 2
+    records = [json.loads(line) for line in lines]
+    assert records[0]["metadata"]["pair_id"].endswith("__nat")
+    assert records[0]["metadata"]["naturalization_of"] is not None
+    assert records[0]["metadata"]["pair_side"] == "A"
+    assert records[1]["metadata"]["pair_side"] == "B"
+
+
+def test_A1_entity_mutation_drops_naturalized_pair(
+    tmp_path: Path,
+) -> None:
+    """If rewriter mutates an entity, the pair is dropped."""
+    canonical_a, canonical_b = _bd_n1_pair_fixture()
+
+    def bad_amount_rewriter(
+        original: str, *, side: str, context: dict[str, object]
+    ) -> str:
+        return original.replace("1 万", "3 万")
+
+    pairs = [(canonical_a, canonical_b)]
+
+    out_path = tmp_path / "agent_sft_naturalized_pairs.jsonl"
+    dg_path = tmp_path / "diagnose.jsonl"
+    config = NaturalizedPairBatchConfig(
+        output_path=out_path,
+        diagnose_path=dg_path,
+        fraction=1.0,
+        min_pairs=1,
+        max_pairs=1,
+        seed=42,
+    )
+
+    report = asyncio.run(
+        generate_naturalized_pairs(
+            canonical_pairs=pairs,
+            rewriter=bad_amount_rewriter,
+            config=config,
+        )
+    )
+    assert report.passed == 0
+    assert report.dropped == 1
+    # Canonical tasks untouched.
+    assert canonical_a.task_id is not None
+    assert canonical_a.metadata.pair_id is not None
+
+
+def test_A1_no_op_rewriter_drops_naturalized_pair(
+    tmp_path: Path,
+) -> None:
+    """Identity rewriter is dropped by NaturalizedPairGenerator."""
+    canonical_a, canonical_b = _bd_n1_pair_fixture()
+
+    pairs = [(canonical_a, canonical_b)]
+
+    out_path = tmp_path / "agent_sft_naturalized_pairs.jsonl"
+    config = NaturalizedPairBatchConfig(
+        output_path=out_path,
+        fraction=1.0,
+        min_pairs=1,
+        max_pairs=1,
+        seed=42,
+    )
+
+    report = asyncio.run(
+        generate_naturalized_pairs(
+            canonical_pairs=pairs,
+            rewriter=identity_rewriter,
+            config=config,
+        )
+    )
+    assert report.passed == 0
+    assert report.dropped == 1
+    assert report.drop_reasons
+
+
+def test_A1_internal_whitespace_only_rewriter_is_no_op(
+    tmp_path: Path,
+) -> None:
+    """Whitespace-only internal changes do not count as naturalization."""
+    canonical_a, canonical_b = _bd_n1_pair_fixture()
+
+    def whitespace_rewriter(
+        original: str, *, side: str, context: dict[str, object]
+    ) -> str:
+        return original.replace("，", "， ")
+
+    report = asyncio.run(
+        generate_naturalized_pairs(
+            canonical_pairs=[(canonical_a, canonical_b)],
+            rewriter=whitespace_rewriter,
+            config=NaturalizedPairBatchConfig(
+                output_path=tmp_path / "agent_sft_naturalized_pairs.jsonl",
+                fraction=1.0,
+                min_pairs=1,
+                max_pairs=1,
+                seed=42,
+            ),
+        )
+    )
+    assert report.passed == 0
+    assert report.dropped == 1
+    assert report.drop_reasons["side_A:no_op_rewriter"] == 1
+
+
+def test_A1_rewriter_exception_drops_pair_without_aborting_batch(
+    tmp_path: Path,
+) -> None:
+    """One naturalization exception drops that pair and batch still returns."""
+    canonical_a, canonical_b = _bd_n1_pair_fixture()
+
+    def raising_rewriter(
+        original: str, *, side: str, context: dict[str, object]
+    ) -> str:
+        raise RuntimeError("llm unavailable")
+
+    report = asyncio.run(
+        generate_naturalized_pairs(
+            canonical_pairs=[(canonical_a, canonical_b)],
+            rewriter=raising_rewriter,
+            config=NaturalizedPairBatchConfig(
+                output_path=tmp_path / "agent_sft_naturalized_pairs.jsonl",
+                fraction=1.0,
+                min_pairs=1,
+                max_pairs=1,
+                seed=42,
+            ),
+        )
+    )
+    assert report.passed == 0
+    assert report.dropped == 1
+    assert report.total_written == 0
+    assert report.drop_reasons["side_A:rewrite_exception:RuntimeError"] == 1

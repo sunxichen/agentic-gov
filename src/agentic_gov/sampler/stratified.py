@@ -329,6 +329,7 @@ class StratifiedSampler:
         rng: random.Random | None = None,
         pair_builder: PairBuilder | None = None,
         task_builder: TaskBuilder | None = None,
+        _allow_noncanonical_plan: bool = False,
     ) -> None:
         self.plan = plan or default_sampling_plan()
         self._rng = rng or random.Random()
@@ -338,7 +339,9 @@ class StratifiedSampler:
         self._boundary_sampler = BoundarySampler()
         # PR-6a: validate before computing pure_main_target so error
         # messages are localized to the specific failure.
-        self._validate_allocation_invariants()
+        self._validate_allocation_invariants(
+            skip_authority_exact_equality=_allow_noncanonical_plan,
+        )
         self.pure_main_target = self._compute_pure_main_target()
         # Per-(flag, concept) quotas computed up front so the adversarial
         # loop never has to coordinate global remaining quota across flags
@@ -352,11 +355,21 @@ class StratifiedSampler:
         )
 
     # ------------------------------------------------------------------ checks
-    def _validate_allocation_invariants(self) -> None:
+    def _validate_allocation_invariants(
+        self,
+        *,
+        skip_authority_exact_equality: bool = False,
+    ) -> None:
         """C-1 / M3: enforce four-input plan self-consistency.
 
         We use explicit ``raise AssertionError`` (not bare ``assert``) so the
         gates remain in effect under ``python -O`` (Reviewer W5).
+
+        The four authority tables are ALWAYS checked for exact equality
+        (Step 5.1 A2: no version-based bypass). The only escape hatch is
+        ``skip_authority_exact_equality=True``, which is a test-only
+        parameter on ``StratifiedSampler.__init__`` and is NOT exposed on
+        the default constructor or production loader.
         """
 
         plan = self.plan
@@ -416,33 +429,34 @@ class StratifiedSampler:
             set(plan.adversarial_by_flag.keys()) == set(ADVERSARIAL_FLAGS),
             "adversarial_by_flag keys must equal the 4 frozen adversarial flags",
         )
-        # 9) Reviewer 2026-05-04 finding 3: for the canonical PR-6f / M3
-        #    plan version (v1.2), the four authority dicts MUST match the
-        #    frozen tables in :mod:`agentic_gov.constants` byte-for-byte.
+        # 9) Step 5.1 A2: the four authority dicts MUST match the frozen
+        #    tables byte-for-byte — ALWAYS, regardless of plan.version.
         #    A re-shuffled allocation that still sums to 264 / 150 would
         #    silently drift from B §6.2 / PR-6g; we refuse it here.
-        if plan.version == "v1.2":
+        #    The only escape hatch is the test-only _allow_noncanonical_plan
+        #    parameter on the StratifiedSampler constructor.
+        if not skip_authority_exact_equality:
             _check(
                 dict(plan.contrast_pair_by_boundary) == dict(CONTRAST_PAIR_BY_BOUNDARY),
                 "contrast_pair_by_boundary must equal frozen CONTRAST_PAIR_BY_BOUNDARY "
-                "(B §6.2); use a non-canonical plan.version to override.",
+                "(B §6.2); deviations from canonical budgets are forbidden.",
             )
             _check(
                 dict(plan.adversarial_by_flag) == dict(ADVERSARIAL_FLAG_BUDGETS),
                 "adversarial_by_flag must equal frozen ADVERSARIAL_FLAG_BUDGETS "
-                "(40/40/40/30); use a non-canonical plan.version to override.",
+                "(40/40/40/30); deviations from canonical budgets are forbidden.",
             )
             _check(
                 dict(from_pair) == dict(CONCEPT_SOURCE_MAP_FROM_PAIR),
                 "concept_source_map[from_pair] must equal frozen "
-                "CONCEPT_SOURCE_MAP_FROM_PAIR; use a non-canonical "
-                "plan.version to override.",
+                "CONCEPT_SOURCE_MAP_FROM_PAIR; deviations from canonical "
+                "budgets are forbidden.",
             )
             _check(
                 dict(from_adv) == dict(CONCEPT_SOURCE_MAP_FROM_ADVERSARIAL),
                 "concept_source_map[from_adversarial] must equal frozen "
-                "CONCEPT_SOURCE_MAP_FROM_ADVERSARIAL; use a non-canonical "
-                "plan.version to override.",
+                "CONCEPT_SOURCE_MAP_FROM_ADVERSARIAL; deviations from canonical "
+                "budgets are forbidden.",
             )
 
     def _compute_pure_main_target(self) -> dict[str, int]:
@@ -733,7 +747,9 @@ def coverage_pre_check(
     for flag, target in plan.adversarial_by_flag.items():
         actual = adversarial_counter.get(flag, 0)
         if actual < target:
-            warnings.append(
+            # Step 5.1 A3: adversarial flag budget is a hard quota;
+            # under-budget must block the release gate, not just warn.
+            errors.append(
                 f"adversarial flag {flag}: got {actual}, need >= {target}"
             )
 

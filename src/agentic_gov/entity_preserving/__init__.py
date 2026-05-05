@@ -45,6 +45,12 @@ from agentic_gov.entity_preserving.naturalized_pair import (
     select_pairs_for_naturalization,
     write_naturalized_pairs_jsonl,
 )
+from agentic_gov.entity_preserving.production_rewriter import (
+    NaturalizedPairBatchConfig,
+    NaturalizedPairBatchReport,
+    ProductionNaturalizedRewriter,
+    generate_naturalized_pairs,
+)
 from agentic_gov.entity_preserving.verifier import (
     ENTITY_CATEGORIES,
     entity_preserving_check,
@@ -57,13 +63,17 @@ __all__ = [
     "NATURALIZATION_TARGET_FRACTION",
     "REASON_CATEGORY_MAP",
     "NaturalizationResult",
+    "NaturalizedPairBatchConfig",
+    "NaturalizedPairBatchReport",
     "NaturalizedPairGenerator",
     "NaturalizedRewriter",
+    "ProductionNaturalizedRewriter",
     "entity_preserving_check",
     "extract_amounts",
     "extract_dates",
     "extract_entities",
     "extract_reason_category",
+    "generate_naturalized_pairs",
     "normalize_amount",
     "normalize_date",
     "select_pairs_for_naturalization",

@@ -1,7 +1,7 @@
 """U13 synthesis error types.
 
 Distinguishes:
-- ParseError: teacher output failed `<think>/<action>` parsing (L0
+- ParseError: teacher output failed `` thinking/<action>`` parsing (L0
   drop / per-task retry budget).
 - TeacherClientError: API-side failure (timeout, rate limit, 5xx);
   caller decides retry vs fatal via ``retryable``.
@@ -12,13 +12,27 @@ Distinguishes:
 
 from __future__ import annotations
 
+from enum import StrEnum
+
+
+class SynthesisMode(StrEnum):
+    """Step 5.1 B1: synthesis execution mode (env var AGENTIC_GOV_SYNTHESIS_MODE).
+
+    Controls whether production guards, offline stubs, and fallback
+    behavior are permitted.
+    """
+
+    LLM_REQUIRED = "llm_required"
+    OFFLINE_TEST = "offline_test"
+    LLM_THEN_OFFLINE_METERED = "llm_then_offline_metered"
+
 
 class SynthesisError(Exception):
     """Base error for U13 synthesis failures."""
 
 
 class ParseError(SynthesisError):
-    """Teacher output could not be parsed into <think>/<action>."""
+    """Teacher output could not be parsed into  thinking/<action>."""
 
 
 class PolicyMismatchError(SynthesisError):
@@ -34,7 +48,9 @@ class TeacherClientError(SynthesisError):
         *,
         retryable: bool,
         category: str,
+        retry_count: int = 0,
     ) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.category = category
+        self.retry_count = retry_count

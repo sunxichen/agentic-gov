@@ -12,6 +12,7 @@ from agentic_gov.synthesis.errors import (
     ParseError,
     PolicyMismatchError,
     SynthesisError,
+    SynthesisMode,
     TeacherClientError,
 )
 from agentic_gov.synthesis.llm_client import (
@@ -22,8 +23,12 @@ from agentic_gov.synthesis.llm_client import (
 )
 from agentic_gov.synthesis.orchestrator import (
     DEFAULT_MAX_TURNS,
+    BatchReport,
+    CallAuditRecord,
+    DiagnoseRecord,
     SynthesisConfig,
     SynthesisOutcome,
+    _build_checkpoint_key,
     synthesize_batch,
     synthesize_trajectory,
 )
@@ -40,15 +45,20 @@ __all__ = [
     "DEFAULT_MAX_TURNS",
     "USER_TEMPLATE_VERSION",
     "AbstractTeacher",
+    "BatchReport",
+    "CallAuditRecord",
+    "DiagnoseRecord",
     "ParseError",
     "PolicyMismatchError",
     "StubTeacher",
     "SynthesisConfig",
     "SynthesisError",
+    "SynthesisMode",
     "SynthesisOutcome",
     "TeacherCall",
     "TeacherClientError",
     "TeacherResponse",
+    "_build_checkpoint_key",
     "parse_think_action",
     "render_agent_prompt",
     "render_user_prompt",

@@ -79,6 +79,9 @@ class SynthesisMetadata(BaseModel):
     teacher_agent_prompt_version: str
     teacher_user_prompt_version: str
     synthesis_timestamp: str
+    synthesis_config_hash: str | None = None
+    sampling_plan_hash: str | None = None
+    checkpoint_key: str | None = None
     sandbox_version: str | None = None
     status: Literal["ok", "overlong", "parse_failed"] = "ok"
     parse_retry_count: int = 0

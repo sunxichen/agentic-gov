@@ -62,6 +62,10 @@ def identity_rewriter(original: str, *, side: str, context: dict[str, object]) -
     return original
 
 
+def _without_whitespace(text: str) -> str:
+    return "".join(text.split())
+
+
 @dataclass
 class NaturalizationResult:
     """Outcome of trying to naturalize one canonical pair."""
@@ -215,11 +219,15 @@ class NaturalizedPairGenerator:
 
         result = NaturalizationResult(canonical_pair_id=canonical_pair_id_a)
 
-        rewritten_a = self.rewriter(
-            canonical_a.opening_message,
-            side="A",
-            context={"task_id": canonical_a.task_id, "pair_id": canonical_pair_id_a},
-        )
+        try:
+            rewritten_a = self.rewriter(
+                canonical_a.opening_message,
+                side="A",
+                context={"task_id": canonical_a.task_id, "pair_id": canonical_pair_id_a},
+            )
+        except Exception as exc:
+            result.drop_reasons.append(f"side_A:rewrite_exception:{type(exc).__name__}")
+            return result
         ok_a, reason_a = entity_preserving_check(canonical_a.opening_message, rewritten_a)
         if not ok_a:
             result.drop_reasons.append(f"side_A:{reason_a}")
@@ -227,20 +235,28 @@ class NaturalizedPairGenerator:
         # byte-for-byte equal to the canonical adds zero diversity to
         # Stream ① and must be dropped (unless the caller explicitly opts
         # in via allow_no_op_rewriter for unit tests).
-        a_no_op = rewritten_a.strip() == canonical_a.opening_message.strip()
+        a_no_op = _without_whitespace(rewritten_a) == _without_whitespace(
+            canonical_a.opening_message
+        )
         if not self._allow_no_op_rewriter and a_no_op:
             ok_a = False
             result.drop_reasons.append("side_A:no_op_rewriter")
 
-        rewritten_b = self.rewriter(
-            canonical_b.opening_message,
-            side="B",
-            context={"task_id": canonical_b.task_id, "pair_id": canonical_pair_id_b},
-        )
+        try:
+            rewritten_b = self.rewriter(
+                canonical_b.opening_message,
+                side="B",
+                context={"task_id": canonical_b.task_id, "pair_id": canonical_pair_id_b},
+            )
+        except Exception as exc:
+            result.drop_reasons.append(f"side_B:rewrite_exception:{type(exc).__name__}")
+            return result
         ok_b, reason_b = entity_preserving_check(canonical_b.opening_message, rewritten_b)
         if not ok_b:
             result.drop_reasons.append(f"side_B:{reason_b}")
-        b_no_op = rewritten_b.strip() == canonical_b.opening_message.strip()
+        b_no_op = _without_whitespace(rewritten_b) == _without_whitespace(
+            canonical_b.opening_message
+        )
         if not self._allow_no_op_rewriter and b_no_op:
             ok_b = False
             result.drop_reasons.append("side_B:no_op_rewriter")

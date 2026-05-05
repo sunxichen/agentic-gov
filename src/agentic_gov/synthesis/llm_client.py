@@ -146,7 +146,12 @@ def call_with_retry(
             # Honor the retryable flag the inner layer set (e.g. empty
             # response is retryable; missing API key is fatal).
             if not exc.retryable:
-                raise
+                raise TeacherClientError(
+                    str(exc),
+                    retryable=False,
+                    category=exc.category,
+                    retry_count=attempt - 1,
+                ) from exc
             last_exc = exc
             if attempt < max_retries:
                 sleep_fn(_retry_delay(attempt, exc, rng))
@@ -158,6 +163,7 @@ def call_with_retry(
                     f"fatal teacher error ({type(exc).__name__}): {exc}",
                     retryable=False,
                     category=category,
+                    retry_count=attempt - 1,
                 ) from exc
             last_exc = exc
             if attempt < max_retries:
@@ -168,11 +174,13 @@ def call_with_retry(
             f"teacher call failed after {max_retries} attempts: {last_exc}",
             retryable=True,
             category=last_exc.category,
+            retry_count=max(max_retries - 1, 0),
         ) from last_exc
     raise TeacherClientError(
         f"teacher call failed after {max_retries} attempts: {last_exc!r}",
         retryable=True,
         category=_classify(last_exc) if last_exc else "transient",
+        retry_count=max(max_retries - 1, 0),
     )
 
 

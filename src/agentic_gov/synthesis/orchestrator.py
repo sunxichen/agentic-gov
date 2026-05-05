@@ -2,7 +2,7 @@
 
 Implements phase2-pipeline-architecture.md §5.1 (synthesize_trajectory),
 §5.4 (concurrency / asyncio + semaphore), §5.5 (failure handling +
-checkpoint).
+checkpoint + diagnose + report), and Step 5.1 (B1-B6 robustness hardening).
 
 Frozen contracts:
   - C1   — User prompt loads same triggers as RPCR (renderer side).
@@ -11,19 +11,27 @@ Frozen contracts:
            (renderer side).
   - sandbox policy match — ``policy_id`` / ``policy_version`` checked
            against the bundle BEFORE any teacher call (this file).
-  - L0 parser — assistant emission must parse to <think>/<action>; on
+  - L0 parser — assistant emission must parse to  thinking/<action>; on
            failure the whole task is re-tried up to ``parse_max_retries``
            times, then dropped (this file, ``synthesize_trajectory``).
+  - B1   — SynthesisMode controls offline/stub/fallback guards.
+  - B2   — Compound checkpoint key (task + models + templates + config +
+           sampling plan hash).
+  - B3   — --resume / --retry-failed semantics for batch runs.
+  - B4   — Diagnose pool for failed outcomes.
+  - B5   — LLM call audit + structured batch report.
+  - B6   — policy_mismatch outcome-ized (never kills whole batch).
 """
 
 from __future__ import annotations
 
 import asyncio
 import datetime as _dt
+import hashlib
 import json
 import os
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -43,10 +51,12 @@ from agentic_gov.schemas.trajectory import (
 from agentic_gov.synthesis.errors import (
     ParseError,
     PolicyMismatchError,
+    SynthesisMode,
     TeacherClientError,
 )
 from agentic_gov.synthesis.llm_client import (
     AbstractTeacher,
+    StubTeacher,
     TeacherCall,
     call_with_retry,
 )
@@ -62,6 +72,23 @@ DEFAULT_MAX_TURNS = 30
 DEFAULT_PARSE_RETRIES = 2
 DEFAULT_CHECKPOINT_EVERY = 500
 
+RETRYABLE_TRANSIENT_CATEGORIES = frozenset({
+    "network",
+    "timeout",
+    "rate_limit",
+    "empty_response",
+    "transient",
+})
+
+
+def _resolve_default_mode() -> SynthesisMode:
+    raw = os.environ.get("AGENTIC_GOV_SYNTHESIS_MODE", "").strip().lower()
+    if raw == "offline_test":
+        return SynthesisMode.OFFLINE_TEST
+    if raw == "llm_then_offline_metered":
+        return SynthesisMode.LLM_THEN_OFFLINE_METERED
+    return SynthesisMode.LLM_REQUIRED
+
 
 @dataclass(frozen=True)
 class SynthesisConfig:
@@ -73,12 +100,31 @@ class SynthesisConfig:
     agent_template_version: str = AGENT_TEMPLATE_VERSION
     user_template_version: str = USER_TEMPLATE_VERSION
     agent_system_prompt: str = (
-        "你是一位政务办事助手。严格按照 prompt 中的 <think>/<action> 格式输出。"
+        "你是一位政务办事助手。严格按照 prompt 中的  thinking/<action> 格式输出。"
     )
     user_system_prompt: str = (
         "你在扮演真实办事群众。直接输出一句话，不要解释、不要标记。"
     )
     sandbox_version: str | None = None
+    mode: SynthesisMode = field(default_factory=_resolve_default_mode)
+
+    def config_hash(self) -> str:
+        """Deterministic hash of synthesis configuration."""
+        payload = json.dumps(
+            {
+                "max_turns": self.max_turns,
+                "parse_max_retries": self.parse_max_retries,
+                "api_max_retries": self.api_max_retries,
+                "agent_template_version": self.agent_template_version,
+                "user_template_version": self.user_template_version,
+                "agent_system_prompt": self.agent_system_prompt,
+                "user_system_prompt": self.user_system_prompt,
+                "sandbox_version": self.sandbox_version,
+                "mode": self.mode.value,
+            },
+            sort_keys=True,
+        )
+        return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
 @dataclass
@@ -98,6 +144,107 @@ class SynthesisOutcome:
     error: str | None = None
     parse_retry_count: int = 0
     api_retry_count: int = 0
+    error_category: str | None = None
+    retryable: bool = False
+    task_type: str | None = None
+
+
+# ---------------------------------------------------------------- diagnose
+
+@dataclass
+class DiagnoseRecord:
+    """Step 5.1 B4: per-task failure diagnostic record."""
+
+    task_id: str
+    checkpoint_key: str
+    status: str
+    failure_stage: str | None = None
+    error_category: str | None = None
+    error_message: str | None = None
+    retryable: bool = False
+    teacher_role: str | None = None
+    model: str | None = None
+    prompt_template_version: str | None = None
+    prompt_hash: str | None = None
+    raw_response_path: str | None = None
+    parse_retry_count: int = 0
+    api_retry_count: int = 0
+    latency_ms: float | None = None
+    timestamp: str = field(default_factory=lambda: _dt.datetime.now(tz=_dt.UTC).isoformat())
+
+
+# ---------------------------------------------------------------- call audit
+
+@dataclass
+class CallAuditRecord:
+    """Step 5.1 B5: per-teacher-call audit record."""
+
+    role: str
+    model: str
+    prompt_hash: str
+    template_version: str
+    attempt_count: int
+    latency_ms: float
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    error_category: str | None = None
+    raw_prompt_path: str | None = None
+    raw_response_path: str | None = None
+
+
+# ---------------------------------------------------------------- batch report
+
+@dataclass
+class BatchReport:
+    """Step 5.1 B5: aggregated batch synthesis report."""
+
+    total_tasks: int
+    completed: int = 0
+    skipped: int = 0
+    retried: int = 0
+    failed: int = 0
+    attempts_distribution: dict[int, int] = field(default_factory=dict)
+    latency_p50_ms: float = 0.0
+    latency_p95_ms: float = 0.0
+    parse_fail_count: int = 0
+    network_fail_count: int = 0
+    fatal_fail_count: int = 0
+    empty_response_count: int = 0
+    offline_fallback_count: int = 0
+    prompt_tokens_total: int = 0
+    completion_tokens_total: int = 0
+    total_tokens_total: int = 0
+    cost_estimate: float = 0.0
+    by_task_type: dict[str, dict[str, int]] = field(default_factory=dict)
+    by_model: dict[str, dict[str, int]] = field(default_factory=dict)
+    by_teacher_role: dict[str, dict[str, int]] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "total_tasks": self.total_tasks,
+            "completed": self.completed,
+            "skipped": self.skipped,
+            "retried": self.retried,
+            "failed": self.failed,
+            "attempts_distribution": self.attempts_distribution,
+            "latency_p50_ms": self.latency_p50_ms,
+            "latency_p95_ms": self.latency_p95_ms,
+            "parse_fail_count": self.parse_fail_count,
+            "network_fail_count": self.network_fail_count,
+            "fatal_fail_count": self.fatal_fail_count,
+            "empty_response_count": self.empty_response_count,
+            "offline_fallback_count": self.offline_fallback_count,
+            "prompt_tokens_total": self.prompt_tokens_total,
+            "completion_tokens_total": self.completion_tokens_total,
+            "total_tokens_total": self.total_tokens_total,
+            "cost_estimate": self.cost_estimate,
+            "by_task_type": self.by_task_type,
+            "by_model": self.by_model,
+            "by_teacher_role": self.by_teacher_role,
+            "errors": self.errors,
+        }
 
 
 # ---------------------------------------------------------------- helpers
@@ -148,18 +295,178 @@ def _tool_turn_from_result(
     )
 
 
-def _serialize_tool_response(turn: ToolTurn) -> str:
-    payload: dict[str, Any] = {"status": turn.status}
-    if turn.response is not None:
-        payload["response"] = turn.response
-    if turn.error_code is not None:
-        payload["error_code"] = str(turn.error_code)
-    if turn.error_detail is not None:
-        payload["error_detail"] = turn.error_detail
-    return json.dumps(payload, ensure_ascii=False)
+def _prompt_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _write_audit_text(
+    audit_dir: Path | None,
+    *,
+    role: str,
+    prompt_hash_val: str,
+    suffix: str,
+    text: str,
+) -> str | None:
+    if audit_dir is None:
+        return None
+    role_dir = audit_dir / role
+    role_dir.mkdir(parents=True, exist_ok=True)
+    path = (role_dir / f"{prompt_hash_val}.{suffix}.txt").resolve()
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+# ---------------------------------------------------------------- checkpoint key (B2)
+
+def _build_checkpoint_key(
+    *,
+    task_id: str,
+    agent_model_id: str,
+    user_model_id: str,
+    agent_template_version: str,
+    user_template_version: str,
+    config_hash: str,
+    sampling_plan_hash: str = "",
+) -> str:
+    """Step 5.1 B2: compound checkpoint key.
+
+    Key changes when model / template version / config / sampling plan
+    change — old checkpoints under a different key are ignored.
+    """
+
+    payload = json.dumps(
+        {
+            "task_id": task_id,
+            "agent_model_id": agent_model_id,
+            "user_model_id": user_model_id,
+            "agent_template_version": agent_template_version,
+            "user_template_version": user_template_version,
+            "config_hash": config_hash,
+            "sampling_plan_hash": sampling_plan_hash,
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:24]
+
+
+def _load_checkpoint(checkpoint_path: Path) -> dict[str, dict[str, Any]]:
+    """Return {checkpoint_key: record} for all previously written outcomes."""
+    if not checkpoint_path.exists():
+        return {}
+    records: dict[str, dict[str, Any]] = {}
+    with checkpoint_path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            ck = rec.get("checkpoint_key")
+            if isinstance(ck, str):
+                records[ck] = rec
+    return records
+
+
+def _append_checkpoint(
+    checkpoint_path: Path,
+    outcome: SynthesisOutcome,
+    *,
+    checkpoint_key: str,
+    trajectory_path: Path | None = None,
+    trajectory_hash: str | None = None,
+    error_category: str | None = None,
+    retryable: bool = False,
+) -> None:
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    rec: dict[str, Any] = {
+        "task_id": outcome.task_id,
+        "checkpoint_key": checkpoint_key,
+        "status": outcome.status,
+        "retryable": retryable,
+        "error_category": error_category,
+        "ts": _now_iso(),
+    }
+    if outcome.error is not None:
+        rec["error"] = outcome.error
+    if trajectory_path is not None:
+        rec["trajectory_path"] = str(trajectory_path)
+    if trajectory_hash is not None:
+        rec["trajectory_sha256"] = trajectory_hash
+    if outcome.parse_retry_count:
+        rec["parse_retry_count"] = outcome.parse_retry_count
+    if outcome.api_retry_count:
+        rec["api_retry_count"] = outcome.api_retry_count
+    with checkpoint_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def _trajectory_payload_hash(payload: str) -> str:
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _write_trajectory_artifact(
+    trajectory_dir: Path,
+    trajectory: Trajectory,
+) -> tuple[Path, str]:
+    trajectory_dir.mkdir(parents=True, exist_ok=True)
+    path = (trajectory_dir / f"{trajectory.trajectory_id}.json").resolve()
+    payload = trajectory.model_dump_json(exclude_none=True)
+    path.write_text(payload + "\n", encoding="utf-8")
+    return path, _trajectory_payload_hash(payload)
+
+
+def _checkpoint_has_usable_trajectory(
+    rec: dict[str, Any],
+    *,
+    expected_task_id: str,
+    expected_checkpoint_key: str,
+) -> bool:
+    path_raw = rec.get("trajectory_path")
+    hash_raw = rec.get("trajectory_sha256")
+    if not isinstance(path_raw, str) or not isinstance(hash_raw, str):
+        return False
+    try:
+        payload = Path(path_raw).read_text(encoding="utf-8").strip()
+        parsed = json.loads(payload)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if _trajectory_payload_hash(payload) != hash_raw:
+        return False
+    if parsed.get("task_id") != expected_task_id:
+        return False
+    metadata = parsed.get("synthesis_metadata")
+    if not isinstance(metadata, dict):
+        return False
+    return metadata.get("checkpoint_key") == expected_checkpoint_key
 
 
 # ---------------------------------------------------------------- core
+
+
+def _check_mode_guard(
+    mode: SynthesisMode,
+    agent_teacher: AbstractTeacher,
+    user_teacher: AbstractTeacher,
+) -> None:
+    """Step 5.1 B1: enforce SynthesisMode against teacher types."""
+    if mode != SynthesisMode.LLM_REQUIRED:
+        return
+    if isinstance(agent_teacher, StubTeacher):
+        raise TeacherClientError(
+            "agent_teacher is StubTeacher but mode=llm_required; "
+            "use mode=offline_test for stub teachers.",
+            retryable=False,
+            category="fatal",
+        )
+    if isinstance(user_teacher, StubTeacher):
+        raise TeacherClientError(
+            "user_teacher is StubTeacher but mode=llm_required; "
+            "use mode=offline_test for stub teachers.",
+            retryable=False,
+            category="fatal",
+        )
 
 
 def _run_one_attempt(
@@ -170,6 +477,11 @@ def _run_one_attempt(
     agent_teacher: AbstractTeacher,
     user_teacher: AbstractTeacher,
     config: SynthesisConfig,
+    synthesis_config_hash: str | None = None,
+    sampling_plan_hash: str | None = None,
+    checkpoint_key: str | None = None,
+    audit_dir: Path | None = None,
+    audit_log: list[CallAuditRecord] | None = None,
 ) -> tuple[Trajectory, str, int]:
     """One synthesis attempt. Returns (trajectory, status, api_retry_count_total).
 
@@ -182,6 +494,7 @@ def _run_one_attempt(
     status = "ok"
 
     for _ in range(config.max_turns):
+        t0 = _dt.datetime.now(tz=_dt.UTC)
         # Agent turn
         agent_prompt = render_agent_prompt(
             task=task,
@@ -189,16 +502,64 @@ def _run_one_attempt(
             turns=turns,
             template_version=config.agent_template_version,
         )
-        response, api_retries = call_with_retry(
-            agent_teacher,
-            TeacherCall(
-                role="agent",
-                prompt=agent_prompt,
-                system_prompt=config.agent_system_prompt,
-            ),
-            max_retries=config.api_max_retries,
+        agent_prompt_hash = _prompt_hash(agent_prompt)
+        agent_prompt_path = _write_audit_text(
+            audit_dir,
+            role="agent",
+            prompt_hash_val=agent_prompt_hash,
+            suffix="prompt",
+            text=agent_prompt,
         )
+        try:
+            response, api_retries = call_with_retry(
+                agent_teacher,
+                TeacherCall(
+                    role="agent",
+                    prompt=agent_prompt,
+                    system_prompt=config.agent_system_prompt,
+                ),
+                max_retries=config.api_max_retries,
+            )
+        except TeacherClientError as exc:
+            if audit_log is not None:
+                audit_log.append(
+                    CallAuditRecord(
+                        role="agent",
+                        model=agent_teacher.model_id,
+                        prompt_hash=agent_prompt_hash,
+                        template_version=config.agent_template_version,
+                        attempt_count=1,
+                        latency_ms=(_dt.datetime.now(tz=_dt.UTC) - t0).total_seconds() * 1000,
+                        error_category=exc.category,
+                        raw_prompt_path=agent_prompt_path,
+                    )
+                )
+            raise
         api_retries_total += api_retries
+        latency_ms = (_dt.datetime.now(tz=_dt.UTC) - t0).total_seconds() * 1000
+        if audit_log is not None:
+            agent_response_path = _write_audit_text(
+                audit_dir,
+                role="agent",
+                prompt_hash_val=agent_prompt_hash,
+                suffix="response",
+                text=response.text,
+            )
+            audit_log.append(
+                CallAuditRecord(
+                    role="agent",
+                    model=agent_teacher.model_id,
+                    prompt_hash=agent_prompt_hash,
+                    template_version=config.agent_template_version,
+                    attempt_count=api_retries + 1,
+                    latency_ms=latency_ms,
+                    prompt_tokens=response.prompt_tokens,
+                    completion_tokens=response.completion_tokens,
+                    total_tokens=response.total_tokens,
+                    raw_prompt_path=agent_prompt_path,
+                    raw_response_path=agent_response_path,
+                )
+            )
 
         think_text, action = parse_think_action(response.text)
         assistant_turn = AssistantTurn(
@@ -226,21 +587,73 @@ def _run_one_attempt(
             continue
 
         if action.action_type == "Ask_User":
+            t1 = _dt.datetime.now(tz=_dt.UTC)
             user_prompt = render_user_prompt(
                 task=task,
                 turns=turns,
                 template_version=config.user_template_version,
             )
-            user_resp, user_api_retries = call_with_retry(
-                user_teacher,
-                TeacherCall(
-                    role="user",
-                    prompt=user_prompt,
-                    system_prompt=config.user_system_prompt,
-                ),
-                max_retries=config.api_max_retries,
+            user_prompt_hash = _prompt_hash(user_prompt)
+            user_prompt_path = _write_audit_text(
+                audit_dir,
+                role="user",
+                prompt_hash_val=user_prompt_hash,
+                suffix="prompt",
+                text=user_prompt,
             )
+            try:
+                user_resp, user_api_retries = call_with_retry(
+                    user_teacher,
+                    TeacherCall(
+                        role="user",
+                        prompt=user_prompt,
+                        system_prompt=config.user_system_prompt,
+                    ),
+                    max_retries=config.api_max_retries,
+                )
+            except TeacherClientError as exc:
+                if audit_log is not None:
+                    audit_log.append(
+                        CallAuditRecord(
+                            role="user",
+                            model=user_teacher.model_id,
+                            prompt_hash=user_prompt_hash,
+                            template_version=config.user_template_version,
+                            attempt_count=1,
+                            latency_ms=(
+                                _dt.datetime.now(tz=_dt.UTC) - t1
+                            ).total_seconds() * 1000,
+                            error_category=exc.category,
+                            raw_prompt_path=user_prompt_path,
+                        )
+                    )
+                raise
             api_retries_total += user_api_retries
+            if audit_log is not None:
+                user_response_path = _write_audit_text(
+                    audit_dir,
+                    role="user",
+                    prompt_hash_val=user_prompt_hash,
+                    suffix="response",
+                    text=user_resp.text,
+                )
+                audit_log.append(
+                    CallAuditRecord(
+                        role="user",
+                        model=user_teacher.model_id,
+                        prompt_hash=user_prompt_hash,
+                        template_version=config.user_template_version,
+                        attempt_count=user_api_retries + 1,
+                        latency_ms=(
+                            _dt.datetime.now(tz=_dt.UTC) - t1
+                        ).total_seconds() * 1000,
+                        prompt_tokens=user_resp.prompt_tokens,
+                        completion_tokens=user_resp.completion_tokens,
+                        total_tokens=user_resp.total_tokens,
+                        raw_prompt_path=user_prompt_path,
+                        raw_response_path=user_response_path,
+                    )
+                )
             turns.append(
                 UserTurn(turn_index=len(turns), content=user_resp.text.strip())
             )
@@ -265,6 +678,9 @@ def _run_one_attempt(
             teacher_agent_prompt_version=config.agent_template_version,
             teacher_user_prompt_version=config.user_template_version,
             synthesis_timestamp=_now_iso(),
+            synthesis_config_hash=synthesis_config_hash,
+            sampling_plan_hash=sampling_plan_hash,
+            checkpoint_key=checkpoint_key,
             sandbox_version=config.sandbox_version,
             status=status,
             parse_retry_count=0,
@@ -282,6 +698,11 @@ def synthesize_trajectory(
     agent_teacher: AbstractTeacher,
     user_teacher: AbstractTeacher,
     config: SynthesisConfig | None = None,
+    synthesis_config_hash: str | None = None,
+    sampling_plan_hash: str | None = None,
+    checkpoint_key: str | None = None,
+    audit_dir: Path | None = None,
+    audit_log: list[CallAuditRecord] | None = None,
 ) -> SynthesisOutcome:
     """Single-task synthesis with parse-retry budget (E §5.1 / §5.5).
 
@@ -291,56 +712,108 @@ def synthesize_trajectory(
     """
 
     cfg = config or SynthesisConfig()
+
+    # Step 5.1 B1: enforce mode guard.
+    _check_mode_guard(cfg.mode, agent_teacher, user_teacher)
+
     parse_retries = 0
     last_error: str | None = None
     api_retries_total = 0
-    for attempt in range(cfg.parse_max_retries + 1):
-        build = sandbox_builder()
-        # Sandbox policy match — programming bug if it fails (E §5.5).
-        _validate_policy_match(task, build.policy_card)
-        if (
-            build.sandbox.policy_card.policy_id != build.policy_card.policy_id
-            or build.sandbox.policy_card.policy_version != build.policy_card.policy_version
-        ):
-            raise PolicyMismatchError(
-                f"sandbox policy_card differs from bundle for task {task.task_id}"
-            )
 
-        try:
-            trajectory, status, api_retries = _run_one_attempt(
-                task=task,
-                sandbox=build.sandbox,
-                api_specs=build.api_specs,
-                agent_teacher=agent_teacher,
-                user_teacher=user_teacher,
-                config=cfg,
-            )
-            api_retries_total += api_retries
-            if trajectory.synthesis_metadata is not None:
-                trajectory.synthesis_metadata.parse_retry_count = parse_retries
-                trajectory.synthesis_metadata.api_retry_count = api_retries_total
-            return SynthesisOutcome(
-                task_id=task.task_id,
-                status=status,
-                trajectory=trajectory,
-                parse_retry_count=parse_retries,
-                api_retry_count=api_retries_total,
-            )
-        except ParseError as exc:
-            parse_retries = attempt + 1
-            last_error = f"parse_error: {exc}"
-            if attempt >= cfg.parse_max_retries:
-                break
-            continue
-        except TeacherClientError as exc:
-            return SynthesisOutcome(
-                task_id=task.task_id,
-                status="api_failed",
-                trajectory=None,
-                error=f"teacher_client_error[{exc.category}]: {exc}",
-                parse_retry_count=parse_retries,
-                api_retry_count=api_retries_total,
-            )
+    try:
+        for attempt in range(cfg.parse_max_retries + 1):
+            build = sandbox_builder()
+            # Sandbox policy match — programming bug if it fails (E §5.5).
+            try:
+                _validate_policy_match(task, build.policy_card)
+            except PolicyMismatchError as exc:
+                # Step 5.1 B6: policy_mismatch is outcome-ized, not a fatal raise.
+                return SynthesisOutcome(
+                    task_id=task.task_id,
+                    status="policy_mismatch",
+                    trajectory=None,
+                    error=f"policy_mismatch: {exc}",
+                    parse_retry_count=parse_retries,
+                    api_retry_count=api_retries_total,
+                    error_category="policy_mismatch",
+                    retryable=False,
+                    task_type=task.task_type,
+                )
+            if (
+                build.sandbox.policy_card.policy_id != build.policy_card.policy_id
+                or build.sandbox.policy_card.policy_version != build.policy_card.policy_version
+            ):
+                return SynthesisOutcome(
+                    task_id=task.task_id,
+                    status="policy_mismatch",
+                    trajectory=None,
+                    error="sandbox policy_card differs from bundle",
+                    parse_retry_count=parse_retries,
+                    api_retry_count=api_retries_total,
+                    error_category="policy_mismatch",
+                    retryable=False,
+                    task_type=task.task_type,
+                )
+
+            try:
+                trajectory, status, api_retries = _run_one_attempt(
+                    task=task,
+                    sandbox=build.sandbox,
+                    api_specs=build.api_specs,
+                    agent_teacher=agent_teacher,
+                    user_teacher=user_teacher,
+                    config=cfg,
+                    synthesis_config_hash=synthesis_config_hash,
+                    sampling_plan_hash=sampling_plan_hash,
+                    checkpoint_key=checkpoint_key,
+                    audit_dir=audit_dir,
+                    audit_log=audit_log,
+                )
+                api_retries_total += api_retries
+                if trajectory.synthesis_metadata is not None:
+                    trajectory.synthesis_metadata.parse_retry_count = parse_retries
+                    trajectory.synthesis_metadata.api_retry_count = api_retries_total
+                return SynthesisOutcome(
+                    task_id=task.task_id,
+                    status=status,
+                    trajectory=trajectory,
+                    parse_retry_count=parse_retries,
+                    api_retry_count=api_retries_total,
+                    task_type=task.task_type,
+                )
+            except ParseError as exc:
+                parse_retries = attempt + 1
+                last_error = f"parse_error: {exc}"
+                if attempt >= cfg.parse_max_retries:
+                    break
+                continue
+            except TeacherClientError as exc:
+                api_retries_total += exc.retry_count
+                return SynthesisOutcome(
+                    task_id=task.task_id,
+                    status="api_failed",
+                    trajectory=None,
+                    error=f"teacher_client_error[{exc.category}]: {exc}",
+                    parse_retry_count=parse_retries,
+                    api_retry_count=api_retries_total,
+                    error_category=exc.category,
+                    retryable=exc.retryable,
+                    task_type=task.task_type,
+                )
+    except TeacherClientError as exc:
+        # Config-level fatal (e.g., missing API key in llm_required mode).
+        api_retries_total += exc.retry_count
+        return SynthesisOutcome(
+            task_id=task.task_id,
+            status="api_failed",
+            trajectory=None,
+            error=f"teacher_client_error[{exc.category}]: {exc}",
+            parse_retry_count=0,
+            api_retry_count=api_retries_total,
+            error_category=exc.category,
+            retryable=False,
+            task_type=task.task_type,
+        )
 
     return SynthesisOutcome(
         task_id=task.task_id,
@@ -349,45 +822,162 @@ def synthesize_trajectory(
         error=last_error,
         parse_retry_count=parse_retries,
         api_retry_count=api_retries_total,
+        error_category="parse_failed",
+        retryable=False,
+        task_type=task.task_type,
     )
 
 
-# ---------------------------------------------------------------- batch
+# ---------------------------------------------------------------- diagnose pool (B4)
+
+def _write_diagnose_record(
+    diagnose_path: Path,
+    outcome: SynthesisOutcome,
+    *,
+    checkpoint_key: str,
+    teacher_role: str | None = None,
+    model: str | None = None,
+    prompt_template_version: str | None = None,
+    prompt_hash_val: str | None = None,
+    raw_response_path: str | None = None,
+    latency_ms: float | None = None,
+) -> None:
+    """Step 5.1 B4: write a per-task diagnostic record."""
+    diagnose_path.parent.mkdir(parents=True, exist_ok=True)
+    record = DiagnoseRecord(
+        task_id=outcome.task_id,
+        checkpoint_key=checkpoint_key,
+        status=outcome.status,
+        failure_stage=(
+            "parse" if outcome.status == "parse_failed"
+            else "api" if outcome.status == "api_failed"
+            else "policy" if outcome.status == "policy_mismatch"
+            else "overlong" if outcome.status == "overlong"
+            else None
+        ),
+        error_category=outcome.error_category,
+        error_message=outcome.error,
+        retryable=outcome.retryable,
+        teacher_role=teacher_role,
+        model=model,
+        prompt_template_version=prompt_template_version,
+        prompt_hash=prompt_hash_val,
+        raw_response_path=raw_response_path,
+        parse_retry_count=outcome.parse_retry_count,
+        api_retry_count=outcome.api_retry_count,
+        latency_ms=latency_ms,
+    )
+    with diagnose_path.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    k: v
+                    for k, v in record.__dict__.items()
+                    if v is not None
+                },
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
 
 
-def _load_checkpoint(checkpoint_path: Path) -> set[str]:
-    if not checkpoint_path.exists():
-        return set()
-    done: set[str] = set()
-    with checkpoint_path.open("r", encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            tid = rec.get("task_id")
-            if isinstance(tid, str):
-                done.add(tid)
-    return done
-
-
-def _append_checkpoint(checkpoint_path: Path, outcome: SynthesisOutcome) -> None:
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-    rec = {
-        "task_id": outcome.task_id,
-        "status": outcome.status,
-        "ts": _now_iso(),
-    }
-    if outcome.error is not None:
-        rec["error"] = outcome.error
-    with checkpoint_path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-
+# ---------------------------------------------------------------- batch (B3)
 
 SandboxBuilder = Callable[[CanonicalTask], SandboxBuildResult]
+
+
+def _build_batch_report(
+    outcomes: list[SynthesisOutcome],
+    audit_log: list[CallAuditRecord],
+    *,
+    total_tasks: int,
+    skipped_count: int,
+    retried_count: int,
+) -> BatchReport:
+    """Step 5.1 B5: aggregate batch report from outcomes and audit log."""
+
+    from math import ceil
+
+    completed = sum(1 for o in outcomes if o.status == "ok")
+    failed_list = [o for o in outcomes if o.status not in ("ok", "overlong")]
+
+    # Attempt counts distribution.
+    attempt_dist: dict[int, int] = {}
+    for o in outcomes:
+        total_attempts = o.parse_retry_count + o.api_retry_count
+        attempt_dist[total_attempts] = attempt_dist.get(total_attempts, 0) + 1
+
+    # Latency from audit log.
+    latencies = [r.latency_ms for r in audit_log]
+    latencies.sort()
+    p50 = latencies[len(latencies) // 2] if latencies else 0.0
+    p95 = latencies[ceil(len(latencies) * 0.95) - 1] if latencies else 0.0
+
+    # Failure counts.
+    parse_fails = sum(1 for o in outcomes if o.status == "parse_failed")
+    network_fails = sum(
+        1
+        for o in outcomes
+        if o.status == "api_failed"
+        and o.error_category in ("network", "timeout", "rate_limit", "empty_response")
+    )
+    fatal_fails = sum(
+        1 for o in outcomes
+        if o.status == "api_failed" and o.error_category == "fatal"
+    )
+    empty_resp = sum(
+        1 for o in outcomes
+        if o.status == "api_failed" and o.error_category == "empty_response"
+    )
+    offline_fallback = sum(
+        1 for o in outcomes
+        if getattr(o, "offline_fallback", False)
+    )
+
+    # Token totals.
+    prompt_total = sum(r.prompt_tokens for r in audit_log)
+    completion_total = sum(r.completion_tokens for r in audit_log)
+    total_tokens = sum(r.total_tokens for r in audit_log)
+
+    # Simple cost estimate: $0.15/M prompt, $0.60/M completion for gpt-4o-mini.
+    cost = (prompt_total / 1e6 * 0.15) + (completion_total / 1e6 * 0.60)
+
+    by_task_type: dict[str, dict[str, int]] = {}
+    for outcome in outcomes:
+        key = outcome.task_type or "unknown"
+        bucket = by_task_type.setdefault(key, {})
+        bucket[outcome.status] = bucket.get(outcome.status, 0) + 1
+
+    by_model: dict[str, dict[str, int]] = {}
+    by_teacher_role: dict[str, dict[str, int]] = {}
+    for record in audit_log:
+        model_bucket = by_model.setdefault(record.model, {})
+        model_bucket[record.role] = model_bucket.get(record.role, 0) + 1
+        role_bucket = by_teacher_role.setdefault(record.role, {})
+        role_bucket[record.model] = role_bucket.get(record.model, 0) + 1
+
+    return BatchReport(
+        total_tasks=total_tasks,
+        completed=completed,
+        skipped=skipped_count,
+        retried=retried_count,
+        failed=len(failed_list),
+        attempts_distribution=attempt_dist,
+        latency_p50_ms=p50,
+        latency_p95_ms=p95,
+        parse_fail_count=parse_fails,
+        network_fail_count=network_fails,
+        fatal_fail_count=fatal_fails,
+        empty_response_count=empty_resp,
+        offline_fallback_count=offline_fallback,
+        prompt_tokens_total=prompt_total,
+        completion_tokens_total=completion_total,
+        total_tokens_total=total_tokens,
+        cost_estimate=round(cost, 4),
+        by_task_type=by_task_type,
+        by_model=by_model,
+        by_teacher_role=by_teacher_role,
+    )
 
 
 async def synthesize_batch(
@@ -398,49 +988,217 @@ async def synthesize_batch(
     user_teacher: AbstractTeacher,
     config: SynthesisConfig | None = None,
     checkpoint_path: str | os.PathLike[str] | None = None,
-) -> list[SynthesisOutcome]:
-    """Async batch orchestrator with semaphore + checkpoint dedup.
+    diagnose_path: str | os.PathLike[str] | None = None,
+    audit_dir: str | os.PathLike[str] | None = None,
+    report_path: str | os.PathLike[str] | None = None,
+    trajectory_dir: str | os.PathLike[str] | None = None,
+    resume: bool = False,
+    retry_failed: bool = False,
+    retry_categories: set[str] | None = None,
+    sampling_plan_hash: str = "",
+) -> tuple[list[SynthesisOutcome], BatchReport]:
+    """Step 5.1 B3: async batch orchestrator with resume/retry semantics.
 
     ``sandbox_builder(task)`` must return :class:`SandboxBuildResult`
     (one fresh Sandbox per task — sandboxes are not reusable across runs
     because they accumulate state).
+
+    Args:
+        tasks: Tasks to synthesize.
+        sandbox_builder: Per-task sandbox factory.
+        agent_teacher: Agent-side LLM teacher.
+        user_teacher: User-side LLM teacher.
+        config: Synthesis configuration (mode, retries, etc.).
+        checkpoint_path: Path to checkpoint file (JSONL).
+        diagnose_path: Path to diagnose records (JSONL).
+        audit_dir: Directory for raw prompt/response audit files.
+        report_path: Path to write batch report JSON.
+        trajectory_dir: Directory for successful trajectory artifacts.
+        resume: If True, skip tasks already completed (ok/overlong only).
+        retry_failed: If True, retry retryable api_failed tasks.
+        retry_categories: Subset of transient categories to retry.
+        sampling_plan_hash: Hash of the sampling plan for checkpoint key.
+
+    Returns:
+        Tuple of (outcomes, batch_report).
     """
 
     cfg = config or SynthesisConfig()
+
+    # Step 5.1 B1: enforce mode guard at batch level.
+    _check_mode_guard(cfg.mode, agent_teacher, user_teacher)
+
     cp_path = Path(checkpoint_path) if checkpoint_path is not None else None
-    already_done: set[str] = _load_checkpoint(cp_path) if cp_path else set()
+    dg_path = Path(diagnose_path) if diagnose_path is not None else None
+    rp_path = Path(report_path) if report_path is not None else None
+    traj_dir = (
+        Path(trajectory_dir)
+        if trajectory_dir is not None
+        else (cp_path.parent / "trajectories" if cp_path is not None else None)
+    )
+    audit_path = Path(audit_dir) if audit_dir is not None else None
+    if audit_path is not None:
+        audit_path.mkdir(parents=True, exist_ok=True)
+
+    # Load existing checkpoint records.
+    existing = _load_checkpoint(cp_path) if cp_path else {}
+    config_hash = cfg.config_hash()
+
+    def _checkpoint_key_for(task: CanonicalTask) -> str:
+        return _build_checkpoint_key(
+            task_id=task.task_id,
+            agent_model_id=agent_teacher.model_id,
+            user_model_id=user_teacher.model_id,
+            agent_template_version=cfg.agent_template_version,
+            user_template_version=cfg.user_template_version,
+            config_hash=config_hash,
+            sampling_plan_hash=sampling_plan_hash,
+        )
+
+    # Collect pending tasks.
+    task_list = list(tasks)
+    pending: list[CanonicalTask] = []
+    skipped_count = 0
+    retried_count = 0
+    for t in task_list:
+        ck = _checkpoint_key_for(t)
+        rec = existing.get(ck)
+        skip_on_resume = (
+            resume
+            and rec is not None
+            and rec.get("status") in ("ok", "overlong")
+            and _checkpoint_has_usable_trajectory(
+                rec,
+                expected_task_id=t.task_id,
+                expected_checkpoint_key=ck,
+            )
+        )
+        retry_on_failure = (
+            retry_failed
+            and rec is not None
+            and bool(rec.get("retryable"))
+            and rec.get("error_category")
+            in (retry_categories or RETRYABLE_TRANSIENT_CATEGORIES)
+        )
+        if skip_on_resume and not retry_on_failure:
+            skipped_count += 1
+        elif retry_on_failure:
+            retried_count += 1
+            pending.append(t)
+        else:
+            pending.append(t)
 
     sem = asyncio.Semaphore(cfg.concurrency)
     outcomes: list[SynthesisOutcome] = []
-    pending = [t for t in tasks if t.task_id not in already_done]
+    audit_log: list[CallAuditRecord] = []
 
     async def _run_one(task: CanonicalTask) -> SynthesisOutcome:
         async with sem:
+            local_audit: list[CallAuditRecord] = []
+
             def _do() -> SynthesisOutcome:
-                return synthesize_trajectory(
+                result = synthesize_trajectory(
                     task=task,
                     sandbox_builder=lambda: sandbox_builder(task),
                     agent_teacher=agent_teacher,
                     user_teacher=user_teacher,
                     config=cfg,
+                    synthesis_config_hash=config_hash,
+                    sampling_plan_hash=sampling_plan_hash,
+                    checkpoint_key=_checkpoint_key_for(task),
+                    audit_dir=audit_path,
+                    audit_log=local_audit,
                 )
-            return await asyncio.to_thread(_do)
+                return result
+
+            outcome = await asyncio.to_thread(_do)
+            audit_log.extend(local_audit)
+
+            # Build checkpoint key.
+            ck = _checkpoint_key_for(task)
+
+            trajectory_path: Path | None = None
+            trajectory_hash: str | None = None
+            if (
+                traj_dir is not None
+                and outcome.status in ("ok", "overlong")
+                and outcome.trajectory is not None
+            ):
+                trajectory_path, trajectory_hash = _write_trajectory_artifact(
+                    traj_dir,
+                    outcome.trajectory,
+                )
+
+            # Write checkpoint.
+            if cp_path is not None:
+                _append_checkpoint(
+                    cp_path,
+                    outcome,
+                    checkpoint_key=ck,
+                    trajectory_path=trajectory_path,
+                    trajectory_hash=trajectory_hash,
+                    error_category=outcome.error_category,
+                    retryable=outcome.retryable,
+                )
+
+            # Write diagnose record for failed outcomes (B4).
+            if dg_path is not None and outcome.status not in ("ok", "overlong"):
+                _write_diagnose_record(
+                    dg_path,
+                    outcome,
+                    checkpoint_key=ck,
+                    teacher_role=(
+                        "agent" if outcome.status == "parse_failed" else
+                        "agent" if outcome.status == "api_failed" else
+                        None
+                    ),
+                    model=agent_teacher.model_id,
+                    prompt_template_version=cfg.agent_template_version,
+                    prompt_hash_val=local_audit[-1].prompt_hash if local_audit else None,
+                    raw_response_path=(
+                        local_audit[-1].raw_response_path if local_audit else None
+                    ),
+                    latency_ms=(
+                        (local_audit[-1].latency_ms if local_audit[-1].error_category else None)
+                        if local_audit else None
+                    ),
+                )
+
+            return outcome
 
     coros = [_run_one(t) for t in pending]
     for fut in asyncio.as_completed(coros):
         outcome = await fut
         outcomes.append(outcome)
-        if cp_path is not None:
-            _append_checkpoint(cp_path, outcome)
-    return outcomes
+
+    # Build and write batch report (B5).
+    report = _build_batch_report(
+        outcomes,
+        audit_log,
+        total_tasks=len(task_list),
+        skipped_count=skipped_count,
+        retried_count=retried_count,
+    )
+    if rp_path is not None:
+        rp_path.parent.mkdir(parents=True, exist_ok=True)
+        rp_path.write_text(
+            json.dumps(report.to_dict(), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    return outcomes, report
 
 
-# Re-export for downstream callers that want to share the sleep_fn knob.
 __all__ = [
     "DEFAULT_MAX_TURNS",
+    "RETRYABLE_TRANSIENT_CATEGORIES",
+    "BatchReport",
+    "CallAuditRecord",
+    "DiagnoseRecord",
     "SandboxBuildResult",
     "SynthesisConfig",
     "SynthesisOutcome",
+    "_build_checkpoint_key",
     "synthesize_batch",
     "synthesize_trajectory",
 ]
