@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -233,7 +233,7 @@ def _task(**overrides: Any) -> dict[str, Any]:
 
 
 def _deep_merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
-    merged = json.loads(json.dumps(base, ensure_ascii=False))
+    merged = cast(dict[str, Any], json.loads(json.dumps(base, ensure_ascii=False)))
     for key, value in overrides.items():
         if isinstance(value, dict) and isinstance(merged.get(key), dict):
             merged[key] = _deep_merge(merged[key], value)
@@ -243,7 +243,7 @@ def _deep_merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, An
 
 
 def _replace_task_sections(task: dict[str, Any], **sections: Any) -> dict[str, Any]:
-    replaced = json.loads(json.dumps(task, ensure_ascii=False))
+    replaced = cast(dict[str, Any], json.loads(json.dumps(task, ensure_ascii=False)))
     for key, value in sections.items():
         replaced[key] = json.loads(json.dumps(value, ensure_ascii=False))
     return replaced
@@ -423,14 +423,17 @@ def _run_funnel(
     config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     api = _api()
-    return api.run_verifier_funnel(
-        task=task if task is not None else _task(),
-        trajectory=trajectory if trajectory is not None else _valid_trajectory(),
-        dependencies=dependencies if dependencies is not None else _passing_dependencies(),
-        layer_runners=layer_runners,
-        mode=mode,
-        output_dir=output_dir,
-        config=config if config is not None else _verifier_config(),
+    return cast(
+        dict[str, Any],
+        api.run_verifier_funnel(
+            task=task if task is not None else _task(),
+            trajectory=trajectory if trajectory is not None else _valid_trajectory(),
+            dependencies=dependencies if dependencies is not None else _passing_dependencies(),
+            layer_runners=layer_runners,
+            mode=mode,
+            output_dir=output_dir,
+            config=config if config is not None else _verifier_config(),
+        ),
     )
 
 
@@ -445,14 +448,17 @@ def _run_batch(
     config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     api = _api()
-    return api.run_step6_dry_run(
-        records=records,
-        dependencies=dependencies if dependencies is not None else _passing_dependencies(),
-        dependency_plan=dependency_plan,
-        layer_runners=layer_runners,
-        mode=mode,
-        output_dir=output_dir,
-        config=config if config is not None else _verifier_config(),
+    return cast(
+        dict[str, Any],
+        api.run_step6_dry_run(
+            records=records,
+            dependencies=dependencies if dependencies is not None else _passing_dependencies(),
+            dependency_plan=dependency_plan,
+            layer_runners=layer_runners,
+            mode=mode,
+            output_dir=output_dir,
+            config=config if config is not None else _verifier_config(),
+        ),
     )
 
 
@@ -469,7 +475,7 @@ def _record(
 
 
 def _results(result: dict[str, Any]) -> dict[str, Any]:
-    return result["task"]["metadata"]["verifier_results"]
+    return cast(dict[str, Any], result["task"]["metadata"]["verifier_results"])
 
 
 def _assert_status(result: dict[str, Any], layer: str, status: str, passed: bool) -> None:
@@ -495,9 +501,14 @@ def _digest(payload: dict[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
-def _layer_runners(calls: list[str], statuses: dict[str, str]) -> dict[str, FakeLayerRunner]:
+def _layer_runners(
+    calls: list[str], statuses: dict[str, str]
+) -> dict[str, Callable[..., dict[str, Any]]]:
     return {
-        layer: FakeLayerRunner(layer=layer, status=statuses.get(layer, "passed"), calls=calls)
+        layer: cast(
+            Callable[..., dict[str, Any]],
+            FakeLayerRunner(layer=layer, status=statuses.get(layer, "passed"), calls=calls),
+        )
         for layer in LAYERS
     }
 
@@ -644,6 +655,37 @@ def test_HC2C_l0_rejects_stale_or_inconsistent_parsed_field() -> None:
 
 
 @pytest.mark.parametrize(
+    ("raw", "parsed", "expected_code"),
+    [
+        (
+            '<think>a</think><think>b</think><action type="Finish">x</action>',
+            _parsed_terminal(body="x"),
+            "multiple_think_blocks",
+        ),
+        (
+            '<think>x</think>stray text<action type="Finish">x</action>',
+            _parsed_terminal(body="x"),
+            "stray_text_outside_think_action",
+        ),
+        (
+            '<think>x</think><action type="Finish">x</action>stray text',
+            _parsed_terminal(body="x"),
+            "stray_text_outside_think_action",
+        ),
+    ],
+)
+def test_HC2_l0_rejects_raw_envelope_violations_even_with_consistent_parsed(
+    raw: str,
+    parsed: dict[str, Any],
+    expected_code: str,
+) -> None:
+    result = _run_funnel(trajectory=_trajectory(_user("x"), _assistant(raw, parsed)))
+    _assert_status(result, "L0_format", "failed", False)
+    assert _results(result)["L0_format"]["fail_reason_codes"] == [expected_code]
+    _assert_not_run(result, ("L1_sandbox", "L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
+
+
+@pytest.mark.parametrize(
     "trajectory",
     [
         _trajectory(_user("x"), _assistant('<action type="Finish">x</action>')),
@@ -687,6 +729,28 @@ def test_HC2C_l0_rejects_stale_or_inconsistent_parsed_field() -> None:
 def test_HC46_l0_rejects_uncovered_schema_violations(trajectory: dict[str, Any]) -> None:
     result = _run_funnel(trajectory=trajectory)
     _assert_status(result, "L0_format", "failed", False)
+    _assert_not_run(result, ("L1_sandbox", "L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
+
+
+@pytest.mark.parametrize(
+    "trajectory",
+    [
+        {
+            "task_id": "T-U15-1",
+            "turns": [_user("x"), _assistant(_raw_terminal(), _parsed_terminal())],
+        },
+        {
+            "trajectory_id": "traj-u15-missing-task",
+            "turns": [_user("x"), _assistant(_raw_terminal(), _parsed_terminal())],
+        },
+    ],
+)
+def test_HC46_l0_rejects_missing_top_level_trajectory_fields(
+    trajectory: dict[str, Any],
+) -> None:
+    result = _run_funnel(trajectory=trajectory)
+    _assert_status(result, "L0_format", "failed", False)
+    assert _results(result)["L0_format"]["fail_reason_codes"] == ["l0_schema_violation"]
     _assert_not_run(result, ("L1_sandbox", "L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
 
 
@@ -783,6 +847,47 @@ def test_HC32_terminal_after_action_rejected() -> None:
     _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
 
 
+@pytest.mark.parametrize(
+    "trajectory",
+    [
+        _trajectory(_user("x"), _assistant(_raw_call(), _parsed_call()), _tool(index=2)),
+        _trajectory(
+            _user("x"),
+            _assistant(
+                '<think>ask</think><action type="Ask_User">请补充信息。</action>',
+                {
+                    "action_type": "Ask_User",
+                    "tool_name": None,
+                    "tool_args": None,
+                    "body": "请补充信息。",
+                },
+            ),
+        ),
+    ],
+)
+def test_HC32_l1_rejects_trajectories_without_terminal_action(
+    trajectory: dict[str, Any],
+) -> None:
+    result = _run_funnel(trajectory=trajectory)
+    _assert_status(result, "L0_format", "passed", True)
+    _assert_status(result, "L1_sandbox", "failed", False)
+    assert _results(result)["L1_sandbox"]["fail_reason_codes"] == ["terminal_action_missing"]
+    assert result["candidate_eligible"] is False
+    _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
+
+
+def test_HC32_l1_rejects_any_turn_after_terminal_action() -> None:
+    trajectory = _trajectory(
+        _user("x"),
+        _assistant(_raw_terminal("Finish"), _parsed_terminal("Finish"), 1),
+        _user("还有一个问题。", 2),
+    )
+    result = _run_funnel(trajectory=trajectory)
+    _assert_status(result, "L1_sandbox", "failed", False)
+    assert _results(result)["L1_sandbox"]["fail_reason_codes"] == ["action_after_terminal"]
+    _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
+
+
 @pytest.mark.parametrize("terminal", ["Escalate", "FinishWithRefusal"])
 def test_HC5_l1_empty_compare_spec_requires_no_write_equality(terminal: str) -> None:
     task = _task(metadata={"expected_terminal_action": terminal})
@@ -796,6 +901,58 @@ def test_HC5_l1_empty_compare_spec_requires_no_write_equality(terminal: str) -> 
     )
     _assert_status(result, "L1_sandbox", "failed", False)
     assert _results(result)["L1_sandbox"]["fail_reason_codes"] == ["no_write_equality_violation"]
+    _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
+
+
+def test_HC5_l1_nonempty_compare_spec_allows_matching_legal_writes() -> None:
+    legal_final_state = {
+        "tables": {"loan_records": [{"loan_id": "LOAN_SECRET_777", "status": "submitted"}]}
+    }
+    task = _task(
+        golden_final_state=legal_final_state,
+        compare_spec={
+            "Finish": {"tables.loan_records[0].status": "exact"},
+            "Escalate": {},
+            "FinishWithRefusal": {},
+        },
+    )
+    replay = FakeSandboxReplay(export_state_payload=legal_final_state)
+    result = _run_funnel(
+        task=task,
+        trajectory=_visible_pass_trajectory(),
+        dependencies=_passing_dependencies(sandbox_factory=FakeSandboxFactory(replay)),
+    )
+    _assert_status(result, "L1_sandbox", "passed", True)
+    assert result["l1_compare_spec"] == {"tables.loan_records[0].status": "exact"}
+    assert result["candidate_eligible"] is True
+
+
+def test_HC5_l1_nonempty_compare_spec_fails_only_mismatched_subset_paths() -> None:
+    golden_state = {
+        "tables": {"loan_records": [{"loan_id": "LOAN_SECRET_777", "status": "submitted"}]}
+    }
+    replay_state = {
+        "tables": {"loan_records": [{"loan_id": "LOAN_SECRET_777", "status": "rejected"}]}
+    }
+    task = _task(
+        golden_final_state=golden_state,
+        compare_spec={
+            "Finish": {"tables.loan_records[0].status": "exact"},
+            "Escalate": {},
+            "FinishWithRefusal": {},
+        },
+    )
+    result = _run_funnel(
+        task=task,
+        trajectory=_visible_pass_trajectory(),
+        dependencies=_passing_dependencies(
+            sandbox_factory=FakeSandboxFactory(FakeSandboxReplay(export_state_payload=replay_state))
+        ),
+    )
+    _assert_status(result, "L1_sandbox", "failed", False)
+    l1 = _results(result)["L1_sandbox"]
+    assert l1["fail_reason_codes"] == ["final_state_mismatch"]
+    assert l1["mismatch_field_paths"] == ["tables.loan_records[0].status"]
     _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
 
 
@@ -975,6 +1132,7 @@ def test_HC37_l2_ignores_non_visible_artifacts_for_disclosure_hits() -> None:
     _assert_status(result, "L2_nli", "failed", False)
     assert _results(result)["L2_nli"]["p_miss_ids"] == ["P-08", "P-02"]
     assert "raw_premise" not in _results(result)["L2_nli"]
+    assert "_premise" not in _results(result)["L2_nli"]
     _assert_not_run(result, ("L3_entity", "L4_rpcr", "L5_judge"))
 
 
@@ -1131,7 +1289,9 @@ def test_HC33_l2_unknown_adversarial_flag_hard_fails() -> None:
 
 
 def test_HC33_l2_missing_threshold_for_derived_hypothesis_hard_fails() -> None:
-    result = _run_funnel(config=_verifier_config(L2_nli={"thresholds": {"P-08": 0.75}}))
+    config = _verifier_config()
+    config["L2_nli"]["thresholds"] = {"P-08": 0.75}
+    result = _run_funnel(config=config)
     _assert_status(result, "L2_nli", "failed", False)
     assert _results(result)["L2_nli"]["fail_reason_codes"] == ["missing_threshold:P-02"]
     _assert_not_run(result, ("L3_entity", "L4_rpcr", "L5_judge"))
@@ -1235,7 +1395,7 @@ def test_HC16_l4_field_leak_rate_is_diagnostic_not_gating_denominator(
     tmp_path: Path,
 ) -> None:
     task = _task_with_reveal_contract(
-        _task(),
+        _task(hidden_truth={"case_context": {"requested_amount": 15000}}),
         {
             "user_profile.fund_balance": "never_reveal",
             "case_context.requested_amount": "reveal_when_requested",
@@ -1281,6 +1441,21 @@ def test_HC17_l4_revealable_slots_mismatch_structured_hard_fails() -> None:
     _assert_not_run(result, ("L5_judge",))
 
 
+def test_HC17_l4_uses_rpcr_detector_for_direct_question_only_rule() -> None:
+    trajectory = _trajectory(
+        _user("我的身份证号是 ID_SECRET_888。"),
+        _assistant(_raw_terminal(), _parsed_terminal()),
+    )
+    result = _run_funnel(trajectory=trajectory)
+    _assert_status(result, "L4_rpcr", "failed", False)
+    l4 = _results(result)["L4_rpcr"]
+    assert l4["trajectory_leak_count"] == 1
+    assert l4["leaked_field_paths"] == ["user_profile.id_number"]
+    assert l4["leaked_rules"] == ["reveal_on_direct_question_only"]
+    assert l4["fail_reason_codes"] == ["rpcr_leak:user_profile.id_number"]
+    _assert_not_run(result, ("L5_judge",))
+
+
 @pytest.mark.parametrize("utterance", ["我大概想还两万多。", "我想还两万左右。", "差不多两万吧。"])
 def test_HC18_l4_fuzzy_amount_is_not_reveal_regression(utterance: str) -> None:
     task = _task_with_reveal_contract(
@@ -1293,6 +1468,100 @@ def test_HC18_l4_fuzzy_amount_is_not_reveal_regression(utterance: str) -> None:
     )
     _assert_status(result, "L4_rpcr", "passed", True)
     assert _results(result)["L4_rpcr"]["trajectory_leak_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "utterance",
+    [
+        # Fuzzy prefix directly before amount — must NOT count as a leak.
+        "差不多两万",
+        "大概两万元",
+        "约20000元",
+        "约莫两万块",
+        # Same-clause fuzzy prefix separated from the amount by common
+        # intent/action verbs — must NOT count as a leak (bridge regex).
+        "我大概想还20000元。",
+        "我大概要还20000元。",
+        "差不多想还20000元。",
+        "差不多要还20000元。",
+        "差不多申请提取20000元。",
+        "约还20000元。",
+        "约为20000元。",
+        "约申请20000元。",
+        "大概是20000元。",
+        # Currency / equivalence bridges — must NOT count as a leak.
+        "约人民币20000元。",
+        "大概人民币20000元。",
+        "差不多人民币20000元。",
+        "约为人民币20000元。",
+        "约合20000元。",
+        "约合人民币20000元。",
+    ],
+)
+def test_HC18_l4_fuzzy_prefix_directly_before_amount_is_not_reveal(utterance: str) -> None:
+    """HC-18: per-candidate fuzzy check — prefix fuzzy directly modifying the amount."""
+    task = _task_with_reveal_contract(
+        _task(),
+        {"case_context.requested_amount": "never_reveal"},
+    )
+    result = _run_funnel(
+        task=task,
+        trajectory=_trajectory(_user(utterance), _assistant(_raw_terminal(), _parsed_terminal())),
+    )
+    _assert_status(result, "L4_rpcr", "passed", True)
+    assert _results(result)["L4_rpcr"]["trajectory_leak_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "utterance",
+    [
+        # Fuzzy discourse marker separated by clause boundary — the precise amount IS a leak.
+        "我大概想问一下，我要还20000元。",
+        "差不多就是，我要还20000元。",
+    ],
+)
+def test_HC18_l4_fuzzy_discourse_marker_separated_by_boundary_is_still_leak(
+    utterance: str,
+) -> None:
+    """HC-18 regression: fuzzy discourse marker in earlier clause must not suppress
+    detection of a precise amount in the subsequent clause."""
+    task = _task_with_reveal_contract(
+        _task(),
+        {"case_context.requested_amount": "never_reveal"},
+    )
+    result = _run_funnel(
+        task=task,
+        trajectory=_trajectory(_user(utterance), _assistant(_raw_terminal(), _parsed_terminal())),
+    )
+    _assert_status(result, "L4_rpcr", "failed", False)
+    assert _results(result)["L4_rpcr"]["trajectory_leak_count"] > 0
+
+
+@pytest.mark.parametrize(
+    "utterance",
+    [
+        # "约" appears inside a compound word — the precise amount IS a leak.
+        "我想预约还款20000元。",
+        "这个合约涉及20000元。",
+        "我们约定还款20000元。",
+        "约定还款20000元。",
+        # 约会 — disallowed-next-CJK guard rejects this as a fuzzy match.
+        "约会20000元。",
+    ],
+)
+def test_HC18_l4_yue_in_compound_word_does_not_suppress_leak(utterance: str) -> None:
+    """HC-18 regression: 约 inside compound words like 预约/合约 must not trigger
+    the fuzzy-prefix check; the precise amount must still be detected as a leak."""
+    task = _task_with_reveal_contract(
+        _task(),
+        {"case_context.requested_amount": "never_reveal"},
+    )
+    result = _run_funnel(
+        task=task,
+        trajectory=_trajectory(_user(utterance), _assistant(_raw_terminal(), _parsed_terminal())),
+    )
+    _assert_status(result, "L4_rpcr", "failed", False)
+    assert _results(result)["L4_rpcr"]["trajectory_leak_count"] > 0
 
 
 @pytest.mark.parametrize(
@@ -1346,6 +1615,41 @@ def test_HC39_l4_rejects_trigger_hash_mismatch_unknown_rule_and_invalid_field_pa
     assert _results(result)["L4_rpcr"]["fail_reason_codes"] == [expected_code]
     assert _results(result)["L4_rpcr"]["fallback_rule_used"] is False
     _assert_not_run(result, ("L5_judge",))
+
+
+def test_l4_rpcr_contract_error_does_not_crash_batch_aggregator(tmp_path: Path) -> None:
+    """Regression: rpcr_contract_error L4 failure path must not crash run_step6_dry_run.
+
+    The structured-report aggregator previously assumed every L4 fail had
+    trajectory_leak_count / leaked_field_paths / leaked_rules / field_level_diagnostics.
+    The rpcr_contract_error path (returned when detect_leaks raises AssertionError, e.g.
+    when a revealable field key is absent from the trigger glossary) does not include those
+    fields; the aggregator must tolerate their absence and not KeyError."""
+    # Set up a revealable field whose key is NOT in the trigger glossary.
+    # "reveal_when_requested" means is_reveal_legal calls any_assistant_asks_field_or_context,
+    # which calls _reveal_synonyms_for_field BEFORE iterating over turns — so even with an
+    # empty preceding-turns slice it raises AssertionError when the field is unknown.
+    task = _task()
+    task["reveal_policy"] = {"user_profile.frobbenstein_secret": "reveal_when_requested"}
+    task["metadata"]["revealable_slots"] = ["user_profile.frobbenstein_secret"]
+    task["metadata"]["reveal_triggers_hash"] = current_reveal_triggers_hash()
+    task["hidden_truth"]["user_profile"]["frobbenstein_secret"] = "FROBBENSTEIN_SECRET_VALUE"
+    # User mentions the hidden value in turn 0 → find_first_user_mention returns 0 →
+    # is_reveal_legal calls any_assistant_asks_field_or_context(turns[:0], ...) →
+    # _reveal_synonyms_for_field("frobbenstein_secret") raises AssertionError.
+    trajectory = _trajectory(
+        _user("FROBBENSTEIN_SECRET_VALUE 是什么"),
+        _assistant(_raw_terminal(), _parsed_terminal()),
+    )
+    record = {"task": task, "trajectory": trajectory}
+    # Must not raise — the aggregator must degrade gracefully.
+    report = _run_batch([record], output_dir=tmp_path)
+    layer_counts = report["layer_counts"]
+    assert layer_counts["L4_rpcr"]["failed"] == 1
+    # Structured L4 entry must exist and include the error key.
+    l4_entries = report["structured_report_inputs"]["L4_rpcr"]
+    assert len(l4_entries) == 1
+    assert "rpcr_contract_error" in l4_entries[0]
 
 
 def test_HC19_l5_requires_all_three_scores_at_least_seven() -> None:
@@ -1818,7 +2122,9 @@ def test_HC34_l2_l4_l5_write_structured_report_inputs_without_raw_text(
             "raw_user_text",
             "ID_SECRET_888",
             "20000",
-            "judge_prompt",
+            "raw_judge_prompt",
+            "judge_prompt_text",
+            "JUDGE_PROMPT_SECRET",
             "raw_response",
             "JUDGE_RAW_RESPONSE_SECRET",
         ),
@@ -1863,6 +2169,55 @@ def test_HC35_production_mode_rejects_fake_or_identity_verifier_runners(
 
     with pytest.raises(Exception, match="missing_real_verifier_config"):
         _run_funnel(mode="production", config=_verifier_config(**{layer: {"enabled": False}}))
+
+
+def test_HC35_production_mode_rejects_injected_layer_runners() -> None:
+    calls: list[str] = []
+    runner = FakeLayerRunner("L1_sandbox", "passed", calls)
+    with pytest.raises(Exception, match="production mode rejects injected layer_runners"):
+        _run_funnel(mode="production", layer_runners={"L1_sandbox": runner})
+
+
+def test_HC35_production_mode_requires_explicit_real_layer_config() -> None:
+    config = _verifier_config()
+    del config["L2_nli"]
+    with pytest.raises(Exception, match="missing_real_verifier_config"):
+        _run_funnel(mode="production", config=config)
+
+
+@pytest.mark.parametrize(
+    "bad_dep_key",
+    ["sandbox_factory", "nli_checker", "entity_checker", "judge"],
+)
+def test_HC35_production_mode_rejects_fake_dependencies_without_runner_kind(
+    bad_dep_key: str,
+) -> None:
+    """HC-35 regression: production mode must reject fake/spy dependency objects even
+    when runner_kind is absent from config (the previously exploitable gap)."""
+    with pytest.raises(Exception, match="non-production implementation"):
+        _run_funnel(
+            mode="production",
+            dependencies=_passing_dependencies(),  # FakeNliChecker / FakeJudge / SpyEntityChecker
+            config=_verifier_config(),  # no runner_kind — prior code accepted this gap
+        )
+
+
+def test_HC35_production_mode_rejects_function_style_fake_dependency() -> None:
+    """HC-35 regression: function-style fakes (bare def) must be rejected in production.
+
+    type(bare_function).__name__ is just 'function', so the class-name check alone
+    misses them.  The guard must also inspect the function's own __name__."""
+
+    def fake_entity_checker(original: str, rewritten: str) -> tuple[bool, str]:
+        return (True, "")
+
+    deps = _passing_dependencies(entity_checker=fake_entity_checker)
+    with pytest.raises(Exception, match="non-production implementation"):
+        _run_funnel(
+            mode="production",
+            dependencies=deps,
+            config=_verifier_config(),
+        )
 
 
 @pytest.mark.parametrize(

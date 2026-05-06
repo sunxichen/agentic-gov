@@ -133,17 +133,28 @@ def parse_think_action(raw: str) -> tuple[str, AssistantAction]:
     if not isinstance(raw, str) or not raw.strip():
         raise ParseError("teacher output is empty")
 
-    think_match = _THINK_RE.search(raw)
-    if think_match is None:
+    think_matches = list(_THINK_RE.finditer(raw))
+    if not think_matches:
         raise ParseError("missing <think>...</think> block")
+    if len(think_matches) > 1:
+        raise ParseError("multiple <think> blocks emitted")
+    think_match = think_matches[0]
     think_text = think_match.group("think").strip()
 
-    after_think = raw[think_match.end() :]
-    action_match = _ACTION_RE.search(after_think)
-    if action_match is None:
+    action_matches = list(_ACTION_RE.finditer(raw))
+    if not action_matches:
         raise ParseError("missing <action ...>...</action> block")
-    if _ACTION_RE.search(after_think, action_match.end()) is not None:
+    if len(action_matches) > 1:
         raise ParseError("multiple <action> blocks emitted")
+    action_match = action_matches[0]
+    if action_match.start() < think_match.end():
+        raise ParseError("<action> block must appear after the <think> block")
+    if (
+        raw[: think_match.start()].strip()
+        or raw[think_match.end() : action_match.start()].strip()
+        or raw[action_match.end() :].strip()
+    ):
+        raise ParseError("stray text outside the single <think>/<action> envelope")
 
     attrs_raw = action_match.group("attrs") or ""
     attrs = _strict_parse_attrs(attrs_raw)

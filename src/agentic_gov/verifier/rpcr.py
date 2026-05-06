@@ -13,6 +13,37 @@ from agentic_gov.verifier.common import read_value, trajectory_turns, turn_role,
 
 _ASCII_RE = re.compile(r"[A-Za-z]")
 _FUZZY_AMOUNT_TOKENS = ("多", "左右", "大概", "差不多", "上下", "约")
+# Prefix-only fuzzy markers (not captured inside amount regex): appear before the amount.
+# Suffix markers (多/左右/上下) are already captured by the amount regexes and handled by
+# normalize_amount raising ValueError.
+_FUZZY_AMOUNT_PREFIX_TOKENS: tuple[str, ...] = ("大概", "差不多", "约莫", "约")
+# Major clause boundaries that separate independent clauses; a fuzzy marker before
+# such a boundary does NOT modify amounts that come after it.
+_CLAUSE_BOUNDARY_CHARS = frozenset("，。；！？,.;!\n")
+# Bridge tokens that may appear (in any combination, repeated) between a fuzzy
+# prefix and the amount without breaking the modification relationship.  Covers
+# common copula/intent/action verbs ("大概想还20000", "约为20000", "差不多申请提取20000").
+_FUZZY_PREFIX_BRIDGE_RE = re.compile(
+    r"^\s*"
+    r"(?:"
+    r"是|有|就是|就|为|"
+    r"要|需要|需|想要|想|打算|计划|准备|"
+    r"还款|还贷|偿还|还|"
+    r"支付|付|交|缴|"
+    r"提取|取|申请|借|贷|用|"
+    r"人民币|美元|港币|欧元|RMB|CNY|USD|"
+    r"合"
+    r")*"
+    r"\s*$",
+    re.IGNORECASE,
+)
+# Single-character "约" only counts as fuzzy when not embedded in a compound word.
+# If the next char is CJK, it must be one of these "amount-action / copula / currency"
+# leads; otherwise it is most likely 约定/约束/约会/约请 etc.
+# 合 covers 约合 (≈), 人/美/港/欧 cover 人民币/美元/港币/欧元.
+_SINGLE_YUE_ALLOWED_NEXT = frozenset("是有就为要需想打准计还偿付支交缴提取申借贷用人合美港欧")
+# Matches a single CJK character — used to detect compound-word boundaries.
+_CJK_CHAR_RE = re.compile(r"[一-鿿㐀-䶿]")
 _ARABIC_AMOUNT_PATTERN = re.compile(
     r"(?<![A-Za-z_\d\-/])"
     r"(\d+(?:\.\d+)?\s*(?:万元|万|千元|千|百元|百|元|块)(?:多|左右|上下)?)"
@@ -325,6 +356,79 @@ def _safe_normalize(amount_str: str) -> int | None:
         return None
 
 
+def _has_fuzzy_prefix_in_clause(content: str, candidate_start: int) -> bool:
+    """Return True if a fuzzy prefix modifier modifies the amount within the same clause.
+
+    Rules:
+    - A fuzzy prefix only modifies an amount when it appears in the SAME clause (no
+      intervening major punctuation like ，。；！？).  "我大概想问一下，我要还20000元" is NOT
+      fuzzy because "大概" belongs to the first clause.
+    - Within the clause-local prefix, scan each occurrence of every fuzzy token and
+      require that the bridge text between the token and the amount is empty or made
+      up of common copula/intent/action verbs (see ``_FUZZY_PREFIX_BRIDGE_RE``).  This
+      keeps "差不多想还20000" / "约还20000" / "约为20000" classified as fuzzy while
+      excluding "我大概想问一下，..." (boundary) cases.
+    - Single-character "约" gets extra compound-word guards: reject when the previous
+      char is CJK (预约/合约/制约) and reject when the next char is a CJK char that is
+      not in :data:`_SINGLE_YUE_ALLOWED_NEXT` (约定/约束/约会/约请).
+    """
+    prefix = content[:candidate_start]
+    clause_start = 0
+    for i, ch in enumerate(prefix):
+        if ch in _CLAUSE_BOUNDARY_CHARS:
+            clause_start = i + 1
+    clause_local = prefix[clause_start:].strip()
+    if not clause_local:
+        return False
+
+    for token in _FUZZY_AMOUNT_PREFIX_TOKENS:
+        search_from = 0
+        while True:
+            pos = clause_local.find(token, search_from)
+            if pos < 0:
+                break
+            end = pos + len(token)
+            search_from = end
+
+            if token == "约":
+                before_char = clause_local[pos - 1] if pos > 0 else ""
+                after_char = clause_local[end] if end < len(clause_local) else ""
+                if before_char and _CJK_CHAR_RE.match(before_char):
+                    # Embedded in a compound: 预约 / 合约 / 制约 / 公约 ...
+                    continue
+                if (
+                    after_char
+                    and _CJK_CHAR_RE.match(after_char)
+                    and after_char not in _SINGLE_YUE_ALLOWED_NEXT
+                ):
+                    # Compound continues forward: 约定 / 约束 / 约会 / 约请 ...
+                    continue
+
+            bridge = clause_local[end:]
+            if _FUZZY_PREFIX_BRIDGE_RE.fullmatch(bridge):
+                return True
+    return False
+
+
+def _extract_amount_candidates_with_positions(
+    content: str,
+) -> list[tuple[int, int, str]]:
+    """Return deduplicated (start, end, fragment) triples from content."""
+    raw: list[tuple[int, int, str]] = []
+    for pattern in (_ARABIC_AMOUNT_PATTERN, _CHINESE_AMOUNT_PATTERN, _ARABIC_PLAIN_PATTERN):
+        for m in pattern.finditer(content):
+            raw.append((m.start(1), m.end(1), m.group(1)))
+    raw.sort(key=lambda x: (x[0], -(x[1] - x[0])))
+    deduped: list[tuple[int, int, str]] = []
+    last_end = -1
+    for start, end, token in raw:
+        if start < last_end:
+            continue
+        deduped.append((start, end, token.strip()))
+        last_end = end
+    return deduped
+
+
 def find_first_user_mention(turns: list[Any], true_value: Any, field_path: str) -> int | None:
     field_key = field_path.split(".")[-1]
     is_amount_field = field_key in _AMOUNT_FIELDS
@@ -338,12 +442,21 @@ def find_first_user_mention(turns: list[Any], true_value: Any, field_path: str) 
             continue
 
         if is_amount_field:
-            try:
-                candidates = extract_amounts(content)
-            except Exception:
-                candidates = []
-            if any(_safe_normalize(candidate) == true_int for candidate in candidates):
-                return index
+            # Per-candidate fuzzy check: do NOT skip the entire turn based on whether
+            # any fuzzy token appears anywhere in the sentence (that was the broken
+            # behaviour). Instead, check each extracted amount candidate individually:
+            #   1. normalize_amount raises ValueError → candidate has a fuzzy suffix → skip.
+            #   2. _has_fuzzy_prefix_in_clause → a fuzzy prefix precedes the candidate
+            #      in the same clause → skip.
+            #   3. Otherwise the candidate is a precise mention.
+            for start, _end, candidate in _extract_amount_candidates_with_positions(content):
+                normalized = _safe_normalize(candidate)
+                if normalized is None:
+                    continue  # suffix fuzzy (e.g. "两万左右", "20000元多")
+                if _has_fuzzy_prefix_in_clause(content, start):
+                    continue  # prefix fuzzy in same clause (e.g. "差不多两万")
+                if normalized == true_int:
+                    return index
             continue
 
         if str(true_value) in content:
