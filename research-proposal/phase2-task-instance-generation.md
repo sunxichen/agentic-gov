@@ -2024,10 +2024,12 @@ def self_verify_golden_state(task, golden_state):
 
     # 3. pseudo-terminal（Escalate / FinishWithRefusal）+ 空 compare_spec 子集
     #    → golden_state 必须 == db_init_state（no-write equality）
+    #    注意：sandbox 执行时可能插入 runtime_policy 等 shadow table；这些不是
+    #    业务 DB 写入，做 no-write equality 前必须剥掉（与 verifier L_1 口径一致）。
     pseudo_terminal = terminal in ('Escalate', 'FinishWithRefusal')
     if pseudo_terminal and not spec_subset:
-        assert json.dumps(golden_state, sort_keys=True) == \
-               json.dumps(task.db_init_state, sort_keys=True), \
+        assert json.dumps(strip_sandbox_shadow_tables(golden_state), sort_keys=True) == \
+               json.dumps(strip_sandbox_shadow_tables(task.db_init_state), sort_keys=True), \
             ("以 ESCALATE / FINISH_WITH_REFUSAL 结束 + compare_spec 子集为空 → "
              "golden_state 必须严格等于 db_init_state（no-write equality）。"
              "若该终局确实有写入，请在 Phase 0 §A 段冻结表里给出非空字段。")

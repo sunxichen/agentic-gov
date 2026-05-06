@@ -115,6 +115,19 @@ def test_C2_detect_leaks_iterates_revealable_slots_not_required_slots() -> None:
     assert [leak.field_path for leak in leaks] == ["user_profile.fund_balance"]
 
 
+def test_step61_requested_amount_before_agent_request_is_rpcr_leak() -> None:
+    task = _task()
+    trajectory = _trajectory(
+        ("user", "我想办租房提取，先帮我看看。"),
+        ("assistant", "好的，我先了解一下基本情况。"),
+        ("user", "我这次要取 15000 元。"),
+    )
+    leaks = detect_leaks(trajectory, task)
+    assert [(leak.field_path, leak.rule) for leak in leaks] == [
+        ("case_context.requested_amount", "reveal_when_requested")
+    ]
+
+
 def test_F1_trigger_loader_reads_authoritative_yaml() -> None:
     triggers = load_reveal_triggers()
     assert "id_number" in triggers

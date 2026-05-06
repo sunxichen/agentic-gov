@@ -206,7 +206,10 @@ def _compute_l0(task: dict[str, Any], trajectory: dict[str, Any]) -> dict[str, A
             if (
                 not isinstance(turn.get("tool_name"), str)
                 or turn.get("status") not in {"ok", "error"}
-                or not isinstance(turn.get("response"), Mapping)
+                or (
+                    turn.get("response") is not None
+                    and not isinstance(turn.get("response"), Mapping)
+                )
             ):
                 return {
                     "status": "failed",
@@ -267,6 +270,50 @@ def _policy_fail(task: dict[str, Any], config: dict[str, Any]) -> str | None:
     return None
 
 
+def _strip_runtime_policy_table(state: dict[str, Any]) -> dict[str, Any]:
+    """Drop sandbox-only shadow tables before DB-contract comparisons."""
+
+    cloned = json.loads(json.dumps(state, ensure_ascii=False))
+    tables = cloned.get("tables")
+    if isinstance(tables, dict):
+        tables.pop("runtime_policy", None)
+    return cloned
+
+
+def _tool_observation_from_replay(obs: Any) -> dict[str, Any]:
+    """Normalize replay output to the persisted tool-turn shape.
+
+    Older unit-test fakes return only the user-visible response payload. Real
+    sandboxes and Step 6 replay return a full SandboxResult-shaped object, so
+    L1 must compare status and error fields as well as data.
+    """
+
+    if hasattr(obs, "model_dump"):
+        obs = obs.model_dump(mode="json")
+    if isinstance(obs, Mapping) and "status" in obs:
+        return {
+            "status": obs.get("status"),
+            "response": obs.get("response", obs.get("data")),
+            "error_code": obs.get("error_code"),
+            "error_detail": obs.get("error_detail"),
+        }
+    return {
+        "status": "ok",
+        "response": obs,
+        "error_code": None,
+        "error_detail": None,
+    }
+
+
+def _tool_observation_from_turn(turn: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "status": turn.get("status", "ok"),
+        "response": turn.get("response"),
+        "error_code": turn.get("error_code"),
+        "error_detail": turn.get("error_detail"),
+    }
+
+
 def _compute_l1(
     task: dict[str, Any], trajectory: dict[str, Any], deps: dict[str, Any], config: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -308,8 +355,9 @@ def _compute_l1(
             obs = replay.execute(
                 turn["parsed"].get("tool_name"), turn["parsed"].get("tool_args") or {}
             )
-            actual = turns[idx + 1].get("response")
-            if obs != actual:
+            expected_obs = _tool_observation_from_replay(obs)
+            actual = _tool_observation_from_turn(turns[idx + 1])
+            if expected_obs != actual:
                 return (
                     {
                         "status": "failed",
@@ -380,7 +428,9 @@ def _compute_l1(
         )
     expected_terminal = task["metadata"]["expected_terminal_action"]
     subset = task["compare_spec"][expected_terminal]
-    if subset == {} and final_state != task["db_init_state"]:
+    if subset == {} and _strip_runtime_policy_table(final_state) != _strip_runtime_policy_table(
+        task["db_init_state"]
+    ):
         return (
             {
                 "status": "failed",
@@ -391,6 +441,19 @@ def _compute_l1(
             {"actual_final_state": final_state},
         )
     if subset:
+        if _strip_runtime_policy_table(final_state) == _strip_runtime_policy_table(
+            task["db_init_state"]
+        ):
+            return (
+                {
+                    "status": "failed",
+                    "passed": False,
+                    "fail_reasons": ["expected_write_missing_no_state_change"],
+                    "fail_reason_codes": ["expected_write_missing_no_state_change"],
+                    "mismatch_field_paths": sorted(subset),
+                },
+                {"actual_final_state": final_state},
+            )
         golden_state = task.get("golden_final_state")
         if golden_state is None:
             return (

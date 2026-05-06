@@ -69,7 +69,7 @@ from agentic_gov.synthesis.prompt_renderer import (
 )
 
 DEFAULT_MAX_TURNS = 30
-DEFAULT_PARSE_RETRIES = 2
+DEFAULT_PARSE_RETRIES = 3
 DEFAULT_CHECKPOINT_EVERY = 500
 
 RETRYABLE_TRANSIENT_CATEGORIES = frozenset(
@@ -483,6 +483,7 @@ def _run_one_attempt(
     checkpoint_key: str | None = None,
     audit_dir: Path | None = None,
     audit_log: list[CallAuditRecord] | None = None,
+    parse_feedback: str | None = None,
 ) -> tuple[Trajectory, str, int]:
     """One synthesis attempt. Returns (trajectory, status, api_retry_count_total).
 
@@ -502,6 +503,7 @@ def _run_one_attempt(
             api_specs=api_specs,
             turns=turns,
             template_version=config.agent_template_version,
+            parse_feedback=parse_feedback,
         )
         agent_prompt_hash = _prompt_hash(agent_prompt)
         agent_prompt_path = _write_audit_text(
@@ -763,6 +765,7 @@ def synthesize_trajectory(
                     checkpoint_key=checkpoint_key,
                     audit_dir=audit_dir,
                     audit_log=audit_log,
+                    parse_feedback=last_error,
                 )
                 api_retries_total += api_retries
                 if trajectory.synthesis_metadata is not None:

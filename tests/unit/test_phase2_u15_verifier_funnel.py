@@ -809,6 +809,44 @@ def test_HC31_l1_rejects_replayed_tool_observation_mismatch() -> None:
     _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
 
 
+def test_HC31_l1_accepts_matching_error_tool_observation() -> None:
+    trajectory = _trajectory(
+        _user("我想查贷款。", 0),
+        _assistant(_raw_call(), _parsed_call(), 1),
+        {
+            "turn_index": 2,
+            "role": "tool",
+            "tool_name": "verify_identity",
+            "request_args": {"id_number": "ID_SECRET_888"},
+            "status": "error",
+            "response": None,
+            "error_code": "IDENTITY_MISMATCH",
+            "error_detail": {"field": "id_number"},
+        },
+        _assistant(
+            _raw_terminal("FinishWithRefusal", "身份核验未通过，下一步请核对证件后再办理。"),
+            _parsed_terminal("FinishWithRefusal", "身份核验未通过，下一步请核对证件后再办理。"),
+            3,
+        ),
+    )
+    replay = FakeSandboxReplay(
+        observations=[
+            {
+                "status": "error",
+                "response": None,
+                "error_code": "IDENTITY_MISMATCH",
+                "error_detail": {"field": "id_number"},
+            }
+        ]
+    )
+    result = _run_funnel(
+        task=_task(metadata={"expected_terminal_action": "FinishWithRefusal"}),
+        trajectory=trajectory,
+        dependencies=_passing_dependencies(sandbox_factory=FakeSandboxFactory(replay)),
+    )
+    _assert_status(result, "L1_sandbox", "passed", True)
+
+
 @pytest.mark.parametrize(
     "trajectory",
     [
@@ -904,6 +942,26 @@ def test_HC5_l1_empty_compare_spec_requires_no_write_equality(terminal: str) -> 
     _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
 
 
+def test_HC5_l1_no_write_equality_ignores_runtime_policy_shadow_table() -> None:
+    replay = FakeSandboxReplay(
+        export_state_payload={
+            "tables": {
+                "loan_records": [{"loan_id": "LOAN_SECRET_777"}],
+                "runtime_policy": [
+                    {"name": "min_prepayment_amount", "value": 10000},
+                    {"name": "prepayment_penalty_rate", "value": 0.01},
+                ],
+            }
+        }
+    )
+    result = _run_funnel(
+        task=_task(metadata={"expected_terminal_action": "FinishWithRefusal"}),
+        trajectory=_visible_pass_trajectory("FinishWithRefusal"),
+        dependencies=_passing_dependencies(sandbox_factory=FakeSandboxFactory(replay)),
+    )
+    _assert_status(result, "L1_sandbox", "passed", True)
+
+
 def test_HC5_l1_nonempty_compare_spec_allows_matching_legal_writes() -> None:
     legal_final_state = {
         "tables": {"loan_records": [{"loan_id": "LOAN_SECRET_777", "status": "submitted"}]}
@@ -952,6 +1010,30 @@ def test_HC5_l1_nonempty_compare_spec_fails_only_mismatched_subset_paths() -> No
     _assert_status(result, "L1_sandbox", "failed", False)
     l1 = _results(result)["L1_sandbox"]
     assert l1["fail_reason_codes"] == ["final_state_mismatch"]
+    assert l1["mismatch_field_paths"] == ["tables.loan_records[0].status"]
+    _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
+
+
+def test_HC5_l1_labels_expected_write_missing_when_state_is_unchanged() -> None:
+    task = _task(
+        golden_final_state={
+            "tables": {"loan_records": [{"loan_id": "LOAN_SECRET_777", "status": "submitted"}]}
+        },
+        compare_spec={
+            "Finish": {"tables.loan_records[0].status": "exact"},
+            "Escalate": {},
+            "FinishWithRefusal": {},
+        },
+    )
+    replay = FakeSandboxReplay(export_state_payload=task["db_init_state"])
+    result = _run_funnel(
+        task=task,
+        trajectory=_visible_pass_trajectory("Finish"),
+        dependencies=_passing_dependencies(sandbox_factory=FakeSandboxFactory(replay)),
+    )
+    _assert_status(result, "L1_sandbox", "failed", False)
+    l1 = _results(result)["L1_sandbox"]
+    assert l1["fail_reason_codes"] == ["expected_write_missing_no_state_change"]
     assert l1["mismatch_field_paths"] == ["tables.loan_records[0].status"]
     _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
 

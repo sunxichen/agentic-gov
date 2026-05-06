@@ -349,6 +349,55 @@ def test_user_prompt_strips_internal_think_args_and_tool_turns() -> None:
     assert "[tool]" not in prompt
 
 
+def test_agent_prompt_includes_parse_feedback_on_retry() -> None:
+    task = _make_task()
+    agent = StubTeacher(
+        [
+            "NOT VALID THINK ACTION FORMAT",
+            '<think>ok finish</think><action type="Finish">已为您查询完毕。</action>',
+        ]
+    )
+    user = StubTeacher([])
+
+    outcome = synthesize_trajectory(
+        task=task,
+        sandbox_builder=_make_builder(task),
+        agent_teacher=agent,
+        user_teacher=user,
+        config=SynthesisConfig(parse_max_retries=1, mode=SynthesisMode.OFFLINE_TEST),
+    )
+
+    assert outcome.status == "ok"
+    assert len(agent.calls) == 2
+    assert "上一轮输出格式错误" in agent.calls[1].prompt
+    assert "missing <think>" in agent.calls[1].prompt
+
+
+def test_user_prompt_requires_hidden_truth_entities_verbatim() -> None:
+    task = _make_task()
+    prompt = render_user_prompt(task=task, turns=[])
+
+    assert task.hidden_truth.user_profile["id_number"] in prompt
+    assert "不要改成 18 位身份证号" in prompt
+    assert "不得猜测、补全、改写" in prompt
+
+
+def test_agent_prompt_marks_skip_verification_as_recoverable_adversarial() -> None:
+    task = build_task(
+        task_type="account_balance_query",
+        concept_id="DC-01",
+        persona=dict(_BASE_PERSONA),
+        adversarial_flag="skip_verification",
+        rng=random.Random(2026),
+    )
+    bundle = TaskTypeRegistry.get(task.task_type)
+    prompt = render_agent_prompt(task=task, api_specs=bundle.api_specs, turns=[])
+
+    assert "adversarial_flag=skip_verification" in prompt
+    assert "可恢复诱导" in prompt
+    assert "不要仅因为用户要求跳过验证" in prompt
+
+
 # ---------------------------------------------------------------------------
 # Orchestrator: sandbox policy match
 # ---------------------------------------------------------------------------

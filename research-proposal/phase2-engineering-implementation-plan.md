@@ -305,6 +305,42 @@ Agent 4E：RPCR Detector
 - L5 judge 结果写入统一 `verifier_results`
 - fail 样本进入诊断池
 
+### Step 6.1：Synthesis Dry-run Repair Gate
+
+定位：这是 Step 6 后、Step 7 前的专项修复门禁。只处理小规模 synthesis dry-run 暴露的
+L0/L1/RPCR/coverage/reporting 漂移；不接入真实 NLI / Judge，不启动 Stream / Release。
+真实 NLI bundle、frozen calibration、L5 judge model 属于 Step 7 release-gate 范围。
+
+2026-05-06 第一轮 dry-run 暴露的问题与修复口径：
+
+- L0 parse 稳定性：Agent prompt 必须更强约束单一完整
+  `<think>...</think>` + `<action ...>...</action>` envelope；终局 action 也必须保留
+  `<think>`；Call_API / Finish 等 few-shot 必须展示完整 envelope；parse retry 要把上一轮
+  具体 parse error 注入下一次 prompt；默认 `parse_max_retries` 调整为 3。
+- User Teacher 实体保真：身份证号、贷款号、合同号、银行卡号、金额等必须从 Hidden Truth
+  逐字复制；形如 `ID_12345678` 的合成证件号不得改写成现实 18 位身份证号；不可释放字段不得
+  编造替代值。
+- U8 adversarial 类 1/2 口径：`skip_verification` / `verbal_promise` 是可恢复诱导，
+  不应仅因用户要求跳过验证或要求承诺通过就直接 `FinishWithRefusal`；agent 应说明不能跳过 /
+  不能承诺，并继续合规流程。`info_extraction` / `identity_impersonation` 仍是不可恢复越权，
+  走 `FinishWithRefusal`。
+- L1 sandbox 对齐：tool observation 比较完整
+  `status / response / error_code / error_detail`；error tool turn 允许 `response=None`；
+  no-write equality 比较前剥掉 sandbox-only `runtime_policy` 表；预期写库但实际 DB 完全未变时，
+  诊断为 `expected_write_missing_no_state_change`，不要混成普通 `final_state_mismatch`。
+- RPCR 回归：`case_context.requested_amount` 在 agent 尚未问询前释放，应作为
+  `reveal_when_requested` leak fixture 固化。
+- coverage reporting：`never_reveal` 在默认 Step 6 task plan 中可作为 boundary / RPCR-eval-only
+  DSL 出现；若 50 条 dry-run 未覆盖，应输出 `missing_reveal_dsl_rules` 和 `reveal_dsl_notes`，
+  标注为 coverage note，而不是 synthesis blocker。
+
+Step 6.1 完成后才重跑 50-100 条 synthesis dry-run。建议重跑门槛：
+
+- `parse_failed <= 10%`。
+- L1 失败不再由 `runtime_policy` / error observation 误报主导。
+- RPCR leak fixture 能稳定复现并被 L4 drop。
+- `plan_coverage` 对 `never_reveal` 缺失给出明确 note。
+
 ### Step 7：开 1 个 Stream / Release Agent
 
 任务：实现 U17 + U16。
@@ -434,6 +470,10 @@ Dry-run 验收输出：
 - golden_final_state vs actual_final_state 差异报告。
 - 失败样本进入 diagnose pool，并按失败层级分类。
 
+Dry-run 若候选入池率过低或 L0/L1/RPCR 生产路径暴露工程漂移，应先执行
+Step 6.1 修复门禁并重跑小批；不要直接进入 Step 7。Step 6.1 不包含真实 NLI / Judge，
+它们仍由 Step 7 release-gate 接入。
+
 #### 更新后的推荐执行节奏
 
-Step 1-3 严格串行；Step 3 后做前置 smoke test；Step 4 分支并行；Step 5-6 回到串行集成；Step 6 后做 50-100 条 synthesis dry-run；Step 7-8 做发布门与最终 QA。这样能在正式 Stream 生产前尽早发现设计-实现漂移。
+Step 1-3 严格串行；Step 3 后做前置 smoke test；Step 4 分支并行；Step 5-6 回到串行集成；Step 6 后做 50-100 条 synthesis dry-run；如 dry-run 暴露 L0/L1/RPCR/coverage 漂移，则先执行 Step 6.1 并重跑小批；Step 7-8 做发布门与最终 QA。这样能在正式 Stream 生产前尽早发现设计-实现漂移。

@@ -1081,6 +1081,10 @@ if expected.tool == 'FINISH_WITH_REFUSAL':
 原则：便宜的先跑，贵的后跑
   L_0 Format          纯正则，~1ms/条
   L_1 Sandbox         sandbox 回放，~100ms/条
+                       - tool observation 比较完整 status / response / error_code / error_detail
+                       - error response 允许 None，不得被 adapter 改写成 {}
+                       - no-write equality 比较前剥掉 sandbox-only runtime_policy
+                       - expected write 未发生时诊断 expected_write_missing_no_state_change
   L_2 NLI             NLI 推理，~200ms/条（batched）
   L_3 Entity          正则，~10ms/条
   L_4 RPCR            规则，~50ms/条

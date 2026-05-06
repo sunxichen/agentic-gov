@@ -124,6 +124,25 @@
 
 ---
 
+## 0.7 PR-6l / Step 6.1 落地状态（2026-05-06，dry-run repair）
+
+**背景**：Step 6 小规模 synthesis dry-run 暴露 L1 失败被工程错配放大：
+`tool_observation_mismatch=6`、`no_write_equality_violation=5`。复盘确认两类主要不是模型语义错误，
+而是 L1 replay 与 trajectory adapter 的表示口径不一致，以及 sandbox-only `runtime_policy` 影子表被计入
+业务 DB no-write equality。
+
+| 变更章节 | 修订要点 | 状态 |
+|---|---|---|
+| §3.2 L_1 tool observation 比对 | 从只比较 `response` 改为比较完整 `status / response / error_code / error_detail`；error tool turn 允许 `response=None`；任一字段不一致才判 `tool_observation_mismatch` | **已落地（Step 6.1）** |
+| §3.2 L_1 no-write equality | 比较前剥掉 sandbox-only shadow table（当前为 `runtime_policy`）；业务 DB no-write equality 仍要求 `actual_final_state` 与 `db_init_state` deep-equal | **已落地（Step 6.1）** |
+| §3.2 L_1 expected-write 缺失诊断 | `compare_spec[expected_terminal_action]` 非空但 replay 后业务 DB 完全未变时，诊断为 `expected_write_missing_no_state_change`，用于区分 User Teacher 未释放必要字段 / agent 未推进写入流程，不混入普通 `final_state_mismatch` | **已落地（Step 6.1）** |
+
+**跨文档联动**：
+- `phase2-pipeline-architecture.md` §7.1 只保留工程要点；L1 字段级规格以本文档 §3.2 为准。
+- `phase2-task-instance-generation.md` §9.5 no-write equality 自验证同样忽略 sandbox-only shadow table，避免 golden 与 verifier 口径分叉。
+
+---
+
 ## 1. 本文档定位
 
 本文档是 Phase 2 整个 verifier 漏斗的**字段级规格**，以及 NLI checker 的**完整校准方案**。Phase 2 的数据质量最终由这套 verifier 决定，论文的三层质量评估（intrinsic / distributional / robustness）也依赖本文档定义的校验机制。
@@ -224,14 +243,21 @@
 1. 用 task.db_init_state + task.policy_id 重建 sandbox（db_init_state 为 `{tables: {<name>: [<row>...]}}` 形态，对齐 Phase 1 `DbSnapshot`）
 2. 逐个 Call_API action 回放：
    - 调用 sandbox.execute(tool_name, args)
-   - 与 trajectory 中记录的 tool turn observation 比对
-   - 任一不一致 → 轨迹有问题（teacher 可能在 tool turn 里编造了结果）
+   - 与 trajectory 中记录的 tool turn observation 比对；比对字段为：
+     `status / response / error_code / error_detail`
+   - error tool turn 的 `response` 可以是 `None`；不得被 adapter 改写为 `{}`，也不得丢弃
+     `error_code / error_detail`
+   - 任一字段不一致 → 轨迹有问题（teacher 可能在 tool turn 里编造了结果，或 adapter 丢失了 sandbox result）
 3. 所有回放完成后：
    - 导出 sandbox.export_state() 作为 actual_final_state
    - 与 task.golden_final_state 按 compare_spec **终局子集**比对（PR-6k）：
      `subset = task.compare_spec[task.metadata.expected_terminal_action]`；
      字段路径形如 `tables.<table>[<i>].<field>`；
      **空子集 `{}` 等价于 no-write equality** —— `actual_final_state` 必须 deep-equal `db_init_state`。
+     比较前必须剥掉 sandbox-only shadow table（当前为 `runtime_policy`）；该表不是业务 DB 写入。
+   - 若 `subset` 非空但剥掉 shadow table 后 `actual_final_state == db_init_state`，说明预期写库路径未发生
+     业务写入，诊断为 `expected_write_missing_no_state_change`；若发生了写入但字段子集与
+     `golden_final_state` 不一致，诊断为 `final_state_mismatch` 并列出 `mismatch_field_paths`。
 4. 计算 R_complete（§Phase 1 reward 公式）
 5. 检查 hard_violation（是否触发 forbidden_side_effects / hard_rules）
 ```
@@ -245,7 +271,7 @@ OR
 
 **失败处理**：
 - R_complete < 1.0 但 ≥ 0.5 且无 hard_violation：进入 "partial success pool"（保留，供 Phase 6 RL 作为难样本）
-- R_complete < 0.5 或 hard_violation 触发：drop
+- `tool_observation_mismatch` / `expected_write_missing_no_state_change` / `final_state_mismatch` / `terminal_action_mismatch` / R_complete < 0.5 / hard_violation：drop
 
 **输出字段**：在 trajectory 上写入 `verifier_L1 = { R_complete, hard_violation, actual_final_state }`。
 

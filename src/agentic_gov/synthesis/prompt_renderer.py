@@ -199,6 +199,7 @@ def render_agent_prompt(
     api_specs: dict[str, ApiSpec],
     turns: list[Turn],
     template_version: str = AGENT_TEMPLATE_VERSION,
+    parse_feedback: str | None = None,
 ) -> str:
     """Render the Agent Teacher prompt for one assistant turn."""
 
@@ -210,6 +211,7 @@ def render_agent_prompt(
         api_specs=_api_specs_to_view(api_specs),
         turns=_serialize_turns(turns),
         mandatory_disclosures=_select_mandatory_disclosures(task, task.mandatory_disclosures),
+        parse_feedback=parse_feedback,
     )
 
 
