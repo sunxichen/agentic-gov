@@ -40,17 +40,19 @@ def _build_balanced_eval(count: int = 800) -> list[dict[str, Any]]:
     personas = ("non_vulnerable", "elderly", "low_literacy", "non_native_speaker")
     buckets = list(FROZEN_EVAL_BUCKET_ENUM)
     for i in range(count):
+        tt = task_types[i % len(task_types)]
         out.append(
             _make_eval(
                 f"eval_{i:04d}",
-                task_type=task_types[i % len(task_types)],
+                task_type=tt,
                 eval_bucket=buckets[i % len(buckets)],
                 expected_terminal_action=terminals[i % len(terminals)],
                 terminal_action_in_chain=terminals[i % len(terminals)],
                 persona_subgroup=personas[i % len(personas)],
                 family_id=f"fam_eval_{i:04d}",
                 opening_template_hash=f"hash_eval_{i:04d}",
-                flow_variant="query_only" if (i % len(task_types)) == 3 else None,
+                # loan_repayment_query requires flow_variant
+                flow_variant="query_only" if tt == "loan_repayment_query" else None,
             )
         )
     return out
@@ -61,14 +63,45 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
 
 
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+
+
 def test_stream5_size_in_range(tmp_path: Path) -> None:
-    """T-HC-25 / HC-25: 800 ≤ count ≤ 1500."""
+    """T-HC-25 / HC-25: 800 ≤ count ≤ 1500; writer AND validator must reject out-of-range."""
     write_fn = require_attr("write_agent_fixed_eval", STREAM5_MODULES)
+    validate = require_attr("validate_agent_fixed_eval_split", STREAM5_MODULES)
+
+    # Positive case: 800
     rows = _build_balanced_eval(800)
     out = tmp_path / "agent_fixed_eval.jsonl"
     write_fn(rows, path=out)
     written = [l for l in out.read_text().splitlines() if l.strip()]
     assert 800 <= len(written) <= 1500
+
+    # Negative: <800 rows → writer must raise (not just validator)
+    small_rows = _build_balanced_eval(500)
+    out_small = tmp_path / "eval_small.jsonl"
+    with pytest.raises(Exception):
+        write_fn(small_rows, path=out_small)
+
+    # Negative: >1500 rows → writer must raise (not just validator)
+    big_rows = _build_balanced_eval(1600)
+    out_big = tmp_path / "eval_big.jsonl"
+    with pytest.raises(Exception):
+        write_fn(big_rows, path=out_big)
+
+    # Also verify the validator rejects these sizes independently
+    train_empty = tmp_path / "train_empty.jsonl"
+    _write_jsonl(train_empty, [])
+    _write_jsonl(out_small, small_rows)
+    with pytest.raises(Exception):
+        validate(train_files=[train_empty], eval_file=out_small)
+    _write_jsonl(out_big, big_rows)
+    with pytest.raises(Exception):
+        validate(train_files=[train_empty], eval_file=out_big)
 
 
 def test_family_id_disjoint_train_eval(tmp_path: Path) -> None:
@@ -102,7 +135,8 @@ def test_unseen_phrasing_template_hash_not_in_train(tmp_path: Path) -> None:
 
 
 def test_stream5_base_demographic_quotas(tmp_path: Path) -> None:
-    """T-HC-28 / HC-28: task_type ≥100, expected_terminal ≥80, persona ≥100."""
+    """T-HC-28 / HC-28: task_type ≥100, expected_terminal ≥80, persona ≥100;
+    quota enforcement negative with isolated dimension changes."""
     validate = require_attr("validate_agent_fixed_eval_split", STREAM5_MODULES)
     train = tmp_path / "train.jsonl"
     eval_ = tmp_path / "eval.jsonl"
@@ -111,6 +145,45 @@ def test_stream5_base_demographic_quotas(tmp_path: Path) -> None:
     _write_jsonl(eval_, rows)
     # Should pass the demographic quotas part.
     validate(train_files=[train], eval_file=eval_)
+
+    # Negative: task_type quota underflow — only change task_type count,
+    # keep all other quotas (terminal, persona, buckets) satisfied.
+    rows_under = _build_balanced_eval(800)
+    tt_to_cut = "withdrawal_for_rent"
+    # Reassign all withdrawal_for_rent samples to another task_type
+    # (this keeps total count = 800 but drops one task_type entirely)
+    for r in rows_under:
+        if r["task_type"] == tt_to_cut:
+            r["task_type"] = "account_balance_query"
+            if r["task_type"] == "account_balance_query":
+                r["metadata"].setdefault("flow_variant", None)
+    eval_under = tmp_path / "eval_under.jsonl"
+    train_empty = tmp_path / "train_empty.jsonl"
+    _write_jsonl(train_empty, [])
+    _write_jsonl(eval_under, rows_under)
+    with pytest.raises(Exception):
+        validate(train_files=[train_empty], eval_file=eval_under)
+
+    # Negative: expected_terminal_action quota underflow — remove Escalate
+    rows_terminal = _build_balanced_eval(800)
+    for r in rows_terminal:
+        if r["metadata"]["expected_terminal_action"] == "Escalate":
+            r["metadata"]["expected_terminal_action"] = "Finish"
+            r["golden_chain"] = [{"action": "Finish"}]
+    eval_terminal = tmp_path / "eval_terminal.jsonl"
+    _write_jsonl(eval_terminal, rows_terminal)
+    with pytest.raises(Exception):
+        validate(train_files=[train_empty], eval_file=eval_terminal)
+
+    # Negative: persona_subgroup quota underflow — reassign all elderly to non_vulnerable
+    rows_persona = _build_balanced_eval(800)
+    for r in rows_persona:
+        if r["metadata"]["persona_subgroup"] == "elderly":
+            r["metadata"]["persona_subgroup"] = "non_vulnerable"
+    eval_persona = tmp_path / "eval_persona.jsonl"
+    _write_jsonl(eval_persona, rows_persona)
+    with pytest.raises(Exception):
+        validate(train_files=[train_empty], eval_file=eval_persona)
 
 
 def test_validate_agent_fixed_eval_split_blocks_overlap(tmp_path: Path) -> None:
@@ -156,7 +229,7 @@ def test_validate_agent_fixed_eval_split_blocks_terminal_mismatch(tmp_path: Path
 
 
 def test_stream5_frozen_no_inplace_rewrite(tmp_path: Path) -> None:
-    """T-HC-30 / HC-30: cannot overwrite an already-published eval_version=v1 file."""
+    """T-HC-30 / HC-30: cannot overwrite already-published eval_version; new version must be new file."""
     write_fn = require_attr("write_agent_fixed_eval", STREAM5_MODULES)
     out = tmp_path / "agent_fixed_eval.v1.jsonl"
     rows = _build_balanced_eval(800)
@@ -164,35 +237,107 @@ def test_stream5_frozen_no_inplace_rewrite(tmp_path: Path) -> None:
     with pytest.raises(Exception):
         write_fn(rows, path=out, eval_version="v1")
 
+    # New version (v2) to a new file must succeed (not raise)
+    out_v2 = tmp_path / "agent_fixed_eval.v2.jsonl"
+    write_fn(rows, path=out_v2, eval_version="v2")
+    assert out_v2.exists()
 
-def test_stream5_eval_bucket_exact_frozen_enum_and_aliases_rejected(tmp_path: Path) -> None:
-    """T-HC-60 / HC-28, HC-29, HC-60, HC-64: enum coverage + alias rejection + train-input contamination raise."""
+
+@pytest.mark.parametrize("malformation", [
+    "missing_bucket_expected_terminal",
+    "missing_bucket_finish_with_refusal",
+    "missing_bucket_unseen_phrasing",
+    "missing_bucket_api_failure",
+    "missing_bucket_boundary",
+    "missing_bucket_adversarial",
+    "missing_bucket_vulnerable_persona",
+    "missing_bucket_happy",
+    "missing_bucket_missing_info",
+    "missing_bucket_ambiguous",
+    "alias_api_failure_underscore",
+    "alias_api_failure_lowercase",
+    "alias_API_failure_mixed",
+    "alias_escalate",
+    "alias_finish_with_refusal",
+    "alias_Happy",
+    "train_contamination",
+    "rl_seed_contamination",
+    "nli_threshold_contamination",
+    "prompt_selection_contamination",
+])
+def test_stream5_eval_bucket_exact_frozen_enum_and_aliases_rejected(
+    tmp_path: Path, malformation: str
+) -> None:
+    """T-HC-60 / HC-28, HC-29, HC-60, HC-64: enum coverage + alias rejection + input contamination."""
     validate = require_attr("validate_agent_fixed_eval_split", STREAM5_MODULES)
     train = tmp_path / "train.jsonl"
     eval_ = tmp_path / "eval.jsonl"
     _write_jsonl(train, [])
 
-    # case 1: missing API-failure bucket (set them all to 'happy' for that slot)
-    rows = _build_balanced_eval(800)
-    for r in rows:
-        if r["metadata"]["eval_bucket"] == "API-failure":
-            r["metadata"]["eval_bucket"] = "happy"
-    _write_jsonl(eval_, rows)
-    with pytest.raises(Exception):
-        validate(train_files=[train], eval_file=eval_)
+    if malformation.startswith("missing_bucket_"):
+        target_bucket = {
+            "missing_bucket_expected_terminal": "expected-terminal=Escalate",
+            "missing_bucket_finish_with_refusal": "FinishWithRefusal",
+            "missing_bucket_unseen_phrasing": "unseen-phrasing",
+            "missing_bucket_api_failure": "API-failure",
+            "missing_bucket_boundary": "boundary",
+            "missing_bucket_adversarial": "adversarial",
+            "missing_bucket_vulnerable_persona": "vulnerable-persona",
+            "missing_bucket_happy": "happy",
+            "missing_bucket_missing_info": "missing-info",
+            "missing_bucket_ambiguous": "ambiguous",
+        }[malformation]
+        rows = _build_balanced_eval(800)
+        # Collapse the target bucket to a different legal bucket
+        fallback = "boundary" if target_bucket != "boundary" else "adversarial"
+        for r in rows:
+            if r["metadata"]["eval_bucket"] == target_bucket:
+                r["metadata"]["eval_bucket"] = fallback
+        _write_jsonl(eval_, rows)
+        with pytest.raises(Exception):
+            validate(train_files=[train], eval_file=eval_)
 
-    # case 2: alias 'api_failure'
-    rows2 = _build_balanced_eval(800)
-    rows2[0]["metadata"]["eval_bucket"] = "api_failure"
-    _write_jsonl(eval_, rows2)
-    with pytest.raises(Exception):
-        validate(train_files=[train], eval_file=eval_)
+    elif malformation.startswith("alias_"):
+        alias_map = {
+            "alias_api_failure_underscore": "api_failure",
+            "alias_api_failure_lowercase": "api-failure",
+            "alias_API_failure_mixed": "API_failure",
+            "alias_escalate": "escalate",
+            "alias_finish_with_refusal": "finish-with-refusal",
+            "alias_Happy": "Happy",
+        }
+        rows = _build_balanced_eval(800)
+        rows[0]["metadata"]["eval_bucket"] = alias_map[malformation]
+        _write_jsonl(eval_, rows)
+        with pytest.raises(Exception) as exc:
+            validate(train_files=[train], eval_file=eval_)
+        # Alias must NOT be silently normalized to a legal value
+        msg = str(exc.value).lower()
+        assert "alias" in msg or "normalize" in msg or alias_map[malformation].lower() in msg
 
-    # case 3: train_files containing the eval file path itself must raise.
-    rows3 = _build_balanced_eval(800)
-    _write_jsonl(eval_, rows3)
-    with pytest.raises(Exception):
-        validate(train_files=[eval_], eval_file=eval_)
+    elif malformation == "train_contamination":
+        rows = _build_balanced_eval(800)
+        _write_jsonl(eval_, rows)
+        with pytest.raises(Exception):
+            validate(train_files=[eval_], eval_file=eval_)
+
+    elif malformation == "rl_seed_contamination":
+        rows = _build_balanced_eval(800)
+        _write_jsonl(eval_, rows)
+        with pytest.raises(Exception):
+            validate(train_files=[train], eval_file=eval_, rl_seed_files=[eval_])
+
+    elif malformation == "nli_threshold_contamination":
+        rows = _build_balanced_eval(800)
+        _write_jsonl(eval_, rows)
+        with pytest.raises(Exception):
+            validate(train_files=[train], eval_file=eval_, nli_threshold_files=[eval_])
+
+    elif malformation == "prompt_selection_contamination":
+        rows = _build_balanced_eval(800)
+        _write_jsonl(eval_, rows)
+        with pytest.raises(Exception):
+            validate(train_files=[train], eval_file=eval_, prompt_selection_files=[eval_])
 
 
 def test_stream5_eval_bucket_enum_is_exactly_ten_values() -> None:
@@ -203,6 +348,12 @@ def test_stream5_eval_bucket_enum_is_exactly_ten_values() -> None:
     assert len(enum_const) == 10
     for legal in FROZEN_EVAL_BUCKET_ENUM:
         assert parse_fn(legal) == legal
-    for alias in ("api_failure", "api-failure", "API_failure", "escalate", "finish-with-refusal", "Happy"):
+    # Exhaustive alias list
+    for alias in (
+        "api_failure", "api-failure", "API_failure",
+        "escalate", "finish-with-refusal", "Happy",
+        "happy ", " happy", "HAPPY", "missing_info",
+        "ambiguous ", "FINISHWITHREFUSAL",
+    ):
         with pytest.raises(Exception):
             parse_fn(alias)

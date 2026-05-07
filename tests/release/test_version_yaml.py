@@ -32,47 +32,75 @@ def _full_components() -> dict[str, Any]:
     }
 
 
-def test_version_yaml_full_snapshot_required(tmp_path: Path) -> None:
-    """T-HC-35 / HC-35, HC-65: missing top-level component or empty nested fields must raise."""
+def _write_version(
+    out: Path,
+    components: dict[str, Any] | None = None,
+    data_version: str = "v0.9",
+    reveal_triggers_hash: str = "sha256:rt",
+    date: str = "2026-05-06",
+    u10_frozen_thresholds_hash: str | None = None,
+    u10_frozen_nli_stage: str | None = None,
+) -> Any:
     write_fn = require_attr("write_version_yaml", VERSION_MODULES)
+    kwargs: dict[str, Any] = {
+        "components": components or _full_components(),
+        "data_version": data_version,
+        "reveal_triggers_hash": reveal_triggers_hash,
+        "date": date,
+    }
+    if u10_frozen_thresholds_hash is not None:
+        kwargs["u10_frozen_thresholds_hash"] = u10_frozen_thresholds_hash
+    if u10_frozen_nli_stage is not None:
+        kwargs["u10_frozen_nli_stage"] = u10_frozen_nli_stage
+    return write_fn(out, **kwargs)
+
+
+@pytest.mark.parametrize("missing_field", [
+    "teacher_agent", "teacher_user", "teacher_judge", "nli_checker",
+    "verifier", "policy", "sandbox",
+])
+def test_version_yaml_full_snapshot_required(tmp_path: Path, missing_field: str) -> None:
+    """T-HC-35 / HC-35, HC-65: missing top-level component must raise."""
     out = tmp_path / "version.yaml"
-
-    # Case 1: missing top-level component (`teacher_judge`)
-    bad1 = _full_components()
-    bad1.pop("teacher_judge")
+    bad = _full_components()
+    bad.pop(missing_field)
     with pytest.raises(Exception):
-        write_fn(out, components=bad1, data_version="v0.9", reveal_triggers_hash="sha256:rt", date="2026-05-06")
+        _write_version(out, components=bad)
 
-    # Case 2: teacher_user missing model
-    bad2 = _full_components()
-    bad2["teacher_user"].pop("model")
-    with pytest.raises(Exception):
-        write_fn(out, components=bad2, data_version="v0.9", reveal_triggers_hash="sha256:rt", date="2026-05-06")
 
-    # Case 3: teacher_user model = ''
-    bad3 = _full_components()
-    bad3["teacher_user"]["model"] = ""
+@pytest.mark.parametrize("component,subfield,bad_value", [
+    ("teacher_user", "model", None),
+    ("teacher_user", "model", ""),
+    ("teacher_judge", "prompt_template", None),
+    ("teacher_judge", "prompt_template", ""),
+    ("teacher_agent", "model", None),
+    ("teacher_agent", "prompt_template", ""),
+    ("teacher_agent", "all", {}),       # empty dict
+    ("teacher_user", "all", {}),
+    ("teacher_judge", "all", {}),
+    ("nli_checker", "thresholds_hash", "sha256:WRONG"),
+    ("nli_checker", "nli_stage", "bootstrap"),
+    ("nli_checker", "model", None),
+    ("nli_checker", "version", None),
+    ("verifier", "rpcr_rules_hash", ""),
+    ("verifier", "entity_patterns_hash", None),
+    ("policy", "policy_id", ""),
+    ("policy", "policy_version", None),
+    ("sandbox", "version", ""),
+])
+def test_version_yaml_field_validation(tmp_path: Path, component: str, subfield: str, bad_value: Any) -> None:
+    """T-HC-35 / HC-35, HC-65: per-field validation covers model, prompt_template, hashes, stages."""
+    out = tmp_path / "version.yaml"
+    comps = _full_components()
+    if subfield == "all":
+        comps[component] = bad_value  # empty dict
+    else:
+        comps[component][subfield] = bad_value
+    kwargs: dict[str, Any] = {}
+    if component == "nli_checker" and subfield == "thresholds_hash":
+        kwargs["u10_frozen_thresholds_hash"] = "sha256:nli_th"
     with pytest.raises(Exception):
-        write_fn(out, components=bad3, data_version="v0.9", reveal_triggers_hash="sha256:rt", date="2026-05-06")
-
-    # Case 4: teacher_judge prompt_template = None
-    bad4 = _full_components()
-    bad4["teacher_judge"]["prompt_template"] = None
-    with pytest.raises(Exception):
-        write_fn(out, components=bad4, data_version="v0.9", reveal_triggers_hash="sha256:rt", date="2026-05-06")
-
-    # Case 5: nli_checker.thresholds_hash mismatched with U10 frozen artifact
-    bad5 = _full_components()
-    bad5["nli_checker"]["thresholds_hash"] = "sha256:WRONG"
-    with pytest.raises(Exception):
-        write_fn(
-            out,
-            components=bad5,
-            data_version="v0.9",
-            reveal_triggers_hash="sha256:rt",
-            date="2026-05-06",
-            u10_frozen_thresholds_hash="sha256:nli_th",
-        )
+        _write_version(out, components=comps, **kwargs)
 
 
 def test_reveal_triggers_hash_computed_from_canonical_path(tmp_path: Path) -> None:
@@ -87,18 +115,11 @@ def test_reveal_triggers_hash_computed_from_canonical_path(tmp_path: Path) -> No
 
 def test_v1_0_blocked_when_nli_stage_bootstrap(tmp_path: Path) -> None:
     """T-HC-37 / HC-37, HC-14b: writing v1.0 with nli_stage='bootstrap' must raise."""
-    write_fn = require_attr("write_version_yaml", VERSION_MODULES)
+    out = tmp_path / "version.yaml"
     components = _full_components()
     components["nli_checker"]["nli_stage"] = "bootstrap"
-    out = tmp_path / "version.yaml"
     with pytest.raises(Exception):
-        write_fn(
-            out,
-            components=components,
-            data_version="v1.0",
-            reveal_triggers_hash="sha256:rt",
-            date="2026-05-06",
-        )
+        _write_version(out, components=components, data_version="v1.0")
 
 
 def test_data_version_bump_blocked_until_release_gate_passes(tmp_path: Path) -> None:
@@ -109,8 +130,8 @@ def test_data_version_bump_blocked_until_release_gate_passes(tmp_path: Path) -> 
 
 
 def test_version_yaml_teacher_components_require_model_and_prompt_template(tmp_path: Path) -> None:
-    """T-HC-65 / HC-35, HC-65: teacher_* components require non-empty model + prompt_template."""
-    write_fn = require_attr("write_version_yaml", VERSION_MODULES)
+    """T-HC-65 / HC-35, HC-65: teacher_* components require non-empty model + prompt_template;
+    nli_checker thresholds_hash must match U10 frozen artifact."""
     out = tmp_path / "version.yaml"
 
     for component_name in ("teacher_agent", "teacher_user", "teacher_judge"):
@@ -118,17 +139,29 @@ def test_version_yaml_teacher_components_require_model_and_prompt_template(tmp_p
             comps = _full_components()
             comps[component_name].pop(missing)
             with pytest.raises(Exception):
-                write_fn(out, components=comps, data_version="v0.9", reveal_triggers_hash="sha256:rt", date="2026-05-06")
+                _write_version(out, components=comps)
             comps2 = _full_components()
             comps2[component_name][missing] = ""
             with pytest.raises(Exception):
-                write_fn(out, components=comps2, data_version="v0.9", reveal_triggers_hash="sha256:rt", date="2026-05-06")
+                _write_version(out, components=comps2)
             comps3 = _full_components()
             comps3[component_name][missing] = None
             with pytest.raises(Exception):
-                write_fn(out, components=comps3, data_version="v0.9", reveal_triggers_hash="sha256:rt", date="2026-05-06")
+                _write_version(out, components=comps3)
         # empty dict
         comps_empty = _full_components()
         comps_empty[component_name] = {}
         with pytest.raises(Exception):
-            write_fn(out, components=comps_empty, data_version="v0.9", reveal_triggers_hash="sha256:rt", date="2026-05-06")
+            _write_version(out, components=comps_empty)
+
+    # thresholds_hash mismatch with U10 frozen artifact
+    bad_th = _full_components()
+    bad_th["nli_checker"]["thresholds_hash"] = "sha256:WRONG"
+    with pytest.raises(Exception):
+        _write_version(out, components=bad_th, u10_frozen_thresholds_hash="sha256:nli_th")
+
+    # nli_stage mismatch with U10 frozen artifact
+    bad_stage = _full_components()
+    bad_stage["nli_checker"]["nli_stage"] = "bootstrap"
+    with pytest.raises(Exception):
+        _write_version(out, components=bad_stage, data_version="v1.0", u10_frozen_nli_stage="frozen")

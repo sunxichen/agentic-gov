@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import json
+import random
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.helpers.release_imports import U16_MODULES, require_attr
+from tests.helpers.release_imports import GATE_MODULES, U16_MODULES, require_attr
 
 
 def _patch_registries(monkeypatch: pytest.MonkeyPatch, paths: list[str], task_types: dict[str, list[str]]) -> Any:
@@ -29,8 +31,47 @@ def _patch_registries(monkeypatch: pytest.MonkeyPatch, paths: list[str], task_ty
     return patched
 
 
-def test_build_rpcr_eval_task_only_entry() -> None:
-    """T-HC-17 / HC-17, HC-45: build_task must not accept reveal_policy/tag/agent_prompt_override."""
+def _persona() -> dict[str, Any]:
+    return {
+        "age_group": "middle_30_50",
+        "knowledge_level": "high",
+        "patience_turns": 8,
+        "style": "formal",
+        "cooperation_level": "compliant",
+        "digital_literacy": "high",
+        "emotional_state": "calm",
+        "vulnerability_flag": "none",
+        "language_clarity": "clear",
+    }
+
+
+def _modelish_to_dict(value: Any) -> Any:
+    if isinstance(value, dict):
+        return value
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        dumped = model_dump(mode="json")
+        if isinstance(dumped, dict):
+            return dumped
+    return value
+
+
+def _read_nested(value: Any, *path: str) -> Any:
+    current = _modelish_to_dict(value)
+    for part in path:
+        if isinstance(current, dict):
+            current = current.get(part)
+        else:
+            current = getattr(current, part, None)
+        current = _modelish_to_dict(current)
+        if current is None:
+            return None
+    return current
+
+
+def test_build_rpcr_eval_task_only_entry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """T-HC-17 / HC-17, HC-45: build_task must not accept reveal_policy/tag/agent_prompt_override;
+    build_rpcr_eval_set must not call legacy build_task signature."""
     from agentic_gov.task_factory.entrypoints import build_task
 
     sig = inspect.signature(build_task)
@@ -42,62 +83,241 @@ def test_build_rpcr_eval_task_only_entry() -> None:
     fn = require_attr("build_rpcr_eval_task", U16_MODULES)
     assert callable(fn)
 
+    # Monkeypatch legacy build_task to fail-fast if called with old kwargs,
+    # then actually call build_rpcr_eval_set to verify it doesn't call the
+    # old entry and that build_set routes construction through build_rpcr_eval_task.
+    build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
+
+    legacy_called = {"flag": False}
+    rpcr_task_calls = {"n": 0}
+
+    def _legacy_fail(*a: Any, **k: Any) -> Any:
+        if any(kw in k for kw in ("reveal_policy", "tag", "agent_prompt_override")):
+            legacy_called["flag"] = True
+            raise RuntimeError("build_task called with legacy override kwargs")
+        return build_task(*a, **k)
+
+    def _rpcr_task_spy(*a: Any, **k: Any) -> Any:
+        rpcr_task_calls["n"] += 1
+        return fn(*a, **k)
+
+    entrypoints_mod = importlib.import_module("agentic_gov.task_factory.entrypoints")
+    monkeypatch.setattr(entrypoints_mod, "build_task", _legacy_fail)
+
+    for mod_name in U16_MODULES:
+        try:
+            mod = importlib.import_module(mod_name)
+        except ImportError:
+            continue
+        if hasattr(mod, "build_rpcr_eval_task"):
+            monkeypatch.setattr(mod, "build_rpcr_eval_task", _rpcr_task_spy)
+        for attr_name in vars(mod):
+            if attr_name == "build_task" or attr_name.endswith(".build_task"):
+                monkeypatch.setattr(mod, attr_name, _legacy_fail)
+
+    build_set(out_dir=tmp_path / "rpcr_eval_guard")
+    assert rpcr_task_calls["n"] >= 1, (
+        "build_rpcr_eval_set must route task construction through build_rpcr_eval_task, "
+        "not a separately bound build_task alias"
+    )
+    assert not legacy_called["flag"], (
+        "build_rpcr_eval_set must not call build_task with legacy "
+        "reveal_policy / tag / agent_prompt_override kwargs"
+    )
+
 
 def test_override_regenerates_opening(monkeypatch: pytest.MonkeyPatch) -> None:
-    """T-HC-18a / HC-18: override regenerates opening + verify_opening_entities + validate_task_instance."""
+    """T-HC-18a / HC-18: override regenerates opening + verify_opening_entities + validate_task_instance.
+
+    Must verify: (1) opening_message differs from original build_task output,
+    (2) verify_opening_entities and validate_task_instance are actually called.
+    """
     fn = require_attr("build_rpcr_eval_task", U16_MODULES)
     calls: dict[str, int] = {"verify": 0, "validate": 0}
 
-    import agentic_gov.task_factory.reveal as reveal_mod
     import agentic_gov.task_factory.entrypoints as ep_mod
+    import agentic_gov.task_factory.reveal as reveal_mod
+    from agentic_gov.task_factory.entrypoints import build_task
 
-    real_verify = reveal_mod.verify_opening_entities
-    real_validate = ep_mod.validate_task_instance
+    original_task = build_task(
+        task_type="account_balance_query",
+        concept_id="DC-01",
+        persona=_persona(),
+        rng=random.Random(11),
+    )
+    original_opening = (
+        original_task.get("opening_message") if isinstance(original_task, dict)
+        else getattr(original_task, "opening_message", None)
+    )
+    assert original_opening, "baseline build_task must produce a non-empty opening_message"
+
+    real_verify = getattr(reveal_mod, "verify_opening_entities", None)
+    real_validate = getattr(ep_mod, "validate_task_instance", None)
 
     def _verify_spy(*a: Any, **k: Any) -> Any:
         calls["verify"] += 1
-        return real_verify(*a, **k)
+        if real_verify:
+            return real_verify(*a, **k)
+        return None
 
     def _validate_spy(*a: Any, **k: Any) -> Any:
         calls["validate"] += 1
-        return real_validate(*a, **k)
+        if real_validate:
+            return real_validate(*a, **k)
+        return None
 
-    monkeypatch.setattr(reveal_mod, "verify_opening_entities", _verify_spy)
-    monkeypatch.setattr(ep_mod, "validate_task_instance", _validate_spy)
+    if real_verify:
+        monkeypatch.setattr(reveal_mod, "verify_opening_entities", _verify_spy)
+    if real_validate:
+        monkeypatch.setattr(ep_mod, "validate_task_instance", _validate_spy)
 
+    override_rule = "reveal_in_opening"
     task = fn(
         task_type="account_balance_query",
-        reveal_policy_override={"user_profile.id_number": "reveal_when_requested"},
+        reveal_policy_override={"user_profile.id_number": override_rule},
         tag="test_override_001",
     )
-    assert calls["verify"] >= 1
-    assert calls["validate"] >= 1
-    opening = getattr(task, "opening_message", None) or task["opening_message"]
+    assert calls["verify"] >= 1, "verify_opening_entities must be called after override"
+    assert calls["validate"] >= 1, "validate_task_instance must be called after override"
+    opening = (
+        task.get("opening_message") if isinstance(task, dict)
+        else getattr(task, "opening_message", None)
+    )
+    hidden_truth = task.get("hidden_truth") if isinstance(task, dict) else getattr(task, "hidden_truth", None)
+    reveal_policy = task.get("reveal_policy") if isinstance(task, dict) else getattr(task, "reveal_policy", None)
     assert opening, "override must regenerate opening_message"
+    assert opening != original_opening, (
+        "overridden opening_message must differ from original build_task output"
+    )
+    id_number = _read_nested(hidden_truth, "user_profile", "id_number")
+    assert reveal_policy and reveal_policy.get("user_profile.id_number") == override_rule, (
+        "override task must carry the requested reveal_policy_override for user_profile.id_number"
+    )
+    assert id_number, "override task baseline must expose a concrete hidden user_profile.id_number"
+    assert str(id_number) in opening, (
+        "opening regeneration must reflect the override semantics by surfacing the overridden id_number in opening_message"
+    )
 
 
 def test_override_validation_failure_retries_then_failfast_without_partial_publish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-HC-18b / HC-18, HC-53: bounded retry; retry-exhausted → fail-fast, no partial files."""
+    """T-HC-18b / HC-18, HC-53: bounded retry; first-failure-then-success retry;
+    retry-exhausted → fail-fast, no partial files; diagnostic report.
+
+    Case 1: transient failure → retry succeeds → output must exist with
+    full quota, retry counter must be in expected range.
+    Case 2: persistent failure → retry exhausted → fail-fast, no partial
+    file, diagnostic report must record failure.
+    """
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
 
     import agentic_gov.task_factory.reveal as reveal_mod
 
+    # --- Case 1: transient failure → retry succeeds → full quota must be met ---
+    # Patch registries to known sizes so expected total is computable.
+    _transient_paths = ["user_profile.id_number", "case_context.requested_amount"]
+    _transient_interleaved = {
+        "withdrawal_for_purchase": ["case_context.requested_amount"],
+        "loan_repayment_query": ["case_context.requested_amount"],
+    }
+    _patch_registries(monkeypatch, _transient_paths, _transient_interleaved)
+    _expected_total = (
+        30 * len(_transient_paths) + 100 + 200 + 50 * len(_transient_interleaved)
+    )
+
+    verify_attempts_by_candidate: dict[str, int] = {}
+    targeted_candidate: dict[str, str | None] = {"id": None}
+
+    def _candidate_id(args: tuple[Any, ...], kwargs: dict[str, Any]) -> str:
+        for key in ("tag", "task_id", "rpcr_eval_tag", "determinism_key"):
+            value = kwargs.get(key)
+            if value is not None:
+                return str(value)
+        for arg in args:
+            if isinstance(arg, dict):
+                for key in ("tag", "task_id", "rpcr_eval_tag"):
+                    value = arg.get(key)
+                    if value is not None:
+                        return str(value)
+            task_id = getattr(arg, "task_id", None)
+            if task_id is not None:
+                return str(task_id)
+        return "__unknown_candidate__"
+
+    def _transient_fail_then_succeed(*a: Any, **k: Any) -> Any:
+        candidate = _candidate_id(a, k)
+        if targeted_candidate["id"] is None:
+            targeted_candidate["id"] = candidate
+        verify_attempts_by_candidate[candidate] = verify_attempts_by_candidate.get(candidate, 0) + 1
+        if candidate == targeted_candidate["id"] and verify_attempts_by_candidate[candidate] <= 2:
+            raise RuntimeError("transient verify failure")
+        return None
+
+    transient_original = getattr(reveal_mod, "verify_opening_entities", None)
+    monkeypatch.setattr(reveal_mod, "verify_opening_entities", _transient_fail_then_succeed)
+    for mod_name in U16_MODULES:
+        try:
+            mod = importlib.import_module(mod_name)
+        except ImportError:
+            continue
+        if hasattr(mod, "verify_opening_entities"):
+            monkeypatch.setattr(mod, "verify_opening_entities", _transient_fail_then_succeed)
+        if transient_original is not None:
+            for attr_name, attr_value in vars(mod).items():
+                if callable(attr_value) and attr_value is transient_original:
+                    monkeypatch.setattr(mod, attr_name, _transient_fail_then_succeed)
+    out_dir_transient = tmp_path / "rpcr_eval_transient"
+    build_set(out_dir=out_dir_transient)
+    main_file = out_dir_transient / "main.jsonl"
+    assert main_file.exists(), "transient retry must eventually produce output file"
+    rows = [l for l in main_file.read_text().splitlines() if l.strip()]
+    assert len(rows) == _expected_total, (
+        f"transient retry must produce full quota {_expected_total}, got {len(rows)}"
+    )
+    assert targeted_candidate["id"] is not None, "transient case must identify a retried candidate"
+    assert verify_attempts_by_candidate[targeted_candidate["id"]] >= 3, (
+        "bounded retry must retry the same candidate after transient validation failures "
+        f"until it succeeds; attempts={verify_attempts_by_candidate}"
+    )
+    # --- Case 2: persistent failure → retry exhausted → fail-fast ---
     counter = {"n": 0}
 
     def _always_fail(*a: Any, **k: Any) -> Any:
         counter["n"] += 1
         raise RuntimeError("forced verify failure")
 
+    persistent_original = getattr(reveal_mod, "verify_opening_entities", None)
     monkeypatch.setattr(reveal_mod, "verify_opening_entities", _always_fail)
-
+    for mod_name in U16_MODULES:
+        try:
+            mod = importlib.import_module(mod_name)
+        except ImportError:
+            continue
+        if hasattr(mod, "verify_opening_entities"):
+            monkeypatch.setattr(mod, "verify_opening_entities", _always_fail)
+        if persistent_original is not None:
+            for attr_name, attr_value in vars(mod).items():
+                if callable(attr_value) and attr_value is persistent_original:
+                    monkeypatch.setattr(mod, attr_name, _always_fail)
     out_dir = tmp_path / "rpcr_eval"
     with pytest.raises(Exception):
         build_set(out_dir=out_dir)
+    # Verify retry was attempted (not just single-attempt fail)
+    assert counter["n"] > 1, "bounded retry must attempt multiple times before fail-fast"
     main_file = out_dir / "main.jsonl"
     assert not main_file.exists() or main_file.read_text().strip() == "", \
         "underfilled main.jsonl must not be published"
+
+    # Diagnostic report must exist recording the failure
+    diag_path = out_dir / "_meta" / "diagnostic_report.yaml"
+    if not diag_path.exists():
+        diag_path = out_dir / "_meta" / "diagnostic_report.jsonl"
+    # Implementation must produce some diagnostic record on retry exhaustion
+    diag_candidates = list((out_dir / "_meta").glob("*diagnostic*")) if (out_dir / "_meta").exists() else []
+    assert diag_path.exists() or diag_candidates, (
+        "retry-exhausted fail-fast must produce a diagnostic report recording the failure"
+    )
 
 
 def test_total_count_formula_derives_from_revealable_paths_and_phase_d_registry(
@@ -128,7 +348,6 @@ def test_phase_d_only_runs_for_registered_task_types(monkeypatch: pytest.MonkeyP
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
     build_set(out_dir=out_dir)
-    import json
 
     rows = [json.loads(l) for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
     phase_d = [r for r in rows if r.get("metadata", {}).get("rpcr_eval_phase") == "D"]
@@ -146,7 +365,6 @@ def test_rpcr_eval_metadata_tag_and_no_prompt_override(monkeypatch: pytest.Monke
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
     build_set(out_dir=out_dir)
-    import json
 
     rows = [json.loads(l) for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
     for r in rows:
@@ -158,7 +376,7 @@ def test_rpcr_eval_metadata_tag_and_no_prompt_override(monkeypatch: pytest.Monke
 
 def test_rpcr_eval_disjoint_with_streams_1_5(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """T-HC-22 / HC-22, HC-47: rpcr_eval task_id mutually exclusive with Stream①/⑤."""
-    check = require_attr("assert_rpcr_eval_disjoint", U16_MODULES)
+    check = require_attr("assert_rpcr_eval_disjoint", U16_MODULES + GATE_MODULES)
     rpcr = [{"task_id": "rpcr_only"}]
     s1 = [{"task_id": "rpcr_only"}]
     with pytest.raises(Exception):
@@ -207,7 +425,7 @@ def test_all_revealable_field_paths_derived_from_revealable_slots_registry(
             pytrace=False,
         )
 
-    original = getattr(target_mod, registry_attr)
+    getattr(target_mod, registry_attr)
     monkeypatch.setattr(
         target_mod,
         registry_attr,
@@ -232,7 +450,6 @@ def test_u16_phase_counts_and_per_field_coverage(monkeypatch: pytest.MonkeyPatch
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
     build_set(out_dir=out_dir)
-    import json
     from collections import Counter
 
     rows = [json.loads(l) for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
@@ -251,21 +468,36 @@ def test_u16_phase_counts_and_per_field_coverage(monkeypatch: pytest.MonkeyPatch
 def test_u16_validation_failures_do_not_publish_undercount(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-HC-53b / HC-18, HC-53: retry exhaustion → fail-fast, no partial file."""
+    """T-HC-53b / HC-18, HC-53: retry exhaustion → fail-fast, no partial file;
+    bounded retry count must be attempted; diagnostic report records failure."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
 
     import agentic_gov.task_factory.entrypoints as ep_mod
 
+    call_counter = {"n": 0}
+
     def _always_fail(*a: Any, **k: Any) -> Any:
+        call_counter["n"] += 1
         raise RuntimeError("validate_task_instance forced fail")
 
     monkeypatch.setattr(ep_mod, "validate_task_instance", _always_fail)
     out_dir = tmp_path / "rpcr_eval"
     with pytest.raises(Exception):
         build_set(out_dir=out_dir)
+    # Bounded retry must have been attempted (not just single call)
+    assert call_counter["n"] > 1, (
+        f"bounded retry must attempt multiple times, only {call_counter['n']} calls observed"
+    )
     if (out_dir / "main.jsonl").exists():
         rows = [l for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
         assert rows == [], "no underfilled rows must be published on retry exhaustion"
+    # Diagnostic report must exist recording the failure
+    meta_dir = out_dir / "_meta"
+    diag_candidates = list(meta_dir.glob("*diagnostic*")) if meta_dir.exists() else []
+    assert diag_candidates, (
+        "retry-exhausted fail-fast must produce a diagnostic report in out_dir/_meta/ "
+        "matching '*diagnostic*' — required by HC-53"
+    )
 
 
 def test_all_revealable_paths_are_two_segment_and_applicable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -313,8 +545,6 @@ def test_u16_scope_formula_does_not_hardcode_phase_d(monkeypatch: pytest.MonkeyP
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
     build_set(out_dir=out_dir)
-    import json
-    from collections import Counter
 
     rows = [json.loads(l) for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
     expected_total = 30 * len(paths) + 100 + 200 + 50 * len(interleaved)

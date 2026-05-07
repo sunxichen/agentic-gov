@@ -37,9 +37,15 @@ def test_required_tests_are_not_skipped_or_xfailed(pytestconfig: pytest.Config) 
         ["--collect-only", "-q", "--no-header", *collector_args],
         plugins=[_Collector()],
     )
-    # ExitCode 0 = ok, 5 = no tests; ExitCode 2 = collection error (still want
-    # to inspect what we got)
-    if rc not in (0, 5, 2):
+    # ExitCode 0 = ok, 5 = no tests collected.
+    # ExitCode 2 = collection error — this is a hard fail, not acceptable.
+    if rc == 2:
+        pytest.fail(
+            "pytest collection sub-invocation failed with exit code 2 "
+            "(collection error). This indicates import/syntax errors in "
+            "test modules that must be fixed before the meta-test can pass."
+        )
+    if rc not in (0, 5):
         pytest.fail(f"pytest collection sub-invocation failed with exit code {rc}")
 
     required_test_names = set(REQUIRED_TESTS.values())
@@ -64,7 +70,11 @@ def test_required_tests_are_not_skipped_or_xfailed(pytestconfig: pytest.Config) 
 
 
 def test_canonical_required_test_manifest_contains_every_t_hc_name() -> None:
-    """T-HC-63b: subprocess ``--collect-only`` must list every canonical T-HC test."""
+    """T-HC-63b: subprocess ``--collect-only`` must list every canonical T-HC test.
+
+    Non-zero return code from collection is a hard failure (collection error
+    or no tests collected), not a soft pass.
+    """
 
     cmd = [
         sys.executable,
@@ -82,10 +92,15 @@ def test_canonical_required_test_manifest_contains_every_t_hc_name() -> None:
         text=True,
         timeout=180,
     )
-    if proc.returncode not in (0, 5, 1):
-        # 1 = test failures (we are only collecting, but pytest may exit 1 on
-        # collect errors); inspect anyway.
-        pass
+    # Return code must be 0 for successful collection.
+    # rc=1 = some collection issues; rc=2 = collection error; rc=5 = no tests collected.
+    # All non-zero codes indicate a problem that must be caught.
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"pytest --collect-only returned non-zero exit code {proc.returncode}. "
+            f"This indicates collection problems. "
+            f"stdout=\n{proc.stdout}\nstderr=\n{proc.stderr}"
+        )
 
     stdout = proc.stdout
     # nodeids look like ``tests/release/test_x.py::test_name`` or with params.
