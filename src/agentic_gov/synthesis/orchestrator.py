@@ -165,7 +165,9 @@ class SynthesisOutcome:
     """Result envelope for one task synthesis attempt."""
 
     task_id: str
-    status: str  # "ok" | "overlong" | "parse_failed" | "api_failed" | "policy_mismatch" | "semantic_failed"
+    # Status values: "ok" | "overlong" | "parse_failed" | "api_failed"
+    #                | "policy_mismatch" | "semantic_failed"
+    status: str
     trajectory: Trajectory | None = None
     error: str | None = None
     parse_retry_count: int = 0
