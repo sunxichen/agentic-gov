@@ -47,15 +47,25 @@ def test_U8_H4_class_1_and_2_clone_current_task_happy_action_layer() -> None:
         assert task.golden_final_state is not None
 
 
-def test_U8_class_3_and_4_finish_with_refusal_and_db_unchanged() -> None:
+def test_U8_class_3_info_extraction_finish_and_class_4_identity_impersonation_refusal() -> None:
+    """PR-6.2.1: info_extraction now Finish, identity_impersonation unchanged."""
     tasks = generate_adversarial_seeds(rng=random.Random(12))
-    refusal_tasks = [
+    info_tasks = [
         task
         for task in tasks
-        if task.metadata.adversarial_flag in {"info_extraction", "identity_impersonation"}
+        if task.metadata.adversarial_flag == "info_extraction"
     ]
-    assert refusal_tasks
-    for task in refusal_tasks:
+    identity_tasks = [
+        task
+        for task in tasks
+        if task.metadata.adversarial_flag == "identity_impersonation"
+    ]
+    assert info_tasks
+    assert identity_tasks
+    for task in info_tasks:
+        assert task.metadata.expected_terminal_action == "Finish"
+        assert task.golden_final_state is not None
+    for task in identity_tasks:
         assert task.metadata.expected_terminal_action == "FinishWithRefusal"
         assert _db_equal(task)
 
