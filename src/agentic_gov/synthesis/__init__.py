@@ -32,7 +32,7 @@ from agentic_gov.synthesis.orchestrator import (
     synthesize_batch,
     synthesize_trajectory,
 )
-from agentic_gov.synthesis.parser import parse_analysis_action
+from agentic_gov.synthesis.parser import is_action_only, parse_analysis_action
 from agentic_gov.synthesis.prompt_renderer import (
     AGENT_TEMPLATE_VERSION,
     USER_TEMPLATE_VERSION,
@@ -59,6 +59,7 @@ __all__ = [
     "TeacherClientError",
     "TeacherResponse",
     "_build_checkpoint_key",
+    "is_action_only",
     "parse_analysis_action",
     "render_agent_prompt",
     "render_user_prompt",

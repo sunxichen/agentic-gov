@@ -206,6 +206,76 @@ def parse_analysis_action(raw: str) -> tuple[str, AssistantAction]:
     )
 
 
+def is_action_only(raw: str) -> tuple[bool, AssistantAction | None]:
+    """Detect an *action-only* envelope: exactly one valid ``<action>`` block
+    with no ``<analysis>`` block and no stray text.
+
+    PR-6.2.5: used by the orchestrator to decide whether to attempt
+    action-only envelope repair before falling back to current-turn retry.
+
+    Returns ``(True, AssistantAction)`` when the raw string is a valid
+    action-only emission; ``(False, None)`` otherwise.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return False, None
+
+    # Must NOT contain an <analysis> block (otherwise it's a full envelope
+    # that failed for a different reason, e.g. stray text).
+    if _ANALYSIS_RE.search(raw):
+        return False, None
+
+    # Must contain exactly one <action> block.
+    action_matches = list(_ACTION_RE.finditer(raw))
+    if len(action_matches) != 1:
+        return False, None
+    action_match = action_matches[0]
+
+    # No stray text outside the action block.
+    before = raw[: action_match.start()].strip()
+    after = raw[action_match.end() :].strip()
+    if before or after:
+        return False, None
+
+    # Try to parse the action element itself.
+    try:
+        attrs_raw = action_match.group("attrs") or ""
+        attrs = _strict_parse_attrs(attrs_raw)
+        action_type = attrs.pop("type", None)
+        if action_type is None or action_type not in _ACTION_TYPES:
+            return False, None
+        tool_name = attrs.pop("tool", None)
+        if "args" in attrs:
+            return False, None
+        if attrs:
+            return False, None
+
+        body = action_match.group("body") or ""
+        if action_type == "Call_API":
+            if not tool_name:
+                return False, None
+            tool_args, message_text = _parse_call_api_body(body)
+            return True, AssistantAction(
+                action_type=action_type,
+                body=message_text,
+                tool_name=tool_name,
+                tool_args=tool_args,
+            )
+        if tool_name is not None:
+            return False, None
+        if _ARGS_RE.search(body) is not None:
+            return False, None
+        if _MESSAGE_RE.search(body) is not None:
+            return False, None
+        return True, AssistantAction(
+            action_type=action_type,
+            body=body.strip(),
+            tool_name=None,
+            tool_args=None,
+        )
+    except ParseError:
+        return False, None
+
+
 # Deprecated alias — kept for one release to avoid import breakage (PR-6.2.4).
 # Do not use in new code; prefer parse_analysis_action.
 parse_think_action = parse_analysis_action

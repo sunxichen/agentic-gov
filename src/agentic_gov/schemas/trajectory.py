@@ -70,7 +70,14 @@ Turn = Annotated[UserTurn | AssistantTurn | ToolTurn, Field(discriminator="role"
 
 
 class SynthesisMetadata(BaseModel):
-    """U13 synthesis provenance / version snapshot per E §11.2."""
+    """U13 synthesis provenance / version snapshot per E §11.2.
+
+    PR-6.2.5: expanded with current-turn repair / retry / semantic-guard
+    counters and ``semantic_failed`` outcome status.  Failed trajectories
+    (``parse_failed``, ``semantic_failed``) are not persisted in
+    SynthesisMetadata — the counters are still tracked in SynthesisOutcome
+    for batch-level reporting and diagnosis.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -83,10 +90,16 @@ class SynthesisMetadata(BaseModel):
     sampling_plan_hash: str | None = None
     checkpoint_key: str | None = None
     sandbox_version: str | None = None
-    status: Literal["ok", "overlong", "parse_failed"] = "ok"
+    status: Literal["ok", "overlong", "parse_failed", "semantic_failed"] = "ok"
     parse_retry_count: int = 0
     api_retry_count: int = 0
     turn_count: int = 0
+    # PR-6.2.5: current-turn repair / retry / semantic-guard counters.
+    turn_repair_attempt_count: int = 0
+    turn_repair_success_count: int = 0
+    turn_retry_count: int = 0
+    semantic_retry_count: int = 0
+    full_task_retry_count: int = 0
 
 
 class Trajectory(BaseModel):

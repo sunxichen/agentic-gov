@@ -42,6 +42,7 @@ from agentic_gov.schemas.policy import PolicyCard
 from agentic_gov.schemas.sandbox import SandboxResult
 from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.schemas.trajectory import (
+    AssistantAction,
     AssistantTurn,
     SynthesisMetadata,
     ToolTurn,
@@ -61,7 +62,7 @@ from agentic_gov.synthesis.llm_client import (
     TeacherCall,
     call_with_retry,
 )
-from agentic_gov.synthesis.parser import parse_analysis_action
+from agentic_gov.synthesis.parser import is_action_only, parse_analysis_action
 from agentic_gov.synthesis.prompt_renderer import (
     AGENT_TEMPLATE_VERSION,
     USER_TEMPLATE_VERSION,
@@ -71,7 +72,26 @@ from agentic_gov.synthesis.prompt_renderer import (
 
 DEFAULT_MAX_TURNS = 30
 DEFAULT_PARSE_RETRIES = 3
+DEFAULT_TURN_PARSE_RETRIES = 2
+DEFAULT_SEMANTIC_RETRIES = 2
 DEFAULT_CHECKPOINT_EVERY = 500
+
+# PR-6.2.5: write-class tools whose duplicate execution is blocked by the
+# semantic guard.  Only tools that persist state in the sandbox (submit_*)
+# are included — read-only tools like ``get_balance`` are safe to repeat.
+_WRITE_TOOLS = frozenset(
+    {
+        "submit_rent_withdrawal",
+        "submit_purchase_withdrawal",
+        "submit_prepayment_request",
+    }
+)
+
+# Identity-related keywords in Ask_User body text that trigger the
+# post-submit semantic guard (PR-6.2.5 §7.5).
+_IDENTITY_KEYWORDS = frozenset(
+    {"身份证", "证件号", "身份", "id_number", "证件号码", "身份号"}
+)
 
 RETRYABLE_TRANSIENT_CATEGORIES = frozenset(
     {
@@ -97,6 +117,8 @@ def _resolve_default_mode() -> SynthesisMode:
 class SynthesisConfig:
     max_turns: int = DEFAULT_MAX_TURNS
     parse_max_retries: int = DEFAULT_PARSE_RETRIES
+    turn_parse_max_retries: int = DEFAULT_TURN_PARSE_RETRIES
+    semantic_max_retries: int = DEFAULT_SEMANTIC_RETRIES
     api_max_retries: int = 3
     checkpoint_every: int = DEFAULT_CHECKPOINT_EVERY
     concurrency: int = 8
@@ -115,6 +137,8 @@ class SynthesisConfig:
             {
                 "max_turns": self.max_turns,
                 "parse_max_retries": self.parse_max_retries,
+                "turn_parse_max_retries": self.turn_parse_max_retries,
+                "semantic_max_retries": self.semantic_max_retries,
                 "api_max_retries": self.api_max_retries,
                 "agent_template_version": self.agent_template_version,
                 "user_template_version": self.user_template_version,
@@ -212,6 +236,7 @@ class BatchReport:
     latency_p50_ms: float = 0.0
     latency_p95_ms: float = 0.0
     parse_fail_count: int = 0
+    semantic_fail_count: int = 0
     network_fail_count: int = 0
     fatal_fail_count: int = 0
     empty_response_count: int = 0
@@ -236,6 +261,7 @@ class BatchReport:
             "latency_p50_ms": self.latency_p50_ms,
             "latency_p95_ms": self.latency_p95_ms,
             "parse_fail_count": self.parse_fail_count,
+            "semantic_fail_count": self.semantic_fail_count,
             "network_fail_count": self.network_fail_count,
             "fatal_fail_count": self.fatal_fail_count,
             "empty_response_count": self.empty_response_count,
@@ -447,6 +473,33 @@ def _checkpoint_has_usable_trajectory(
 # ---------------------------------------------------------------- core
 
 
+def _freeze_args(args: dict[str, Any] | None) -> frozenset[tuple[str, Any]]:
+    """Make tool args hashable for duplicate-write detection."""
+    if args is None:
+        return frozenset()
+    return frozenset(sorted(args.items()))
+
+
+def _is_identity_request(body: str) -> bool:
+    """Heuristic: does the Ask_User body ask for identity information?
+
+    PR-6.2.5 §7.5: post-submit state regression guard.  Detects
+    identity-solicitation language in the agent's Ask_User body.
+    """
+    lower = body.lower()
+    return any(kw in lower for kw in _IDENTITY_KEYWORDS)
+
+
+@dataclass
+class _AttemptMeta:
+    """Mutable counters tracked inside ``_run_one_attempt`` (PR-6.2.5)."""
+
+    turn_repair_attempt_count: int = 0
+    turn_repair_success_count: int = 0
+    turn_retry_count: int = 0
+    semantic_retry_count: int = 0
+
+
 def _check_mode_guard(
     mode: SynthesisMode,
     agent_teacher: AbstractTeacher,
@@ -485,94 +538,211 @@ def _run_one_attempt(
     audit_dir: Path | None = None,
     audit_log: list[CallAuditRecord] | None = None,
     parse_feedback: str | None = None,
-) -> tuple[Trajectory, str, int]:
+    attempt_meta: _AttemptMeta | None = None,
+) -> tuple[Trajectory | None, str, int]:
     """One synthesis attempt. Returns (trajectory, status, api_retry_count_total).
 
-    Status: "ok" | "overlong". Raises ParseError or TeacherClientError on
-    fatal in-attempt failures (the outer loop decides retry).
+    Status: ``"ok"`` | ``"overlong"`` | ``"semantic_failed"``.
+    Raises ``ParseError`` or ``TeacherClientError`` on fatal in-attempt
+    failures (the outer loop decides retry).
+
+    PR-6.2.5: current-turn repair / retry / semantic guard.
     """
 
+    meta = attempt_meta or _AttemptMeta()
     turns: list[Turn] = [_opening_user_turn(task)]
     api_retries_total = 0
     status = "ok"
+    parse_fb = parse_feedback
+
+    # PR-6.2.5 §7.4: track successful writes for duplicate-write guard.
+    successful_writes: set[tuple[str, frozenset[tuple[str, Any]]]] = set()
+    # PR-6.2.5 §7.5: post-submit state regression guard.
+    has_successful_submit = False
+    identity_verified = False
 
     for _ in range(config.max_turns):
-        t0 = _dt.datetime.now(tz=_dt.UTC)
-        # Agent turn
-        agent_prompt = render_agent_prompt(
-            task=task,
-            api_specs=api_specs,
-            turns=turns,
-            template_version=config.agent_template_version,
-            parse_feedback=parse_feedback,
-        )
-        agent_prompt_hash = _prompt_hash(agent_prompt)
-        agent_prompt_path = _write_audit_text(
-            audit_dir,
-            role="agent",
-            prompt_hash_val=agent_prompt_hash,
-            suffix="prompt",
-            text=agent_prompt,
-        )
-        try:
-            response, api_retries = call_with_retry(
-                agent_teacher,
-                TeacherCall(
-                    role="agent",
-                    prompt=agent_prompt,
-                    system_prompt=config.agent_system_prompt,
-                ),
-                max_retries=config.api_max_retries,
+        # -- Current-turn parse / repair / retry loop (PR-6.2.5) ----------
+        analysis_text: str | None = None
+        action: AssistantAction | None = None
+        raw_response: str = ""
+        turn_succeeded = False
+
+        for turn_parse_idx in range(config.turn_parse_max_retries + 1):
+            t0 = _dt.datetime.now(tz=_dt.UTC)
+            # Agent turn
+            agent_prompt = render_agent_prompt(
+                task=task,
+                api_specs=api_specs,
+                turns=turns,
+                template_version=config.agent_template_version,
+                parse_feedback=parse_fb,
             )
-        except TeacherClientError as exc:
+            agent_prompt_hash = _prompt_hash(agent_prompt)
+            agent_prompt_path = _write_audit_text(
+                audit_dir,
+                role="agent",
+                prompt_hash_val=agent_prompt_hash,
+                suffix="prompt",
+                text=agent_prompt,
+            )
+            try:
+                response, api_retries = call_with_retry(
+                    agent_teacher,
+                    TeacherCall(
+                        role="agent",
+                        prompt=agent_prompt,
+                        system_prompt=config.agent_system_prompt,
+                    ),
+                    max_retries=config.api_max_retries,
+                )
+            except TeacherClientError as exc:
+                if audit_log is not None:
+                    audit_log.append(
+                        CallAuditRecord(
+                            role="agent",
+                            model=agent_teacher.model_id,
+                            prompt_hash=agent_prompt_hash,
+                            template_version=config.agent_template_version,
+                            attempt_count=1,
+                            latency_ms=(_dt.datetime.now(tz=_dt.UTC) - t0).total_seconds() * 1000,
+                            error_category=exc.category,
+                            raw_prompt_path=agent_prompt_path,
+                        )
+                    )
+                raise
+            api_retries_total += api_retries
+            latency_ms = (_dt.datetime.now(tz=_dt.UTC) - t0).total_seconds() * 1000
             if audit_log is not None:
+                agent_response_path = _write_audit_text(
+                    audit_dir,
+                    role="agent",
+                    prompt_hash_val=agent_prompt_hash,
+                    suffix="response",
+                    text=response.text,
+                )
                 audit_log.append(
                     CallAuditRecord(
                         role="agent",
                         model=agent_teacher.model_id,
                         prompt_hash=agent_prompt_hash,
                         template_version=config.agent_template_version,
-                        attempt_count=1,
-                        latency_ms=(_dt.datetime.now(tz=_dt.UTC) - t0).total_seconds() * 1000,
-                        error_category=exc.category,
+                        attempt_count=api_retries + 1,
+                        latency_ms=latency_ms,
+                        prompt_tokens=response.prompt_tokens,
+                        completion_tokens=response.completion_tokens,
+                        total_tokens=response.total_tokens,
                         raw_prompt_path=agent_prompt_path,
+                        raw_response_path=agent_response_path,
                     )
                 )
-            raise
-        api_retries_total += api_retries
-        latency_ms = (_dt.datetime.now(tz=_dt.UTC) - t0).total_seconds() * 1000
-        if audit_log is not None:
-            agent_response_path = _write_audit_text(
-                audit_dir,
-                role="agent",
-                prompt_hash_val=agent_prompt_hash,
-                suffix="response",
-                text=response.text,
-            )
-            audit_log.append(
-                CallAuditRecord(
-                    role="agent",
-                    model=agent_teacher.model_id,
-                    prompt_hash=agent_prompt_hash,
-                    template_version=config.agent_template_version,
-                    attempt_count=api_retries + 1,
-                    latency_ms=latency_ms,
-                    prompt_tokens=response.prompt_tokens,
-                    completion_tokens=response.completion_tokens,
-                    total_tokens=response.total_tokens,
-                    raw_prompt_path=agent_prompt_path,
-                    raw_response_path=agent_response_path,
-                )
-            )
+            raw_response = response.text
 
-        analysis_text, action = parse_analysis_action(response.text)
+            try:
+                analysis_text, action = parse_analysis_action(raw_response)
+                parse_fb = None
+                turn_succeeded = True
+                break
+            except ParseError as exc:
+                # --- Repair type A: action-only envelope (PR-6.2.5 §7.1) ---
+                ao_ok, ao_action = is_action_only(raw_response)
+                if ao_ok and ao_action is not None:
+                    meta.turn_repair_attempt_count += 1
+                    # Call repair LLM — re-use agent teacher with a
+                    # repair-specific prompt asking for <analysis> only.
+                    repair_prompt = (
+                        "你的上一次输出缺少 <analysis> 块。"
+                        "请重新输出完整的 <analysis>/<action> 格式，"
+                        "保持 <action> 完全不变，只需补充 <analysis>：\n\n"
+                        f"{raw_response}"
+                    )
+                    try:
+                        repair_resp, repair_api_retries = call_with_retry(
+                            agent_teacher,
+                            TeacherCall(
+                                role="agent",
+                                prompt=repair_prompt,
+                                system_prompt=config.agent_system_prompt,
+                            ),
+                            max_retries=config.api_max_retries,
+                        )
+                        api_retries_total += repair_api_retries
+                    except TeacherClientError:
+                        # Repair LLM failed — fall through to current-turn retry.
+                        pass
+                    else:
+                        try:
+                            repaired_analysis, repaired_action = parse_analysis_action(
+                                repair_resp.text
+                            )
+                        except ParseError:
+                            pass  # fall through
+                        else:
+                            # Verify repaired action matches original.
+                            if (
+                                repaired_action.action_type == ao_action.action_type
+                                and repaired_action.tool_name == ao_action.tool_name
+                                and repaired_action.tool_args == ao_action.tool_args
+                                and repaired_action.body == ao_action.body
+                            ):
+                                meta.turn_repair_success_count += 1
+                                analysis_text = repaired_analysis
+                                action = repaired_action
+                                raw_response = repair_resp.text
+                                parse_fb = None
+                                turn_succeeded = True
+                                break
+
+                # --- Repair type B: current-turn retry (PR-6.2.5 §7.2) ---
+                if turn_parse_idx < config.turn_parse_max_retries:
+                    meta.turn_retry_count += 1
+                    parse_fb = f"parse_error: {exc}"
+                    continue
+
+                # All turn-level retries exhausted → raise to outer loop.
+                raise
+
+        if not turn_succeeded or analysis_text is None or action is None:
+            # Should not happen: ParseError should have been raised above.
+            raise ParseError("unexpected: no parsed result after turn-level retries")
+
+        # -- Semantic guard: duplicate write (PR-6.2.5 §7.4) ---------------
+        if action.action_type == "Call_API" and action.tool_name in _WRITE_TOOLS:
+            write_key = (action.tool_name, _freeze_args(action.tool_args))
+            if write_key in successful_writes:
+                meta.semantic_retry_count += 1
+                if meta.semantic_retry_count <= config.semantic_max_retries:
+                    # Semantic retry: don't add the turn, retry with feedback.
+                    parse_fb = (
+                        f"该写入操作({action.tool_name})已成功执行，"
+                        "禁止重复提交，请 Finish 或解释结果。"
+                    )
+                    continue
+                # Semantic retry budget exhausted → semantic_failed.
+                return None, "semantic_failed", api_retries_total
+
+        # -- Semantic guard: post-submit regression (PR-6.2.5 §7.5) --------
+        if (
+            action.action_type == "Ask_User"
+            and has_successful_submit
+            and identity_verified
+            and _is_identity_request(action.body)
+        ):
+            meta.semantic_retry_count += 1
+            if meta.semantic_retry_count <= config.semantic_max_retries:
+                parse_fb = "已成功提交申请后不得重新索取身份信息，请 Finish 或解释结果。"
+                continue
+            return None, "semantic_failed", api_retries_total
+
+        # -- Build and append the assistant turn ----------------------------
         assistant_turn = AssistantTurn(
             turn_index=len(turns),
-            content=response.text,
+            content=raw_response,
             analysis=analysis_text,
             action=action,
         )
         turns.append(assistant_turn)
+        parse_fb = None  # clear parse feedback after successful turn
 
         if action.action_type in {"Finish", "Escalate", "FinishWithRefusal"}:
             break
@@ -588,6 +758,16 @@ def _run_one_attempt(
                 result=sandbox_result,
             )
             turns.append(tool_turn)
+
+            # Track successful writes and identity verification.
+            if sandbox_result.status == "ok":
+                if tool_name in _WRITE_TOOLS:
+                    write_key = (tool_name, _freeze_args(tool_args))
+                    successful_writes.add(write_key)
+                if tool_name.startswith("submit_"):
+                    has_successful_submit = True
+                if tool_name == "verify_identity":
+                    identity_verified = True
             continue
 
         if action.action_type == "Ask_User":
@@ -657,7 +837,7 @@ def _run_one_attempt(
             turns.append(UserTurn(turn_index=len(turns), content=user_resp.text.strip()))
             continue
 
-        # Unreachable: parse_think_action enforces the action_type enum.
+        # Unreachable: parse_analysis_action enforces the action_type enum.
         raise ParseError(f"unhandled action_type: {action.action_type!r}")
     else:
         # Loop exited via max_turns without hitting a terminal action.
@@ -684,6 +864,10 @@ def _run_one_attempt(
             parse_retry_count=0,
             api_retry_count=api_retries_total,
             turn_count=len(turns),
+            turn_repair_attempt_count=meta.turn_repair_attempt_count,
+            turn_repair_success_count=meta.turn_repair_success_count,
+            turn_retry_count=meta.turn_retry_count,
+            semantic_retry_count=meta.semantic_retry_count,
         ),
     )
     return trajectory, status, api_retries_total
@@ -717,6 +901,8 @@ def synthesize_trajectory(
     parse_retries = 0
     last_error: str | None = None
     api_retries_total = 0
+    full_task_retry_count = 0
+    attempt_meta = _AttemptMeta()
 
     try:
         for attempt in range(cfg.parse_max_retries + 1):
@@ -753,6 +939,9 @@ def synthesize_trajectory(
                     task_type=task.task_type,
                 )
 
+            if attempt > 0:
+                full_task_retry_count += 1
+
             try:
                 trajectory, status, api_retries = _run_one_attempt(
                     task=task,
@@ -767,11 +956,30 @@ def synthesize_trajectory(
                     audit_dir=audit_dir,
                     audit_log=audit_log,
                     parse_feedback=last_error,
+                    attempt_meta=attempt_meta,
                 )
                 api_retries_total += api_retries
+
+                # PR-6.2.5: semantic_failed is returned (not raised).
+                if status == "semantic_failed":
+                    return SynthesisOutcome(
+                        task_id=task.task_id,
+                        status="semantic_failed",
+                        trajectory=None,
+                        error="semantic guard: retry budget exhausted",
+                        parse_retry_count=parse_retries,
+                        api_retry_count=api_retries_total,
+                        error_category="semantic_failed",
+                        retryable=False,
+                        task_type=task.task_type,
+                    )
+
+                # trajectory is not None for ok / overlong statuses.
+                assert trajectory is not None
                 if trajectory.synthesis_metadata is not None:
                     trajectory.synthesis_metadata.parse_retry_count = parse_retries
                     trajectory.synthesis_metadata.api_retry_count = api_retries_total
+                    trajectory.synthesis_metadata.full_task_retry_count = full_task_retry_count
                 # U9 post-hoc L3 tagging: every synthesized trajectory must have
                 # l3_tags written (engineering plan §U9, phase2-data-streams §3.1).
                 # Runs after synthesis so all turns are available.  Backend is
@@ -860,6 +1068,8 @@ def _write_diagnose_record(
         failure_stage=(
             "parse"
             if outcome.status == "parse_failed"
+            else "semantic"
+            if outcome.status == "semantic_failed"
             else "api"
             if outcome.status == "api_failed"
             else "policy"
@@ -924,6 +1134,7 @@ def _build_batch_report(
 
     # Failure counts.
     parse_fails = sum(1 for o in outcomes if o.status == "parse_failed")
+    semantic_fails = sum(1 for o in outcomes if o.status == "semantic_failed")
     network_fails = sum(
         1
         for o in outcomes
@@ -970,6 +1181,7 @@ def _build_batch_report(
         latency_p50_ms=p50,
         latency_p95_ms=p95,
         parse_fail_count=parse_fails,
+        semantic_fail_count=semantic_fails,
         network_fail_count=network_fails,
         fatal_fail_count=fatal_fails,
         empty_response_count=empty_resp,
