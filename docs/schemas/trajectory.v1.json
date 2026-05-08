@@ -385,7 +385,8 @@
           "enum": [
             "ok",
             "overlong",
-            "parse_failed"
+            "parse_failed",
+            "semantic_failed"
           ],
           "title": "Status",
           "type": "string"

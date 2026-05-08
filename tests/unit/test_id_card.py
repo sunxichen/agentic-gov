@@ -13,6 +13,7 @@ Covers:
 from __future__ import annotations
 
 import random
+from typing import Any
 
 import pytest
 
@@ -161,12 +162,12 @@ class TestDbFields18DigitIds:
         from agentic_gov.task_factory.core import build_core_derivation
 
         rng = random.Random(33)
-        for task_type in [
+        for task_type in (
             "account_balance_query",
             "withdrawal_for_rent",
             "withdrawal_for_purchase",
             "loan_repayment_query",
-        ]:
+        ):
             concept = {
                 "account_balance_query": "DC-01",
                 "withdrawal_for_rent": "DC-02",
@@ -215,7 +216,7 @@ class TestUserPromptV11NoOldIdRule:
             rng=rng,
         )
         # Create empty turns list
-        turns: list[object] = []
+        turns: list[Any] = []
         rendered = render_user_prompt(
             task=task, turns=turns, template_version="v1.1"
         )

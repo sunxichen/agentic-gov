@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import random
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -74,7 +75,7 @@ def _make_task(
     )
 
 
-def _make_builder(task: CanonicalTask):
+def _make_builder(task: CanonicalTask) -> Callable[[], SandboxBuildResult]:
     bundle = TaskTypeRegistry.get(task.task_type)
 
     def _build() -> SandboxBuildResult:

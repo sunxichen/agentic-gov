@@ -13,8 +13,12 @@ from typing import Any
 
 import pytest
 
-from agentic_gov.task_factory.entrypoints import CASE_CONTEXT_SCHEMAS
-from agentic_gov.task_factory.reveal import derive_reveal_policy, facts_to_reveal, verify_opening_entities
+from agentic_gov.task_factory.core import CASE_CONTEXT_SCHEMAS
+from agentic_gov.task_factory.reveal import (
+    derive_reveal_policy,
+    facts_to_reveal,
+    verify_opening_entities,
+)
 from agentic_gov.task_types import TaskTypeRegistry
 from agentic_gov.verifier.rpcr import detect_leaks
 

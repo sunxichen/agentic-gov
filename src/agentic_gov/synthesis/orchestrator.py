@@ -26,6 +26,7 @@ Frozen contracts:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as _dt
 import hashlib
 import json
@@ -164,7 +165,7 @@ class SynthesisOutcome:
     """Result envelope for one task synthesis attempt."""
 
     task_id: str
-    status: str  # "ok" | "overlong" | "parse_failed" | "api_failed" | "policy_mismatch"
+    status: str  # "ok" | "overlong" | "parse_failed" | "api_failed" | "policy_mismatch" | "semantic_failed"
     trajectory: Trajectory | None = None
     error: str | None = None
     parse_retry_count: int = 0
@@ -985,10 +986,9 @@ def synthesize_trajectory(
                 # Runs after synthesis so all turns are available.  Backend is
                 # env-controlled (AGENTIC_GOV_U9_BACKEND); rules_v1 is used in
                 # tests and CI, model_v1 in production.
-                try:
+                # tagging is post-hoc; a failure must never kill synthesis
+                with contextlib.suppress(Exception):
                     trajectory.l3_tags = _tag_trajectory(trajectory)
-                except Exception:
-                    pass  # tagging is post-hoc; a failure must never kill synthesis
                 return SynthesisOutcome(
                     task_id=task.task_id,
                     status=status,

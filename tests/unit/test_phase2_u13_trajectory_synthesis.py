@@ -439,8 +439,10 @@ def test_synthesize_trajectory_happy_path_finish() -> None:
     task = _make_task()
     agent = StubTeacher(
         [
-            '<analysis>need more info</analysis><action type="Ask_User">请问您的身份证号？</action>',
-            '<analysis>ok finish</analysis><action type="Finish">已为您查询完毕。</action>',
+            '<analysis>need more info</analysis>'
+            '<action type="Ask_User">请问您的身份证号？</action>',
+            '<analysis>ok finish</analysis>'
+            '<action type="Finish">已为您查询完毕。</action>',
         ]
     )
     user = StubTeacher(["我的身份证号是 ID_001"])

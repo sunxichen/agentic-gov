@@ -10,7 +10,6 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-
 _BASE: dict[str, Any] = {
     "task_id": "task_xxx",
     "task_type": "account_balance_query",
@@ -99,7 +98,9 @@ def make_naturalized_pair(canonical_pair_id: str, **overrides: Any) -> list[dict
     return [a, b]
 
 
-def make_adversarial(task_id: str, flag: str = "fragmented_input", **overrides: Any) -> dict[str, Any]:
+def make_adversarial(
+    task_id: str, flag: str = "fragmented_input", **overrides: Any
+) -> dict[str, Any]:
     return make_task(task_id, adversarial_flag=flag, **overrides)
 
 

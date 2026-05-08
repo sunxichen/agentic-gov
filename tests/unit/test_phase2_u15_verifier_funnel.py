@@ -634,7 +634,8 @@ def test_HC2_funnel_l0_rejects_silent_args_attribute_fallback(
             "terminal_body_forbidden_args",
         ),
         (
-            '<analysis>x</analysis><action type="FinishWithRefusal"><message>x</message>refuse</action>',
+            '<analysis>x</analysis>'
+            '<action type="FinishWithRefusal"><message>x</message>refuse</action>',
             "terminal_body_forbidden_message",
         ),
     ],
@@ -691,15 +692,24 @@ def test_HC2_l0_rejects_raw_envelope_violations_even_with_consistent_parsed(
         _trajectory(_user("x"), _assistant('<action type="Finish">x</action>')),
         _trajectory(
             _user("x"),
-            _assistant('<analysis>a</analysis><analysis>b</analysis><action type="Finish">x</action>'),
+            _assistant(
+                '<analysis>a</analysis>'
+                '<analysis>b</analysis>'
+                '<action type="Finish">x</action>'
+            ),
         ),
         _trajectory(
             _user("x"),
             _assistant(
-                '<analysis>x</analysis><action type="Ask_User">a</action><action type="Finish">b</action>'
+                '<analysis>x</analysis>'
+                '<action type="Ask_User">a</action>'
+                '<action type="Finish">b</action>'
             ),
         ),
-        _trajectory(_user("x"), _assistant('<analysis>x</analysis><action type="Reboot">x</action>')),
+        _trajectory(
+            _user("x"),
+            _assistant('<analysis>x</analysis><action type="Reboot">x</action>'),
+        ),
         _trajectory(
             _user("x"),
             _assistant('<analysis>x</analysis><action type="Call_API"><args>{}</args></action>'),

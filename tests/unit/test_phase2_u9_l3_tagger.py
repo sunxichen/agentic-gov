@@ -23,7 +23,11 @@ def test_U9_writes_all_six_l3_tags_with_frozen_enums() -> None:
         "task_id": "task_001",
         "source": "sft_gen",
         "turns": [
-            {"turn_index": 0, "role": "user", "content": "我想租房提取，身份证是 110101199001011235。"},
+            {
+                "turn_index": 0,
+                "role": "user",
+                "content": "我想租房提取，身份证是 110101199001011235。",
+            },
             {"turn_index": 1, "role": "assistant", "content": "请问提取金额是多少？"},
             {"turn_index": 2, "role": "user", "content": "金额是 20000 元。"},
         ],

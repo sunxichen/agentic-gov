@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from agentic_gov.constants import EXPECTED_TERMINAL_ACTION_SET, REVEAL_POLICY_DSL_RULE_SET
 from agentic_gov.synthesis.errors import ParseError
@@ -280,7 +280,7 @@ def _strip_runtime_policy_table(state: dict[str, Any]) -> dict[str, Any]:
     return cloned
 
 
-def _tool_observation_from_replay(obs: Any) -> dict[str, Any]:
+def _tool_observation_from_replay(obs: Any) -> dict[str, Any]:  # type: ignore
     """Normalize replay output to the persisted tool-turn shape.
 
     Older unit-test fakes return only the user-visible response payload. Real
@@ -289,7 +289,14 @@ def _tool_observation_from_replay(obs: Any) -> dict[str, Any]:
     """
 
     if hasattr(obs, "model_dump"):
-        obs = obs.model_dump(mode="json")
+        dumped = cast(dict[str, Any], obs.model_dump(mode="json"))
+        if isinstance(dumped, Mapping) and "status" in dumped:
+            return {
+                "status": dumped.get("status"),
+                "response": dumped.get("response", dumped.get("data")),
+                "error_code": dumped.get("error_code"),
+                "error_detail": dumped.get("error_detail"),
+            }
     if isinstance(obs, Mapping) and "status" in obs:
         return {
             "status": obs.get("status"),
