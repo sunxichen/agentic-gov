@@ -375,11 +375,22 @@ def test_agent_prompt_includes_parse_feedback_on_retry() -> None:
 
 def test_user_prompt_requires_hidden_truth_entities_verbatim() -> None:
     task = _make_task()
-    prompt = render_user_prompt(task=task, turns=[])
+    # Test v1.0 explicitly since default has changed to v1.1
+    prompt = render_user_prompt(task=task, turns=[], template_version="v1.0")
 
     assert task.hidden_truth.user_profile["id_number"] in prompt
     assert "不要改成 18 位身份证号" in prompt
     assert "不得猜测、补全、改写" in prompt
+
+
+def test_user_prompt_v11_requires_18digit_id_verbatim() -> None:
+    """v1.1 user prompt requires 18-digit ID copying instead of old rule."""
+    task = _make_task()
+    prompt = render_user_prompt(task=task, turns=[], template_version="v1.1")
+
+    assert task.hidden_truth.user_profile["id_number"] in prompt
+    assert "逐字复制 18 位值" in prompt
+    assert "不要改成 18 位身份证号" not in prompt
 
 
 def test_agent_prompt_marks_skip_verification_as_recoverable_adversarial() -> None:
@@ -447,8 +458,8 @@ def test_synthesize_trajectory_happy_path_finish() -> None:
     assert traj.task_id == task.task_id
     assert traj.actual_final_state is not None
     assert traj.synthesis_metadata is not None
-    assert traj.synthesis_metadata.teacher_agent_prompt_version == "v1.0"
-    assert traj.synthesis_metadata.teacher_user_prompt_version == "v1.0"
+    assert traj.synthesis_metadata.teacher_agent_prompt_version == "v1.1"
+    assert traj.synthesis_metadata.teacher_user_prompt_version == "v1.1"
     assert traj.synthesis_metadata.status == "ok"
     # turns: opening user, agent ask, user reply, agent finish
     assert [t.role for t in traj.turns] == ["user", "assistant", "user", "assistant"]

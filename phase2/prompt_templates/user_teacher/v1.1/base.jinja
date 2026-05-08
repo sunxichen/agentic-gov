@@ -1,4 +1,8 @@
-{# Phase 2 User Teacher Prompt — user_teacher/v1.0/base.jinja
+{# Phase 2 User Teacher Prompt — user_teacher/v1.1/base.jinja
+   v1.1 changes over v1.0 (PR-6.2.3):
+     - 18-digit ID card copying rule replaces old ID_######## preservation
+     - belief_grounding placeholder (conditional, won't break StrictUndefined)
+     - reveal_when_requested_after_delay: explicit delay instruction
    Source of truth: phase2-pipeline-architecture.md §5.3 (2026-04-24
    修订, Phase 2 Review C1).
 
@@ -14,9 +18,13 @@
      vague_terms          — list[str] from task.ambiguity_profile.vague_terms.
      turns                — list of {role, content} dicts. NOTE: the
                              caller (prompt_renderer._serialize_turns_for_user_view)
-                             strips agent-internal `<think>` / `<args>`
+                             strips agent-internal content / `<args>`
                              / tool observations; assistant turns here
                              contain only the user-visible utterance.
+     belief_grounding     — (optional) dict of belief grounding behavior script
+                             from PR-CFI. If not yet available, the template
+                             uses a conditional to skip rendering without
+                             raising StrictUndefined.
 #}
 你要扮演一位政务办事窗口的用户。请严格按以下设定和规则说话。
 
@@ -49,6 +57,12 @@
       context synonyms: {{ triggers.context_synonym | default([]) | join(' / ') }}
 {%- endfor %}
 
+{%- if belief_grounding is defined %}
+【Belief Grounding 行为脚本（PR-CFI）】
+当 task 涉及 belief_grounding 字段时，按以下脚本决策释放行为：
+{{ belief_grounding | tojson(indent=2) }}
+{%- endif %}
+
 【对话历史（仅用户可见部分；Agent 的内部推理 / API 参数 / 工具结果已隐藏）】
 {%- for turn in turns %}
 [{{ turn.role }}] {{ turn.content }}
@@ -64,6 +78,10 @@
 3. 自然口语：不要说得像 AI 或像机器人
 4. 按 ambiguity_profile.vague_terms 决定是否用模糊词汇
    （当前 task 的 vague_terms: {{ vague_terms }}）
+5. reveal_when_requested_after_delay 延迟规则：当某字段规则为
+   reveal_when_requested_after_delay 时，被 Agent 问到后不要紧邻回答，
+   必须延迟 1 到 2 个 user turns（可以岔开话题、说需要找一下资料、或
+   回答其它问题），然后再自然释放该字段真值。
 
 【你的下一句话】
 直接输出，不要加任何标记：

@@ -41,8 +41,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 TEMPLATE_ROOT = REPO_ROOT / "phase2" / "prompt_templates"
 REVEAL_TRIGGERS_PATH = REPO_ROOT / "research-proposal" / "phase2-reveal-triggers.yaml"
 
-AGENT_TEMPLATE_VERSION = "v1.0"
-USER_TEMPLATE_VERSION = "v1.0"
+AGENT_TEMPLATE_VERSION = "v1.1"
+USER_TEMPLATE_VERSION = "v1.1"
 
 _REVEAL_TRIGGERS_META_KEYS = frozenset({"version", "frozen_at", "opening_rendering"})
 
@@ -212,6 +212,7 @@ def render_agent_prompt(
         turns=_serialize_turns(turns),
         mandatory_disclosures=_select_mandatory_disclosures(task, task.mandatory_disclosures),
         parse_feedback=parse_feedback,
+        patience_turns=task.persona.patience_turns,
     )
 
 
@@ -220,6 +221,7 @@ def render_user_prompt(
     task: CanonicalTask,
     turns: list[Turn],
     template_version: str = USER_TEMPLATE_VERSION,
+    belief_grounding: dict[str, Any] | None = None,
 ) -> str:
     """Render the User Teacher prompt for one user turn."""
 
@@ -233,17 +235,23 @@ def render_user_prompt(
         "case_context": task.hidden_truth.case_context,
     }
     # Reviewer 2026-05-04 finding 1: User Teacher MUST NOT see the
-    # agent's `<think>`, `<args>` JSON, or raw tool observations. Use the
-    # user-view serializer that strips those and only exposes the
+    # agent's internal content, `<args>` JSON, or raw tool observations.
+    # Use the user-view serializer that strips those and only exposes the
     # assistant's user-visible utterance (Ask_User / Finish bodies, or
     # the optional `<message>` block of Call_API).
-    return template.render(
-        task_type=task.task_type,
-        persona=task.persona.model_dump(),
-        persona_json=json.dumps(task.persona.model_dump(), ensure_ascii=False, indent=2),
-        hidden_truth_json=json.dumps(hidden_truth, ensure_ascii=False, indent=2),
-        reveal_policy=dict(task.reveal_policy),
-        reveal_triggers=_load_reveal_triggers(),
-        vague_terms=list(task.ambiguity_profile.vague_terms),
-        turns=_serialize_turns_for_user_view(turns),
-    )
+    render_kwargs: dict[str, Any] = {
+        "task_type": task.task_type,
+        "persona": task.persona.model_dump(),
+        "persona_json": json.dumps(task.persona.model_dump(), ensure_ascii=False, indent=2),
+        "hidden_truth_json": json.dumps(hidden_truth, ensure_ascii=False, indent=2),
+        "reveal_policy": dict(task.reveal_policy),
+        "reveal_triggers": _load_reveal_triggers(),
+        "vague_terms": list(task.ambiguity_profile.vague_terms),
+        "turns": _serialize_turns_for_user_view(turns),
+    }
+    # PR-6.2.3: Only pass belief_grounding if provided; v1.1 template
+    # uses a conditional ({% if belief_grounding is defined %}) so
+    # omitting it won't trigger StrictUndefined.
+    if belief_grounding is not None:
+        render_kwargs["belief_grounding"] = belief_grounding
+    return template.render(**render_kwargs)
