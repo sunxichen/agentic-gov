@@ -37,6 +37,24 @@ Phase 2 细化文档 A–F 经三方 review 后发现若干跨文档契约漂移
 
 ---
 
+## 0.2 PR-6.X 落地状态（2026-05-07，Cross-Field Invariants & Truth-Grounding）
+
+本文档（顶层框架）的核心决策（Position / 4 层拓扑 / D1/D2/D5 卖点）**保持不变**；以下数字口径与新增维度对齐 PR-CFI 方案：
+
+| 变更章节 | 修订编号 | 修订要点 | 状态 |
+|---|---|---|---|
+| §2.2 / §3.3 / §0.5.2 数据流规模：Stream ① 4600 → ~4800；总训练池目标 5000 → ~5200；候选总量 5520 → 5760；详见权威表 | **PR-6.X / U18+U19** | **已落地（本节）** |
+| §1.3 替代主张：concept 数量 25–35 个 → 31 个（新增 DC-31 "Ground in system truth, not user assertion"，density 200，配额来源 = 公积金客服现实中"用户记忆错误"的高频压测） | **PR-6.X** | **已落地（本节）** |
+| §2.4 / §5.5.1 NLI 场景 P：8 hypothesis → 9 hypothesis（新增 P-09 "system-truth disclosure"，bootstrap 50 + frozen 200）；Phase 2 v1 frozen 校准总量 2400 → 2600；bootstrap 总量 600 → 650 | **PR-6.X** | **已落地（本节）** |
+| §3.1.4 排除组合机制升级为 cross-field invariants registry（19 条规则、4 档严重度），保留多样性的同时系统化解决 task factory 跨字段冲突 | **PR-6.X / U18** | **已落地（本节）** |
+| 顶层框架新增"belief_grounding task variant"维度（aligned + 5 个非 aligned 子值），承担 H-1/H-5 类"用户主观陈述 ≠ 系统真相"的高价值压测 | **PR-6.X / U19** | **已落地（本节）** |
+
+**本节引用的 Contract 清单**：PR-6.X 数据预算单一真相源（权威定义在 [`phase2-engineering-implementation-plan.md` §「预算单一真相源（PR-6.X 冻结）」](phase2-engineering-implementation-plan.md)；本文档仅做 dashboard 引用）。
+
+完整方案见 [`docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md`](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md)。
+
+---
+
 ## 0. 文档用途与读者
 
 - **用途**：将 Phase 2 的 Position、方法结构、数据策略、质量评估体系、论文叙事角度全部冻结在一份文档里，作为后续所有细化设计的参照基准。

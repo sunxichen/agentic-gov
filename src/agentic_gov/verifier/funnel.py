@@ -989,6 +989,9 @@ def run_verifier_funnel(
         outdir.mkdir(parents=True, exist_ok=True)
         artifact = {"task": task, "trajectory": trajectory}
         digest = _sha(artifact)
+        # utterance_length_profile: task metadata is primary, trajectory is fallback.
+        # Matches nli.py _utterance_length_profile_for_audit pattern.
+        _l3_tags = task["metadata"].get("l3_tags") or trajectory.get("l3_tags")
         mode_cfg = config["L2_nli"].get("dropped_artifact_mode", "path")
         if mode_cfg == "key":
             row = {
@@ -997,7 +1000,7 @@ def run_verifier_funnel(
                 "persona_subgroup": task["metadata"]["persona_subgroup"],
                 "age_group": task["persona"]["age_group"],
                 "language_clarity": task["persona"]["language_clarity"],
-                "utterance_length_profile": task["metadata"]["l3_tags"]["utterance_length_profile"],
+                "utterance_length_profile": (_l3_tags or {}).get("utterance_length_profile"),
                 "task_type": task["task_type"],
                 "drop_reasons": results["L2_nli"]["fail_reasons"],
                 "bootstrap_threshold_version": results["L2_nli"]["threshold_version"],
@@ -1018,7 +1021,7 @@ def run_verifier_funnel(
                 "persona_subgroup": task["metadata"]["persona_subgroup"],
                 "age_group": task["persona"]["age_group"],
                 "language_clarity": task["persona"]["language_clarity"],
-                "utterance_length_profile": task["metadata"]["l3_tags"]["utterance_length_profile"],
+                "utterance_length_profile": (_l3_tags or {}).get("utterance_length_profile"),
                 "task_type": task["task_type"],
                 "drop_reasons": results["L2_nli"]["fail_reasons"],
                 "bootstrap_threshold_version": results["L2_nli"]["threshold_version"],

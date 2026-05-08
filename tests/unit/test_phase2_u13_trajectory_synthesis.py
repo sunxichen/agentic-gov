@@ -1168,3 +1168,37 @@ def test_B6_policy_mismatch_returns_outcome_not_raise() -> None:
     assert outcome.error_category == "policy_mismatch"
     assert outcome.retryable is False
     assert outcome.trajectory is None
+
+
+# ---------------------------------------------------------------------------
+# U9 post-hoc L3 tagging is wired into synthesize_trajectory
+# ---------------------------------------------------------------------------
+
+
+def test_U9_l3_tags_populated_on_successful_synthesis() -> None:
+    """synthesize_trajectory must write l3_tags onto the Trajectory after
+    synthesis so every downstream consumer (verifier, Stream, U17) sees
+    populated tags without needing a separate annotation call.
+    Regression guard: run_02 adversarial crash caused by l3_tags=None in
+    dropped_at_bootstrap index builder (funnel.py:1021).
+    """
+    task = _make_task()
+    outcome = synthesize_trajectory(
+        task=task,
+        sandbox_builder=_make_builder(task),
+        agent_teacher=StubTeacher(
+            ['<think>ok</think><action type="Finish">已为您查询完毕。</action>']
+        ),
+        user_teacher=StubTeacher([]),
+        config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
+    )
+    assert outcome.status == "ok"
+    assert outcome.trajectory is not None
+    assert outcome.trajectory.l3_tags is not None, (
+        "trajectory.l3_tags must be written by U9 after synthesis"
+    )
+    tags = outcome.trajectory.l3_tags
+    # All 6 L3 tag dimensions must be present
+    from agentic_gov.constants import L3_TAG_VALUE_ENUMS
+    for dim in L3_TAG_VALUE_ENUMS:
+        assert getattr(tags, dim, None) is not None, f"l3_tags.{dim} is missing"

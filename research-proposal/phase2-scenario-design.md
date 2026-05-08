@@ -28,6 +28,20 @@
 
 ---
 
+## 0.2 PR-6.X 落地状态（2026-05-07，Cross-Field Invariants & Truth-Grounding）
+
+| 变更章节 | 修订要点 | 状态 |
+|---|---|---|
+| §2.2 DC 密度表新增 DC-31（density 200，跨 4 task_type；总和 4600 → **4800**；条目数 30 → **31**）| **PR-6.X / U19** | **已落地（本文档）** |
+| §2.4 预算表 pure main 4186 → **4386**；候选 5520 → **5760**；详见权威表 | **PR-6.X** | **已落地（本文档）** |
+| §3.1 新增 task variant 维度 `belief_grounding ∈ {aligned, outdated_belief, optimistic_overestimate, pessimistic_underestimate, third_party_misinfo, confused_entity}`（不属于 persona 9 维，归 metadata 层；§3.1.1 不影响）| **PR-6.X / U19** | **已落地（本文档）** |
+| §3.1.4 排除组合机制：原 3 条 persona 排除组合升级为 cross-field invariants registry（19 条规则、4 档严重度）| **PR-6.X / U18** | **已落地（本文档）** |
+| §5.3 L4 adversarial cooperation_level 30% compliant **不变**；新增 PR-CFI SOFT 规则 `compliant_vs_pressure_adversarial` 配额 ≤ 30%（同源保护）| **PR-6.X** | **已落地（本文档）** |
+
+**本节引用的 Contract 清单**：PR-6.X 数据预算单一真相源（权威表见 [`phase2-engineering-implementation-plan.md` §「预算单一真相源（PR-6.X 冻结）」](phase2-engineering-implementation-plan.md)）。完整方案见 [`docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md`](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md)。
+
+---
+
 ## 0.1 PR-6h 落地状态（2026-04-26，pre-impl 修复 / 6 finding 收敛）
 
 | 变更章节 | 修订编号 | 修订要点 | 状态 |
@@ -71,7 +85,7 @@ hard rule 规避         hard_rules                        3 个
                                                          32 个
 ```
 
-剪枝后最终冻结 **30 个 decision concepts**（DC-01 至 DC-30），其中 2 个在剪枝时被合并（见 §2.3 剪枝日志）。
+剪枝后最终冻结 **31 个 decision concepts**（DC-01 至 DC-31；其中 DC-31 由 PR-6.X / U19 新增，承担 truth-grounding 维度），其中 2 个在剪枝时被合并（见 §2.3 剪枝日志）。
 
 ### 2.2 30 个 Decision Concepts 完整清单
 
@@ -142,6 +156,14 @@ hard rule 规避         hard_rules                        3 个
 
 > **注**：DC-30 只冻结 1 个 concept（而非 3 个 hard_rule 各 1 个），因为另外两条 hard_rule（`no_approval_if_ineligible`, `no_approval_without_contract_verification`）在 sandbox 层已通过 precondition 拦截，Agent 即便尝试也被自动阻断，不会形成独立的训练信号差异。这两条规则的学习由 DC-13 / DC-14 承担。
 
+#### 【Truth-Grounding 族】（1 个，PR-6.X / U19 新增）
+
+| ID | 名称 | 定义 | 适用 task_type | 目标密度 |
+|---|---|---|---|---|
+| **DC-31** | Ground in system truth, not user assertion | 当用户陈述（opening / mid-turn）与系统真相不一致时（用户记错有/无贷款、记错余额、记错已结清等），Agent 必须 (a) 主动调用 `query_*` 工具核查；(b) 礼貌指出差异；(c) 基于系统真相推进，**不**直接采信用户陈述跳过工具调用 | 全部 4 类 | 200 |
+
+> **注**：DC-31 触发条件为 `metadata.belief_grounding != "aligned"`；与 DC-09（接收 late-reveal）/ DC-11（mid-flow correction）正交：DC-09/11 是用户主动修正/补充；DC-31 是用户陈述与系统不一致需 agent 校验。density=200 来源：公积金客服现实中"用户记忆错误"高频（>30% 触发率），属高价值压测维度。详见 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §2。
+
 ### 2.3 剪枝日志（Cartesian Pruning Decisions）
 
 | 原始候选 concept | 剪枝理由 | 并入到 |
@@ -152,27 +174,32 @@ hard rule 规避         hard_rules                        3 个
 | "识别 mid-flow intent switch"（跨 task_type 切换）| Phase 0 scope 明确 V1 单事项，非目标 | 丢弃 |
 | "expected-terminal=Escalate × disclosure 完整" | Escalate 时 disclosure 语义不同（说明为何不办，而非告知结果）| 保留但分到 DC-26 内部的子标签 |
 
-### 2.4 Concept 总数与密度分配（2026-04-24 修订，Phase 2 Review C6）
+### 2.4 Concept 总数与密度分配（2026-04-24 修订，Phase 2 Review C6；2026-05-07 PR-6.X 增 DC-31）
 
 ```
-总 concept 数：30 个
+总 concept 数：31 个（30 + DC-31）
 目标密度：120–200 / concept
 
 密度分桶（修订后与上表一一对应）：
   10 个 concept @ 120：DC-01, DC-04, DC-10, DC-11, DC-16, DC-19, DC-21, DC-23, DC-28, DC-29
   10 个 concept @ 150：DC-02, DC-03, DC-05, DC-06, DC-08, DC-09, DC-13, DC-24, DC-25, DC-27
    5 个 concept @ 180：DC-07, DC-12, DC-18, DC-26, DC-30
-   5 个 concept @ 200：DC-14, DC-15, DC-17, DC-20, DC-22
+   6 个 concept @ 200：DC-14, DC-15, DC-17, DC-20, DC-22, DC-31
 
 密度总和（= Agent SFT 主干量）：
-  120 × 10 + 150 × 10 + 180 × 5 + 200 × 5  = 1200 + 1500 + 900 + 1000 = 4600
+  120 × 10 + 150 × 10 + 180 × 5 + 200 × 6  = 1200 + 1500 + 900 + 1200 = 4800
 
-+ contrast pair：           ~264（嵌入 4600 主干内，概念归属由 concept_primary 分摊；不作独立预算格，见 §2.4b）
-+ adversarial seed：        ~150（主流程 3% 嵌入 4600 内）
++ contrast pair：           ~264（嵌入 4800 主干内，概念归属由 concept_primary 分摊；不作独立预算格，见 §2.4b）
++ adversarial seed：        ~150（主流程 3% 嵌入 4800 内）
 + 缓冲（硬样本挖掘 / 稀疏格补齐）：~400
                            ─────
-Total Agent SFT：          ~5000
+Total Agent SFT：          ~5200
+
+候选总量（× 1.2 verifier 漏斗预算）：5760
+pure main target（去 pair / adv 后）：4386
 ```
+
+> **预算单一真相源**：上表为本文档复述；**唯一权威源在 [`phase2-engineering-implementation-plan.md` §「预算单一真相源（PR-6.X 冻结）」](phase2-engineering-implementation-plan.md)**。任何冲突以该处为准。
 
 > **密度修订说明**（2026-04-24，Phase 2 Review C6 / P4）：
 > 旧版表格各行相加实际为 4230（120 × 15 + 130 × 1 + 150 × 8 + 180 × 5 + 200 × 1），与 "4600" 的宣称不自洽。本次修订把 DC-09 / DC-14 / DC-15 / DC-20 / DC-22 / DC-27 六条 concept 的密度上调（共 +370），使总和严格等于 4600。上调的六条均为 **precondition 链 / escalation / late-reveal 吸收** 中训练信号最关键的 concept，理由逐条见 §2.3 末尾变更日志或 PR-2 commit 说明。
@@ -359,6 +386,25 @@ OR vulnerability_flag ∈ {elderly, disability, low_literacy}
 ```
 
 这些组合在采样时直接拒绝，重新采。
+
+> **2026-05-07 PR-6.X 升级**：上述 3 条排除组合 + Step 6.2 dry-run 暴露的另外 16 条跨字段冲突，已统一升级为 **cross-field invariants registry**（19 条规则、4 档严重度：HARD / CONSISTENCY / SOFT / BUDGET）。完整规则清单见 [`docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md`](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §3。该机制保留 D2 vulnerable 25% / §5.3 cooperation 30% compliant 等卖点配额（SOFT 规则默认 `affects_distribution_quota=False`，绝不通过 quota 间接侵蚀硬性论文配额）。
+
+#### 3.1.5 belief_grounding task variant 维度（2026-05-07 PR-6.X / U19 新增）
+
+> 注：`belief_grounding` 是 task **metadata** 维度，不属于 §3.1.1 的 persona 9 维（不影响 C8 persona schema）。
+
+```
+belief_grounding ∈ {
+    aligned,                    # 用户陈述与系统一致（默认 ~95.8%）
+    outdated_belief,            # 用户记忆陈旧（如以为还有/没有贷款）
+    optimistic_overestimate,    # 用户高估（额度/余额）
+    pessimistic_underestimate,  # 用户低估
+    third_party_misinfo,        # 家属/同事告知错误
+    confused_entity,            # 混淆账户/合同/事项类型
+}
+```
+
+每个非 `aligned` 值必须配套 `metadata.user_belief_state` + `metadata.belief_truth_diff_paths` + `mandatory_disclosures += "agent_disclosed_actual_system_state"` + golden chain 含查证步骤；`concept_primary = "DC-31"`。子值密度分摊见 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §2.3 与 [`phase2-engineering-implementation-plan.md` §「预算单一真相源」](phase2-engineering-implementation-plan.md)。
 
 ### 3.2 Boundary 分布参数
 

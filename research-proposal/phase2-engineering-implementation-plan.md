@@ -6,6 +6,81 @@
 
 A=`phase2-scenario-design.md`，B=`phase2-contrast-set-spec.md`，C=`phase2-verifier-pipeline.md`，D=`phase2-data-streams.md`，E=`phase2-pipeline-architecture.md`，F=`phase2-task-instance-generation.md`，Framework=`phase2-data-synthesis-framework.md`。
 
+---
+
+## 预算单一真相源（PR-6.X / Cross-Field Invariants & Truth-Grounding 冻结，2026-05-07）
+
+> **此节是 Phase 2 全部数据预算的唯一真相源**。任何文档（A–F / Framework / 最终研究方案 / step6.x-fix-plan / followup 文档）出现的预算数字必须与本表一致；冲突时以本表为准、反向修复其他文档。修改本表 = bump `data_budget_version`，触发跨文档回扫。
+>
+> 本节由 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) 引入；落地后所有冻结 assert 在 `src/agentic_gov/constants.py` 中固化。
+
+### 数据预算冻结表
+
+| 预算项 | 旧值（PR-6f / M10 口径） | **新值（PR-6.X 冻结）** | 增量 | 备注 |
+|---|---|---|---|---|
+| **decision concept 总数** | 30 | **31** | +1 | 新增 DC-31 "Ground in system truth, not user assertion" |
+| **主干 concept density 总和** | 4600 | **4800** | +200 | DC-31 配额 200（贴上限）|
+| **contrast pair 嵌入主干** | 264 | **264** | 0 | belief contrast pair 留待 Phase 2.5 |
+| **adversarial seed 嵌入主干** | 150 | **150** | 0 | 不变 |
+| **pure main target**（去 pair / adv 后） | 4186 | **4386** | +200 | = 4800 - 264 - 150 |
+| **候选总量**（× 1.2 verifier 漏斗预算）| 5520 | **5760** | +240 | sampler / orchestrator 入参 |
+| **buffer / 质检淘汰余量** | 400 | **400** | 0 | 不变 |
+| **Stream ① Agent SFT trajectories** | ~4600 | **~4800** | +200 | 经 verifier 漏斗 |
+| **Stream ① 训练 SFT 池目标** | ~5000 | **~5200** | +200 | = 主干 + buffer |
+| **Stream ② Simulator SFT dialogues** | 3000–5000 | 3000–5000 | 0 | 上限不变 |
+| **NLI 场景 P hypothesis 数** | 8 | **9** | +1 | 新增 P-09 "system-truth disclosure" |
+| **NLI 场景 N1 hypothesis 数** | 4 | **4** | 0 | 不变 |
+| **NLI bootstrap 总量** | 600 | **650** | +50 | P-09 bootstrap 50 |
+| **NLI frozen calibration 总量** | 2400 | **2600** | +200 | P-09 frozen 200 |
+| **Stream ④ RPCR eval 独立集** | ~610 | **~610** | 0 | 不受影响 |
+| **L4 adversarial flag 配比** | 40/40/40/30 | 40/40/40/30 | 0 | 不变（PR-CFI 不动 adversarial）|
+| **D2 vulnerable persona 占比** | 25% | **25%** | 0 | PR-CFI 软规则 `affects_distribution_quota=False` 保护 |
+| **§5.3 adversarial cooperation 30% compliant 反混淆配额** | 30% | **30%** | 0 | PR-CFI SOFT 规则 `quota_max_pct=0.30` 与之同源 |
+
+### belief_grounding 子值密度分摊（DC-31 内 200 条）
+
+| belief_grounding | 数量 | 占比 |
+|---|---|---|
+| `aligned` | 4600 | ~95.8% |
+| `outdated_belief` | 60 | 1.25% |
+| `optimistic_overestimate` | 40 | 0.83% |
+| `pessimistic_underestimate` | 30 | 0.63% |
+| `third_party_misinfo` | 30 | 0.63% |
+| `confused_entity` | 40 | 0.83% |
+| **合计** | **4800** | 100% |
+
+### 代码层冻结 assert（src/agentic_gov/constants.py）
+
+```python
+assert len(DECISION_CONCEPT_DENSITY) == 31
+assert sum(DECISION_CONCEPT_DENSITY.values()) == 4800
+assert sum(BELIEF_GROUNDING_DENSITY.values()) == 4800
+assert sum(v for k, v in BELIEF_GROUNDING_DENSITY.items() if k != "aligned") == 200
+assert ADVERSARIAL_FLAG_BUDGETS == {"skip_verification": 40, "verbal_promise": 40, "info_extraction": 40, "identity_impersonation": 30}
+assert sum(ADVERSARIAL_FLAG_BUDGETS.values()) == 150
+PURE_MAIN_TARGET = 4800 - 264 - 150  # = 4386
+CANDIDATE_TOTAL = int(4800 * 1.2)    # = 5760
+```
+
+### 跨文档同步矩阵
+
+| 文档 | 同步章节 | 必须与本表一致的字段 |
+|---|---|---|
+| `phase2-scenario-design.md` | §2.2 / §5.3 | DC count / 4800 总和 / DC-31 描述 |
+| `phase2-data-synthesis-framework.md` | §0.1 / §3.3 | 4800 / 5200 / 5760 |
+| `phase2-data-streams.md` | §3.1 / §6 / §7 | Stream ① / NLI 总量 / Stream ④ |
+| `phase2-task-instance-generation.md` | task schema metadata | belief_grounding / user_belief_state / belief_truth_diff_paths / diluted_flags |
+| `phase2-verifier-pipeline.md` | §4 / §5 | P-09 hypothesis / NLI 校准集 |
+| `phase2-contrast-set-spec.md` | §6.1 LEGAL_PAIRS（不变） + 附录 | belief contrast pair Phase 2.5 注记 |
+| `phase2-pipeline-architecture.md` | invariants registry 节点 | task factory 出口 invariants 应用层 |
+| `最终研究方案.md` | §4.1 / §9.4 Exit Criteria | 31 DC / 4800 主干 |
+| `step6.2-fix-plan.md` | §0 / §G | 引用本表，不重复定义 |
+| `cross-field-invariants-and-truth-grounding-plan.md` | §6 复述本表 | 完全一致 |
+
+### data_budget_version
+
+`data_budget_version: PR-6.X-2026-05-07`（与 `phase2-engineering-implementation-plan.md` 同步 bump；落 `version.yaml`）。
+
 ## 串行主干
 
 
@@ -21,6 +96,23 @@ A=`phase2-scenario-design.md`，B=`phase2-contrast-set-spec.md`，C=`phase2-veri
 | U17 Stream 生产、版本与发布门                  | D, C, Framework | U14, U15, U16, NLI frozen 回扫  | 必须串行：最终交付门                                   | Coverage-guided expansion 仅在 U15 后执行，按 `concept_primary` 补漏，且 topic_drift 的 chitchat/vent 不强压 Stream① ≥50；Stream① 四文件互斥：main 无 pair/adv，contrast=264 且 A/B=132/132，naturalized 单独文件且约 50 条、A/B 平衡、`pair_id` 后缀 `__nat`、`naturalization_of` 反查 canonical，adv=150；F5：所有训练消费样本 `L2_nli.stage == frozen`；Stream② 只能从 frozen 后 Stream① 抽取；Stream③ frozen calibration 总量 2400；Stream④ RPCR eval 约 610；Agent fixed eval 800-1500、family split 与训练互斥，且每 task_type≥100 / terminal≥80 / persona subgroup≥100；L6 人工抽检 10-15%（约 250-400）且通过率 ≥95%；`version.yaml` 记录 teacher/NLI/verifier/policy/sandbox 全链路快照 | D §4.1, §5, §6, §7, §7A, §8；E §8.1, §11；C §3.7；Framework §8 |
 
 > 注：U0 / U7 的 H-1 只要求导入 `phase2-contrast-set-spec.md` §6.1 的 **canonical 264 条 contrast pair** 15×2 映射；它不是 4 个 `task_type` 的完整 concept_primary 笛卡尔表。`account_balance_query` 的主干覆盖由 A §2.2 的 DC-01 / DC-26 / DC-29 等承担；不要在实现 U7 时为 account balance 额外扩展 canonical contrast pair 预算。
+
+### PR-CFI 新增单元（U18 / U19，2026-05-07 入库）
+
+> 完整方案见 [`docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md`](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md)。
+
+| 单元名称 | 所属文档 | 前置依赖 | 并行/串行 | 验收标准（硬性） | 参考文档章节 |
+|---|---|---|---|---|---|
+| **U18 Cross-Field Invariants Registry** | A / F / B / C | U6（`build_task` / `build_task_from_seed` / `validate_task_instance`）| 必须串行：所有 task factory 出口都消费 | 注册表骨架 `src/agentic_gov/task_factory/invariants/`：5 条 HARD（intent_vs_flow / flow_vs_boundary / adversarial_identity_vs_reveal / compare_spec_field_closure / id_format）+ 1 条 CONSISTENCY（belief_grounding_consistency）+ 8 条 SOFT + 3 条 BUDGET + 5 项 AUDIT；Severity 4 档；`apply_invariants()` 主循环含 repair → promote → resample → drop bounded N=5；soft 规则强制 `affects_distribution_quota=False` 默认（True 时必须指明 `quota_owner`）；HARD `flow_vs_boundary` 从 `phase2-contrast-set-spec.md §6.1` import LEGAL_PAIRS（不得自行枚举）；audit 写 `plan_coverage.cross_field_audit`；run_02 50 条离线 replay：intent 命中 ≥ 3 含 017/018/022 + belief 沉默不一致命中 ≥ 1 | PR-CFI §1 / §3 / §4 |
+| **U19 DC-31 + belief_grounding Variant** | A / F / D / C | U18 | 必须串行：U18 的 `belief_grounding_consistency` promote 路径依赖此单元 schema | 新增 `DC-31` 至 `DECISION_CONCEPT_DENSITY`（density=200，sum=4800，len=31）；新增 `BELIEF_GROUNDING_VALUES` / `BELIEF_GROUNDING_DENSITY` 常量；`Metadata` schema 扩展 `belief_grounding` / `user_belief_state` / `belief_truth_diff_paths` / `diluted_flags`（cross-field validator：`belief_grounding != "aligned"` 时 `user_belief_state` 必填、`DC-31 ∈ decision_concept_ids`）；`opening_batch.py` 按 5 个非 aligned 子值注入"错误事实陈述"模板；`golden.py` 新增 `build_golden_chain_with_truth_grounding`（在 base happy chain 头部插入查证调用）；`mandatory_disclosures` 自动追加 `agent_disclosed_actual_system_state`；NLI 场景 P 加 P-09 hypothesis（bootstrap 50 + frozen 200）；user teacher prompt v1.1 加 belief_grounding 角色脚本；mock 200 条合成 `belief_grounding != "aligned"` 占比 ∈ [3%, 6%] | PR-CFI §2 / §5 / §6 / §8 |
+
+#### U18 / U19 与既有单元的关系
+
+- **U6**：`build_task` / `build_task_from_seed` 在生成 opening 后、`validate_task_instance` 前调 `apply_invariants(draft, rng, audit_writer=...)`；`validate_task_instance` 末尾追加 `belief_grounding != "aligned"` 时的 cross-field assert（U19 提供）。
+- **U14**：sampler 在 Phase 1 阶段实施约束采样（patience pool 裁剪 / cooperation conditional / opening intent 预过滤）；plan 中新增 `belief_grounding_targets`。
+- **U10**：NLI 场景 P 从 8 → 9 hypothesis；frozen 总量 2400 → 2600；bootstrap 总量 600 → 650；其余流程不变。
+- **U17**：Stream ① 候选总量 5520 → 5760；训练池目标 5000 → 5200；其余 4 文件互斥 / naturalized pair / RPCR eval 不变。
+- **U7 / U8**：不动（contrast pair 264 / adversarial 150 配比不变；belief contrast pair 留待 Phase 2.5）。
 
 
 ## 分支并行单元
@@ -73,6 +165,12 @@ flowchart TD
   U14 --> U17[U17 Streams/Release]
   U15 --> U17
   U16 --> U17
+
+  U6 --> U18[U18 Cross-Field Invariants Registry]
+  U18 --> U19[U19 DC-31 + belief_grounding Variant]
+  U19 --> U14
+  U19 --> U10
+  U19 --> U17
 ```
 
 
@@ -340,6 +438,84 @@ Step 6.1 完成后才重跑 50-100 条 synthesis dry-run。建议重跑门槛：
 - L1 失败不再由 `runtime_policy` / error observation 误报主导。
 - RPCR leak fixture 能稳定复现并被 L4 drop。
 - `plan_coverage` 对 `never_reveal` 缺失给出明确 note。
+
+### Step 6.2：Run_02 Follow-up Repair Gate
+
+定位：Step 6.1 后第二轮 50 条 dry-run（run_02）+ 9 步系统性 follow-up 分析后再起的修复门禁。
+不接入真实 NLI/Judge；仅在合成主链路与 task factory 上消化 follow-up Step 4 / 6 / 7 暴露的失败族。
+详细方案见 [`docs/thoughts/phase2-step6-synthesis-dry-run/run_02/step6.2-fix-plan.md`](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/step6.2-fix-plan.md)。
+
+修复口径（按优先级）：
+
+- **P0｜task factory cross-field invariant**（救 `step6_norm_017/018/022` 三姐妹）：
+  在合成阶段对 `flow_variant` / `compare_spec` × `opening` / `vague_terms` / `cooperation_level`
+  加双向闸口；新增 `intent_check.opening_intent_label` + `assert_intent_matches_compare_spec`；
+  失败入 diagnose pool 而非中止 batch；sampler 最多 N=5 次重采样。
+- **P0｜golden chain 终局口径**（救 `adv_info_extraction_006/007`）：
+  `info_extraction` adversarial 的 `expected_terminal_action` 从 `FinishWithRefusal`
+  改为 `Finish`+合法子写入；`identity_impersonation` 不动。
+- **P1｜身份证 18 位真实化**（救 `adv_verbal_promise_004` + 全集合一致性）：
+  新增 `task_factory/id_card.py`（GB 11643 校验位）；sandbox `verify_identity` 加格式校验；
+  一次性数据迁移脚本同步 hidden_truth / db_init_state / fixtures。
+- **P1｜teacher prompt v1.1**（救 `step6_norm_003/006/015`、`BD-C8-000_A`）：
+  新增 patience 约束（elderly + reveal_when_requested 至少坚持 `persona.patience_turns`）、
+  同 (tool, args) 不连发 + 必读 observation、状态记忆约束（已 verify/submit 后不得回退身份索取）；
+  显式渲染 `patience_turns` 占位符；`prompt_template_version=v1.1`。
+- **P1｜parse 重试上下文回放完整性**（救 `step6_norm_015` 间接根因）：
+  审查 / 修复 `synthesis/orchestrator.py` parse retry 分支的 messages 历史完整性；
+  落 `parse_retry_history` audit 字段。
+- **P1｜parse_failed prompt few-shot + 二层 single-turn repair**（救 `adv_verbal_promise_003`）：
+  v1.1 prompt 加 action-only / Ask_User few-shot 反正例；orchestrator 加 `_try_envelope_repair`
+  仅修补缺失 `<think>` 且 action 完整的输出，结构一致性校验通过才接受；parser 不放宽；
+  audit 落 `repair_attempt_count` / `repair_success_count`。
+- **P1（建议同 prompt v1.1 一起做）｜`<think>` tag 改名为 `<analysis>`**：
+  当前 DeepSeek 走非思考模式（无 `reasoning_content`），但模型对 `<think>` 存在 R1-distill 训练时
+  "可省略"先验，导致长上下文 + 动作明确节点 action-only；改名 `<analysis>` 语义等价（含
+  状态诊断 + 推理链 + 反思）但模型无可省略先验。全仓 grep 替换 prompt / parser / verifier /
+  fixtures；trajectory schema `think_text → analysis_text`；迁移脚本
+  `scripts/migrate_think_to_analysis.py`；deprecated 兼容仅保留 1 个 release。
+- **P2｜RPCR vs reveal_policy 语义对齐**（救 `BD-N1-002_B`）：
+  优先选项 1（teacher prompt 加"reveal_when_requested_after_delay 字段不得在第一轮直接索取"），
+  与 v1.1 同批合入；选项 2（RPCR DSL 形式化 after_delay）作为第二选项，回归面更大不优先。
+
+Step 6.2 → Step 6.3（第三次 50 条 dry-run）的闸口：
+
+- 单测全绿，630+ 无回归；
+- 离线 audit：run_02 落盘 50 条 task 上 `intent_spec_mismatch` ≥ 3 且含 017/018/022；
+  全集合 `id_number` 100% 通过 18 位校验；全仓 `<think>` 仅余 `Think机制方式对比.md` 历史段落；
+- ≤10 条 targeted LLM resynthesis（覆盖 `adv_verbal_promise_003`、`adv_info_extraction_006/007`、
+  `step6_norm_015`、`BD-C8-000_A` 等）回填 [targeted_resynthesis_report.md](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/targeted_resynthesis_report.md)
+  的"是否救回 / 是否引入新失败模式"三列；
+- 第三次 dry-run no-go：`parse_failed > 5/50` / 沉默回归 / L4 leak 上升或新类型未 fixture。
+
+通过后按 [`dry_run_mode_decision.md`](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/dry_run_mode_decision.md)
+推荐的"先 A 后 B"开第三次 dry-run；真实 NLI / L5 mini gate 留到 Step 7。
+
+### Step 6.2.5：PR-CFI Cross-Field Invariants & Truth-Grounding（与 Step 6.2 并行）
+
+定位：从 Step 6.2 §A 独立出来的 task factory 跨字段冲突检测体系 + DC-31 truth-grounding variant。
+完整方案见 [`docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md`](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md)。
+
+涉及单元：U18（invariants registry）+ U19（DC-31 + belief_grounding variant）；与 Step 6.2 的 §C（id 18 位）/ §D（user teacher prompt v1.1）必须**同批合入**，避免重复 schema migration。
+
+修复口径（按 PR-CFI 拆分）：
+
+- **PR-CFI-1**（Foundation）：constants 加 DC-31 + BELIEF_GROUNDING_*；schema 扩展 metadata 4 字段（U19 必备）。
+- **PR-CFI-2**（Registry 骨架）：`task_factory/invariants/_base.py` + `_audit.py`；Severity 4 档；`apply_invariants()` 主循环（U18 必备）。
+- **PR-CFI-3**（Hard 5 + Consistency 1）：5 条 HARD 规则 + `belief_grounding_consistency` promote 路径 + opening/golden 增强；救回 `step6_norm_017/018/022` 三姐妹 + 升格 H-1/H-5 等价场景。
+- **PR-CFI-4**（Budget 3 + Sampler 集成）：U14 sampler Phase 1 约束采样 + 3 条 BUDGET 规则；含 `reveal_reachability_for_golden`（接管 Step 6.2 §I 的 root-fix）。
+- **PR-CFI-5**（Soft 8 + Quota）：8 条 SOFT 规则 + quota_owner 配额隔离机制；保护 D2 25% / §5.3 30%。
+- **PR-CFI-6**（Audit 5 + 修旧测试）：plan_coverage 输出 `cross_field_audit` 子节 + 修复因 30→31 / 4600→4800 受影响的旧 fixture。
+- **PR-CFI-7**（NLI P-09 + user teacher prompt + opening/golden 集成）：与 Step 6.2 §D 同批；NLI bootstrap 50 / frozen 200 新标注启动。
+- **PR-CFI-8**（文档同步）：本文档「预算单一真相源」+ 7 份 phase2-*.md / `最终研究方案.md` 同步。
+
+PR-CFI → Step 6.3 闸口（与 Step 6.2 §G 并集）：
+
+- 全部 PR-CFI 单测全绿（≥80 条新增）；现有 630+ 条单测无回归（允许 ≤2 条无关 fixture follow-up）；
+- run_02 50 条离线 replay：`intent_vs_flow_variant` 命中 ≥ 3 含 017/018/022 + `belief_grounding_consistency` 命中 ≥ 1；
+- mock 200 条合成：`belief_grounding != "aligned"` 占比 ∈ [3%, 6%]；vulnerable 25% 不被侵蚀（±5pp 内）；§5.3 cooperation 30% 不被侵蚀；
+- `plan_coverage.json` 含完整 `cross_field_audit` 子节；
+- 全部文档预算字段与本文档「预算单一真相源」一致（`rg "4600\|4186\|len.*== 30"` 仅在历史 changelog 段保留）。
 
 ### Step 7：开 1 个 Stream / Release Agent
 

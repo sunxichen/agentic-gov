@@ -133,6 +133,23 @@ PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但�
 
 ---
 
+## 0.7 PR-6.X 落地状态（2026-05-07，Cross-Field Invariants & Truth-Grounding）
+
+**背景**：Step 6.2 dry-run 暴露 task factory 多维独立采样导致语义冲突（loan_repayment_query 三姐妹）；同时识别"用户主观陈述 ≠ 系统真相"是高价值真实压测，应升格为新 task variant。
+
+| 变更章节 | 修订要点 | 状态 |
+|---|---|---|
+| §3.1 Task Schema metadata 段：新增 4 字段 `belief_grounding`（默认 `aligned`，6 enum）、`user_belief_state`（dict\|null）、`belief_truth_diff_paths`（list[str]）、`diluted_flags`（list[str]，PR-CFI SOFT 规则审计标签）| **PR-6.X / U19** | **已落地（本节）** |
+| §11 `validate_task_instance` 新增 (11) `belief_grounding != "aligned"` 时 cross-field 断言：`user_belief_state` 必填、`belief_truth_diff_paths` 必填、`DC-31 ∈ decision_concept_ids`、`mandatory_disclosures` 含 `agent_disclosed_actual_system_state`、golden chain 含至少一次 `query_*` 调用 | **PR-6.X / U19** | **已落地（本节）** |
+| §12.0 新增 `_derive_belief_grounding(task_type, opening, hidden_truth, sampler)` 共享 helper（在 build/validate/select 三处的单一真相源）| **PR-6.X / U19** | **已落地（本节）** |
+| §12.1 `build_task` / §12.2 `build_task_from_seed` 在 opening 生成后、`validate_task_instance` 前调 `apply_invariants(draft, rng, audit_writer=...)`（U18），handle ApplyResult；自动 promote 路径见 PR-CFI §3.3.2 | **PR-6.X / U18** | **已落地（本节）** |
+| §9 新增 `build_golden_chain_with_truth_grounding(task, base_chain, variant)`：在 base happy chain 头部插入查证调用 + 一条"以系统记录为准"的回应模板；适配 5 个 belief_grounding 子值 | **PR-6.X / U19** | **已落地（本节）** |
+| §7 / §8 opening 生成感知 `belief_grounding` 字段，按 5 个非 aligned 子值注入"错误事实陈述"模板（如 outdated_belief: "我应该没贷款了吧" / third_party_misinfo: "我妈说她办过了"）| **PR-6.X / U19** | **已落地（本节）** |
+
+**跨文档联动**：本轮新增 PR-CFI 跨字段 invariants 体系（19 条规则、4 档严重度），权威定义在 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md)；预算单一真相源在 [`phase2-engineering-implementation-plan.md`](phase2-engineering-implementation-plan.md)。`phase2-scenario-design.md` §2.2 / §3.1 同步加 DC-31 / belief_grounding；`phase2-data-streams.md` §3.1 同步加 4 字段；`phase2-verifier-pipeline.md` §4 同步加 P-09。
+
+---
+
 ## 1. 本文档定位
 
 文档 A-E 主要覆盖 "**teacher 拿到一条完整 task 后怎么合成 trajectory + 怎么验证**"。但在 teacher 拿到 task 之前，这条 task 本身需要被"造"出来。本文档回答：

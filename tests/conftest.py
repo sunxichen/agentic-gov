@@ -23,3 +23,6 @@ def _force_offline_opening_path(tmp_path_factory: pytest.TempPathFactory) -> Non
     # developer has the key exported in their shell.
     os.environ.pop("OPENAI_API_KEY", None)
     os.environ.pop("OPENAI_KEY", None)
+    # U9 L3 tagger: use the deterministic rules backend in tests so synthesis
+    # tests never attempt to load ML model weights.
+    os.environ.setdefault("AGENTIC_GOV_U9_BACKEND", "rules_v1")

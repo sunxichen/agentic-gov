@@ -100,6 +100,18 @@ PR-6b 完成 API 名对齐后，跨文档 review 又揪出三处契约语义层�
 
 ---
 
+## 0.6 PR-6.X 落地状态（2026-05-07，Cross-Field Invariants & Truth-Grounding）
+
+| 变更章节 | 修订要点 | 状态 |
+|---|---|---|
+| §6.1 LEGAL_PAIRS 15×2 权威映射表：**完全不变**；PR-CFI Task 3 `flow_variant_vs_boundary_kind` HARD 规则**直接 import** 此表，禁止在 invariant 文件内自行枚举 | **PR-6.X / U18** | **已落地（本节）** |
+| Canonical 264 contrast pair：**不变**；belief contrast pair（`belief_aligned` ↔ `outdated_belief` 程序化 minimal pair）留待 **Phase 2.5 / 论文修订期**实现，预计扩到 264 → ~280；当前 schema 已预留 `metadata.belief_grounding` / `user_belief_state` / `belief_truth_diff_paths` 字段（见 `phase2-task-instance-generation.md` §0.7）| **PR-6.X / Phase 2.5 路线** | **schema 预留已落地** |
+| §4 Pair 生成规格：A/B 两侧 `belief_grounding` 默认同步（PR-CFI SOFT 规则 `pair_adversarial_mismatch` 同源约束 A/B 对抗维度同步；belief_grounding 沿用相同语义）| **PR-6.X / U18** | **已落地（本节）** |
+
+**本节引用的 Contract 清单**：本轮无新 contrast pair 契约；schema 预留位见 `phase2-task-instance-generation.md` §0.7 + `phase2-data-streams.md` §0.8。完整方案见 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §2.4。
+
+---
+
 ## 1. 本文档定位
 
 Contrast Set 是 Phase 2 的 D1 卖点（Policy-Grounded Contrast Sets）的操作规格。本文档冻结：

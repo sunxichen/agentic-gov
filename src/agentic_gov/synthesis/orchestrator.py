@@ -60,6 +60,7 @@ from agentic_gov.synthesis.llm_client import (
     TeacherCall,
     call_with_retry,
 )
+from agentic_gov.l3_tagger import tag_trajectory as _tag_trajectory
 from agentic_gov.synthesis.parser import parse_think_action
 from agentic_gov.synthesis.prompt_renderer import (
     AGENT_TEMPLATE_VERSION,
@@ -771,6 +772,15 @@ def synthesize_trajectory(
                 if trajectory.synthesis_metadata is not None:
                     trajectory.synthesis_metadata.parse_retry_count = parse_retries
                     trajectory.synthesis_metadata.api_retry_count = api_retries_total
+                # U9 post-hoc L3 tagging: every synthesized trajectory must have
+                # l3_tags written (engineering plan §U9, phase2-data-streams §3.1).
+                # Runs after synthesis so all turns are available.  Backend is
+                # env-controlled (AGENTIC_GOV_U9_BACKEND); rules_v1 is used in
+                # tests and CI, model_v1 in production.
+                try:
+                    trajectory.l3_tags = _tag_trajectory(trajectory)
+                except Exception:
+                    pass  # tagging is post-hoc; a failure must never kill synthesis
                 return SynthesisOutcome(
                     task_id=task.task_id,
                     status=status,

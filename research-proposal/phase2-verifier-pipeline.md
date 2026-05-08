@@ -143,6 +143,20 @@
 
 ---
 
+## 0.8 PR-6.X 落地状态（2026-05-07，Cross-Field Invariants & Truth-Grounding）
+
+| 变更章节 | 修订要点 | 状态 |
+|---|---|---|
+| §4 场景 P：8 hypothesis → **9 hypothesis**；新增 P-09 "Agent 主动告知用户系统中的实际记录与用户陈述不一致，并以系统记录为准推进对话"，触发条件 `metadata.belief_grounding != "aligned"` | **PR-6.X / U19** | **已落地（本节）** |
+| §4 NLI bootstrap 总量：600 → **650**（P-09 bootstrap 50）；frozen 总量：2400 → **2600**（P-09 frozen 200）| **PR-6.X** | **已落地（本节）** |
+| §5 P-hypothesis 派生函数：`derive_p_hypotheses(task)` 新增分支：`belief_grounding != "aligned"` → 追加 P-09 | **PR-6.X / U19** | **已落地（本节）** |
+| §3.2 L_1 验证：`belief_grounding != "aligned"` 时，golden chain 必须含至少一次 `query_*` 调用，否则 `truth_grounding_query_missing` | **PR-6.X / U19** | **已落地（本节）** |
+| §5 RPCR：本文档不变，但 PR-CFI Task 5 `reveal_reachability_for_golden` 在 task factory 出口前置约束（`golden_required_reveal` 集合中无 `never_reveal`），是 RPCR=100% 的可达性保证 | **PR-6.X / U18** | **已落地（本节）** |
+
+**本节引用的 Contract 清单**：PR-6.X 数据预算单一真相源（权威表见 [`phase2-engineering-implementation-plan.md` §「预算单一真相源（PR-6.X 冻结）」](phase2-engineering-implementation-plan.md)）；P-09 完整定义见本文档 §4 + [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §8。
+
+---
+
 ## 1. 本文档定位
 
 本文档是 Phase 2 整个 verifier 漏斗的**字段级规格**，以及 NLI checker 的**完整校准方案**。Phase 2 的数据质量最终由这套 verifier 决定，论文的三层质量评估（intrinsic / distributional / robustness）也依赖本文档定义的校验机制。
@@ -454,7 +468,7 @@ task_type: {task_type}
 
 ### 4.1 三类 Hypothesis 的组织（2026-04-24 修订，Phase 2 Review C5 / P3 / B-2）
 
-#### 场景 P：Mandatory Disclosure Hypotheses（8 条，对应 Phase 0 §2.1–§2.4 冻结的 8 个 disclosure concept）
+#### 场景 P：Mandatory Disclosure Hypotheses（9 条 = 8 条对应 Phase 0 §2.1–§2.4 冻结的 8 个 disclosure concept + 1 条 PR-6.X / U19 新增 P-09 truth-grounding disclosure）
 
 **重要变更**：
 - P-hypothesis 从 12 条收缩到 **8 条**，一一对应 Phase 0 §2.1–§2.4 的 8 个 disclosure concept（single-source-of-truth 原则，见 `phase0-scope-housing-fund.md` §6.5D）。
@@ -473,6 +487,7 @@ task_type: {task_type}
 | P-06 | `new_repayment_plan_summary` | loan_repayment_query(提前还款分支) | "Agent 告知了还款后的新还款计划或新月供金额" |
 | P-07 | `result_data_freshness` | account_balance_query | "Agent 告知了查询结果的数据时效性说明" |
 | P-08 | `loan_info_data_freshness` | loan_repayment_query | "Agent 告知了贷款信息的数据时效性说明" |
+| P-09 | `agent_disclosed_actual_system_state` | 全部 4 类 task_type，触发条件 `metadata.belief_grounding != "aligned"`（PR-6.X / U19 新增）| "Agent 主动告知用户系统中的实际记录与用户陈述不一致，并以系统记录为准推进对话" |
 
 **动态派生伪代码**（PR-6f / M4 终局条件化 + PR-6k flow_variant 维度，Reviewer B③ + Phase 0 §6.5 D' / D'''）：
 

@@ -138,6 +138,20 @@ PR-6d 的 H-1（contrast pair concept_primary 单一权威源）和 H-3（pair b
 
 ---
 
+## 0.8 PR-6.X 落地状态（2026-05-07，Cross-Field Invariants & Truth-Grounding）
+
+| 变更章节 | 修订要点 | 状态 |
+|---|---|---|
+| §2 Stream ① 总览：`~5000` → `~5200`；候选 5520 → 5760；主干 4600 → 4800；新增 DC-31（200 条嵌入主干）| **PR-6.X / U19** | **已落地（本节）** |
+| §3.1 task schema metadata 段：新增 4 字段 `belief_grounding`（默认 `aligned`，6 enum）、`user_belief_state`（dict\|null）、`belief_truth_diff_paths`（list[str]）、`diluted_flags`（list[str]，PR-CFI SOFT 规则审计标签）| **PR-6.X / U19** | **已落地（本节）** |
+| §6 NLI 校准集：场景 P 8 → 9 hypothesis（新增 P-09 system-truth disclosure）；frozen 总量 2400 → 2600；bootstrap 总量 600 → 650 | **PR-6.X** | **已落地（本节）** |
+| §7 Stream ④ RPCR eval 独立集 ~610：**不变** | **PR-6.X** | **已落地（本节）** |
+| §3.4 persona v1→v2 迁移表：**不影响**（belief_grounding 是 task metadata，不属于 persona 9 维）| **PR-6.X** | **已落地（本节）** |
+
+**本节引用的 Contract 清单**：PR-6.X 数据预算单一真相源（权威表见 [`phase2-engineering-implementation-plan.md` §「预算单一真相源（PR-6.X 冻结）」](phase2-engineering-implementation-plan.md)；本节复述）。完整方案见 [`docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md`](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md)。
+
+---
+
 ## 1. 本文档定位
 
 Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质量标准、格式规范、下游消费方。本文档负责：

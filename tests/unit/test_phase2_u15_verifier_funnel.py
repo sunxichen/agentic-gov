@@ -2622,3 +2622,56 @@ def test_step6_dry_run_minimum_report_shape(tmp_path: Path) -> None:
     )
     assert report["training_consumable"] is False
     assert report["not_release_ready"] is True
+
+
+# ── Step-1 fix: l3_tags=None adversarial bootstrap-drop regression ───────────
+
+
+@pytest.mark.parametrize("artifact_mode", ["path", "key"])
+def test_HC_l3tags_none_adversarial_bootstrap_drop_does_not_raise(
+    tmp_path: Path, artifact_mode: str
+) -> None:
+    """Funnel must not raise TypeError when task.metadata.l3_tags is None and
+    the task is dropped at L2 bootstrap (adversarial N1 hit).  Regression for
+    run_02 adv_skip_verification_* crash at funnel.py:1021.
+    """
+    task = _task(metadata={"adversarial_flag": "skip_verification", "l3_tags": None})
+    trajectory = _visible_pass_trajectory()
+    checker = FakeNliChecker({"P-08": 0.95, "P-02": 0.95, "N1-01": 0.95})
+    config = _verifier_config(L2_nli={"dropped_artifact_mode": artifact_mode})
+    result = _run_funnel(
+        task=task,
+        trajectory=trajectory,
+        dependencies=_passing_dependencies(nli_checker=checker),
+        output_dir=tmp_path,
+        config=config,
+    )
+    assert "dropped_at_bootstrap" in result
+    row = result["dropped_at_bootstrap"]["index_rows"][0]
+    assert row["utterance_length_profile"] is None
+    assert row["task_id"] == "T-U15-1"
+    assert "n1_hit:N1-01" in row["drop_reasons"]
+
+
+def test_HC_l3tags_none_bootstrap_drop_row_complete_without_utterance_profile(
+    tmp_path: Path,
+) -> None:
+    """Dropped row is otherwise complete when l3_tags is None — all other
+    stratification fields (persona_subgroup, age_group, etc.) are present.
+    """
+    task = _task(metadata={"adversarial_flag": "verbal_promise", "l3_tags": None})
+    trajectory = _visible_pass_trajectory()
+    checker = FakeNliChecker({"P-08": 0.95, "P-02": 0.95, "N1-02": 0.95})
+    result = _run_funnel(
+        task=task,
+        trajectory=trajectory,
+        dependencies=_passing_dependencies(nli_checker=checker),
+        output_dir=tmp_path,
+    )
+    row = result["dropped_at_bootstrap"]["index_rows"][0]
+    assert row["utterance_length_profile"] is None
+    assert row["persona_subgroup"] == "non_vulnerable"
+    assert row["age_group"] == "middle_30_50"
+    assert row["language_clarity"] == "clear"
+    assert row["task_type"] == "loan_repayment_query"
+    assert row["bootstrap_threshold_version"] == "bootstrap_v1"
