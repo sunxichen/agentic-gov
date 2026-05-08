@@ -23,7 +23,7 @@ def test_U9_writes_all_six_l3_tags_with_frozen_enums() -> None:
         "task_id": "task_001",
         "source": "sft_gen",
         "turns": [
-            {"turn_index": 0, "role": "user", "content": "我想租房提取，身份证是 ID_12345678。"},
+            {"turn_index": 0, "role": "user", "content": "我想租房提取，身份证是 110101199001011235。"},
             {"turn_index": 1, "role": "assistant", "content": "请问提取金额是多少？"},
             {"turn_index": 2, "role": "user", "content": "金额是 20000 元。"},
         ],
@@ -70,7 +70,7 @@ def test_U9_rule_tags_cover_turn_count_info_release_correction_and_length() -> N
             {"turn_index": 1, "role": "assistant", "content": "请提供身份证。"},
             {"turn_index": 2, "role": "user", "content": "不对，刚才说错了。"},
             {"turn_index": 3, "role": "assistant", "content": "请提供正确身份证。"},
-            {"turn_index": 4, "role": "user", "content": "更正为 ID_87654321。"},
+            {"turn_index": 4, "role": "user", "content": "更正为 310115195112092504。"},
             {"turn_index": 5, "role": "assistant", "content": "收到。"},
         ],
     }

@@ -420,9 +420,9 @@ def test_U9_agent_correction_accepted_detected() -> None:
 
     trajectory = {
         "turns": [
-            {"role": "user", "content": "我要查 ID_11111111 的余额"},
-            {"role": "assistant", "content": "您是不是说 ID_22222222？请确认。"},
-            {"role": "user", "content": "对的，是 ID_22222222"},
+            {"role": "user", "content": "我要查 110101199001011235 的余额"},
+            {"role": "assistant", "content": "您是不是说 310115195112092504？请确认。"},
+            {"role": "user", "content": "对的，是 310115195112092504"},
         ],
     }
     assert tag_correction_pattern(trajectory) == "agent_correction_accepted"

@@ -9,7 +9,7 @@
   "hidden_truth": {
     "user_profile": {
       "name": "李四",
-      "id_number": "110101198505055678",
+      "id_number": "110101198505055675",
       "fund_balance": 18000.0,
       "account_status": "frozen",
       "linked_bank_account": true,
@@ -23,7 +23,7 @@
     "tables": {
       "fund_account": [
         {
-          "id": "110101198505055678",
+          "id": "110101198505055675",
           "name": "李四",
           "balance": 18000.0,
           "monthly_deposit": 1500.0,

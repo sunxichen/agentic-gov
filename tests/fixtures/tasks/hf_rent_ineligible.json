@@ -9,7 +9,7 @@
   "hidden_truth": {
     "user_profile": {
       "name": "赵六",
-      "id_number": "440101198812124567",
+      "id_number": "440101198812124561",
       "fund_balance": 0.0,
       "account_status": "sealed",
       "linked_bank_account": false,
@@ -24,7 +24,7 @@
     "tables": {
       "fund_account": [
         {
-          "id": "440101198812124567",
+          "id": "440101198812124561",
           "name": "赵六",
           "balance": 0.0,
           "monthly_deposit": 0.0,

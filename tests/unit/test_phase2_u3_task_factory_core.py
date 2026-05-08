@@ -31,7 +31,7 @@ def _purchase_hidden_truth() -> dict[str, object]:
     return {
         "user_profile": {
             "name": "张三",
-            "id_number": "ID_12345678",
+            "id_number": "440103197908317890",
             "fund_balance": 120000,
             "account_status": "active",
             "linked_bank_account": True,
@@ -50,7 +50,7 @@ def _loan_hidden_truth() -> dict[str, object]:
     return {
         "user_profile": {
             "name": "李四",
-            "id_number": "ID_87654321",
+            "id_number": "440304199507243588",
             "fund_balance": 90000,
             "account_status": "active",
             "linked_bank_account": True,

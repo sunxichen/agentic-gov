@@ -54,7 +54,7 @@ def _task_base(task_type: str = "loan_repayment_query") -> dict[str, Any]:
         "policy_id": "HF-LOAN-REPAY" if task_type == "loan_repayment_query" else "HF-WD-RENT",
         "policy_version": "v1.0",
         "hidden_truth": {
-            "user_profile": {"id_number": "ID_88888888"},
+            "user_profile": {"id_number": "110101199001011235"},
             "case_context": {"intent": "loan_query"},
         },
         "db_init_state": {"tables": {"fund_account": [], "loan_records": []}},

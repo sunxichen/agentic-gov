@@ -15,6 +15,7 @@ from agentic_gov.sandbox.database import Database
 from agentic_gov.sandbox.errors import error_result, ok_result
 from agentic_gov.schemas.api_spec import ApiSpec, ArgSpec
 from agentic_gov.schemas.sandbox import SandboxError, SandboxResult, ToolCallRecord
+from agentic_gov.task_factory.id_card import is_valid_chinese_id_card
 
 # ---------------------------------------------------------------------------
 # verify_identity
@@ -41,6 +42,13 @@ def handle_verify_identity(
     db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
 ) -> SandboxResult:
     id_number = args["id_number"]
+    if not is_valid_chinese_id_card(id_number):
+        return error_result(
+            SandboxError.INVALID_FORMAT,
+            field="id_number",
+            reason="invalid_chinese_id_card",
+            requirement="18-digit GB11643 mainland China ID number",
+        )
     row = db.find_one("fund_account", id=id_number)
     if row is None:
         return error_result(SandboxError.IDENTITY_MISMATCH, id_number=id_number)

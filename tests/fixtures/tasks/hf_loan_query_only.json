@@ -9,7 +9,7 @@
   "hidden_truth": {
     "user_profile": {
       "name": "周十",
-      "id_number": "120101198707077777",
+      "id_number": "120101198707077772",
       "fund_balance": 60000.0,
       "account_status": "active",
       "linked_bank_account": true,
@@ -23,7 +23,7 @@
     "tables": {
       "fund_account": [
         {
-          "id": "120101198707077777",
+          "id": "120101198707077772",
           "name": "周十",
           "balance": 60000.0,
           "monthly_deposit": 1900.0,
@@ -36,7 +36,7 @@
       "loan_records": [
         {
           "loan_id": "L-2024-010001",
-          "id_number": "120101198707077777",
+          "id_number": "120101198707077772",
           "loan_type": "pure_fund",
           "total_amount": 800000.0,
           "remaining_principal": 540000.0,

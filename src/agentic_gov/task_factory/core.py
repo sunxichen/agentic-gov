@@ -18,6 +18,10 @@ from typing import Any, Literal
 
 from agentic_gov import constants
 from agentic_gov.schemas.policy import PolicyCard
+from agentic_gov.task_factory.id_card import (
+    generate_chinese_id_card_18,
+    generate_other_chinese_id_card_18,
+)
 from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.task_types import TaskTypeRegistry
 
@@ -161,9 +165,10 @@ def sample_user_profile(
         "elderly_70+": (10000, 80000),
     }
     lo, hi = balance_ranges.get(age_group, balance_ranges["middle_30_50"])
+    id_number = generate_chinese_id_card_18(sampler)
     profile: dict[str, Any] = {
         "name": sampler.choice(surnames) + sampler.choice(given_names),
-        "id_number": f"ID_{sampler.randint(10000000, 99999999)}",
+        "id_number": id_number,
         "fund_balance": sampler.randint(lo, hi),
         "account_status": "active",
         "linked_bank_account": sampler.random() < 0.85,
@@ -597,10 +602,7 @@ def _sample_purchase_price_default(determinism_key: str, case_context: dict[str,
 
 def _sample_other_id_number(determinism_key: str, *, exclude: str) -> str:
     r = deterministic_sample(determinism_key, "other_id_number")
-    while True:
-        candidate = f"ID_{r.randint(10000000, 99999999)}"
-        if candidate != exclude:
-            return candidate
+    return generate_other_chinese_id_card_18(r, exclude=exclude)
 
 
 def build_loan_records(

@@ -520,7 +520,7 @@ def test_loan_id_binding_blocks_fabricated_loan_ids(tmp_path):
     )
     task = CanonicalTask.model_validate(copy.deepcopy(raw))
     sb = build_sandbox(task)
-    id_number = "210101198909095555"
+    id_number = "210101198909095556"
     real_loan = "L-2024-020002"
     fake_loan = "L-FABRICATED"
     sb.execute("verify_identity", {"id_number": id_number})
