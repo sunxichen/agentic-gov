@@ -121,7 +121,7 @@ class TestAgentV11RendersWithoutStrictUndefined:
             api_specs=bundle.api_specs,
             turns=[],
             template_version="v1.1",
-            parse_feedback="missing think block",
+            parse_feedback="missing analysis block",
         )
         assert "上一轮输出格式错误" in prompt
 

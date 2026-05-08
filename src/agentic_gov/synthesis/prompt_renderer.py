@@ -75,7 +75,7 @@ def _serialize_turns(turns: list[Turn]) -> list[dict[str, Any]]:
     """Render a strongly-typed turn list into prompt-friendly dicts.
 
     Used for the **Agent Teacher** path: agent must see its own prior
-    `<think>`/`<action>` emissions and the full tool turn history
+    `<analysis>`/`<action>` emissions and the full tool turn history
     (request args, response, error code) to plan the next action.
     """
 
@@ -115,7 +115,7 @@ def _user_visible_assistant_text(turn: AssistantTurn) -> str:
     real user would see in the UI: the assistant's natural-language
     speech. Specifically:
 
-      - ``<think>...</think>`` reasoning is internal and excluded.
+      - ``<analysis>...</analysis>`` reasoning is internal and excluded.
       - For ``Call_API`` actions, only the optional ``<message>`` body
         (a user-facing status update like "正在为您查询，请稍候") is
         exposed; ``tool=`` and ``<args>`` JSON are internal.
@@ -125,7 +125,7 @@ def _user_visible_assistant_text(turn: AssistantTurn) -> str:
 
     If the action could not be parsed (``turn.action is None``) we fall
     back to an empty string so the User Teacher sees a no-op turn rather
-    than the raw `<think>` blob (Reviewer 2026-05-04 finding 1).
+    than the raw `<analysis>` blob (Reviewer 2026-05-04 finding 1).
     """
 
     action = turn.action
@@ -153,7 +153,7 @@ def _serialize_turns_for_user_view(turns: list[Turn]) -> list[dict[str, Any]]:
                 # Pure tool-call turn with no user-facing message: emit a
                 # neutral placeholder so the conversation still reads as
                 # multi-turn ("agent is working") without leaking
-                # internal think/args.
+                # internal analysis/args.
                 visible = "[正在处理中]"
             out.append({"role": "assistant", "content": visible})
         elif isinstance(turn, ToolTurn):

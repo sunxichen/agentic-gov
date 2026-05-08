@@ -2,7 +2,7 @@
 teacher endpoint and report parse / completion stats + raw teacher outputs.
 
 Goal: verify three things stub tests cannot —
-  1. real teacher output parses as <think>/<action>;
+  1. real teacher output parses as <analysis>/<action>;
   2. no fatal SDK / auth errors at the configured endpoint;
   3. trajectories complete (Finish/Escalate) or fall through MAX_TURNS
      without explosion.
@@ -45,7 +45,7 @@ from agentic_gov.synthesis.llm_client import (
     TeacherResponse,
 )
 from agentic_gov.synthesis.orchestrator import SandboxBuildResult
-from agentic_gov.synthesis.parser import parse_think_action
+from agentic_gov.synthesis.parser import parse_analysis_action
 from agentic_gov.task_factory.entrypoints import build_task
 from agentic_gov.task_types.registry import TaskTypeRegistry
 
@@ -75,7 +75,7 @@ _DEFAULT_MIX = [
     ("loan_repayment_query", "DC-18"),
 ]
 
-_THINK_TAG_RE = re.compile(r"<think>", re.IGNORECASE)
+_ANALYSIS_TAG_RE = re.compile(r"<analysis>", re.IGNORECASE)
 _ACTION_TAG_RE = re.compile(r"<action\b", re.IGNORECASE)
 _TOOL_CALL_HINT_RE = re.compile(r"<tool_call|<\|tool_call|<function|<call>", re.IGNORECASE)
 
@@ -120,10 +120,10 @@ def _diagnose_raw(text: str) -> dict[str, Any]:
 
     return {
         "len_chars": len(text),
-        "think_tag_count": len(_THINK_TAG_RE.findall(text)),
+        "analysis_tag_count": len(_ANALYSIS_TAG_RE.findall(text)),
         "action_tag_count": len(_ACTION_TAG_RE.findall(text)),
         "has_native_tool_call_token": bool(_TOOL_CALL_HINT_RE.search(text)),
-        "starts_with_think": text.lstrip().lower().startswith("<think>"),
+        "starts_with_analysis": text.lstrip().lower().startswith("<analysis>"),
     }
 
 
@@ -167,7 +167,7 @@ class RecordingTeacher:
         parse_error: str | None = None
         if self._role_label == "agent":
             try:
-                parse_think_action(response.text)
+                parse_analysis_action(response.text)
             except ParseError as exc:
                 parse_status = "parse_error"
                 parse_error = str(exc)
@@ -244,7 +244,7 @@ def _write_transcript_md(
         diag = call.get("diag", {})
         lines.append(
             f"- parse_status: `{call.get('parse_status')}`  "
-            f"think_tags={diag.get('think_tag_count')} "
+            f"analysis_tags={diag.get('analysis_tag_count')} "
             f"action_tags={diag.get('action_tag_count')} "
             f"native_tool_call_token={diag.get('has_native_tool_call_token')} "
             f"len={diag.get('len_chars')}"
@@ -391,10 +391,10 @@ def main() -> int:
         agent_parse_errors = sum(
             1 for c in agent_teacher.calls if c.get("parse_status") == "parse_error"
         )
-        agent_multi_think = sum(
+        agent_multi_analysis = sum(
             1
             for c in agent_teacher.calls
-            if c.get("ok") and c.get("diag", {}).get("think_tag_count", 0) > 1
+            if c.get("ok") and c.get("diag", {}).get("analysis_tag_count", 0) > 1
         )
         agent_native_tool = sum(
             1
@@ -414,7 +414,7 @@ def main() -> int:
             "error": outcome.error,
             "agent_calls_total": len(agent_teacher.calls),
             "agent_calls_with_parse_error": agent_parse_errors,
-            "agent_calls_with_multi_think": agent_multi_think,
+            "agent_calls_with_multi_analysis": agent_multi_analysis,
             "agent_calls_with_native_tool_token": agent_native_tool,
             "raw_jsonl": str(per_task_jsonl),
             "transcript_md": str(per_task_md),
@@ -434,7 +434,7 @@ def main() -> int:
             f"status={outcome.status} turns={rec.get('turn_count')} "
             f"terminal={rec.get('terminal_action')} parse_retry={outcome.parse_retry_count} "
             f"agent_calls={len(agent_teacher.calls)} parse_errors={agent_parse_errors} "
-            f"multi_think={agent_multi_think} native_tool={agent_native_tool} "
+            f"multi_analysis={agent_multi_analysis} native_tool={agent_native_tool} "
             f"t={rec['elapsed_seconds']}s"
         )
 

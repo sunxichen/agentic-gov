@@ -49,7 +49,7 @@ class AssistantTurn(BaseModel):
     turn_index: int
     role: Literal["assistant"] = "assistant"
     content: str
-    think: str | None = None
+    analysis: str | None = None
     action: AssistantAction | None = None
 
 

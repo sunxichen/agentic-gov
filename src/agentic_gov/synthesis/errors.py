@@ -1,7 +1,7 @@
 """U13 synthesis error types.
 
 Distinguishes:
-- ParseError: teacher output failed `` thinking/<action>`` parsing (L0
+- ParseError: teacher output failed ``<analysis>/<action>`` parsing (L0
   drop / per-task retry budget).
 - TeacherClientError: API-side failure (timeout, rate limit, 5xx);
   caller decides retry vs fatal via ``retryable``.
@@ -32,7 +32,7 @@ class SynthesisError(Exception):
 
 
 class ParseError(SynthesisError):
-    """Teacher output could not be parsed into  thinking/<action>."""
+    """Teacher output could not be parsed into <analysis>/<action>."""
 
 
 class PolicyMismatchError(SynthesisError):

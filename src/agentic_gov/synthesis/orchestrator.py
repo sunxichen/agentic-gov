@@ -11,7 +11,7 @@ Frozen contracts:
            (renderer side).
   - sandbox policy match — ``policy_id`` / ``policy_version`` checked
            against the bundle BEFORE any teacher call (this file).
-  - L0 parser — assistant emission must parse to  thinking/<action>; on
+  - L0 parser — assistant emission must parse to <analysis>/<action>; on
            failure the whole task is re-tried up to ``parse_max_retries``
            times, then dropped (this file, ``synthesize_trajectory``).
   - B1   — SynthesisMode controls offline/stub/fallback guards.
@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agentic_gov.l3_tagger import tag_trajectory as _tag_trajectory
 from agentic_gov.sandbox.engine import Sandbox
 from agentic_gov.schemas.api_spec import ApiSpec
 from agentic_gov.schemas.policy import PolicyCard
@@ -60,8 +61,7 @@ from agentic_gov.synthesis.llm_client import (
     TeacherCall,
     call_with_retry,
 )
-from agentic_gov.l3_tagger import tag_trajectory as _tag_trajectory
-from agentic_gov.synthesis.parser import parse_think_action
+from agentic_gov.synthesis.parser import parse_analysis_action
 from agentic_gov.synthesis.prompt_renderer import (
     AGENT_TEMPLATE_VERSION,
     USER_TEMPLATE_VERSION,
@@ -103,7 +103,7 @@ class SynthesisConfig:
     agent_template_version: str = AGENT_TEMPLATE_VERSION
     user_template_version: str = USER_TEMPLATE_VERSION
     agent_system_prompt: str = (
-        "你是一位政务办事助手。严格按照 prompt 中的  thinking/<action> 格式输出。"
+        "你是一位政务办事助手。严格按照 prompt 中的 <analysis>/<action> 格式输出。"
     )
     user_system_prompt: str = "你在扮演真实办事群众。直接输出一句话，不要解释、不要标记。"
     sandbox_version: str | None = None
@@ -565,11 +565,11 @@ def _run_one_attempt(
                 )
             )
 
-        think_text, action = parse_think_action(response.text)
+        analysis_text, action = parse_analysis_action(response.text)
         assistant_turn = AssistantTurn(
             turn_index=len(turns),
             content=response.text,
-            think=think_text,
+            analysis=analysis_text,
             action=action,
         )
         turns.append(assistant_turn)

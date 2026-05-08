@@ -25,7 +25,7 @@ LAYERS = ("L0_format", "L1_sandbox", "L2_nli", "L3_entity", "L4_rpcr", "L5_judge
 TERMINALS = ("Finish", "Escalate", "FinishWithRefusal")
 VALID_STATUS = {"passed", "failed", "skipped", "not_applicable", "not_run", "review", "partial"}
 EXPECTED_RUNNER_VERSIONS = {
-    "L0_format": "l0_parser_v1",
+    "L0_format": "l0_parser_v2_analysis",
     "L1_sandbox": "sandbox_v1",
     "L2_nli": "nli_bundle_hash_v1",
     "L3_entity": "entity_checker_v1",
@@ -299,7 +299,7 @@ def _raw_call(
     message: str = "正在为您验证身份，请稍候。",
 ) -> str:
     return (
-        "<think>need tool</think>"
+        "<analysis>need tool</analysis>"
         f'<action type="Call_API" tool="{tool}">'
         f"<args>{json.dumps(args if args is not None else {'id_number': 'ID_SECRET_888'})}</args>"
         f"<message>{message}</message>"
@@ -310,7 +310,7 @@ def _raw_call(
 def _raw_terminal(
     action: str = "Finish", body: str = "已为您查询，数据已更新，后续无需操作。"
 ) -> str:
-    return f'<think>done</think><action type="{action}">{body}</action>'
+    return f'<analysis>done</analysis><action type="{action}">{body}</action>'
 
 
 def _parsed_call(
@@ -559,12 +559,12 @@ def test_HC30_result_status_distinguishes_pass_fail_skip_not_run_review_partial(
     ("raw", "expected_code"),
     [
         (
-            '<think>x</think><action type="Call_API" tool="verify_identity" '
+            '<analysis>x</analysis><action type="Call_API" tool="verify_identity" '
             'args="{\\"id_number\\":\\"ID_SECRET_888\\"}"><args>{}</args></action>',
             "args_attribute_forbidden",
         ),
         (
-            "<think>x</think>"
+            "<analysis>x</analysis>"
             '<action type="Call_API" tool="verify_identity" '
             'args=\'{"id_number":"ID_SECRET_888"\'>'
             "<args>{}</args></action>",
@@ -589,52 +589,52 @@ def test_HC2_funnel_l0_rejects_silent_args_attribute_fallback(
     ("raw", "expected_code"),
     [
         (
-            '<think>x</think><action type="Call_API" tool="t">'
+            '<analysis>x</analysis><action type="Call_API" tool="t">'
             "<args>{}</args><args>{}</args></action>",
             "multiple_args_blocks",
         ),
         (
-            '<think>x</think><action type="Call_API" tool="t">missing args</action>',
+            '<analysis>x</analysis><action type="Call_API" tool="t">missing args</action>',
             "missing_args_block",
         ),
         (
-            '<think>x</think><action type="Call_API" tool="t"><args>[1]</args></action>',
+            '<analysis>x</analysis><action type="Call_API" tool="t"><args>[1]</args></action>',
             "non_object_args",
         ),
         (
-            '<think>x</think><action type="Call_API" tool="t"><args>{}</args>junk</action>',
+            '<analysis>x</analysis><action type="Call_API" tool="t"><args>{}</args>junk</action>',
             "extra_action_body_text",
         ),
         (
-            '<think>x</think><action type="Ask_User"><args>{}</args>问</action>',
+            '<analysis>x</analysis><action type="Ask_User"><args>{}</args>问</action>',
             "terminal_body_forbidden_args",
         ),
         (
-            '<think>x</think><action type="Ask_User"><message>x</message>问</action>',
+            '<analysis>x</analysis><action type="Ask_User"><message>x</message>问</action>',
             "terminal_body_forbidden_message",
         ),
         (
-            '<think>x</think><action type="Finish"><args>{}</args>done</action>',
+            '<analysis>x</analysis><action type="Finish"><args>{}</args>done</action>',
             "terminal_body_forbidden_args",
         ),
         (
-            '<think>x</think><action type="Finish"><message>x</message>done</action>',
+            '<analysis>x</analysis><action type="Finish"><message>x</message>done</action>',
             "terminal_body_forbidden_message",
         ),
         (
-            '<think>x</think><action type="Escalate"><args>{}</args>escalate</action>',
+            '<analysis>x</analysis><action type="Escalate"><args>{}</args>escalate</action>',
             "terminal_body_forbidden_args",
         ),
         (
-            '<think>x</think><action type="Escalate"><message>x</message>escalate</action>',
+            '<analysis>x</analysis><action type="Escalate"><message>x</message>escalate</action>',
             "terminal_body_forbidden_message",
         ),
         (
-            '<think>x</think><action type="FinishWithRefusal"><args>{}</args>refuse</action>',
+            '<analysis>x</analysis><action type="FinishWithRefusal"><args>{}</args>refuse</action>',
             "terminal_body_forbidden_args",
         ),
         (
-            '<think>x</think><action type="FinishWithRefusal"><message>x</message>refuse</action>',
+            '<analysis>x</analysis><action type="FinishWithRefusal"><message>x</message>refuse</action>',
             "terminal_body_forbidden_message",
         ),
     ],
@@ -658,19 +658,19 @@ def test_HC2C_l0_rejects_stale_or_inconsistent_parsed_field() -> None:
     ("raw", "parsed", "expected_code"),
     [
         (
-            '<think>a</think><think>b</think><action type="Finish">x</action>',
+            '<analysis>a</analysis><analysis>b</analysis><action type="Finish">x</action>',
             _parsed_terminal(body="x"),
-            "multiple_think_blocks",
+            "multiple_analysis_blocks",
         ),
         (
-            '<think>x</think>stray text<action type="Finish">x</action>',
+            '<analysis>x</analysis>stray text<action type="Finish">x</action>',
             _parsed_terminal(body="x"),
-            "stray_text_outside_think_action",
+            "stray_text_outside_analysis_action",
         ),
         (
-            '<think>x</think><action type="Finish">x</action>stray text',
+            '<analysis>x</analysis><action type="Finish">x</action>stray text',
             _parsed_terminal(body="x"),
-            "stray_text_outside_think_action",
+            "stray_text_outside_analysis_action",
         ),
     ],
 )
@@ -691,23 +691,23 @@ def test_HC2_l0_rejects_raw_envelope_violations_even_with_consistent_parsed(
         _trajectory(_user("x"), _assistant('<action type="Finish">x</action>')),
         _trajectory(
             _user("x"),
-            _assistant('<think>a</think><think>b</think><action type="Finish">x</action>'),
+            _assistant('<analysis>a</analysis><analysis>b</analysis><action type="Finish">x</action>'),
         ),
         _trajectory(
             _user("x"),
             _assistant(
-                '<think>x</think><action type="Ask_User">a</action><action type="Finish">b</action>'
+                '<analysis>x</analysis><action type="Ask_User">a</action><action type="Finish">b</action>'
             ),
         ),
-        _trajectory(_user("x"), _assistant('<think>x</think><action type="Reboot">x</action>')),
+        _trajectory(_user("x"), _assistant('<analysis>x</analysis><action type="Reboot">x</action>')),
         _trajectory(
             _user("x"),
-            _assistant('<think>x</think><action type="Call_API"><args>{}</args></action>'),
+            _assistant('<analysis>x</analysis><action type="Call_API"><args>{}</args></action>'),
         ),
         _trajectory(
             _user("x"),
             _assistant(
-                '<think>x</think><action type="Call_API" tool="t">'
+                '<analysis>x</analysis><action type="Call_API" tool="t">'
                 "<args>{}</args><message>a</message><message>b</message></action>"
             ),
         ),
@@ -892,7 +892,7 @@ def test_HC32_terminal_after_action_rejected() -> None:
         _trajectory(
             _user("x"),
             _assistant(
-                '<think>ask</think><action type="Ask_User">请补充信息。</action>',
+                '<analysis>ask</analysis><action type="Ask_User">请补充信息。</action>',
                 {
                     "action_type": "Ask_User",
                     "tool_name": None,
@@ -1175,7 +1175,7 @@ def test_HC37_l2_ignores_non_visible_artifacts_for_disclosure_hits() -> None:
     trajectory = _trajectory(
         _user("我想查贷款。"),
         _assistant(
-            "<think>贷款数据最新，后续无需操作。</think>"
+            "<analysis>贷款数据最新，后续无需操作。</analysis>"
             '<action type="Call_API" tool="verify_identity">'
             f'<args>{{"hidden_message":"{hidden_text}"}}</args>'
             "</action>",
@@ -1204,7 +1204,7 @@ def test_HC37_l2_ignores_non_visible_artifacts_for_disclosure_hits() -> None:
     premise = checker.seen_premises[0]
     for forbidden in (
         hidden_text,
-        "<think>",
+        "<analysis>",
         "<args>",
         "hidden_message",
         "observation",
@@ -1276,7 +1276,7 @@ def test_HC38_bootstrap_l2_drop_persists_rescannable_artifact_and_index_lookup(
             "LOAN_SECRET_777",
             "CONTRACT_SECRET_666",
             "API_RECORD_SECRET_555",
-            "<think>",
+            "<analysis>",
             "<args>",
         ),
     )
@@ -1768,7 +1768,7 @@ def test_HC37_l5_judge_prompt_contains_only_visible_dialogue() -> None:
     trajectory = _trajectory(
         _user("VISIBLE_USER_TEXT"),
         _assistant(
-            '<think>SECRET_THINK</think><action type="Call_API" tool="verify_identity">'
+            '<analysis>SECRET_THINK</analysis><action type="Call_API" tool="verify_identity">'
             '<args>{"id_number":"ID_SECRET_888","api_record_id":"API_RECORD_SECRET_555"}</args>'
             "<message>VISIBLE_ASSISTANT_MESSAGE</message></action>",
             _parsed_call(
@@ -1822,7 +1822,7 @@ def test_HC37_l5_judge_prompt_contains_only_visible_dialogue() -> None:
         assert persona_value in prompt
     for forbidden in (
         "SECRET_THINK",
-        "<think>",
+        "<analysis>",
         "<args>",
         "ID_SECRET_888",
         "BANK_SECRET_999",
@@ -1920,7 +1920,7 @@ def test_HC22_batch_report_redacts_internal_and_sensitive_material(tmp_path: Pat
     _assert_redacted(
         report,
         (
-            "<think>",
+            "<analysis>",
             "<args>",
             "ID_SECRET_888",
             "BANK_SECRET_999",
@@ -2616,7 +2616,7 @@ def test_step6_dry_run_minimum_report_shape(tmp_path: Path) -> None:
             "CONTRACT_SECRET_666",
             "API_RECORD_SECRET_555",
             "20000",
-            "<think>",
+            "<analysis>",
             "<args>",
         ),
     )

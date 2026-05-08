@@ -1,5 +1,57 @@
 {
   "$defs": {
+    "AssistantAction": {
+      "additionalProperties": false,
+      "description": "Parsed `<action>` element of an assistant turn (U13 / L0 contract).\n\nBody semantics by action_type (post-2026-05-04 schema, see B1 fix):\n  - Ask_User / Finish / Escalate / FinishWithRefusal: ``body`` is the\n    natural-language text shown to the user (no nested tags).\n  - Call_API: ``tool_args`` is the parsed JSON from a required\n    ``<args>`` body block; ``body`` carries the optional ``<message>``\n    block (a user-visible status update such as \"正在为您验证身份\").",
+      "properties": {
+        "action_type": {
+          "enum": [
+            "Ask_User",
+            "Call_API",
+            "Finish",
+            "Escalate",
+            "FinishWithRefusal"
+          ],
+          "title": "Action Type",
+          "type": "string"
+        },
+        "body": {
+          "default": "",
+          "title": "Body",
+          "type": "string"
+        },
+        "tool_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Name"
+        },
+        "tool_args": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Args"
+        }
+      },
+      "required": [
+        "action_type"
+      ],
+      "title": "AssistantAction",
+      "type": "object"
+    },
     "AssistantTurn": {
       "additionalProperties": false,
       "properties": {
@@ -16,6 +68,29 @@
         "content": {
           "title": "Content",
           "type": "string"
+        },
+        "analysis": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analysis"
+        },
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistantAction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -23,6 +98,28 @@
         "content"
       ],
       "title": "AssistantTurn",
+      "type": "object"
+    },
+    "DbSnapshot": {
+      "additionalProperties": false,
+      "description": "Deep-copy-safe snapshot of the in-memory sandbox database.",
+      "properties": {
+        "tables": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": "Tables",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tables"
+      ],
+      "title": "DbSnapshot",
       "type": "object"
     },
     "L3Tags": {
@@ -211,6 +308,114 @@
       "title": "SandboxError",
       "type": "string"
     },
+    "SynthesisMetadata": {
+      "additionalProperties": false,
+      "description": "U13 synthesis provenance / version snapshot per E §11.2.",
+      "properties": {
+        "teacher_agent_model": {
+          "title": "Teacher Agent Model",
+          "type": "string"
+        },
+        "teacher_user_model": {
+          "title": "Teacher User Model",
+          "type": "string"
+        },
+        "teacher_agent_prompt_version": {
+          "title": "Teacher Agent Prompt Version",
+          "type": "string"
+        },
+        "teacher_user_prompt_version": {
+          "title": "Teacher User Prompt Version",
+          "type": "string"
+        },
+        "synthesis_timestamp": {
+          "title": "Synthesis Timestamp",
+          "type": "string"
+        },
+        "synthesis_config_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Synthesis Config Hash"
+        },
+        "sampling_plan_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sampling Plan Hash"
+        },
+        "checkpoint_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checkpoint Key"
+        },
+        "sandbox_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sandbox Version"
+        },
+        "status": {
+          "default": "ok",
+          "enum": [
+            "ok",
+            "overlong",
+            "parse_failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "parse_retry_count": {
+          "default": 0,
+          "title": "Parse Retry Count",
+          "type": "integer"
+        },
+        "api_retry_count": {
+          "default": 0,
+          "title": "Api Retry Count",
+          "type": "integer"
+        },
+        "turn_count": {
+          "default": 0,
+          "title": "Turn Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "teacher_agent_model",
+        "teacher_user_model",
+        "teacher_agent_prompt_version",
+        "teacher_user_prompt_version",
+        "synthesis_timestamp"
+      ],
+      "title": "SynthesisMetadata",
+      "type": "object"
+    },
     "ToolTurn": {
       "additionalProperties": false,
       "properties": {
@@ -373,6 +578,28 @@
       "anyOf": [
         {
           "$ref": "#/$defs/L3TagsMeta"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "actual_final_state": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DbSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "synthesis_metadata": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SynthesisMetadata"
         },
         {
           "type": "null"

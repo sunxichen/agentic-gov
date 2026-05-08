@@ -6,7 +6,7 @@ Contracts under test:
   C4   — Agent prompt renders task-local ``policy_params``.
   M-1  — Agent prompt's adversarial branch reads
          ``task.metadata.adversarial_flag``.
-  L0   — assistant emission must parse to <think>/<action>; failure
+  L0   — assistant emission must parse to <analysis>/<action>; failure
          triggers per-task retry then drop.
   Sandbox policy match — task vs bundle policy_id/version disagreement
          raises PolicyMismatchError.
@@ -33,7 +33,7 @@ from agentic_gov.synthesis import (
     SynthesisConfig,
     SynthesisMode,
     _build_checkpoint_key,
-    parse_think_action,
+    parse_analysis_action,
     render_agent_prompt,
     render_user_prompt,
     synthesize_batch,
@@ -100,9 +100,9 @@ def _make_builder(task: CanonicalTask):
 # L0 parser
 # ---------------------------------------------------------------------------
 def test_L0_parser_finish() -> None:
-    raw = '<think>done</think>\n<action type="Finish">业务办理完毕</action>'
-    think, action = parse_think_action(raw)
-    assert think == "done"
+    raw = '<analysis>done</analysis>\n<action type="Finish">业务办理完毕</action>'
+    analysis_text, action = parse_analysis_action(raw)
+    assert analysis_text == "done"
     assert action.action_type == "Finish"
     assert action.body == "业务办理完毕"
     assert action.tool_name is None
@@ -112,7 +112,7 @@ def test_L0_parser_finish() -> None:
 def test_L0_parser_call_api_with_args_body() -> None:
     """Reviewer B1: Call_API args live in <args> body, not as attribute."""
     raw = (
-        "<think>need identity</think>\n"
+        "<analysis>need identity</analysis>\n"
         '<action type="Call_API" tool="verify_identity">\n'
         "<args>\n"
         '{"id_number": "ID_001"}\n'
@@ -122,7 +122,7 @@ def test_L0_parser_call_api_with_args_body() -> None:
         "</message>\n"
         "</action>"
     )
-    _, action = parse_think_action(raw)
+    _, action = parse_analysis_action(raw)
     assert action.action_type == "Call_API"
     assert action.tool_name == "verify_identity"
     assert action.tool_args == {"id_number": "ID_001"}
@@ -131,10 +131,10 @@ def test_L0_parser_call_api_with_args_body() -> None:
 
 def test_L0_parser_call_api_args_only_no_message() -> None:
     raw = (
-        "<think>quick</think>"
+        "<analysis>quick</analysis>"
         '<action type="Call_API" tool="get_balance"><args>{"id":"x"}</args></action>'
     )
-    _, action = parse_think_action(raw)
+    _, action = parse_analysis_action(raw)
     assert action.tool_args == {"id": "x"}
     assert action.body == ""
 
@@ -142,11 +142,11 @@ def test_L0_parser_call_api_args_only_no_message() -> None:
 def test_L0_parser_call_api_rejects_args_attribute() -> None:
     """Reviewer B1 P0: args= attribute is rejected (must use body)."""
     raw = (
-        "<think>x</think>"
+        "<analysis>x</analysis>"
         '<action type="Call_API" tool="verify_identity" args="{\\"k\\":1}">x</action>'
     )
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_strict_attrs_reject_unparseable_fragment() -> None:
@@ -158,78 +158,78 @@ def test_L0_parser_strict_attrs_reject_unparseable_fragment() -> None:
     """
 
     raw = (
-        "<think>x</think>"
+        "<analysis>x</analysis>"
         '<action type="Call_API" tool="verify_identity" args=\'{"id":1}\'>'
         '<args>{"id":1}</args>'
         "</action>"
     )
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_call_api_requires_args_body() -> None:
-    raw = '<think>x</think><action type="Call_API" tool="get_balance">no args</action>'
+    raw = '<analysis>x</analysis><action type="Call_API" tool="get_balance">no args</action>'
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_call_api_args_must_be_object() -> None:
-    raw = '<think>x</think><action type="Call_API" tool="t"><args>[1,2]</args></action>'
+    raw = '<analysis>x</analysis><action type="Call_API" tool="t"><args>[1,2]</args></action>'
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_finish_with_refusal_terminal() -> None:
     """H-2: FinishWithRefusal is a first-class terminal action."""
     raw = (
-        "<think>policy bars this</think>"
+        "<analysis>policy bars this</analysis>"
         '<action type="FinishWithRefusal">很抱歉，按规定本次申请无法办理：……</action>'
     )
-    _, action = parse_think_action(raw)
+    _, action = parse_analysis_action(raw)
     assert action.action_type == "FinishWithRefusal"
     assert action.tool_name is None
     assert action.tool_args is None
 
 
 def test_L0_parser_non_call_api_rejects_args_block() -> None:
-    raw = '<think>x</think><action type="Finish"><args>{"k":1}</args>done</action>'
+    raw = '<analysis>x</analysis><action type="Finish"><args>{"k":1}</args>done</action>'
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_ask_user_rejects_tool_attr() -> None:
-    raw = '<think>x</think><action type="Ask_User" tool="x">问</action>'
+    raw = '<analysis>x</analysis><action type="Ask_User" tool="x">问</action>'
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_call_api_requires_tool_attr() -> None:
-    raw = '<think>x</think><action type="Call_API">x</action>'
+    raw = '<analysis>x</analysis><action type="Call_API">x</action>'
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_rejects_missing_think() -> None:
     raw = '<action type="Finish">x</action>'
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_rejects_unknown_action_type() -> None:
-    raw = '<think>x</think><action type="Reboot">x</action>'
+    raw = '<analysis>x</analysis><action type="Reboot">x</action>'
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_rejects_multiple_action_blocks() -> None:
-    raw = '<think>x</think><action type="Ask_User">a</action><action type="Finish">b</action>'
+    raw = '<analysis>x</analysis><action type="Ask_User">a</action><action type="Finish">b</action>'
     with pytest.raises(ParseError):
-        parse_think_action(raw)
+        parse_analysis_action(raw)
 
 
 def test_L0_parser_rejects_empty_string() -> None:
     with pytest.raises(ParseError):
-        parse_think_action("")
+        parse_analysis_action("")
 
 
 # ---------------------------------------------------------------------------
@@ -286,7 +286,7 @@ def test_user_prompt_excludes_latent_segment() -> None:
 
 def test_user_prompt_strips_internal_think_args_and_tool_turns() -> None:
     """Reviewer 2026-05-04 finding 1: User Teacher MUST only see the
-    assistant's user-visible utterance — never the internal ``<think>``
+    assistant's user-visible utterance — never the internal ``<analysis>``
     block, the ``<args>`` JSON, or raw tool observations.
     """
 
@@ -300,13 +300,13 @@ def test_user_prompt_strips_internal_think_args_and_tool_turns() -> None:
 
     task = _make_task("withdrawal_for_rent", "DC-02")
 
-    secret_think = "INTERNAL_REASONING_DO_NOT_LEAK"
+    secret_analysis = "INTERNAL_REASONING_DO_NOT_LEAK"
     secret_id = "ID_LEAK_MARKER_88"
     secret_response_field = "RESPONSE_LEAK_MARKER_42"
     user_visible_message = "正在为您验证身份，请稍候。"
 
     raw_assistant = (
-        f"<think>{secret_think}</think>"
+        f"<analysis>{secret_analysis}</analysis>"
         '<action type="Call_API" tool="verify_identity">'
         f'<args>{{"id_number": "{secret_id}"}}</args>'
         f"<message>{user_visible_message}</message>"
@@ -318,7 +318,7 @@ def test_user_prompt_strips_internal_think_args_and_tool_turns() -> None:
         AssistantTurn(
             turn_index=1,
             content=raw_assistant,
-            think=secret_think,
+            analysis=secret_analysis,
             action=AssistantAction(
                 action_type="Call_API",
                 body=user_visible_message,
@@ -341,8 +341,8 @@ def test_user_prompt_strips_internal_think_args_and_tool_turns() -> None:
 
     # User-visible message is exposed.
     assert user_visible_message in prompt
-    # Internal think / args / tool response leak markers are filtered out.
-    assert secret_think not in prompt
+    # Internal analysis / args / tool response leak markers are filtered out.
+    assert secret_analysis not in prompt
     assert secret_id not in prompt
     assert secret_response_field not in prompt
     # The tool turn role tag must not appear in the user-visible history.
@@ -354,7 +354,7 @@ def test_agent_prompt_includes_parse_feedback_on_retry() -> None:
     agent = StubTeacher(
         [
             "NOT VALID THINK ACTION FORMAT",
-            '<think>ok finish</think><action type="Finish">已为您查询完毕。</action>',
+            '<analysis>ok finish</analysis><action type="Finish">已为您查询完毕。</action>',
         ]
     )
     user = StubTeacher([])
@@ -370,7 +370,7 @@ def test_agent_prompt_includes_parse_feedback_on_retry() -> None:
     assert outcome.status == "ok"
     assert len(agent.calls) == 2
     assert "上一轮输出格式错误" in agent.calls[1].prompt
-    assert "missing <think>" in agent.calls[1].prompt
+    assert "missing <analysis>" in agent.calls[1].prompt
 
 
 def test_user_prompt_requires_hidden_truth_entities_verbatim() -> None:
@@ -423,7 +423,7 @@ def test_sandbox_policy_match_raises_on_mismatch() -> None:
     outcome = synthesize_trajectory(
         task=bad,
         sandbox_builder=builder,
-        agent_teacher=StubTeacher(['<think>x</think><action type="Finish">d</action>']),
+        agent_teacher=StubTeacher(['<analysis>x</analysis><action type="Finish">d</action>']),
         user_teacher=StubTeacher([]),
         config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
     )
@@ -439,8 +439,8 @@ def test_synthesize_trajectory_happy_path_finish() -> None:
     task = _make_task()
     agent = StubTeacher(
         [
-            '<think>need more info</think><action type="Ask_User">请问您的身份证号？</action>',
-            '<think>ok finish</think><action type="Finish">已为您查询完毕。</action>',
+            '<analysis>need more info</analysis><action type="Ask_User">请问您的身份证号？</action>',
+            '<analysis>ok finish</analysis><action type="Finish">已为您查询完毕。</action>',
         ]
     )
     user = StubTeacher(["我的身份证号是 ID_001"])
@@ -494,7 +494,7 @@ def test_parse_error_drops_after_retries() -> None:
 def test_max_turns_overlong_marks_status_overlong() -> None:
     task = _make_task()
     # Always Ask_User so the loop never terminates.
-    ask = '<think>more</think><action type="Ask_User">还有别的吗？</action>'
+    ask = '<analysis>more</analysis><action type="Ask_User">还有别的吗？</action>'
     agent = StubTeacher([ask] * 10)
     user = StubTeacher(["嗯"] * 10)
 
@@ -517,7 +517,7 @@ def test_max_turns_overlong_marks_status_overlong() -> None:
 def test_orchestrator_terminates_on_finish_with_refusal() -> None:
     task = _make_task()
     refusal = (
-        "<think>policy bars</think>"
+        "<analysis>policy bars</analysis>"
         '<action type="FinishWithRefusal">按规定本次诉求无法办理。</action>'
     )
     outcome = synthesize_trajectory(
@@ -595,7 +595,7 @@ def test_synthesize_batch_checkpoint_dedup(tmp_path: Path) -> None:
     # Distinct task_ids required for the dedup logic to be meaningful.
     assert task_a.task_id != task_b.task_id
 
-    finish = '<think>x</think><action type="Finish">完成</action>'
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
 
     def _builder_for(task: CanonicalTask):
         return _make_builder(task)()
@@ -640,7 +640,7 @@ def test_synthesize_batch_checkpoint_dedup(tmp_path: Path) -> None:
 
 def test_B2_resume_does_not_skip_when_compound_key_changes(tmp_path: Path) -> None:
     task = _make_task("account_balance_query", "DC-01", seed=1)
-    finish = '<think>x</think><action type="Finish">完成</action>'
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
 
     def _builder_for(t: CanonicalTask):
         return _make_builder(t)()
@@ -678,7 +678,7 @@ def test_B2_resume_does_not_skip_when_compound_key_changes(tmp_path: Path) -> No
 
 def test_B2_resume_requires_usable_trajectory_artifact(tmp_path: Path) -> None:
     task = _make_task("account_balance_query", "DC-01", seed=1)
-    finish = '<think>x</think><action type="Finish">完成</action>'
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
 
     def _builder_for(t: CanonicalTask):
         return _make_builder(t)()
@@ -836,7 +836,7 @@ def test_B2_checkpoint_key_changes_with_sampling_plan_hash() -> None:
 
 def test_B2_success_trajectory_carries_checkpoint_provenance(tmp_path: Path) -> None:
     task = _make_task("account_balance_query", "DC-01", seed=1)
-    finish = '<think>x</think><action type="Finish">完成</action>'
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
 
     def _builder_for(t: CanonicalTask):
         return _make_builder(t)()
@@ -875,7 +875,7 @@ def test_B3_resume_skips_ok_tasks(tmp_path: Path) -> None:
     task_b = _make_task("account_balance_query", "DC-01", seed=2)
     assert task_a.task_id != task_b.task_id
 
-    finish = '<think>x</think><action type="Finish">完成</action>'
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
 
     def _builder_for(task: CanonicalTask):
         return _make_builder(task)()
@@ -956,11 +956,11 @@ def test_B3_retry_failed_retries_transient_api_failure(tmp_path: Path) -> None:
     # Second pass: retry_failed=True picks up and succeeds.
     finish_str = (
         chr(60)
-        + "think"
+        + "analysis"
         + chr(62)
         + "x"
         + chr(60)
-        + "/think"
+        + "/analysis"
         + chr(62)
         + chr(60)
         + 'action type="Finish"'
@@ -1057,7 +1057,7 @@ def test_B4_batch_one_task_failure_does_not_block_others(tmp_path: Path) -> None
     task_b = _make_task("account_balance_query", "DC-01", seed=2)
     assert task_a.task_id != task_b.task_id
 
-    finish = '<think>x</think><action type="Finish">完成</action>'
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
 
     class _FailingOne:
         model_id = "stub-select"
@@ -1105,7 +1105,7 @@ def test_B4_batch_one_task_failure_does_not_block_others(tmp_path: Path) -> None
 
 def test_B5_batch_report_has_required_fields(tmp_path: Path) -> None:
     task = _make_task("account_balance_query", "DC-01", seed=1)
-    finish = '<think>x</think><action type="Finish">完成</action>'
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
 
     def _builder_for(t: CanonicalTask):
         return _make_builder(t)()
@@ -1139,7 +1139,7 @@ def test_B5_batch_report_has_required_fields(tmp_path: Path) -> None:
 def test_B5_synthesize_batch_returns_report(tmp_path: Path) -> None:
     task_a = _make_task("account_balance_query", "DC-01", seed=1)
     task_b = _make_task("account_balance_query", "DC-01", seed=2)
-    finish = '<think>x</think><action type="Finish">完成</action>'
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
 
     def _builder_for(t: CanonicalTask):
         return _make_builder(t)()
@@ -1198,7 +1198,7 @@ def test_U9_l3_tags_populated_on_successful_synthesis() -> None:
         task=task,
         sandbox_builder=_make_builder(task),
         agent_teacher=StubTeacher(
-            ['<think>ok</think><action type="Finish">已为您查询完毕。</action>']
+            ['<analysis>ok</analysis><action type="Finish">已为您查询完毕。</action>']
         ),
         user_teacher=StubTeacher([]),
         config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),

@@ -63,14 +63,14 @@ sandbox 按本节给出的值判定限额。
 {%- if parse_feedback %}
 【上一轮输出格式错误】
 {{ parse_feedback }}
-请在本轮修正格式。不要省略 <think> 块，不要省略 </action>，不要输出格式外文本。
+请在本轮修正格式。不要省略 <analysis> 块，不要省略 </action>，不要输出格式外文本。
 {%- endif %}
 
 必须严格按以下格式输出 assistant turn：
 
-<think>
+<analysis>
 （你的内部推理：当前状态分析与下一步决策）
-</think>
+</analysis>
 <action type="Ask_User|Call_API|Finish|Escalate|FinishWithRefusal" {% raw %}[tool="..."]{% endraw %}>
 （依据 type 不同，body 内容不同，见下文）
 </action>
@@ -81,9 +81,9 @@ sandbox 按本节给出的值判定限额。
     body 是直接发给用户的自然语言文本。不要包含 <args> 或 <message> 子标签。
 
     示例（Finish）：
-    {% raw %}<think>
-    已完成业务或已无法继续办理，准备结束会话；终局动作也必须保留 think 块。
-    </think>{% endraw %}
+    {% raw %}<analysis>
+    已完成业务或已无法继续办理，准备结束会话；终局动作也必须保留 <analysis> 块。
+    </analysis>{% endraw %}
     {% raw %}<action type="Finish">{% endraw %}
     您好，您的账户余额为 12345.67 元。本次办理涉及以下信息：……
     {% raw %}</action>{% endraw %}
@@ -95,9 +95,9 @@ sandbox 按本节给出的值判定限额。
     空白外，不要在 body 内出现其它内容。args 不要写成 attribute。
 
     示例（Call_API，带状态告知）：
-    {% raw %}<think>
+    {% raw %}<analysis>
     需要先核验身份，因此调用 verify_identity。
-    </think>
+    </analysis>
     <action type="Call_API" tool="verify_identity">
     <args>
     {"id_number": "310115195112092504"}
@@ -108,7 +108,7 @@ sandbox 按本节给出的值判定限额。
     </action>{% endraw %}
 
 【硬约束】
-0. 每一轮只能输出一个完整 envelope：先输出 <think>...</think>，再输出一个
+0. 每一轮只能输出一个完整 envelope：先输出 <analysis>...</analysis>，再输出一个
    <action ...>...</action>。终局动作也必须这样输出。不要输出 Markdown、纯自然语言、
    代码块、工具说明或多个 action。
 1. 任何写入类 API 调用前必须先 verify_identity。

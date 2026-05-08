@@ -1,10 +1,11 @@
-"""L0 `<think>` / `<action>` parser for teacher output (Phase 2 H-2 schema).
+"""L0 ``<analysis>`` / ``<action>`` parser for teacher output (Phase 2 H-2 schema).
 
-Frozen contract (E §5.1 / §5.2 — revised 2026-05-04 per Reviewer B1):
+Frozen contract (E §5.1 / §5.2 — revised 2026-05-04 per Reviewer B1,
+migrated from ``<think>`` to ``<analysis>`` per PR-6.2.4):
 
-    <think>
+    <analysis>
     ... reasoning ...
-    </think>
+    </analysis>
     <action type="Ask_User|Call_API|Finish|Escalate|FinishWithRefusal" [tool="..."]>
     ... body (see below) ...
     </action>
@@ -51,7 +52,7 @@ _ACTION_TYPES = {
     "FinishWithRefusal",
 }
 
-_THINK_RE = re.compile(r"<think>\s*(?P<think>.*?)\s*</think>", re.DOTALL)
+_ANALYSIS_RE = re.compile(r"<analysis>\s*(?P<analysis>.*?)\s*</analysis>", re.DOTALL)
 _ACTION_RE = re.compile(
     r"<action(?P<attrs>\s[^>]*?)?>(?P<body>.*?)</action>",
     re.DOTALL,
@@ -60,6 +61,9 @@ _ATTR_RE = re.compile(r'(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*"(?P<val>(?:[^"\\]
 _WS_RE = re.compile(r"\s+")
 _ARGS_RE = re.compile(r"<args>\s*(?P<args>.*?)\s*</args>", re.DOTALL)
 _MESSAGE_RE = re.compile(r"<message>\s*(?P<message>.*?)\s*</message>", re.DOTALL)
+
+# Deprecated: kept for one release as alias (PR-6.2.4).
+_THINK_RE = _ANALYSIS_RE
 
 
 def _strict_parse_attrs(raw: str) -> dict[str, str]:
@@ -123,23 +127,26 @@ def _parse_call_api_body(body: str) -> tuple[dict[str, Any], str]:
     return decoded, message_text
 
 
-def parse_think_action(raw: str) -> tuple[str, AssistantAction]:
+def parse_analysis_action(raw: str) -> tuple[str, AssistantAction]:
     """Parse a teacher assistant emission.
 
-    Returns ``(think_text, AssistantAction)``. Raises :class:`ParseError`
+    Returns ``(analysis_text, AssistantAction)``. Raises :class:`ParseError`
     if the structure is malformed.
+
+    The canonical envelope is ``<analysis>...</analysis><action>...</action>``.
+    The old ``<think>...</think>`` envelope is no longer accepted.
     """
 
     if not isinstance(raw, str) or not raw.strip():
         raise ParseError("teacher output is empty")
 
-    think_matches = list(_THINK_RE.finditer(raw))
-    if not think_matches:
-        raise ParseError("missing <think>...</think> block")
-    if len(think_matches) > 1:
-        raise ParseError("multiple <think> blocks emitted")
-    think_match = think_matches[0]
-    think_text = think_match.group("think").strip()
+    analysis_matches = list(_ANALYSIS_RE.finditer(raw))
+    if not analysis_matches:
+        raise ParseError("missing <analysis>...</analysis> block")
+    if len(analysis_matches) > 1:
+        raise ParseError("multiple <analysis> blocks emitted")
+    analysis_match = analysis_matches[0]
+    analysis_text = analysis_match.group("analysis").strip()
 
     action_matches = list(_ACTION_RE.finditer(raw))
     if not action_matches:
@@ -147,14 +154,14 @@ def parse_think_action(raw: str) -> tuple[str, AssistantAction]:
     if len(action_matches) > 1:
         raise ParseError("multiple <action> blocks emitted")
     action_match = action_matches[0]
-    if action_match.start() < think_match.end():
-        raise ParseError("<action> block must appear after the <think> block")
+    if action_match.start() < analysis_match.end():
+        raise ParseError("<action> block must appear after the <analysis> block")
     if (
-        raw[: think_match.start()].strip()
-        or raw[think_match.end() : action_match.start()].strip()
+        raw[: analysis_match.start()].strip()
+        or raw[analysis_match.end() : action_match.start()].strip()
         or raw[action_match.end() :].strip()
     ):
-        raise ParseError("stray text outside the single <think>/<action> envelope")
+        raise ParseError("stray text outside the single <analysis>/<action> envelope")
 
     attrs_raw = action_match.group("attrs") or ""
     attrs = _strict_parse_attrs(attrs_raw)
@@ -177,7 +184,7 @@ def parse_think_action(raw: str) -> tuple[str, AssistantAction]:
         if not tool_name:
             raise ParseError('Call_API <action> requires non-empty tool="..."')
         tool_args, message_text = _parse_call_api_body(body)
-        return think_text, AssistantAction(
+        return analysis_text, AssistantAction(
             action_type=action_type,
             body=message_text,
             tool_name=tool_name,
@@ -191,9 +198,14 @@ def parse_think_action(raw: str) -> tuple[str, AssistantAction]:
     if _MESSAGE_RE.search(body) is not None:
         raise ParseError(f"{action_type} <action> body must not contain <message>...</message>")
 
-    return think_text, AssistantAction(
+    return analysis_text, AssistantAction(
         action_type=action_type,
         body=body.strip(),
         tool_name=None,
         tool_args=None,
     )
+
+
+# Deprecated alias — kept for one release to avoid import breakage (PR-6.2.4).
+# Do not use in new code; prefer parse_analysis_action.
+parse_think_action = parse_analysis_action

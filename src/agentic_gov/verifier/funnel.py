@@ -13,7 +13,7 @@ from typing import Any
 
 from agentic_gov.constants import EXPECTED_TERMINAL_ACTION_SET, REVEAL_POLICY_DSL_RULE_SET
 from agentic_gov.synthesis.errors import ParseError
-from agentic_gov.synthesis.parser import parse_think_action
+from agentic_gov.synthesis.parser import parse_analysis_action
 from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.verifier.nli import (
     ADVERSARIAL_N1_HYPOTHESES,
@@ -26,7 +26,7 @@ LAYERS = ("L0_format", "L1_sandbox", "L2_nli", "L3_entity", "L4_rpcr", "L5_judge
 PASSING_STATUS = {"passed"}
 BLOCKING_STATUS = {"failed", "review", "partial"}
 RUNNER_VERSION = {
-    "L0_format": "l0_parser_v1",
+    "L0_format": "l0_parser_v2_analysis",
     "L1_sandbox": "sandbox_v1",
     "L2_nli": "nli_bundle_hash_v1",
     "L3_entity": "entity_checker_v1",
@@ -63,10 +63,10 @@ def _layer_not_run() -> dict[str, Any]:
 
 def _map_l0_error(exc: ParseError) -> str:
     msg = str(exc)
-    if "multiple <think>" in msg:
-        return "multiple_think_blocks"
+    if "multiple <analysis>" in msg:
+        return "multiple_analysis_blocks"
     if "stray text outside" in msg:
-        return "stray_text_outside_think_action"
+        return "stray_text_outside_analysis_action"
     if "rejected (use body <args> block)" in msg:
         return "args_attribute_forbidden"
     if "cannot be parsed" in msg:
@@ -233,7 +233,7 @@ def _compute_l0(task: dict[str, Any], trajectory: dict[str, Any]) -> dict[str, A
         if not isinstance(raw, str):
             return {"status": "failed", "passed": False, "fail_reasons": ["l0_schema_violation"]}
         try:
-            _, parsed_action = parse_think_action(raw)
+            _, parsed_action = parse_analysis_action(raw)
         except ParseError as exc:
             code = _map_l0_error(exc)
             return {

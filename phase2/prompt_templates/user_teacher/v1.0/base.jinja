@@ -14,7 +14,7 @@
      vague_terms          — list[str] from task.ambiguity_profile.vague_terms.
      turns                — list of {role, content} dicts. NOTE: the
                              caller (prompt_renderer._serialize_turns_for_user_view)
-                             strips agent-internal `<think>` / `<args>`
+                             strips agent-internal `<analysis>` / `<args>`
                              / tool observations; assistant turns here
                              contain only the user-visible utterance.
 #}
