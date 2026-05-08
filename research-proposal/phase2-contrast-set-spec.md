@@ -105,8 +105,8 @@ PR-6b 完成 API 名对齐后，跨文档 review 又揪出三处契约语义层�
 | 变更章节 | 修订要点 | 状态 |
 |---|---|---|
 | §6.1 LEGAL_PAIRS 15×2 权威映射表：**完全不变**；PR-CFI Task 3 `flow_variant_vs_boundary_kind` HARD 规则**直接 import** 此表，禁止在 invariant 文件内自行枚举 | **PR-6.X / U18** | **已落地（本节）** |
-| Canonical 264 contrast pair：**不变**；belief contrast pair（`belief_aligned` ↔ `outdated_belief` 程序化 minimal pair）留待 **Phase 2.5 / 论文修订期**实现，预计扩到 264 → ~280；当前 schema 已预留 `metadata.belief_grounding` / `user_belief_state` / `belief_truth_diff_paths` 字段（见 `phase2-task-instance-generation.md` §0.7）| **PR-6.X / Phase 2.5 路线** | **schema 预留已落地** |
-| §4 Pair 生成规格：A/B 两侧 `belief_grounding` 默认同步（PR-CFI SOFT 规则 `pair_adversarial_mismatch` 同源约束 A/B 对抗维度同步；belief_grounding 沿用相同语义）| **PR-6.X / U18** | **已落地（本节）** |
+| Canonical 264 contrast pair：**不变**；belief contrast pair（`belief_aligned` ↔ `outdated_belief` 程序化 minimal pair）留待 **Phase 2.5 / 论文修订期**实现，预计扩到 264 → ~280；当前 schema 已预留 `metadata.belief_grounding` / `user_belief_state` / `belief_truth_diff_paths` / `opening_claims` / `behavior_concept_primary` 字段（见 `phase2-task-instance-generation.md` §0.7）| **PR-6.X / Phase 2.5 路线** | **schema 预留已落地** |
+| §4 Pair 生成规格：v1 canonical pair 默认 `belief_grounding=aligned`，禁止自动 promote 为 DC-31，避免破坏 A/B minimality；Phase 2.5 若启用 belief contrast pair，A/B 两侧必须显式成对控制 `belief_grounding` 与 `opening_claims` | **PR-6.X / U18** | **已落地（本节）** |
 
 **本节引用的 Contract 清单**：本轮无新 contrast pair 契约；schema 预留位见 `phase2-task-instance-generation.md` §0.7 + `phase2-data-streams.md` §0.8。完整方案见 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §2.4。
 
@@ -749,7 +749,7 @@ def normalize_amount(amount_str: str) -> int:
 | **GRPO sibling grouping** | 严格按 `pair_id` **2-way**（canonical A vs B 一组、naturalized A vs B 另一组）；schema 上自然落到 2-way，不会 4-way mix |
 | **L_3 entity_preserving_check 失败** | drop naturalized 版本；canonical A/B 不受影响仍在 contrast 文件 |
 | **paper figure / coverage / 264 boundary budget 统计口径** | **仅统计 canonical**（按 `agent_sft_contrast_pairs.jsonl` 文件路径切片即可，不需 metadata 过滤）；naturalized 仅作为 D5 ablation 的可选项 |
-| **总量影响** | Stream ① 主干 4186 + 264 contrast + 150 adversarial + ~50 naturalized + ~350 真缓冲 ≈ 5000 条（不变）|
+| **总量影响** | PR-6.X 后 Stream ① 主干 4386 pure-main + 264 contrast + 150 adversarial + ~50 naturalized + ~350 真缓冲 ≈ 5200 条；canonical 264 contrast pair 本身不变 |
 
 **为什么不沿用"共享 pair_id"的旧描述**：旧版"共享同一 pair_id" + GRPO sibling grouping 用 pair_id → naturalized 对会变 4-way 分组，naturalized 的语义压力（保 entity 不变下重写）和 canonical 的语义压力（边界扰动）混在一起，advantage 估计被 noise 主导。本次改为"独立 pair_id + 单独文件 + 共享 {A,B} enum"既保留可审计性又不破坏 GRPO 数学，且不让 schema enum 与 pair_id 后缀冗余编码同一信息（评审人补丁 1）。
 

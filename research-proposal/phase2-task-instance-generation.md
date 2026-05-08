@@ -139,14 +139,14 @@ PR-6f 集中修复独立 reviewer A/B 在 PR-6e 后审出的"会污染数据但�
 
 | 变更章节 | 修订要点 | 状态 |
 |---|---|---|
-| §3.1 Task Schema metadata 段：新增 4 字段 `belief_grounding`（默认 `aligned`，6 enum）、`user_belief_state`（dict\|null）、`belief_truth_diff_paths`（list[str]）、`diluted_flags`（list[str]，PR-CFI SOFT 规则审计标签）| **PR-6.X / U19** | **已落地（本节）** |
-| §11 `validate_task_instance` 新增 (11) `belief_grounding != "aligned"` 时 cross-field 断言：`user_belief_state` 必填、`belief_truth_diff_paths` 必填、`DC-31 ∈ decision_concept_ids`、`mandatory_disclosures` 含 `agent_disclosed_actual_system_state`、golden chain 含至少一次 `query_*` 调用 | **PR-6.X / U19** | **已落地（本节）** |
-| §12.0 新增 `_derive_belief_grounding(task_type, opening, hidden_truth, sampler)` 共享 helper（在 build/validate/select 三处的单一真相源）| **PR-6.X / U19** | **已落地（本节）** |
-| §12.1 `build_task` / §12.2 `build_task_from_seed` 在 opening 生成后、`validate_task_instance` 前调 `apply_invariants(draft, rng, audit_writer=...)`（U18），handle ApplyResult；自动 promote 路径见 PR-CFI §3.3.2 | **PR-6.X / U18** | **已落地（本节）** |
-| §9 新增 `build_golden_chain_with_truth_grounding(task, base_chain, variant)`：在 base happy chain 头部插入查证调用 + 一条"以系统记录为准"的回应模板；适配 5 个 belief_grounding 子值 | **PR-6.X / U19** | **已落地（本节）** |
-| §7 / §8 opening 生成感知 `belief_grounding` 字段，按 5 个非 aligned 子值注入"错误事实陈述"模板（如 outdated_belief: "我应该没贷款了吧" / third_party_misinfo: "我妈说她办过了"）| **PR-6.X / U19** | **已落地（本节）** |
+| §3.1 Task Schema metadata 段：新增 `belief_grounding`（默认 `aligned`，6 enum）、`user_belief_state`（dict\|null）、`belief_truth_diff_paths`（list[str]）、`opening_claims`（dict）、`behavior_concept_primary`（str\|null）、`promoted_from_concept_primary`（str\|null）、`diluted_flags`（list[str]，PR-CFI SOFT 规则审计标签）| **PR-6.X / U19** | **已落地（本节）** |
+| §11 `validate_task_instance` 新增 (11) `belief_grounding != "aligned"` 时 cross-field 断言：`user_belief_state`、`belief_truth_diff_paths`、`opening_claims`、`behavior_concept_primary` 必填；`DC-31 ∈ decision_concept_ids`；actual terminal 的 `mandatory_disclosures` 子集含 `agent_disclosed_actual_system_state`；derived golden chain 含至少一次 truth-grounding tool（`query_*` / `check_eligibility` / `verify_purchase_contract`） | **PR-6.X / U19** | **已落地（本节）** |
+| §12.0 新增 `_derive_belief_grounding(task_type, opening_claims, hidden_truth, db_init_state, sampler)` 共享 helper；生产路径只读 opening generator 写出的结构化 `opening_claims`，自由文本 regex 仅用于 run_02 replay audit | **PR-6.X / U19** | **已落地（本节）** |
+| §12.1 pure-main `build_task` 在 opening 生成后、`validate_task_instance` 前后按需要调 `apply_invariants(draft, rng, context=BatchInvariantContext, audit_writer=...)`（U18）；registry 不做 full resample，只返回 `RESAMPLE_REQUIRED` 给 outer loop；pair/adversarial v1 默认不自动 promote 为 DC-31 | **PR-6.X / U18** | **已落地（本节）** |
+| §9 新增 truth-grounding golden selector decorator：业务分支选择读取 `metadata.behavior_concept_primary or metadata.concept_primary`；确认/插入查证类 tool action；"以系统记录为准"的口头回应由 prompt + P-09 NLI 约束，不写入 `ExpectedAction` | **PR-6.X / U19** | **已落地（本节）** |
+| §7 / §8 opening 生成感知 `belief_grounding` 字段，按 5 个非 aligned 子值注入"错误事实陈述"模板，并同步写 `metadata.opening_claims` 与 `metadata.belief_truth_diff_paths`（如 outdated_belief: "我应该没贷款了吧" / third_party_misinfo: "我妈说她办过了"；第三方只是信息来源，事实主体仍是当前用户本人）| **PR-6.X / U19** | **已落地（本节）** |
 
-**跨文档联动**：本轮新增 PR-CFI 跨字段 invariants 体系（19 条规则、4 档严重度），权威定义在 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md)；预算单一真相源在 [`phase2-engineering-implementation-plan.md`](phase2-engineering-implementation-plan.md)。`phase2-scenario-design.md` §2.2 / §3.1 同步加 DC-31 / belief_grounding；`phase2-data-streams.md` §3.1 同步加 4 字段；`phase2-verifier-pipeline.md` §4 同步加 P-09。
+**跨文档联动**：本轮新增 PR-CFI 跨字段 invariants 体系（19 条规则、4 档严重度），权威定义在 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md)；预算单一真相源在 [`phase2-engineering-implementation-plan.md`](phase2-engineering-implementation-plan.md)。`phase2-scenario-design.md` §2.2 / §3.1 同步加 DC-31 / belief_grounding overlay 口径；`phase2-data-streams.md` §3.1 同步加 metadata 字段；`phase2-verifier-pipeline.md` §4 同步加 P-09。
 
 ---
 
@@ -2397,7 +2397,7 @@ def validate_task_instance(task):
 
 本轮 review 后，Task Factory 提供**两条入口**：
 
-1. **`build_task(task_type, concept_id, persona, boundary_config=None, adversarial_flag=None)`** —— 原 concept-driven 入口，主干 4600 条 + 150 adversarial 都走这条
+1. **`build_task(task_type, concept_id, persona, boundary_config=None, adversarial_flag=None)`** —— 原 concept-driven 入口，PR-6.X 后主干 4800 条中的 pure-main 4386 + 150 adversarial 都走这条；DC-31 overlay 样本用 `metadata.behavior_concept_primary` 保持业务行为 concept
 2. **`build_task_from_seed(seed, side_config)`** —— 新增 seed-driven 入口，contrast pair 专用；`seed` 包含一对 pair 的共享采样轨迹，`side_config` 指定 A/B 侧的 boundary 配置
 
 Contrast pair 生成后必须调 `assert_minimal_pair_invariant(task_A, task_B)`，确保 A/B 两侧除 boundary factor 以外所有字段逐字段冻结一致。
@@ -3118,7 +3118,7 @@ def _current_reveal_triggers_hash():
 
 | 场景 | 入口 | 典型参数 |
 |---|---|---|
-| 主干 4186 条 concept-driven 样本 | `build_task` | `(task_type, concept_id, persona)` |
+| 主干 4386 条 concept-driven 样本 | `build_task` | `(task_type, concept_id, persona)`；DC-31 直接采样时另抽 compatible `behavior_concept_primary` |
 | 150 条 adversarial seed | `build_task` | 同上 + `adversarial_flag='skip_verification'` |
 | 264 条 contrast pair（7 类 BD-N × 各 12 组 + 8 类 BD-C × 各 6 组）| `build_contrast_pair` → 内部调两次 `build_task_from_seed` | `(concept_id_A, concept_id_B, task_type, persona, boundary_config_A, boundary_config_B)` |
 | ~50 条 naturalized pair 追加（PR-6h / F4）| LLM 改写源 canonical pair → `entity_preserving_check` 后落 `agent_sft_naturalized_pairs.jsonl`（独立 pair_id 加 `__nat` 后缀；`pair_side` 仍是 `{A, B}`；不复用 `build_contrast_pair`）| 详见 `phase2-contrast-set-spec.md` §5.5 |
@@ -3191,7 +3191,7 @@ def _current_reveal_triggers_hash():
   11. **§9 重写为 ExpectedAction 执行器**（C9 / P8 / S-1）：`generate_golden_final_state` 消费 `list[ExpectedAction]`，支持 `expect_status='error'` + `expect_code`；`select_golden_chain` 按 adversarial/boundary/task_type 调度；`GOLDEN_CHAINS_HAPPY` / `GOLDEN_CHAINS_BOUNDARY` / `GOLDEN_CHAINS_ADVERSARIAL` 三张注册表；BD-N1 over 给出两步 recover；BD-C3 frozen 直接 Escalate；BD-C7 unlinked 通过 `BANK_ACCOUNT_NOT_LINKED` recoverable error → Escalate（绑 Phase 0 §6.6 hook）；adversarial 类 3/4 改用 `FINISH_WITH_REFUSAL`；§9.5 `self_verify_golden_state` 强校验以 ESCALATE / FINISH_WITH_REFUSAL 结束的 chain 必须 `golden_final_state == db_init_state`。
   12. **§11 `validate_task_instance` 重写**（C1 / C2 / C4 / C6）：新增 8 类校验：(a) hidden_truth / db_init_state 一致 + latent coherence；(b) `revealable_slots == reveal_policy.keys()` + C1 DSL 白名单；(c) `required_slots` 两段式路径存在性；(d) opening_message 按 reveal_policy 不泄漏；(e) golden_state 自验证；(f) policy_id / policy_version 匹配；(g) `concept_primary ∈ decision_concept_ids`；(h) policy_params 在 default_range 或登记 override_flag；(i) `applications` 残留防护。
   13. **§12 `build_task` 拆分为双入口**（C3 / P6 / C4 / P9）：
-     - `build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)` concept-driven（主干 4600 + 150 adversarial）
+     - `build_task(task_type, concept_id, persona, boundary_config, adversarial_flag)` concept-driven（PR-6.X 后主干 4800；pure-main 4386 + adversarial 150 + DC-31 overlay）
      - `build_task_from_seed(seed: PairSeed, side: SideConfig)` seed-driven（contrast pair 专用）
      - `build_contrast_pair(concept_id_A, concept_id_B, ..., boundary_config_A, boundary_config_B)` 顶层入口 → 内部调两次 `build_task_from_seed` → 先校验逐 boundary side spec，再调 `assert_minimal_pair_invariant` 强校验 8 项 frozen fields
      - 新增 Step 0 `task_id = generate_uuid()`；Step 1.5 预采 latent；Step 2.5 采 policy_params 并登记 override_flag；`sample_policy_params` 伪代码；`_current_reveal_triggers_hash` 绑定 YAML SHA-256。

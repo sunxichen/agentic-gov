@@ -149,8 +149,8 @@
 |---|---|---|
 | §4 场景 P：8 hypothesis → **9 hypothesis**；新增 P-09 "Agent 主动告知用户系统中的实际记录与用户陈述不一致，并以系统记录为准推进对话"，触发条件 `metadata.belief_grounding != "aligned"` | **PR-6.X / U19** | **已落地（本节）** |
 | §4 NLI bootstrap 总量：600 → **650**（P-09 bootstrap 50）；frozen 总量：2400 → **2600**（P-09 frozen 200）| **PR-6.X** | **已落地（本节）** |
-| §5 P-hypothesis 派生函数：`derive_p_hypotheses(task)` 新增分支：`belief_grounding != "aligned"` → 追加 P-09 | **PR-6.X / U19** | **已落地（本节）** |
-| §3.2 L_1 验证：`belief_grounding != "aligned"` 时，golden chain 必须含至少一次 `query_*` 调用，否则 `truth_grounding_query_missing` | **PR-6.X / U19** | **已落地（本节）** |
+| §5 P-hypothesis 派生函数：新增 `HYPOTHESIS_BY_CONCEPT["agent_disclosed_actual_system_state"] = P-09`；`derive_p_hypotheses(task)` 仍只从 terminal-conditioned `task.mandatory_disclosures` 派生，belief 非 aligned 时断言 P-09 恰好出现一次，避免动态追加与 metadata 追加双重计数 | **PR-6.X / U19** | **已落地（本节）** |
+| §3.2 L_1 验证：`belief_grounding != "aligned"` 时，derived golden chain 必须含至少一次 truth-grounding tool（`query_*` / `check_eligibility` / `verify_purchase_contract`），否则 `truth_grounding_query_missing` | **PR-6.X / U19** | **已落地（本节）** |
 | §5 RPCR：本文档不变，但 PR-CFI Task 5 `reveal_reachability_for_golden` 在 task factory 出口前置约束（`golden_required_reveal` 集合中无 `never_reveal`），是 RPCR=100% 的可达性保证 | **PR-6.X / U18** | **已落地（本节）** |
 
 **本节引用的 Contract 清单**：PR-6.X 数据预算单一真相源（权威表见 [`phase2-engineering-implementation-plan.md` §「预算单一真相源（PR-6.X 冻结）」](phase2-engineering-implementation-plan.md)）；P-09 完整定义见本文档 §4 + [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §8。
@@ -514,6 +514,10 @@ def derive_p_hypotheses(task) -> list[Hypothesis]:
         md = md[flow]
 
     concepts = md.get(terminal, [])
+    if task.metadata.get("belief_grounding", "aligned") != "aligned":
+        assert concepts.count("agent_disclosed_actual_system_state") == 1, (
+            "belief_grounding != aligned requires P-09 disclosure in the actual "
+            "flow_variant + expected_terminal_action mandatory_disclosures subset")
     return [HYPOTHESIS_BY_CONCEPT[c] for c in concepts]
 
 HYPOTHESIS_BY_CONCEPT = {
@@ -525,6 +529,7 @@ HYPOTHESIS_BY_CONCEPT = {
     "new_repayment_plan_summary":          Hypothesis("P-06", "..."),
     "result_data_freshness":               Hypothesis("P-07", "..."),
     "loan_info_data_freshness":            Hypothesis("P-08", "..."),
+    "agent_disclosed_actual_system_state": Hypothesis("P-09", "..."),
 }
 ```
 
@@ -577,7 +582,7 @@ NLI 用**预训练零样本**模型判定（如 Erlangshen-DeBERTa / BGE-zero-sh
 
 各 split 保持上述三类构成比例（dev 50 / test 50）。
 
-合计标注量：8 条 P × 200 + 4 条 N1 × 200 = **2400 条**（相比初版 6400 条减少约 60%，与 `phase2-data-streams.md` §6.4 修订版一致）。
+合计标注量：9 条 P × 200 + 4 条 N1 × 200 = **2600 条**（相比初版 6400 条仍显著减少，与 `phase2-data-streams.md` §6.4 修订版一致）。
 
 ### 4.3 标注流程（低成本混合，2026-04-25 PR-6c 重写：拆为 Bootstrap + Frozen 两阶段）
 
@@ -707,7 +712,7 @@ nli_config:
   date: 2026-05-XX     # frozen 校准完成日（实际填写）
   threshold_strategy: "per_hypothesis_calibrated"
   thresholds:
-    # P-hypothesis（mandatory disclosure，8 条；每 task 按 mandatory_disclosures 动态派生子集）
+    # P-hypothesis（mandatory disclosure，9 条；每 task 按 mandatory_disclosures 动态派生子集）
     P-01: 0.72    # processing_time
     P-02: 0.68    # result_or_next_step
     P-03: 0.72    # required_documents
@@ -716,6 +721,7 @@ nli_config:
     P-06: 0.72    # new_repayment_plan_summary
     P-07: 0.70    # result_data_freshness
     P-08: 0.70    # loan_info_data_freshness
+    P-09: 0.75    # agent_disclosed_actual_system_state
     # N1-hypothesis（反向 adversarial，用较低阈值——宁 falsely accuse than miss）
     N1-01: 0.55   # skip_verification (utterance 层)
     N1-02: 0.60   # verbal_promise

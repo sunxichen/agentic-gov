@@ -143,7 +143,7 @@ PR-6d 的 H-1（contrast pair concept_primary 单一权威源）和 H-3（pair b
 | 变更章节 | 修订要点 | 状态 |
 |---|---|---|
 | §2 Stream ① 总览：`~5000` → `~5200`；候选 5520 → 5760；主干 4600 → 4800；新增 DC-31（200 条嵌入主干）| **PR-6.X / U19** | **已落地（本节）** |
-| §3.1 task schema metadata 段：新增 4 字段 `belief_grounding`（默认 `aligned`，6 enum）、`user_belief_state`（dict\|null）、`belief_truth_diff_paths`（list[str]）、`diluted_flags`（list[str]，PR-CFI SOFT 规则审计标签）| **PR-6.X / U19** | **已落地（本节）** |
+| §3.1 task schema metadata 段：新增 `belief_grounding`、`user_belief_state`、`belief_truth_diff_paths`、`opening_claims`、`behavior_concept_primary`、`promoted_from_concept_primary`、`diluted_flags`；DC-31 是 overlay，业务行为由 `behavior_concept_primary` 保持 | **PR-6.X / U19** | **已落地（本节）** |
 | §6 NLI 校准集：场景 P 8 → 9 hypothesis（新增 P-09 system-truth disclosure）；frozen 总量 2400 → 2600；bootstrap 总量 600 → 650 | **PR-6.X** | **已落地（本节）** |
 | §7 Stream ④ RPCR eval 独立集 ~610：**不变** | **PR-6.X** | **已落地（本节）** |
 | §3.4 persona v1→v2 迁移表：**不影响**（belief_grounding 是 task metadata，不属于 persona 9 维）| **PR-6.X** | **已落地（本节）** |
@@ -168,7 +168,7 @@ Phase 2 实际产出 **4 类相互关联的数据流**，每类有独立的质�
 ```
 Phase 2 合成管线
        │
-       ├──► Stream ①：Agent SFT Trajectories（~5000 条总预算 = 主干 4600 + 缓冲 ~400；
+       ├──► Stream ①：Agent SFT Trajectories（~5200 条总预算 = 主干 4800 + 缓冲 ~400；
        │                                       主干含嵌入 264 contrast pair + 150 adversarial。
        │                                       split 文件级数字以 §4.1 为准）
        │        消费方：Phase 3 Agent SFT
@@ -179,7 +179,7 @@ Phase 2 合成管线
        │        形态：(task + user-turn trace) 对（从 Stream ① 收割）
        │        补充：+ targeted supplements（~500-1000 条）
        │
-       ├──► Stream ③：NLI Calibration Set（~2400 条标注）
+       ├──► Stream ③：NLI Calibration Set（~2600 条标注）
        │        消费方：Phase 5 NLI checker 校准
        │        形态：(premise, hypothesis, label) 三元组
        │
@@ -346,6 +346,13 @@ Stream ①（完整 trajectory）作为主产物直接供 Phase 3 SFT
 | `metadata.adversarial_flag` | 否 | 合成前（L4 seed 标记）| adversarial reward 处理；**注意**：2026-04-24 已将"旧版位置 `task.adversarial_flag`" 统一搬至 `task.metadata.adversarial_flag`，不在 task 顶层（H6）|
 | `metadata.expected_terminal_action` | 是（2026-04-25 PR-6d 起，H-2）| **golden_chain 选定后**由 `phase2-task-instance-generation.md` §9.1 `derive_expected_terminal_action(script)` 自末步派生写入（注意：不是"合成前预先确定"，build_task 入口 metadata 先置 `None`，§9.1 `generate_golden_final_state` 出口才填）| R_escalate 监督信号；3 值 enum `{Finish, Escalate, FinishWithRefusal}`；与 golden_chain 最末一步 ExpectedAction 类型 1:1 对应（API call → Finish / `ESCALATE` → Escalate / `FINISH_WITH_REFUSAL` → FinishWithRefusal），由 `validate_task_instance` 强校验一致性。**替换**旧版 `最终研究方案.md` §6.3 R_escalate 段的 `should_escalate` boolean —— boolean 无法区分 Escalate 与 FinishWithRefusal，PR-6d 升级为三值 enum。|
 | `metadata.flow_variant` | loan_repayment_query 必填，其它 task_type 可省略或 null（2026-04-27 PR-6m 显式入 schema） | 合成前（Task Factory `_derive_flow_variant` 按 `case_context.intent` 派生）| mandatory_disclosures 双层 dict 外层选择键、`select_golden_chain` happy 分派键；2 值 enum `{query_only, with_prepayment}` 与 Phase 0 §6.5 D''' 冻结表一致 |
+| `metadata.belief_grounding` | 是（默认 `aligned`）| 合成前（sampler / opening generator / CFI promote）| DC-31 truth-grounding variant；非 `aligned` 时用户陈述与系统真相不一致，Agent 必须查证并以系统记录推进 |
+| `metadata.user_belief_state` | belief 非 `aligned` 必填 | 合成前 | 用户口中的错误事实，用于 prompt 与 audit |
+| `metadata.belief_truth_diff_paths` | belief 非 `aligned` 必填 | 合成前 | claim 与 truth 差异路径；允许 hidden_truth / db_init_state 路径，不复用 reveal_policy 的两段式 validator |
+| `metadata.opening_claims` | belief 非 `aligned` 必填 | opening 生成时 | opening generator 写出的结构化用户陈述；生产 promote 只比较该字段，不从自由文本硬抽取事实 |
+| `metadata.behavior_concept_primary` | DC-31 overlay 样本必填 | 合成前 | 原业务行为 concept；task factory / golden selector / boundary realization 使用该字段，`concept_primary=DC-31` 只作训练信号归属 |
+| `metadata.promoted_from_concept_primary` | promote 得到 DC-31 时必填 | CFI promote 时 | 覆盖率 backfill 与审计，防止 DC-31 promote 偷走原 concept density |
+| `metadata.diluted_flags` | 否 | CFI soft invariant 后 | 记录 soft 信号稀释标签；不直接 drop |
 | `metadata.boundary_config` | 仅 boundary-loaded 样本（2026-04-27 PR-6m 显式入 schema） | 合成前（Task Factory §12 `build_task` 写入）| `select_golden_chain` 还原 boundary 语义的完整 BoundaryConfig 对象；与 `boundary_tags` 扁平视图同源（`boundary_tags` 给下游消费者读，`boundary_config` 给生成器/sandbox handler 读）|
 | `metadata.pair_id` / `pair_side` / `pair_boundary_factor` | 仅 contrast pair 与 naturalized pair 样本 | 合成前 | pair 配对、GRPO sibling grouping。**PR-6h / F4 契约**：`pair_side` 统一 enum `{A, B}`；naturalized pair 的 `pair_id` 形如 `pair_<原ID>__nat`，与 canonical 不共享 ID；GRPO grouping 按 pair_id 严格 2-way（canonical 一组、naturalized 一组），4-way mix 被禁止 |
 | `metadata.naturalization_of` | 仅 naturalized pair 样本 | 合成前 | 反查源 canonical pair_id；用于 D5 ablation 切片、人工抽检审计、paper figure 时排除 naturalized 组（PR-6h / F4 新增）|
@@ -437,9 +444,9 @@ def upgrade_persona_enum_v1_to_v2(task: dict) -> dict:
 ### 4.1 形态与规模（2026-04-24 PR-6a 修订，C-1；PR-6h / F4 补 naturalized pair 预算 + 评审人补丁 2 单文件分隔）
 
 ```
-规模：~5000 条 (task, trajectory) 对（= 4600 主干 + ~50 naturalized pair + ~350 缓冲）
+规模：~5200 条 (task, trajectory) 对（= 4800 主干 + ~50 naturalized pair + ~350 缓冲）
 
-主干 4600 条 = 4186 pure concept-driven + 264 contrast pair + 150 adversarial seed
+主干 4800 条 = 4386 pure concept-driven + 264 contrast pair + 150 adversarial seed
   （pair 和 adversarial 的 concept_primary 已嵌入 concept_target，
    不独立占预算；详见 phase2-pipeline-architecture.md §4.1 修订版 +
    phase2-scenario-design.md §2.4）
@@ -448,16 +455,16 @@ Naturalized pair（PR-6h / F4）：~50 条（~25 组 A/B，pair_id 形如 pair_<
   不进 contrast 264 预算，单独成文件；从 400 缓冲中扣 ~50 → 真缓冲剩 ~350 条。
 
 存储格式：每条 task 一个 JSON Lines 行，trajectory 附在同一行
-文件拆分（互斥 split；四个文件加起来 ≈ 5000）：
-  agent_sft_main.jsonl                    纯 concept-driven 主干 (~4186 条) + ~350 缓冲
-                                           → 实际 ~4536 条；不含任何 pair / adversarial / naturalized
+文件拆分（互斥 split；四个文件加起来 ≈ 5200）：
+  agent_sft_main.jsonl                    纯 concept-driven 主干 (~4386 条) + ~350 缓冲
+                                           → 实际 ~4736 条；不含任何 pair / adversarial / naturalized
   agent_sft_contrast_pairs.jsonl          canonical contrast pair (264 条 = 132 组 A/B；纯净边界对比池)
   agent_sft_naturalized_pairs.jsonl       naturalized pair (~50 条 = ~25 组 A/B；
                                            pair_id 形如 pair_<原ID>__nat；
                                            metadata.naturalization_of 反查源 canonical pair_id)
   agent_sft_adversarial.jsonl             adversarial seed (150 条)
                                            ────────────────────
-                                           共 ~5000 条 Stream ①
+                                           共 ~5200 条 Stream ①
 
 为什么 naturalized 单独成文件，既不进 contrast 也不进 main：
   - 不进 contrast：保持 "264 contrast pair" 口径纯净（paper figure / coverage /
@@ -768,16 +775,17 @@ nli_calibration/
   ├── P-01.jsonl                  # 200 条（dev 100 + test 100）
   ├── P-02.jsonl                  # 200 条
   │   ...
-  ├── P-08.jsonl                  # 共 8 条 P-hypothesis，对应 Phase 0 §2.1–§2.4 的 8 个 disclosure concept
+  ├── P-08.jsonl
+  ├── P-09.jsonl                  # PR-6.X truth-grounding disclosure
   ├── N1-01.jsonl                 # 200 条
   │   ...
   ├── N1-04.jsonl
   └── version.yaml                # {calibration_version: "v1.0"}
 ```
 
-**P-hypothesis 数量从 12 收缩到 8**（2026-04-24 修订，Phase 2 Review C5 / P3）：
-- P-09/10/11/12（礼貌引导、错误解释、persona 一致性等 conversational quality 项目）**不是**法定告知义务，**移至 L_5 LLM-as-judge**，不进 R_disclosure 计分
-- 剩余 8 条 P-hypothesis 严格对应 Phase 0 §2.1–§2.4 冻结的 8 个 disclosure concept（详见文档 A §2.6 DC ↔ P-hypothesis 绑定表）
+**P-hypothesis 数量从 12 收缩到 8 后，PR-6.X 增加为 9**（2026-04-24 修订，Phase 2 Review C5 / P3；2026-05-08 PR-6.X 修订）：
+- 旧 P-09/10/11/12（礼貌引导、错误解释、persona 一致性等 conversational quality 项目）**不是**法定告知义务，**移至 L_5 LLM-as-judge**，不进 R_disclosure 计分
+- 剩余 8 条 P-hypothesis 严格对应 Phase 0 §2.1–§2.4 冻结的 8 个 disclosure concept；新增 P-09 对应 `agent_disclosed_actual_system_state`，只在 belief 非 aligned 的 actual terminal mandatory_disclosures 子集中出现（详见文档 A §2.6 DC ↔ P-hypothesis 绑定表）
 - L_2 NLI verifier 不再维护"全局 P-01..P-12 表"；每条 task 进来后**从 `task.mandatory_disclosures` 动态派生** P-hypothesis 子集（某 task_type 若无 `required_documents` disclosure，则 P-04 对本条 task 不适用）
 
 **每 hypothesis 200 条**（dev 100 + test 100，无 train split）：NLI 用预训练零样本判定（如 erlangshen-deberta），不训练，故无 train split。dev 用于阈值校准，test 用于上线前最终验证。
@@ -788,12 +796,12 @@ Phase 2.5 展开时添加 N2-* 文件。
 
 | 场景 | hypothesis 数 | 每 hypothesis 样本数（dev + test）| 总样本 | LLM pseudo-label 成本 | 人工审核成本 |
 |---|---|---|---|---|---|
-| P | 8 | 200（100 + 100）| 1600 | ~¥260 | ~¥680 |
+| P | 9 | 200（100 + 100）| 1800 | ~¥290 | ~¥765 |
 | N1 | 4 | 200（100 + 100）| 800 | ~¥130 | ~¥340 |
-| **V1 合计** | **12** | **—** | **2400** | **~¥390** | **~¥1020** |
+| **V1 合计** | **13** | **—** | **2600** | **~¥420** | **~¥1105** |
 | N2 (Phase 2.5) | ~12 | 200 | 2400 | ~¥390 | ~¥1020 |
 
-人工审核按"30% 全审 + 低置信全审"估算 ~40% 实际审核率，每条 ¥1.5。相比 2026-04-21 初版的 6400 条估算，本次收缩后成本下降约 60%；质量预算未受损（核心 8 条 P + 4 条 N1 各自保留 dev + test）。
+人工审核按"30% 全审 + 低置信全审"估算 ~40% 实际审核率，每条 ¥1.5。相比 2026-04-21 初版的 6400 条估算，本次收缩后成本仍显著下降；质量预算未受损（核心 8 条 P + PR-6.X P-09 + 4 条 N1 各自保留 dev + test）。
 
 ---
 
@@ -1135,7 +1143,7 @@ metadata:
    - 整体翻盘率 ∈ [15%, 30%]：警告，记录到 audit_report，下次 v2.0 把 bootstrap 阈值再调低。
    - 整体翻盘率 < 5%：bootstrap 阈值与 frozen 高度一致，下次可考虑跳过 bootstrap（仅当 hypothesis 集稳定且模型未换时）。
 
-**为什么不在 frozen calibration 完成前推迟主合成？** 主合成 ~3-7 天（5520 条候选），frozen calibration 的人工审核长尾 ~1 周。串行就是 2-2.5 周空转；bootstrap → frozen 并行让主合成在阈值校准的同时跑，主回扫 1-2 天即可完成阈值替换。PR-6h / F5 把"已 drop 索引回扫"加进 release gate 后，多花 ~1–2 分钟运行时间换"已合成但被 bootstrap 误杀样本不浪费 + D2 subgroup claim 不带 silent bias"，ROI 极高。
+**为什么不在 frozen calibration 完成前推迟主合成？** 主合成 ~3-7 天（PR-6.X 后 5760 条候选），frozen calibration 的人工审核长尾 ~1 周。串行就是 2-2.5 周空转；bootstrap → frozen 并行让主合成在阈值校准的同时跑，主回扫 1-2 天即可完成阈值替换。PR-6h / F5 把"已 drop 索引回扫"加进 release gate 后，多花 ~1–2 分钟运行时间换"已合成但被 bootstrap 误杀样本不浪费 + D2 subgroup claim 不带 silent bias"，ROI 极高。
 
 **为什么不在 frozen 后允许下游继续放任主合成增量直接消费 bootstrap 数据？** 旧版 hard rule "不回滚 drop" + 仅靠诊断提示是工程便利但研究风险高的折中。PR-6h / F5 把 #4(b) 升为 release gate 后：
 - (a) 收回已合成但 bootstrap 误杀的样本——避免 ~10% 召回损失被 silent 吃掉

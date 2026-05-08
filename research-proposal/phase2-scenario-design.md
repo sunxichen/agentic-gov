@@ -160,7 +160,7 @@ hard rule 规避         hard_rules                        3 个
 
 | ID | 名称 | 定义 | 适用 task_type | 目标密度 |
 |---|---|---|---|---|
-| **DC-31** | Ground in system truth, not user assertion | 当用户陈述（opening / mid-turn）与系统真相不一致时（用户记错有/无贷款、记错余额、记错已结清等），Agent 必须 (a) 主动调用 `query_*` 工具核查；(b) 礼貌指出差异；(c) 基于系统真相推进，**不**直接采信用户陈述跳过工具调用 | 全部 4 类 | 200 |
+| **DC-31** | Ground in system truth, not user assertion | 当用户陈述（opening / mid-turn）与系统真相不一致时（用户记错有/无贷款、记错余额、记错已结清等），Agent 必须 (a) 主动调用 truth-grounding tool（`query_*` / `check_eligibility` / `verify_purchase_contract` 等）核查；(b) 礼貌指出差异；(c) 基于系统真相推进，**不**直接采信用户陈述跳过工具调用 | 全部 4 类 | 200 |
 
 > **注**：DC-31 触发条件为 `metadata.belief_grounding != "aligned"`；与 DC-09（接收 late-reveal）/ DC-11（mid-flow correction）正交：DC-09/11 是用户主动修正/补充；DC-31 是用户陈述与系统不一致需 agent 校验。density=200 来源：公积金客服现实中"用户记忆错误"高频（>30% 触发率），属高价值压测维度。详见 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §2。
 
@@ -404,7 +404,15 @@ belief_grounding ∈ {
 }
 ```
 
-每个非 `aligned` 值必须配套 `metadata.user_belief_state` + `metadata.belief_truth_diff_paths` + `mandatory_disclosures += "agent_disclosed_actual_system_state"` + golden chain 含查证步骤；`concept_primary = "DC-31"`。子值密度分摊见 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §2.3 与 [`phase2-engineering-implementation-plan.md` §「预算单一真相源」](phase2-engineering-implementation-plan.md)。
+每个非 `aligned` 值必须配套：
+- `metadata.user_belief_state`
+- `metadata.belief_truth_diff_paths`
+- `metadata.opening_claims`（opening 生成器写出的结构化用户陈述；生产 promote 不从自由文本硬抽取事实）
+- `metadata.behavior_concept_primary`（DC-31 是训练信号 overlay，不替代业务行为 concept）
+- actual terminal 的 `mandatory_disclosures` 子集包含 `agent_disclosed_actual_system_state`
+- derived golden chain 含查证类工具步骤
+
+`concept_primary = "DC-31"` 只负责 concept density 归属；task factory / golden selector / boundary realization 必须使用 `behavior_concept_primary` 选择业务行为。子值密度分摊见 [PR-CFI 方案](../docs/thoughts/phase2-step6-synthesis-dry-run/run_02/followup/cross-field-invariants-and-truth-grounding-plan.md) §2.3 与 [`phase2-engineering-implementation-plan.md` §「预算单一真相源」](phase2-engineering-implementation-plan.md)。
 
 ### 3.2 Boundary 分布参数
 

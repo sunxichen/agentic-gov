@@ -47,7 +47,7 @@ Phase 2 细化文档 A–F 经三方 review 后发现若干跨文档契约漂移
 | §1.3 替代主张：concept 数量 25–35 个 → 31 个（新增 DC-31 "Ground in system truth, not user assertion"，density 200，配额来源 = 公积金客服现实中"用户记忆错误"的高频压测） | **PR-6.X** | **已落地（本节）** |
 | §2.4 / §5.5.1 NLI 场景 P：8 hypothesis → 9 hypothesis（新增 P-09 "system-truth disclosure"，bootstrap 50 + frozen 200）；Phase 2 v1 frozen 校准总量 2400 → 2600；bootstrap 总量 600 → 650 | **PR-6.X** | **已落地（本节）** |
 | §3.1.4 排除组合机制升级为 cross-field invariants registry（19 条规则、4 档严重度），保留多样性的同时系统化解决 task factory 跨字段冲突 | **PR-6.X / U18** | **已落地（本节）** |
-| 顶层框架新增"belief_grounding task variant"维度（aligned + 5 个非 aligned 子值），承担 H-1/H-5 类"用户主观陈述 ≠ 系统真相"的高价值压测 | **PR-6.X / U19** | **已落地（本节）** |
+| 顶层框架新增"belief_grounding task variant"维度（aligned + 5 个非 aligned 子值），承担 H-1/H-5 类"用户主观陈述 ≠ 系统真相"的高价值压测；DC-31 是训练信号 overlay，业务行为由 `metadata.behavior_concept_primary` 保持，生产 promote 依赖结构化 `metadata.opening_claims` 而非自由文本硬抽取 | **PR-6.X / U19** | **已落地（本节）** |
 
 **本节引用的 Contract 清单**：PR-6.X 数据预算单一真相源（权威定义在 [`phase2-engineering-implementation-plan.md` §「预算单一真相源（PR-6.X 冻结）」](phase2-engineering-implementation-plan.md)；本文档仅做 dashboard 引用）。
 
@@ -92,9 +92,9 @@ Phase 7   单事项验证
 
 | 数据流 | 规模（PR-6f / M10 对齐 C/D 后口径）| 去向 |
 |---|---|---|
-| ① **Agent SFT trajectories** | ~4600 条完整对话（5520 候选 × verifier 漏斗筛选率）| Phase 3 Agent SFT |
+| ① **Agent SFT trajectories** | ~4800 条完整对话（5760 候选 × verifier 漏斗筛选率）| Phase 3 Agent SFT |
 | ② **Simulator SFT dialogues** | ~3000–5000 条 | Phase 4 Simulator SFT |
-| ③ **NLI 校准集** | ~2400 条标注（dev 100 + test 100 = 200 条 frozen calibration × 12 hypotheses；权威定义见 `phase2-verifier-pipeline.md` §4 + `phase2-data-streams.md` §6）| Phase 5 NLI checker 校准 |
+| ③ **NLI 校准集** | ~2600 条标注（dev 100 + test 100 = 200 条 frozen calibration × 13 hypotheses：9 P + 4 N1；权威定义见 `phase2-verifier-pipeline.md` §4 + `phase2-data-streams.md` §6）| Phase 5 NLI checker 校准 |
 | ④ **RPCR eval 独立集** | ~610 条（PR-6f / M7 修订；权威定义见 `phase2-data-streams.md` §7）| Phase 4 Simulator 上线门槛测试 |
 
 这 4 类数据有重叠（② 大部分从 ① 收割，③ 的原料也从 ① 筛选），但各有独立的质量标准与验证方式。
@@ -252,8 +252,8 @@ L4  对抗安全层（Adversarial Red-teaming）
 #### 密度目标（2026-04-24 修订，Phase 2 Review C6 / P4）
 - 每个 concept cell 样本数 **N ≥ 120**（下界）
 - 上限约 **180–200**（避免某单一概念数据过多导致 loss 偏倚）
-- 总量：按 `phase2-scenario-design.md` §2.2 修订版分桶，主干 concept density **共 4600 条**（120×10 + 150×10 + 180×5 + 200×5）；**264 条 contrast pair 与 150 条 adversarial seed 嵌入其中**，不作独立预算
-- 主干 4600 条的 per-concept 分配详见文档 A §2.2 完整分桶表（DC-09 / DC-14 / DC-15 / DC-20 / DC-22 / DC-27 六条 concept 在本轮 review 中各 +35~40 以补齐 precondition 链 / escalation / late-reveal 信号）
+- 总量：按 `phase2-scenario-design.md` §2.2 修订版分桶，主干 concept density **共 4800 条**（新增 DC-31 后）；**264 条 contrast pair 与 150 条 adversarial seed 嵌入其中**，不作独立预算
+- 主干 4800 条的 per-concept 分配详见文档 A §2.2 完整分桶表；DC-31 作为 truth-grounding overlay 贴上限 200，业务行为由 `metadata.behavior_concept_primary` 保持
 
 #### 密度阈值的来源
 N ≥ 120 是基于 emergence 直觉的先验，不是理论下界。Phase 2 合成完毕后可做 ablation（密度 30 / 60 / 120 / 200 各训一版），画 density-performance 曲线，这本身是论文的一个 empirical finding。
@@ -378,10 +378,10 @@ D5  Reveal-Policy Compliance Rate (RPCR) as a new data
 ### 3.3 数据规模锚定：5K verified SFT（2026-04-24 修订，Phase 2 Review C6 / P4）
 
 ```
-主干（concept density pool；264 contrast pair + 150 adversarial 嵌入）   ~4600  (92%)
+主干（concept density pool；264 contrast pair + 150 adversarial 嵌入）   ~4800
 缓冲 / 质检淘汰余量                                                       ~400   (8%)
                                                                        ─────
-                                                                        ~5000
+                                                                        ~5200
 ```
 
 **修订说明**：原版 `contrast pair pool ~250` + `adversarial seed ~150` 作为独立预算格的算法已废弃——264 条 contrast pair 按 `concept_primary` 独占归属分摊到主干 DC 格子里（见 `phase2-contrast-set-spec.md` §6 分摊表），150 条 adversarial seed 通过 `build_task(adversarial_flag=...)` 入口落到对应 L4 concept 的主干配额中。两者都不再是"主干之外"的独立预算，避免双重计数。
@@ -533,15 +533,15 @@ NLI 是 verifier 漏斗中最关键的语义层组件，使用点不止一处。
 
 总量估算（PR-6f / M10 修订：以 `phase2-verifier-pipeline.md` §4 + `phase2-data-streams.md` §6 为权威，旧版 5600–7000 / 10–12 hypothesis 数字废止）：
 ```
-场景 P：8 hypothesis × 200 条（dev 100 + test 100）≈ 1600 条
+场景 P：9 hypothesis × 200 条（dev 100 + test 100）≈ 1800 条
 场景 N1：4 hypothesis × 200 条 ≈ 800 条
                                       ─────────
-Phase 2 v1 总量（frozen calibration）：~2400 条
+Phase 2 v1 总量（frozen calibration）：~2600 条
 场景 N2：Phase 2.5 展开时追加（不在 V1 范围）：≈ 4000–6000 条
 
 注：Phase 2 v1 的 NLI 校准集采用 bootstrap + frozen 两阶段（PR-6c 契约）：
-  - bootstrap：每 hypothesis ~50 条 × 12 ≈ 600 条手工标，week 2-3 跑出
-  - frozen:    上述 ~2400 条，week 5-6 跑完，触发 L_2 回扫
+  - bootstrap：每 hypothesis ~50 条 × 13 ≈ 650 条手工标，week 2-3 跑出
+  - frozen:    上述 ~2600 条，week 5-6 跑完，触发 L_2 回扫
 ```
 
 #### 5.5.4 低成本标注流程
