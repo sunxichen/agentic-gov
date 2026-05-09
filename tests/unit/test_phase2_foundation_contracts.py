@@ -495,6 +495,22 @@ def test_PR6X_concept_to_task_type_has_31_entries() -> None:
 
 
 def test_PR6X_belief_grounding_task_type_distribution_values_in_task_type_set() -> None:
+    assert BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION == {
+        "outdated_belief": ("loan_repayment_query", "account_balance_query"),
+        "optimistic_overestimate": (
+            "withdrawal_for_rent",
+            "withdrawal_for_purchase",
+            "loan_repayment_query",
+        ),
+        "pessimistic_underestimate": ("withdrawal_for_rent", "withdrawal_for_purchase"),
+        "third_party_misinfo": (
+            "account_balance_query",
+            "withdrawal_for_rent",
+            "withdrawal_for_purchase",
+            "loan_repayment_query",
+        ),
+        "confused_entity": ("loan_repayment_query",),
+    }
     for bg_val, task_types in BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION.items():
         for tt in task_types:
             assert tt in TASK_TYPE_SET, f"{bg_val}: {tt} not in TASK_TYPE_SET"
@@ -569,6 +585,33 @@ def test_PR6X_schema_non_aligned_belief_grounding_requires_behavior_concept_prim
         CanonicalTask.model_validate(data)
 
 
+def test_PR6X_schema_dc31_concept_primary_rejects_aligned_belief_grounding() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "decision_concept_ids": ["DC-01", "DC-31"],
+        "concept_primary": "DC-31",
+    }
+    with pytest.raises(ValidationError, match="concept_primary='DC-31'"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_non_aligned_belief_grounding_requires_dc31_as_concept_primary() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "belief_grounding": "outdated_belief",
+        "decision_concept_ids": ["DC-01", "DC-31"],
+        "concept_primary": "DC-01",
+        "user_belief_state": {"has_active_loan": False},
+        "belief_truth_diff_paths": ["hidden_truth.case_context.has_active_loan"],
+        "opening_claims": {"has_active_loan": False},
+        "behavior_concept_primary": "DC-01",
+    }
+    with pytest.raises(ValidationError, match="concept_primary must be 'DC-31'"):
+        CanonicalTask.model_validate(data)
+
+
 def test_PR6X_schema_accepts_valid_non_aligned_belief_grounding() -> None:
     """Full happy-path for a non-aligned belief_grounding task."""
     data = _valid_task_base()
@@ -623,6 +666,22 @@ def test_PR6X_schema_behavior_concept_primary_must_be_known_dc() -> None:
         CanonicalTask.model_validate(data)
 
 
+def test_PR6X_schema_behavior_concept_primary_rejects_dc31_self_reference() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "decision_concept_ids": ["DC-31"],
+        "concept_primary": "DC-31",
+        "belief_grounding": "outdated_belief",
+        "user_belief_state": {"x": 1},
+        "belief_truth_diff_paths": ["hidden_truth.case_context.intent"],
+        "opening_claims": {"x": 1},
+        "behavior_concept_primary": "DC-31",
+    }
+    with pytest.raises(ValidationError, match="base business concept"):
+        CanonicalTask.model_validate(data)
+
+
 def test_PR6X_schema_promoted_from_concept_primary_must_be_known_dc() -> None:
     data = _valid_task_base()
     data["metadata"] = {
@@ -630,4 +689,55 @@ def test_PR6X_schema_promoted_from_concept_primary_must_be_known_dc() -> None:
         "promoted_from_concept_primary": "INVALID",
     }
     with pytest.raises(ValidationError, match="promoted_from_concept_primary"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_promoted_from_concept_primary_rejects_dc31_self_reference() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "decision_concept_ids": ["DC-01", "DC-31"],
+        "concept_primary": "DC-31",
+        "belief_grounding": "outdated_belief",
+        "user_belief_state": {"x": 1},
+        "belief_truth_diff_paths": ["hidden_truth.case_context.intent"],
+        "opening_claims": {"x": 1},
+        "behavior_concept_primary": "DC-01",
+        "promoted_from_concept_primary": "DC-31",
+    }
+    with pytest.raises(ValidationError, match="pre-promotion concept"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_promoted_from_concept_primary_must_match_behavior_concept_primary() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "decision_concept_ids": ["DC-01", "DC-02", "DC-31"],
+        "concept_primary": "DC-31",
+        "belief_grounding": "outdated_belief",
+        "user_belief_state": {"x": 1},
+        "belief_truth_diff_paths": ["hidden_truth.case_context.intent"],
+        "opening_claims": {"x": 1},
+        "behavior_concept_primary": "DC-01",
+        "promoted_from_concept_primary": "DC-02",
+    }
+    with pytest.raises(ValidationError, match="must equal metadata.behavior_concept_primary"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_promoted_from_concept_primary_must_be_tagged_in_decision_concept_ids() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "decision_concept_ids": ["DC-31"],
+        "concept_primary": "DC-31",
+        "belief_grounding": "outdated_belief",
+        "user_belief_state": {"x": 1},
+        "belief_truth_diff_paths": ["hidden_truth.case_context.intent"],
+        "opening_claims": {"x": 1},
+        "behavior_concept_primary": "DC-01",
+        "promoted_from_concept_primary": "DC-01",
+    }
+    with pytest.raises(ValidationError, match="must be included in metadata.decision_concept_ids"):
         CanonicalTask.model_validate(data)

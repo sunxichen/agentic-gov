@@ -479,8 +479,8 @@ BELIEF_GROUNDING_VALUE_SET: Final[frozenset[str]] = frozenset(BELIEF_GROUNDING_V
 assert len(BELIEF_GROUNDING_VALUES) == 6
 
 # Density distribution for the 4800 main-trunk tasks.
-# "aligned" = 4600 (all non-DC-31 tasks + DC-31 tasks that happen to be aligned).
-# The 5 non-aligned values share the DC-31 budget of 200.
+# "aligned" = 4600 (all non-DC-31 main-trunk tasks).
+# The 5 non-aligned values exactly partition the DC-31 budget of 200.
 BELIEF_GROUNDING_DENSITY: Final[dict[str, int]] = {
     "aligned": 4600,
     "outdated_belief": 60,

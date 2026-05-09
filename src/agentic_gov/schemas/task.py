@@ -655,6 +655,10 @@ class TaskMetadata(BaseModel):
     def _validate_behavior_concept_primary(cls, value: str | None) -> str | None:
         if value is None:
             return value
+        if value == "DC-31":
+            raise ValueError(
+                "metadata.behavior_concept_primary must reference a base business concept, not DC-31"
+            )
         return _validate_enum(
             value, DECISION_CONCEPT_DENSITY, "metadata.behavior_concept_primary"
         )
@@ -664,6 +668,10 @@ class TaskMetadata(BaseModel):
     def _validate_promoted_from_concept_primary(cls, value: str | None) -> str | None:
         if value is None:
             return value
+        if value == "DC-31":
+            raise ValueError(
+                "metadata.promoted_from_concept_primary must reference the pre-promotion concept, not DC-31"
+            )
         return _validate_enum(
             value, DECISION_CONCEPT_DENSITY, "metadata.promoted_from_concept_primary"
         )
@@ -671,8 +679,25 @@ class TaskMetadata(BaseModel):
     @model_validator(mode="after")
     def _validate_belief_grounding_relationships(self) -> Self:
         """PR-6.X: cross-field validation for belief_grounding != 'aligned'."""
+        is_dc31_overlay = self.concept_primary == "DC-31"
+
         if self.belief_grounding == "aligned":
+            if is_dc31_overlay:
+                raise ValueError(
+                    "metadata.concept_primary='DC-31' requires belief_grounding != 'aligned'"
+                )
+            if self.behavior_concept_primary is not None:
+                raise ValueError(
+                    "metadata.behavior_concept_primary must be null unless metadata.concept_primary='DC-31'"
+                )
+            if self.promoted_from_concept_primary is not None:
+                raise ValueError(
+                    "metadata.promoted_from_concept_primary must be null unless metadata.concept_primary='DC-31'"
+                )
             return self
+
+        if not is_dc31_overlay:
+            raise ValueError("metadata.concept_primary must be 'DC-31' when belief_grounding != 'aligned'")
         if not self.user_belief_state:
             raise ValueError(
                 "metadata.user_belief_state is required when belief_grounding != 'aligned'"
@@ -694,6 +719,17 @@ class TaskMetadata(BaseModel):
                 "metadata.behavior_concept_primary is required for DC-31 overlay tasks "
                 "(belief_grounding != 'aligned')"
             )
+        if self.promoted_from_concept_primary is not None:
+            if self.promoted_from_concept_primary != self.behavior_concept_primary:
+                raise ValueError(
+                    "metadata.promoted_from_concept_primary must equal "
+                    "metadata.behavior_concept_primary for promoted DC-31 tasks"
+                )
+            if self.promoted_from_concept_primary not in self.decision_concept_ids:
+                raise ValueError(
+                    "metadata.promoted_from_concept_primary must be included in "
+                    "metadata.decision_concept_ids for promoted DC-31 tasks"
+                )
         return self
 
     @model_validator(mode="after")
