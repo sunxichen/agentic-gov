@@ -2,7 +2,8 @@
 
 Test names embed the U14 contract numbers:
 - ``C1``  three-path budgets do not double-count; pure_main_target ≥ 0.
-- ``C6``  30 DC density buckets sum to 4600; coverage by concept_primary.
+- ``C6``  31 DC density buckets sum to 4800; coverage by concept_primary.
+         (PR-6.X: 30→31 DCs, 4600→4800 total)
 - ``H1``  pair contribution exact 12-DC (§6.2 table).
 - ``M3``  no non-DC residual; adversarial allocation precise to 4 DCs.
 - ``C7``  boundary-loaded samples carry boundary_tags.
@@ -50,7 +51,8 @@ class TestSamplingPlanInvariantsC1:
     def test_C1_default_plan_passes_construction(self) -> None:
         sampler = StratifiedSampler()
         assert sampler.pure_main_target is not None
-        assert sum(sampler.pure_main_target.values()) == 4600 - 264 - 150
+        # PR-6.X: 4600→4800 total; pure_main = 4800 - 264 - 150 = 4386
+        assert sum(sampler.pure_main_target.values()) == 4800 - 264 - 150
 
     def test_C1_pure_main_target_per_concept_non_negative(self) -> None:
         sampler = StratifiedSampler()
@@ -59,8 +61,8 @@ class TestSamplingPlanInvariantsC1:
 
     def test_C1_canonical_v1_2_plan_must_match_frozen_authority_tables(self) -> None:
         """Reviewer 2026-05-04 finding 3: a re-shuffled plan that still
-        sums to 264 / 150 / 4600 but moves allocations across DCs must
-        be rejected when version=v1.2.
+        sums to 264 / 150 / 4800 but moves allocations across DCs must
+        be rejected when version=v1.2.  (PR-6.X: 4600→4800)
         """
 
         plan = default_sampling_plan()
@@ -151,7 +153,8 @@ class TestSamplingPlanInvariantsC1:
         with pytest.raises(AssertionError, match="over-allocated"):
             StratifiedSampler(new_plan, _allow_noncanonical_plan=True)
 
-    def test_C1_concept_target_must_sum_to_4600(self) -> None:
+    def test_C1_concept_target_must_sum_to_4800(self) -> None:
+        """PR-6.X: 4600→4800."""
         plan = default_sampling_plan()
         bad_target = dict(plan.concept_target)
         bad_target["DC-01"] = bad_target["DC-01"] + 100
@@ -402,8 +405,8 @@ def sampler_with_stubs(monkeypatch) -> StratifiedSampler:
 class TestStratifiedSamplerC3IntegrationStubbed:
     def test_C3_three_path_total_within_total_target(self, sampler_with_stubs) -> None:
         seeds = sampler_with_stubs.generate_all_seeds()
-        # Hard upper bound: 5520 * 1.05 (over-sample tolerance).
-        assert len(seeds) <= 5520 * 1.05
+        # PR-6.X: 5520→5760 (4800 × 1.2). Hard upper bound with 5% tolerance.
+        assert len(seeds) <= 5760 * 1.05
 
     def test_C6_concept_primary_coverage_meets_target(self, sampler_with_stubs) -> None:
         seeds = sampler_with_stubs.generate_all_seeds()
@@ -535,8 +538,10 @@ class TestBoundarySampler:
 
 
 class TestConceptToTaskTypeMap:
-    def test_30_concepts_all_mapped(self) -> None:
+    def test_31_concepts_all_mapped(self) -> None:
+        """PR-6.X: 30→31 DCs; DC-31 must be in CONCEPT_TO_TASK_TYPE."""
         assert set(CONCEPT_TO_TASK_TYPE) == set(DECISION_CONCEPT_DENSITY)
+        assert len(CONCEPT_TO_TASK_TYPE) == 31
 
     def test_intent_recognition_family_matches_design(self) -> None:
         assert CONCEPT_TO_TASK_TYPE["DC-01"] == "account_balance_query"

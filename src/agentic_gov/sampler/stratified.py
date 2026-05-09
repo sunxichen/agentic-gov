@@ -13,8 +13,8 @@ After all three paths produce seeds we run :func:`coverage_pre_check`
 The hard contracts mapped here:
 
   C-1  ``_validate_allocation_invariants`` + ``_compute_pure_main_target``.
-  C6   coverage measured by ``concept_primary``; 30 DC density buckets total
-       4600.
+  C6   coverage measured by ``concept_primary``; 31 DC density buckets total
+       4800.  (PR-6.X: 30→31 DCs, 4600→4800)
   H-1  ``from_pair`` honors §6.2 12-DC table (loaded from constants).
   M3   no non-DC keys in ``concept_source_map``; adversarial allocation
        precise to 4 DCs.
@@ -370,10 +370,10 @@ class StratifiedSampler:
             if not cond:
                 raise AssertionError(msg)
 
-        # 1) concept_target sums to 4600 (C6 alignment).
+        # 1) concept_target sums to 4800 (C6 alignment; PR-6.X: 4600→4800).
         _check(
-            sum(plan.concept_target.values()) == 4600,
-            "concept_target sum must equal 4600 (C6 / scenario-design §2.2); "
+            sum(plan.concept_target.values()) == 4800,
+            "concept_target sum must equal 4800 (C6 / PR-6.X scenario-design §2.2); "
             f"got {sum(plan.concept_target.values())}",
         )
         # 2) from_pair total == contrast_pair_by_boundary total.
@@ -473,10 +473,10 @@ class StratifiedSampler:
                     f"over-allocated by from_pair/from_adversarial → {remaining}; "
                     "audit concept_source_map (PR-6f / M3 / R-A③)."
                 )
-        # PR-6f: total pure_main_target must equal 4600 - 264 - 150 = 4186.
-        if sum(pure_main.values()) != 4600 - 264 - 150:
+        # PR-6.X: total pure_main_target must equal 4800 - 264 - 150 = 4386.
+        if sum(pure_main.values()) != 4800 - 264 - 150:
             raise AssertionError(
-                f"pure_main_target sum must equal 4186; got {sum(pure_main.values())}"
+                f"pure_main_target sum must equal 4386; got {sum(pure_main.values())}"
             )
         return pure_main
 
@@ -484,10 +484,10 @@ class StratifiedSampler:
     def generate_all_seeds(self) -> list[CanonicalTask]:
         """Three-path generation in PR-6a order.
 
-        Total task count targets ``total_target = 5520`` (4600 × 1.2). We
-        use largest-remainder allocation (Reviewer W1) per path so the
-        sum lands within ±1 of 5520 instead of drifting low (~5481) due
-        to per-bucket floor rounding.
+        Total task count targets ``total_target = 5760`` (4800 × 1.2; PR-6.X).
+        We use largest-remainder allocation (Reviewer W1) per path so the
+        sum lands within ±1 of 5760 instead of drifting low due to
+        per-bucket floor rounding.
 
         After all three paths produce seeds we shuffle and run
         :func:`coverage_pre_check` as a gate (Reviewer B4). If the report

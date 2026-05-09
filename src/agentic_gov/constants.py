@@ -58,10 +58,14 @@ DECISION_CONCEPT_DENSITY: Final[dict[str, int]] = {
     "DC-28": 120,
     "DC-29": 120,
     "DC-30": 180,
+    # PR-6.X: DC-31 "Ground in system truth, not user assertion" (truth-grounding overlay)
+    # Density 200 = upper bound; accounts for high frequency of user memory errors in
+    # housing-fund customer service contexts. DC-31 applies to all 4 task_types.
+    "DC-31": 200,
 }
 DECISION_CONCEPT_IDS: Final[tuple[str, ...]] = tuple(DECISION_CONCEPT_DENSITY)
-assert len(DECISION_CONCEPT_DENSITY) == 30
-assert sum(DECISION_CONCEPT_DENSITY.values()) == 4600
+assert len(DECISION_CONCEPT_DENSITY) == 31
+assert sum(DECISION_CONCEPT_DENSITY.values()) == 4800
 
 # H-1 clarification: this authority table covers only the canonical 264
 # contrast-pair samples (15 boundary types x A/B). It does not need to span all
@@ -358,9 +362,26 @@ CONCEPT_TO_TASK_TYPE: Final[dict[str, str]] = {
     "DC-29": "account_balance_query",
     # Hard-rule avoidance (§2.2)
     "DC-30": "withdrawal_for_rent",
+    # PR-6.X: DC-31 truth-grounding overlay — applicable to all 4 task_types.
+    # Representative task_type pinned to "loan_repayment_query" for the legacy
+    # pure-main path; actual multi-task-type distribution is in
+    # CONCEPT_ALLOWED_TASK_TYPES["DC-31"] and BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION.
+    "DC-31": "loan_repayment_query",
 }
 assert set(CONCEPT_TO_TASK_TYPE) == set(DECISION_CONCEPT_DENSITY)
 assert all(value in TASK_TYPE_SET for value in CONCEPT_TO_TASK_TYPE.values())
+
+# ---------------------------------------------------------------------------
+# PR-6.X: CONCEPT_ALLOWED_TASK_TYPES — multi-task-type concepts.
+# For DC-31 the truth-grounding overlay is meaningful across all 4 task_types;
+# downstream samplers that spread DC-31 density across task_types must import
+# this table rather than relying solely on CONCEPT_TO_TASK_TYPE.
+# ---------------------------------------------------------------------------
+CONCEPT_ALLOWED_TASK_TYPES: Final[dict[str, frozenset[str]]] = {
+    "DC-31": TASK_TYPE_SET,
+}
+assert "DC-31" in CONCEPT_ALLOWED_TASK_TYPES
+assert CONCEPT_ALLOWED_TASK_TYPES["DC-31"] == TASK_TYPE_SET
 
 
 # ---------------------------------------------------------------------------
@@ -442,6 +463,67 @@ CONTRAST_PAIR_BY_BOUNDARY: Final[dict[str, int]] = {
 assert set(CONTRAST_PAIR_BY_BOUNDARY) == set(BOUNDARY_IDS)
 assert sum(CONTRAST_PAIR_BY_BOUNDARY.values()) == 264
 
+# ---------------------------------------------------------------------------
+# PR-6.X: belief_grounding variant constants (U19)
+# Authority source: phase2-engineering-implementation-plan.md §「预算单一真相源」
+# ---------------------------------------------------------------------------
+BELIEF_GROUNDING_VALUES: Final[tuple[str, ...]] = (
+    "aligned",
+    "outdated_belief",
+    "optimistic_overestimate",
+    "pessimistic_underestimate",
+    "third_party_misinfo",
+    "confused_entity",
+)
+BELIEF_GROUNDING_VALUE_SET: Final[frozenset[str]] = frozenset(BELIEF_GROUNDING_VALUES)
+assert len(BELIEF_GROUNDING_VALUES) == 6
+
+# Density distribution for the 4800 main-trunk tasks.
+# "aligned" = 4600 (all non-DC-31 tasks + DC-31 tasks that happen to be aligned).
+# The 5 non-aligned values share the DC-31 budget of 200.
+BELIEF_GROUNDING_DENSITY: Final[dict[str, int]] = {
+    "aligned": 4600,
+    "outdated_belief": 60,
+    "optimistic_overestimate": 40,
+    "pessimistic_underestimate": 30,
+    "third_party_misinfo": 30,
+    "confused_entity": 40,
+}
+assert set(BELIEF_GROUNDING_DENSITY) == set(BELIEF_GROUNDING_VALUES)
+assert sum(BELIEF_GROUNDING_DENSITY.values()) == 4800
+assert sum(v for k, v in BELIEF_GROUNDING_DENSITY.items() if k != "aligned") == 200
+
+# Intra-DC-31 task_type distribution for the 200 non-aligned tasks.
+# Authority: cross-field-invariants-and-truth-grounding-plan.md §2.3
+BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION: Final[dict[str, tuple[str, ...]]] = {
+    # outdated_belief (60): loan query + balance query; user remembers wrong state
+    "outdated_belief": ("loan_repayment_query", "account_balance_query"),
+    # optimistic_overestimate (40): withdrawal + loan paths
+    "optimistic_overestimate": (
+        "withdrawal_for_rent",
+        "withdrawal_for_purchase",
+        "loan_repayment_query",
+    ),
+    # pessimistic_underestimate (30): withdrawal paths; user underestimates balance/limit
+    "pessimistic_underestimate": ("withdrawal_for_rent", "withdrawal_for_purchase"),
+    # third_party_misinfo (30): all task_types — third-party told user wrong info about
+    # their own account; the task subject is always the current user (not the third party)
+    "third_party_misinfo": (
+        "account_balance_query",
+        "withdrawal_for_rent",
+        "withdrawal_for_purchase",
+        "loan_repayment_query",
+    ),
+    # confused_entity (40): v1 only loan_repayment_query internal query/prepayment confusion
+    "confused_entity": ("loan_repayment_query",),
+}
+assert set(BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION) == (
+    set(BELIEF_GROUNDING_VALUES) - {"aligned"}
+)
+for _bg_val, _task_types in BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION.items():
+    assert all(t in TASK_TYPE_SET for t in _task_types), _bg_val
+
 DEFAULT_OVERSAMPLE_FACTOR: Final[float] = 1.2
-DEFAULT_TOTAL_TARGET: Final[int] = round(4600 * DEFAULT_OVERSAMPLE_FACTOR)
-assert DEFAULT_TOTAL_TARGET == 5520
+# PR-6.X: total target updated from 4600 × 1.2 = 5520 to 4800 × 1.2 = 5760.
+DEFAULT_TOTAL_TARGET: Final[int] = round(4800 * DEFAULT_OVERSAMPLE_FACTOR)
+assert DEFAULT_TOTAL_TARGET == 5760

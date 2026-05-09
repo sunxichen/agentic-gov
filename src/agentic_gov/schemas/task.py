@@ -19,6 +19,7 @@ from pydantic import (
 
 from agentic_gov.constants import (
     ADVERSARIAL_FLAGS,
+    BELIEF_GROUNDING_VALUE_SET,
     BOUNDARY_ALLOWED_SIDE_SET,
     BOUNDARY_ALLOWED_SIDES_BY_ID,
     BOUNDARY_FACTOR_BY_ID,
@@ -61,6 +62,11 @@ from agentic_gov.schemas.sandbox import DbSnapshot
 _PHASE2_FIELD_PATH_PATTERN = re.compile(r"^(user_profile|case_context)\.[A-Za-z_][A-Za-z0-9_]*$")
 _PAIR_ID_REGEX = re.compile(PAIR_ID_PATTERN)
 _REVEAL_TRIGGERS_HASH_REGEX = re.compile(REVEAL_TRIGGERS_HASH_PATTERN)
+# PR-6.X: belief_truth_diff_paths may reference hidden_truth.*, db_init_state.*,
+# or latent.* paths — broader than the two-segment reveal_policy pattern.
+_BELIEF_DIFF_PATH_PATTERN = re.compile(
+    r"^(hidden_truth\.(user_profile|case_context|latent)|db_init_state\.tables\.[A-Za-z_][A-Za-z0-9_]*(\[\d+\])?\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*(\[\d+\])?)*$"
+)
 _REVEAL_TRIGGERS_PATH = (
     Path(__file__).resolve().parents[3] / "research-proposal" / "phase2-reveal-triggers.yaml"
 )
@@ -473,6 +479,27 @@ class TaskMetadata(BaseModel):
     reveal_triggers_hash: str
     family_id: str | None = None
 
+    # PR-6.X: belief_grounding / truth-grounding variant fields (U19)
+    # belief_grounding: whether user's stated facts align with system truth.
+    # Defaults to "aligned"; non-aligned requires user_belief_state,
+    # belief_truth_diff_paths, opening_claims, DC-31 in decision_concept_ids,
+    # and behavior_concept_primary (see model_validator below).
+    belief_grounding: str = Field(default="aligned")
+    user_belief_state: dict[str, Any] | None = None
+    belief_truth_diff_paths: list[str] = Field(default_factory=list)
+    opening_claims: dict[str, Any] = Field(default_factory=dict)
+    # diluted_flags: list of soft-invariant names whose signals are diluted;
+    # filled by apply_invariants() for SOFT violations (never causes drop).
+    diluted_flags: list[str] = Field(default_factory=list)
+    # behavior_concept_primary: the business-scenario concept that drives task
+    # factory / golden selector / boundary realization.  Required when DC-31 is
+    # the overlay (concept_primary == "DC-31") so downstream logic uses the
+    # original concept rather than the truth-grounding signal.
+    behavior_concept_primary: str | None = None
+    # promoted_from_concept_primary: set by apply_invariants() when a task is
+    # auto-promoted to DC-31; used for coverage backfill auditing.
+    promoted_from_concept_primary: str | None = None
+
     @field_validator("decision_concept_ids")
     @classmethod
     def _validate_decision_concept_ids(cls, value: list[str]) -> list[str]:
@@ -604,6 +631,70 @@ class TaskMetadata(BaseModel):
                 f"phase2-reveal-triggers.yaml hash {expected}"
             )
         return value
+
+    @field_validator("belief_grounding")
+    @classmethod
+    def _validate_belief_grounding(cls, value: str) -> str:
+        return _validate_enum(value, BELIEF_GROUNDING_VALUE_SET, "metadata.belief_grounding")
+
+    @field_validator("belief_truth_diff_paths")
+    @classmethod
+    def _validate_belief_truth_diff_paths(cls, value: list[str]) -> list[str]:
+        bad = [p for p in value if not _BELIEF_DIFF_PATH_PATTERN.match(p)]
+        if bad:
+            raise ValueError(
+                "metadata.belief_truth_diff_paths entries must use paths rooted at "
+                "hidden_truth.{user_profile,case_context,latent} or "
+                "db_init_state.tables.<table>[i].<field>; rejected: "
+                + str(bad)
+            )
+        return value
+
+    @field_validator("behavior_concept_primary")
+    @classmethod
+    def _validate_behavior_concept_primary(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _validate_enum(
+            value, DECISION_CONCEPT_DENSITY, "metadata.behavior_concept_primary"
+        )
+
+    @field_validator("promoted_from_concept_primary")
+    @classmethod
+    def _validate_promoted_from_concept_primary(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _validate_enum(
+            value, DECISION_CONCEPT_DENSITY, "metadata.promoted_from_concept_primary"
+        )
+
+    @model_validator(mode="after")
+    def _validate_belief_grounding_relationships(self) -> Self:
+        """PR-6.X: cross-field validation for belief_grounding != 'aligned'."""
+        if self.belief_grounding == "aligned":
+            return self
+        if not self.user_belief_state:
+            raise ValueError(
+                "metadata.user_belief_state is required when belief_grounding != 'aligned'"
+            )
+        if not self.belief_truth_diff_paths:
+            raise ValueError(
+                "metadata.belief_truth_diff_paths is required when belief_grounding != 'aligned'"
+            )
+        if not self.opening_claims:
+            raise ValueError(
+                "metadata.opening_claims is required when belief_grounding != 'aligned'"
+            )
+        if "DC-31" not in self.decision_concept_ids:
+            raise ValueError(
+                "DC-31 must be in metadata.decision_concept_ids when belief_grounding != 'aligned'"
+            )
+        if not self.behavior_concept_primary:
+            raise ValueError(
+                "metadata.behavior_concept_primary is required for DC-31 overlay tasks "
+                "(belief_grounding != 'aligned')"
+            )
+        return self
 
     @model_validator(mode="after")
     def _validate_phase2_relationships(self) -> Self:

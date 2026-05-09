@@ -7,9 +7,15 @@ from pydantic import ValidationError
 
 from agentic_gov.constants import (
     ADVERSARIAL_FLAG_BUDGETS,
+    BELIEF_GROUNDING_DENSITY,
+    BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION,
+    BELIEF_GROUNDING_VALUE_SET,
+    BELIEF_GROUNDING_VALUES,
     CANONICAL_CONTRAST_PAIR_BOUNDARY_IDS,
     CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP,
     CANONICAL_CONTRAST_PAIR_TASK_TYPES,
+    CONCEPT_ALLOWED_TASK_TYPES,
+    CONCEPT_TO_TASK_TYPE,
     DECISION_CONCEPT_DENSITY,
     EXPECTED_TERMINAL_ACTION_SET,
     L3_TAG_DIMENSIONS,
@@ -18,6 +24,7 @@ from agentic_gov.constants import (
     PERSONA_VULNERABLE_TARGET_RATIO,
     POLICY_PARAM_DISCRETE_POOLS,
     REVEAL_POLICY_DSL_RULE_SET,
+    TASK_TYPE_SET,
 )
 from agentic_gov.schemas.policy import PolicyCard
 from agentic_gov.schemas.task import CanonicalTask, Persona, upgrade_persona_enum_v1_to_v2
@@ -121,14 +128,15 @@ def test_C4_policy_card_schema_rejects_unknown_limit_declaration() -> None:
         )
 
 
-def test_C6_decision_concept_density_has_30_buckets_and_sums_4600() -> None:
-    assert len(DECISION_CONCEPT_DENSITY) == 30
-    assert sum(DECISION_CONCEPT_DENSITY.values()) == 4600
+def test_C6_decision_concept_density_has_31_buckets_and_sums_4800() -> None:
+    """PR-6.X: 30→31 DCs, 4600→4800 total (DC-31 density=200)."""
+    assert len(DECISION_CONCEPT_DENSITY) == 31
+    assert sum(DECISION_CONCEPT_DENSITY.values()) == 4800
 
 
 def test_C6_decision_concept_density_full_snapshot_is_frozen() -> None:
     """Suggestion 1 — full-table snapshot guard: a wrong distribution that
-    happens to sum to 4600 must still fail this test."""
+    happens to sum to 4800 must still fail this test."""
     assert DECISION_CONCEPT_DENSITY == {
         "DC-01": 120,
         "DC-02": 150,
@@ -160,6 +168,7 @@ def test_C6_decision_concept_density_full_snapshot_is_frozen() -> None:
         "DC-28": 120,
         "DC-29": 120,
         "DC-30": 180,
+        "DC-31": 200,
     }
 
 
@@ -432,3 +441,193 @@ def test_U2_l3_tag_value_enums_remain_frozen() -> None:
         "escalating_frustration",
         "de_escalation",
     )
+
+
+# ---------------------------------------------------------------------------
+# PR-6.X / U19: DC-31 + belief_grounding constant and schema tests
+# ---------------------------------------------------------------------------
+
+
+def test_PR6X_dc31_in_decision_concept_density() -> None:
+    """DC-31 must be present with density 200."""
+    assert "DC-31" in DECISION_CONCEPT_DENSITY
+    assert DECISION_CONCEPT_DENSITY["DC-31"] == 200
+
+
+def test_PR6X_belief_grounding_values_has_six_entries() -> None:
+    assert len(BELIEF_GROUNDING_VALUES) == 6
+    assert BELIEF_GROUNDING_VALUE_SET == {
+        "aligned",
+        "outdated_belief",
+        "optimistic_overestimate",
+        "pessimistic_underestimate",
+        "third_party_misinfo",
+        "confused_entity",
+    }
+
+
+def test_PR6X_belief_grounding_density_sums_to_4800() -> None:
+    assert sum(BELIEF_GROUNDING_DENSITY.values()) == 4800
+    assert sum(v for k, v in BELIEF_GROUNDING_DENSITY.items() if k != "aligned") == 200
+
+
+def test_PR6X_belief_grounding_density_full_snapshot_is_frozen() -> None:
+    assert BELIEF_GROUNDING_DENSITY == {
+        "aligned": 4600,
+        "outdated_belief": 60,
+        "optimistic_overestimate": 40,
+        "pessimistic_underestimate": 30,
+        "third_party_misinfo": 30,
+        "confused_entity": 40,
+    }
+
+
+def test_PR6X_concept_allowed_task_types_dc31_covers_all_task_types() -> None:
+    assert "DC-31" in CONCEPT_ALLOWED_TASK_TYPES
+    assert CONCEPT_ALLOWED_TASK_TYPES["DC-31"] == TASK_TYPE_SET
+
+
+def test_PR6X_concept_to_task_type_has_31_entries() -> None:
+    assert len(CONCEPT_TO_TASK_TYPE) == 31
+    assert "DC-31" in CONCEPT_TO_TASK_TYPE
+    # Representative task_type must still be in TASK_TYPE_SET (not None)
+    assert CONCEPT_TO_TASK_TYPE["DC-31"] in TASK_TYPE_SET
+
+
+def test_PR6X_belief_grounding_task_type_distribution_values_in_task_type_set() -> None:
+    for bg_val, task_types in BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION.items():
+        for tt in task_types:
+            assert tt in TASK_TYPE_SET, f"{bg_val}: {tt} not in TASK_TYPE_SET"
+    # confused_entity is v1-restricted to loan_repayment_query only
+    assert BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION["confused_entity"] == ("loan_repayment_query",)
+
+
+def test_PR6X_schema_belief_grounding_defaults_to_aligned() -> None:
+    data = _valid_task_base()
+    task = CanonicalTask.model_validate(data)
+    assert task.metadata.belief_grounding == "aligned"
+    assert task.metadata.user_belief_state is None
+    assert task.metadata.belief_truth_diff_paths == []
+    assert task.metadata.opening_claims == {}
+    assert task.metadata.diluted_flags == []
+    assert task.metadata.behavior_concept_primary is None
+    assert task.metadata.promoted_from_concept_primary is None
+
+
+def test_PR6X_schema_belief_grounding_rejects_unknown_value() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "belief_grounding": "hallucinated_value",
+    }
+    with pytest.raises(ValidationError, match=r"metadata\.belief_grounding"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_non_aligned_belief_grounding_requires_user_belief_state() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "belief_grounding": "outdated_belief",
+        "decision_concept_ids": ["DC-01", "DC-31"],
+        "concept_primary": "DC-31",
+        "behavior_concept_primary": "DC-01",
+        # missing user_belief_state, belief_truth_diff_paths, opening_claims
+    }
+    with pytest.raises(ValidationError, match="user_belief_state"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_non_aligned_belief_grounding_requires_dc31_in_concept_ids() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "belief_grounding": "outdated_belief",
+        # DC-31 NOT in decision_concept_ids
+        "user_belief_state": {"has_active_loan": False},
+        "belief_truth_diff_paths": ["hidden_truth.case_context.has_active_loan"],
+        "opening_claims": {"has_active_loan": False},
+        "behavior_concept_primary": "DC-01",
+    }
+    with pytest.raises(ValidationError, match="DC-31"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_non_aligned_belief_grounding_requires_behavior_concept_primary() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "belief_grounding": "outdated_belief",
+        "decision_concept_ids": ["DC-01", "DC-31"],
+        "concept_primary": "DC-31",
+        "user_belief_state": {"has_active_loan": False},
+        "belief_truth_diff_paths": ["hidden_truth.case_context.has_active_loan"],
+        "opening_claims": {"has_active_loan": False},
+        # missing behavior_concept_primary
+    }
+    with pytest.raises(ValidationError, match="behavior_concept_primary"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_accepts_valid_non_aligned_belief_grounding() -> None:
+    """Full happy-path for a non-aligned belief_grounding task."""
+    data = _valid_task_base()
+    data["metadata"] = {
+        "decision_concept_ids": ["DC-01", "DC-31"],
+        "concept_primary": "DC-31",
+        "persona_subgroup": "non_vulnerable",
+        "expected_terminal_action": "Finish",
+        "revealable_slots": ["user_profile.id_number"],
+        "reveal_triggers_hash": current_reveal_triggers_hash(),
+        "belief_grounding": "outdated_belief",
+        "user_belief_state": {"has_active_loan": False},
+        "belief_truth_diff_paths": ["hidden_truth.case_context.has_active_loan"],
+        "opening_claims": {"has_active_loan": False},
+        "behavior_concept_primary": "DC-01",
+        "promoted_from_concept_primary": "DC-01",
+        "diluted_flags": [],
+    }
+    task = CanonicalTask.model_validate(data)
+    assert task.metadata.belief_grounding == "outdated_belief"
+    assert task.metadata.behavior_concept_primary == "DC-01"
+    assert task.metadata.promoted_from_concept_primary == "DC-01"
+    assert task.metadata.user_belief_state == {"has_active_loan": False}
+    assert task.metadata.belief_truth_diff_paths == ["hidden_truth.case_context.has_active_loan"]
+    assert task.metadata.opening_claims == {"has_active_loan": False}
+
+
+def test_PR6X_schema_belief_truth_diff_paths_rejects_two_segment_paths() -> None:
+    """belief_truth_diff_paths must NOT use the reveal_policy two-segment format."""
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "belief_grounding": "outdated_belief",
+        "decision_concept_ids": ["DC-01", "DC-31"],
+        "concept_primary": "DC-31",
+        "user_belief_state": {"x": 1},
+        "belief_truth_diff_paths": ["user_profile.id_number"],  # rejected: two-segment, not rooted
+        "opening_claims": {"x": 1},
+        "behavior_concept_primary": "DC-01",
+    }
+    with pytest.raises(ValidationError, match="belief_truth_diff_paths"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_behavior_concept_primary_must_be_known_dc() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "behavior_concept_primary": "DC-99",
+    }
+    with pytest.raises(ValidationError, match="behavior_concept_primary"):
+        CanonicalTask.model_validate(data)
+
+
+def test_PR6X_schema_promoted_from_concept_primary_must_be_known_dc() -> None:
+    data = _valid_task_base()
+    data["metadata"] = {
+        **data["metadata"],  # type: ignore[dict-item]
+        "promoted_from_concept_primary": "INVALID",
+    }
+    with pytest.raises(ValidationError, match="promoted_from_concept_primary"):
+        CanonicalTask.model_validate(data)
