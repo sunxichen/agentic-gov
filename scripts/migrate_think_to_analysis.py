@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Migrate old <arg_key>...halle envelope to <analysis>...</analysis> (PR-6.2.4).
+"""Migrate old <think>...</think> envelope to <analysis>...</analysis>.
 
-Scans JSON trajectory files and raw text reports for the old ``halle`` /
-``halle`` envelope used by DeepSeek-style internal reasoning and
+Scans JSON trajectory files and raw text reports for the old ``<think>`` /
+``</think>`` envelope used by DeepSeek-style internal reasoning and
 replaces them with the new ``<analysis>`` / ``</analysis>`` XML-style
 envelope.
 
 JSON trajectory migration:
   - Renames ``"think"`` field to ``"analysis"`` in assistant turns.
-  - Updates ``raw_output`` / ``content`` strings from halle...halle
-    to <analysis>...</analysis>.
+  - Updates ``raw_output`` / ``content`` strings from ``<think>...</think>``
+    to ``<analysis>...</analysis>``.
 
 Raw text migration:
-  - Replaces halle...halle envelope tokens in markdown/jsonl reports.
+  - Replaces ``<think>`` / ``</think>`` envelope tokens in markdown/jsonl reports.
 
 Usage:
     python scripts/migrate_think_to_analysis.py --dry-run
     python scripts/migrate_think_to_analysis.py          # writes in-place
+    python scripts/migrate_think_to_analysis.py --copy-to /tmp/migrated
 
 Scan targets (paths are relative to repo root):
     - tests/fixtures/
@@ -48,10 +49,8 @@ _FILE_EXTENSIONS = {".json", ".jsonl", ".md"}
 
 
 def _migrate_raw_text(text: str) -> str:
-    r"""Replace <arg_key>/halle tags in raw text with <analysis>/<\/analysis>."""
-    text = text.replace("halle", "<analysis>")
-    text = text.replace("halle", "</analysis>")
-    return text
+    r"""Replace old reasoning tags in raw text with <analysis>/<\/analysis>."""
+    return text.replace("<think>", "<analysis>").replace("</think>", "</analysis>")
 
 
 def _migrate_json_object(obj: Any) -> Any:
@@ -86,7 +85,7 @@ def _scan_files() -> list[Path]:
     return sorted(files)
 
 
-def _process_file(path: Path, *, dry_run: bool) -> bool:
+def _process_file(path: Path, *, dry_run: bool, copy_to: Path | None = None) -> bool:
     """Process one file. Returns True if changes were made."""
     original = path.read_text(encoding="utf-8")
 
@@ -115,6 +114,12 @@ def _process_file(path: Path, *, dry_run: bool) -> bool:
         )
         delta = len(new_lines) - len(old_lines)
         print(f"             {changed} line(s) changed, {delta} line(s) delta")
+    elif copy_to is not None:
+        rel = path.relative_to(REPO_ROOT)
+        dst = copy_to / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(new_text, encoding="utf-8")
+        print(f"  copied migrated: {path} -> {dst}")
     else:
         path.write_text(new_text, encoding="utf-8")
         print(f"  migrated: {path}")
@@ -124,25 +129,35 @@ def _process_file(path: Path, *, dry_run: bool) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Migrate halle to <analysis> (PR-6.2.4)",
+        description="Migrate <think> to <analysis> (PR-6.2.4)",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Show what would be changed without writing",
     )
+    parser.add_argument(
+        "--copy-to",
+        type=Path,
+        default=None,
+        help="Write migrated copies under this directory, preserving repo-relative paths",
+    )
     args = parser.parse_args()
+    if args.dry_run and args.copy_to is not None:
+        parser.error("--dry-run and --copy-to are mutually exclusive")
 
     files = _scan_files()
     print(f"scanning {len(files)} file(s)...")
 
     changed = 0
     for path in files:
-        if _process_file(path, dry_run=args.dry_run):
+        if _process_file(path, dry_run=args.dry_run, copy_to=args.copy_to):
             changed += 1
 
     if args.dry_run:
         print(f"\n[DRY-RUN] {changed} file(s) would be migrated")
+    elif args.copy_to is not None:
+        print(f"\n{changed} migrated file copy/copies written under {args.copy_to}")
     else:
         print(f"\n{changed} file(s) migrated")
 

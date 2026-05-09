@@ -96,6 +96,14 @@ class TestIsValidChineseIdCard:
         s = generate_chinese_id_card_18(rng)
         assert is_valid_chinese_id_card(s)
 
+    def test_known_gb11643_valid_id(self) -> None:
+        """Accept a public GB 11643 example with standard mod-11 checksum."""
+        assert is_valid_chinese_id_card("11010519491231002X")
+
+    def test_old_self_consistent_checksum_mapping_rejected(self) -> None:
+        """Reject IDs that only pass the pre-fix non-GB checksum mapping."""
+        assert not is_valid_chinese_id_card("110101199001011235")
+
     def test_known_valid_id(self) -> None:
         """Manually computed known-valid ID for 110101 + 19900101 + 123 + checksum."""
         # 11010119900101123 + checksum

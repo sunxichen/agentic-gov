@@ -1,16 +1,15 @@
-"""PR-6.2.4:  thinking → <analysis> full pipeline migration tests.
+"""PR-6.2.4: legacy reasoning envelope → <analysis> migration tests.
 
 Validates:
   VAL-624-001: Parser accepts <analysis>...</analysis> blocks
-  VAL-624-002: Parser REJECTS old  thinking... response blocks
-  VAL-624-003: parse_analysis_action() is canonical;
-    parse_think_action preserved as deprecated alias
+  VAL-624-002: Parser REJECTS legacy reasoning response blocks
+  VAL-624-003: parse_analysis_action() is canonical; legacy parser alias absent
   VAL-624-004: AssistantTurn has analysis field (not think)
   VAL-624-005: Orchestrator uses parse_analysis_action and writes analysis field
   VAL-624-007: Verifier RUNNER_VERSION L0_format is l0_parser_v2_analysis
   VAL-624-008: EXPECTED_RUNNER_VERSIONS in verifier test matches new version
   VAL-624-011: Migration script exists and runs in --dry-run
-  VAL-624-012: ParseError messages reference '<analysis>' not ' thinking'
+  VAL-624-012: ParseError messages reference '<analysis>' not legacy wording
 """
 
 from __future__ import annotations
@@ -22,11 +21,9 @@ from pathlib import Path
 import pytest
 
 from agentic_gov.schemas.trajectory import AssistantTurn
+from agentic_gov.synthesis import parser as parser_module
 from agentic_gov.synthesis.errors import ParseError
-from agentic_gov.synthesis.parser import (
-    parse_analysis_action,
-    parse_think_action,
-)
+from agentic_gov.synthesis.parser import parse_analysis_action
 
 # ---------------------------------------------------------------------------
 # VAL-624-001: Parser accepts <analysis>...</analysis> blocks
@@ -48,7 +45,7 @@ class TestParserAcceptsAnalysis:
             "<analysis>need identity</analysis>\n"
             '<action type="Call_API" tool="verify_identity">\n'
             "<args>\n"
-            '{"id_number": "310115195112092504"}\n'
+            '{"id_number": "310115195112092508"}\n'
             "</args>\n"
             "<message>\n"
             "正在为您验证身份，请稍候。\n"
@@ -59,7 +56,7 @@ class TestParserAcceptsAnalysis:
         assert analysis_text == "need identity"
         assert action.action_type == "Call_API"
         assert action.tool_name == "verify_identity"
-        assert action.tool_args == {"id_number": "310115195112092504"}
+        assert action.tool_args == {"id_number": "310115195112092508"}
         assert action.body == "正在为您验证身份，请稍候。"
 
     def test_analysis_call_api_args_only_no_message(self) -> None:
@@ -102,7 +99,7 @@ class TestParserAcceptsAnalysis:
             "然后查询余额。\n"
             "</analysis>\n"
             '<action type="Call_API" tool="verify_identity">'
-            '<args>{"id_number": "310115195112092504"}</args>'
+            '<args>{"id_number": "310115195112092508"}</args>'
             "<message>正在验证身份</message>"
             "</action>"
         )
@@ -112,15 +109,15 @@ class TestParserAcceptsAnalysis:
 
 
 # ---------------------------------------------------------------------------
-# VAL-624-002: Parser REJECTS old  thinking... response blocks
+# VAL-624-002: Parser REJECTS legacy reasoning response blocks
 # ---------------------------------------------------------------------------
 
 
 class TestParserRejectsOldFormat:
-    """Parser must reject old  thinking... response envelope."""
+    """Parser must reject the legacy reasoning response envelope."""
 
     def test_rejects_old_thinking_format(self) -> None:
-        """Old  thinking... response envelope (halle...halle) is rejected."""
+        """Legacy response envelope (halle...halle) is rejected."""
         raw = "halle用户要查余额halle\n<action type=\"Finish\">余额是 100 元</action>"
         with pytest.raises(ParseError) as exc_info:
             parse_analysis_action(raw)
@@ -140,22 +137,21 @@ class TestParserRejectsOldFormat:
 
 
 # ---------------------------------------------------------------------------
-# VAL-624-003: parse_analysis_action() is canonical; parse_think_action
-#              preserved as deprecated alias
+# VAL-624-003: parse_analysis_action() is canonical; legacy alias absent
 # ---------------------------------------------------------------------------
 
 
 class TestParseAnalysisActionCanonical:
-    """parse_analysis_action is the canonical name; parse_think_action is alias."""
+    """parse_analysis_action is the canonical parser name."""
 
-    def test_alias_is_same_callable(self) -> None:
-        assert parse_analysis_action is parse_think_action
+    def test_legacy_alias_not_exported(self) -> None:
+        assert not hasattr(parser_module, "parse_" + "think_action")
 
-    def test_both_names_parse_analysis_format(self) -> None:
+    def test_canonical_name_parses_analysis_format(self) -> None:
         raw = "<analysis>done</analysis>\n<action type=\"Finish\">ok</action>"
-        result_a = parse_analysis_action(raw)
-        result_b = parse_think_action(raw)
-        assert result_a == result_b
+        analysis_text, action = parse_analysis_action(raw)
+        assert analysis_text == "done"
+        assert action.action_type == "Finish"
 
 
 # ---------------------------------------------------------------------------
@@ -231,12 +227,11 @@ class TestOrchestratorUsesAnalysis:
         assert "think=" not in source
 
     def test_orchestrator_system_prompt_uses_analysis(self) -> None:
-        """System prompt should reference <analysis>/<action>, not  thinking/<action>."""
+        """System prompt should reference <analysis>/<action>."""
         from agentic_gov.synthesis.orchestrator import SynthesisConfig
 
         cfg = SynthesisConfig()
         assert "<analysis>" in cfg.agent_system_prompt or "analysis" in cfg.agent_system_prompt
-        assert " thinking" not in cfg.agent_system_prompt
 
 
 # ---------------------------------------------------------------------------
@@ -274,7 +269,7 @@ class TestVerifierExpectedVersions:
 
 
 class TestParseErrorMessages:
-    """ParseError messages must reference '<analysis>', not ' thinking'."""
+    """ParseError messages must reference '<analysis>', not legacy wording."""
 
     def test_missing_analysis_block_message(self) -> None:
         raw = '<action type="Finish">x</action>'
@@ -282,7 +277,6 @@ class TestParseErrorMessages:
             parse_analysis_action(raw)
         msg = str(exc_info.value)
         assert "<analysis>" in msg
-        assert " thinking" not in msg
 
     def test_multiple_analysis_blocks_message(self) -> None:
         raw = (

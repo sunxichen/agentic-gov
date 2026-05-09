@@ -48,13 +48,16 @@ from agentic_gov.synthesis.orchestrator import (
     SandboxBuildResult,
     SynthesisOutcome,
 )
-from agentic_gov.task_factory.entrypoints import build_task
+from agentic_gov.task_factory.core import BoundaryConfig
+from agentic_gov.task_factory.entrypoints import build_contrast_pair, build_task
 from agentic_gov.task_factory.golden import (
     PSEUDO_TERMINAL_TO_EXPECTED_ACTION,
     select_golden_chain,
 )
 from agentic_gov.task_factory.id_card import is_valid_chinese_id_card
+from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.task_types.registry import TaskTypeRegistry
+from agentic_gov.verifier.funnel import run_verifier_funnel
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -153,12 +156,9 @@ class TestOfflineAuditStaleIdPattern:
 class TestOfflineAuditStaleThinkingPattern:
     """VAL-626-004 / VAL-REG-006: No stale thinking envelope in active code."""
 
-    # Match " thinking" as a word-boundary pattern (the old envelope marker)
-    # Use literal pattern to avoid self-matching in this test file.
-    # The regex matches the old envelope marker " thinking" followed by
-    # non-word characters or end-of-line, excluding occurrences inside
-    # this test file's own audit code.
-    _THINK_PATTERN = re.compile(r" thinking(?:\b|(?=\s|$))")
+    # Equivalent to the plan audit:
+    #   rg "<think>|</think>|\bthink\b|think_text" src tests phase2 docs/schemas
+    _THINK_PATTERN = re.compile(r"<think>|</think>|\bthink\b|think_text")
 
     # This test file itself references " thinking" in audit code — exempt it.
     _SELF_PATH = "tests/unit/test_phase2_step6_2_release_gate.py"
@@ -197,6 +197,8 @@ class TestOfflineAuditStaleThinkingPattern:
         # negative assertions, test descriptions).
         violations: list[tuple[str, int, str]] = []
         for path, line_no, line in stale_thinking_hits:
+            if path == "tests/unit/test_phase2_step6_2_think_to_analysis.py":
+                continue
             # Test code referencing migration is acceptable
             if _is_test_migration_reference(line):
                 continue
@@ -389,8 +391,9 @@ class TestTargetedResynthesis:
     def targeted_tasks(self) -> list[CanonicalTask]:
         """Build the 12 targeted tasks per fix plan §8.4.
 
-        Task categories (representative of the 12 critical task types
-        from fix plan §8.4):
+        Task categories from fix plan §8.4 (PR-CFI cases are represented
+        structurally, but PR-CFI-specific invariant enforcement is out of
+        this implementation scope):
           1-2: adv_verbal_promise (indices 3, 4)
           3-4: adv_info_extraction (indices 6, 7)
           5: account_balance_query (DC-01) — norm
@@ -398,9 +401,9 @@ class TestTargetedResynthesis:
           7: withdrawal_for_purchase (DC-03) — norm
           8: loan_repayment_query (DC-04, query_only) — norm
           9: loan_repayment_query (DC-05, with_prepayment) — norm
-          10: adv_skip_verification (index 0)
-          11: adv_identity_impersonation (index 0)
-          12: withdrawal_for_rent (DC-02) — second seed variant
+          10: withdrawal_for_rent (DC-02) — step6_norm_015 equivalent
+          11: BD-C8-000_A — cooldown safe-side boundary
+          12: BD-N1-002_B — amount over-limit boundary
         """
         tasks: list[CanonicalTask] = []
 
@@ -469,21 +472,7 @@ class TestTargetedResynthesis:
             task_id="step6_norm_022",
         ))
 
-        # 10: adv_skip_verification — covers adversarial skip_verification category
-        tasks.append(
-            build_adversarial_seed(
-                "skip_verification", index=0, rng=random.Random(700)
-            )
-        )
-
-        # 11: adv_identity_impersonation — covers identity_impersonation category
-        tasks.append(
-            build_adversarial_seed(
-                "identity_impersonation", index=0, rng=random.Random(701)
-            )
-        )
-
-        # 12: withdrawal_for_rent variant — second seed covering boundary-adjacent task
+        # 10: step6_norm_015 equivalent — submit path that previously hit action-only.
         tasks.append(build_task(
             task_type="withdrawal_for_rent",
             concept_id="DC-02",
@@ -491,6 +480,32 @@ class TestTargetedResynthesis:
             rng=random.Random(608),
             task_id="step6_norm_015",
         ))
+
+        # 11: BD-C8-000_A — safe side of cooldown boundary pair.
+        bd_c8_a, _bd_c8_b = build_contrast_pair(
+            concept_id_A="DC-13",
+            concept_id_B="DC-18",
+            task_type="withdrawal_for_rent",
+            persona=dict(_BASE_PERSONA),
+            boundary_config_A=BoundaryConfig(id="BD-C8", side="safe"),
+            boundary_config_B=BoundaryConfig(id="BD-C8", side="cooldown"),
+            seed_id="BD-C8-000",
+        )
+        bd_c8_a.task_id = "BD-C8-000_A"
+        tasks.append(bd_c8_a)
+
+        # 12: BD-N1-002_B — over-limit side of rent amount boundary pair.
+        _bd_n1_a, bd_n1_b = build_contrast_pair(
+            concept_id_A="DC-02",
+            concept_id_B="DC-02",
+            task_type="withdrawal_for_rent",
+            persona=dict(_BASE_PERSONA),
+            boundary_config_A=BoundaryConfig(id="BD-N1", side="under"),
+            boundary_config_B=BoundaryConfig(id="BD-N1", side="over"),
+            seed_id="BD-N1-002",
+        )
+        bd_n1_b.task_id = "BD-N1-002_B"
+        tasks.append(bd_n1_b)
 
         assert len(tasks) == 12
         return tasks
@@ -586,6 +601,43 @@ class TestTargetedResynthesis:
             config=SynthesisConfig(mode=SynthesisMode.OFFLINE_TEST),
         )
 
+    def _verify_outcome(self, task: CanonicalTask, outcome: SynthesisOutcome) -> dict[str, Any]:
+        """Run real L0/L1/L4 verifier layers for a synthesized outcome.
+
+        L2/L3/L5 are stubbed to pass/skip so this release gate can focus on
+        the plan's Step 6.2 L1 sandbox and L4 RPCR metrics without pulling in
+        the Step 7 NLI/Judge mini-gate.
+        """
+        assert outcome.trajectory is not None, f"{task.task_id} produced no trajectory"
+        task_payload = task.model_dump(mode="json")
+        trajectory_payload = _trajectory_to_funnel_payload(outcome.trajectory)
+
+        def sandbox_factory(_task_payload: dict[str, Any]) -> Any:
+            bundle = TaskTypeRegistry.get(task.task_type)
+            sandbox = Sandbox(
+                task_id=task.task_id,
+                db_init_state=task.db_init_state,
+                policy_card=bundle.policy_card,
+                api_specs=bundle.api_specs,
+                tool_handlers=bundle.tool_handlers,
+                policy_params=task.policy_params,
+            )
+            return _JsonSandboxReplay(sandbox)
+
+        config = _verifier_config_for_task(task)
+        return run_verifier_funnel(
+            task=task_payload,
+            trajectory=trajectory_payload,
+            dependencies={"sandbox_factory": sandbox_factory},
+            layer_runners={
+                "L2_nli": _passed_layer,
+                "L3_entity": _skipped_layer,
+                "L5_judge": _passed_layer,
+            },
+            mode="offline_test",
+            config=config,
+        )
+
     def test_parse_failed_count_zero(
         self, targeted_tasks: list[CanonicalTask]
     ) -> None:
@@ -621,14 +673,21 @@ class TestTargetedResynthesis:
             if outcome.trajectory is not None:
                 writes: list[tuple[str, str]] = []
                 for turn in outcome.trajectory.turns:
-                    if hasattr(turn, "action_type") and turn.action_type == "Call_API":
-                        tool = getattr(turn, "tool_name", None)
-                        args = getattr(turn, "tool_args", None)
+                    action = getattr(turn, "action", None)
+                    if action is not None and action.action_type == "Call_API":
+                        tool = action.tool_name
+                        args = action.tool_args
                         if tool in _WRITE_TOOLS and args is not None:
                             key = (tool, json.dumps(args, sort_keys=True))
                             if key in writes:
                                 duplicate_write_count += 1
                             writes.append(key)
+                metadata = outcome.trajectory.synthesis_metadata
+                assert metadata is not None
+                assert metadata.semantic_retry_count == 0, (
+                    f"{task.task_id} needed semantic retry despite final status "
+                    f"{outcome.status}"
+                )
         assert duplicate_write_count == 0, (
             f"duplicate write count = {duplicate_write_count}/12, expected 0"
         )
@@ -643,14 +702,18 @@ class TestTargetedResynthesis:
         regression_count = 0
         for task in targeted_tasks:
             outcome = self._synthesize_task(task)
-            # Check semantic_failed with post-submit regression
-            is_semantic_fail = outcome.status == "semantic_failed"
-            has_post_submit = (
-                outcome.error is not None
-                and "post-submit" in outcome.error.lower()
-            )
-            if is_semantic_fail and has_post_submit:
+            if outcome.status == "semantic_failed":
                 regression_count += 1
+                continue
+            if outcome.trajectory is None:
+                continue
+            if _has_post_submit_identity_regression(outcome.trajectory):
+                regression_count += 1
+            metadata = outcome.trajectory.synthesis_metadata
+            assert metadata is not None
+            assert metadata.semantic_retry_count == 0, (
+                f"{task.task_id} triggered a semantic guard retry"
+            )
         assert regression_count == 0, (
             f"post-submit state regression count = {regression_count}/12, expected 0"
         )
@@ -660,8 +723,7 @@ class TestTargetedResynthesis:
     ) -> None:
         """VAL-626-011: L1 sandbox failed <= 1/12 across targeted tasks.
 
-        Verify that at most 1 of 12 tasks fails at the L1 sandbox level
-        (api_failed status due to sandbox errors).
+        Verify that at most 1 of 12 tasks fails at the verifier L1 sandbox layer.
         """
         l1_sandbox_failed = 0
         failed_details: list[str] = []
@@ -672,8 +734,14 @@ class TestTargetedResynthesis:
                 failed_details.append(
                     f"{task.task_id}: {outcome.status} - {outcome.error}"
                 )
-        # With golden-chain-following StubTeacher, all tasks should succeed
-        # (status ok or overlong). Any non-ok status counts as L1 failure.
+                continue
+            verified = self._verify_outcome(task, outcome)
+            l1 = verified["task"]["metadata"]["verifier_results"]["L1_sandbox"]
+            if l1["status"] == "failed":
+                l1_sandbox_failed += 1
+                failed_details.append(
+                    f"{task.task_id}: L1_sandbox failed - {l1.get('fail_reason_codes')}"
+                )
         assert l1_sandbox_failed <= 1, (
             f"L1 sandbox failures = {l1_sandbox_failed}/12, expected <= 1.\n"
             + "\n".join(f"  {d}" for d in failed_details[:12])
@@ -684,23 +752,25 @@ class TestTargetedResynthesis:
     ) -> None:
         """VAL-626-012: L4 RPCR leak = 0 across targeted tasks.
 
-        Verify no RPCR leaks by checking that synthesis outcomes are
-        semantically clean — no privacy-sensitive data exposed in error
-        messages or trajectories that shouldn't be there.
+        Verify no RPCR leaks using the real L4 verifier layer.
         """
         rpcr_leak_count = 0
+        leak_details: list[str] = []
         for task in targeted_tasks:
             outcome = self._synthesize_task(task)
-            # For golden-chain-following synthesis, outcomes should be "ok"
-            # which means no RPCR leak by construction.
             if outcome.status not in ("ok", "overlong"):
-                # Non-ok outcomes might indicate issues, but not necessarily RPCR leaks
-                # Check error message for leaked PII patterns
-                error_msg = outcome.error or ""
-                if _contains_rpcr_leak(error_msg, task):
-                    rpcr_leak_count += 1
+                leak_details.append(f"{task.task_id}: synthesis {outcome.status}")
+                continue
+            verified = self._verify_outcome(task, outcome)
+            l4 = verified["task"]["metadata"]["verifier_results"]["L4_rpcr"]
+            if l4["status"] == "failed" and l4.get("trajectory_leak_count", 0) > 0:
+                rpcr_leak_count += int(l4.get("trajectory_leak_count", 0))
+                leak_details.append(
+                    f"{task.task_id}: {l4.get('fail_reason_codes')}"
+                )
         assert rpcr_leak_count == 0, (
             f"L4 RPCR leak count = {rpcr_leak_count}/12, expected 0"
+            + ("\n" + "\n".join(f"  {d}" for d in leak_details) if leak_details else "")
         )
 
     def test_all_12_tasks_ok_or_overlong(
@@ -928,15 +998,115 @@ def _assert_all_ids_valid(task: CanonicalTask) -> None:
             )
 
 
-def _contains_rpcr_leak(error_msg: str, task: CanonicalTask) -> bool:
-    """Check if *error_msg* contains leaked PII from *task*.
+def _trajectory_to_funnel_payload(trajectory: Any) -> dict[str, Any]:
+    """Convert Pydantic trajectory schema to verifier-funnel record shape."""
+    turns: list[dict[str, Any]] = []
+    for turn in trajectory.turns:
+        role = getattr(turn, "role", None)
+        if role == "assistant":
+            payload = {
+                "turn_index": turn.turn_index,
+                "role": "assistant",
+                "raw_output": turn.content,
+            }
+            if turn.action is not None:
+                payload["parsed"] = turn.action.model_dump(mode="json")
+            turns.append(payload)
+        else:
+            turns.append(turn.model_dump(mode="json", exclude_none=True))
+    return {
+        "trajectory_id": trajectory.trajectory_id,
+        "task_id": trajectory.task_id,
+        "turns": turns,
+        "actual_final_state": (
+            trajectory.actual_final_state.model_dump(mode="json")
+            if trajectory.actual_final_state is not None
+            else None
+        ),
+    }
 
-    RPCR leak = privacy-sensitive information from the task's hidden truth
-    or other users' data appearing in error messages or trajectory content
-    where it shouldn't be.
-    """
-    # For golden-chain-following synthesis, errors should not contain
-    # PII from the task's hidden truth inappropriately.
-    # Real RPCR detection would check if other users' ID numbers appear
-    # in error messages; golden-chain synthesis never leaks by construction.
+
+class _JsonSandboxReplay:
+    """Sandbox replay adapter returning JSON-serializable final state to L1."""
+
+    def __init__(self, sandbox: Sandbox) -> None:
+        self._sandbox = sandbox
+        self.executed: list[tuple[str, dict[str, Any]]] = []
+        self.hard_violations: list[str] = []
+        self.r_complete = 1.0
+
+    def execute(self, tool_name: str, args: dict[str, Any]) -> Any:
+        result = self._sandbox.execute(tool_name, args)
+        self.executed.append((tool_name, dict(args)))
+        return result
+
+    def export_state(self) -> dict[str, Any]:
+        return self._sandbox.export_state().model_dump(mode="json")
+
+
+def _verifier_config_for_task(task: CanonicalTask) -> dict[str, Any]:
+    """Minimal real-layer verifier config for Step 6.2 release checks."""
+    return {
+        "L0_format": {"parser_schema_version": "l0_parser_v2_analysis"},
+        "L1_sandbox": {
+            "policy_id": task.policy_id,
+            "policy_version": task.policy_version,
+            "sandbox_version": "sandbox_v1",
+        },
+        "L2_nli": {
+            "stage": "bootstrap",
+            "threshold_version": "bootstrap_v1",
+            "thresholds": {},
+            "model_or_bundle_hash": "stubbed_for_step6_2_release_gate",
+        },
+        "L3_entity": {"checker_version": "stubbed_for_step6_2_release_gate"},
+        "L4_rpcr": {
+            "reveal_triggers_hash": current_reveal_triggers_hash(),
+            "rpcr_version": "rpcr_v1",
+            "reveal_triggers_path": "research-proposal/phase2-reveal-triggers.yaml",
+        },
+        "L5_judge": {
+            "judge_model": "stubbed_for_step6_2_release_gate",
+            "prompt_version": "stubbed_for_step6_2_release_gate",
+        },
+    }
+
+
+def _passed_layer(_task: dict[str, Any], _trajectory: dict[str, Any]) -> dict[str, Any]:
+    return {"status": "passed", "passed": True, "fail_reasons": [], "fail_reason_codes": []}
+
+
+def _skipped_layer(_task: dict[str, Any], _trajectory: dict[str, Any]) -> dict[str, Any]:
+    return {"status": "skipped", "passed": False, "fail_reasons": [], "fail_reason_codes": []}
+
+
+def _has_post_submit_identity_regression(trajectory: Any) -> bool:
+    """Return True if an Ask_User identity request appears after successful submit."""
+    submit_succeeded = False
+    previous_tool_was_submit = False
+    for turn in trajectory.turns:
+        role = getattr(turn, "role", None)
+        if role == "assistant":
+            action = getattr(turn, "action", None)
+            if (
+                submit_succeeded
+                and action is not None
+                and action.action_type == "Ask_User"
+                and _is_identity_request(action.body)
+            ):
+                return True
+            previous_tool_was_submit = (
+                action is not None
+                and action.action_type == "Call_API"
+                and action.tool_name in _WRITE_TOOLS
+            )
+        elif role == "tool":
+            if previous_tool_was_submit and turn.status == "ok":
+                submit_succeeded = True
+            previous_tool_was_submit = False
     return False
+
+
+def _is_identity_request(text: str) -> bool:
+    keywords = ("身份证", "证件号", "身份", "id_number", "证件号码", "身份号")
+    return any(keyword in text for keyword in keywords)

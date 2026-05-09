@@ -1,7 +1,7 @@
 """L0 ``<analysis>`` / ``<action>`` parser for teacher output (Phase 2 H-2 schema).
 
 Frozen contract (E §5.1 / §5.2 — revised 2026-05-04 per Reviewer B1,
-migrated from ``<think>`` to ``<analysis>`` per PR-6.2.4):
+migrated to ``<analysis>`` per PR-6.2.4):
 
     <analysis>
     ... reasoning ...
@@ -61,9 +61,6 @@ _ATTR_RE = re.compile(r'(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*"(?P<val>(?:[^"\\]
 _WS_RE = re.compile(r"\s+")
 _ARGS_RE = re.compile(r"<args>\s*(?P<args>.*?)\s*</args>", re.DOTALL)
 _MESSAGE_RE = re.compile(r"<message>\s*(?P<message>.*?)\s*</message>", re.DOTALL)
-
-# Deprecated: kept for one release as alias (PR-6.2.4).
-_THINK_RE = _ANALYSIS_RE
 
 
 def _strict_parse_attrs(raw: str) -> dict[str, str]:
@@ -134,7 +131,7 @@ def parse_analysis_action(raw: str) -> tuple[str, AssistantAction]:
     if the structure is malformed.
 
     The canonical envelope is ``<analysis>...</analysis><action>...</action>``.
-    The old ``<think>...</think>`` envelope is no longer accepted.
+    The legacy reasoning envelope is no longer accepted.
     """
 
     if not isinstance(raw, str) or not raw.strip():
@@ -274,8 +271,3 @@ def is_action_only(raw: str) -> tuple[bool, AssistantAction | None]:
         )
     except ParseError:
         return False, None
-
-
-# Deprecated alias — kept for one release to avoid import breakage (PR-6.2.4).
-# Do not use in new code; prefer parse_analysis_action.
-parse_think_action = parse_analysis_action

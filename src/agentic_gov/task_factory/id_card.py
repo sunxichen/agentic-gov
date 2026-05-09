@@ -3,12 +3,12 @@
 Provides deterministic, checksum-correct 18-digit mainland China ID numbers
 for task-factory use.  The 15-digit legacy format is NOT supported.
 
-Checksum weights (mod-11 with ``X`` for 10):
+Checksum weights (GB 11643 mod-11 mapping):
 
     i:   1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17
     w:   7  9 10  5  8  4  2  1  6  3  7  9  10  5  8  4  2
 
-Check character = ``"0123456789X"[sum(d_i * w_i for i, d_i in enumerate(digits)) % 11]``.
+Check character = ``"10X98765432"[sum(d_i * w_i for i, d_i in enumerate(digits)) % 11]``.
 """
 
 from __future__ import annotations
@@ -43,9 +43,9 @@ _REGION_CODES: tuple[str, ...] = (
     "530102",  # 昆明 五华区
 )
 
-# GB 11643 checksum weights
+# GB 11643 checksum weights and remainder-to-check-code mapping.
 _CHECKSUM_WEIGHTS: tuple[int, ...] = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
-_CHECKSUM_CHARS: str = "0123456789X"
+_CHECKSUM_CHARS: str = "10X98765432"
 
 _ID18_RE: re.Pattern[str] = re.compile(
     r"^[1-9]\d{5}(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}[\dX]$"

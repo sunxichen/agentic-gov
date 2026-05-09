@@ -80,6 +80,14 @@ sandbox 按本节给出的值判定限额。
 (a) Ask_User / Finish / Escalate / FinishWithRefusal：
     body 是直接发给用户的自然语言文本。不要包含 <args> 或 <message> 子标签。
 
+    示例（Ask_User）：
+    {% raw %}<analysis>
+    当前还缺少身份证号，且 reveal_policy 允许在被询问后提供，因此先向用户索取。
+    </analysis>
+    <action type="Ask_User">
+    请您提供本人 18 位身份证号，以便我先为您核验身份。
+    </action>{% endraw %}
+
     示例（Finish）：
     {% raw %}<analysis>
     已完成业务或已无法继续办理，准备结束会话；终局动作也必须保留 <analysis> 块。
@@ -100,11 +108,16 @@ sandbox 按本节给出的值判定限额。
     </analysis>
     <action type="Call_API" tool="verify_identity">
     <args>
-    {"id_number": "310115195112092504"}
+    {"id_number": "310115195112092508"}
     </args>
     <message>
     正在为您验证身份，请稍候。
     </message>
+    </action>{% endraw %}
+
+    反例（不要这样输出；缺少 <analysis>，属于 action-only 格式错误）：
+    {% raw %}<action type="Call_API" tool="verify_identity">
+    <args>{"id_number": "310115195112092508"}</args>
     </action>{% endraw %}
 
 【硬约束】
