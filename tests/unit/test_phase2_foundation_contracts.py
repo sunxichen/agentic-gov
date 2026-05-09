@@ -722,7 +722,7 @@ def test_PR6X_schema_promoted_from_concept_primary_must_match_behavior_concept_p
         "behavior_concept_primary": "DC-01",
         "promoted_from_concept_primary": "DC-02",
     }
-    with pytest.raises(ValidationError, match="must equal metadata.behavior_concept_primary"):
+    with pytest.raises(ValidationError, match=r"must equal metadata\.behavior_concept_primary"):
         CanonicalTask.model_validate(data)
 
 
@@ -739,5 +739,8 @@ def test_PR6X_schema_promoted_from_concept_primary_must_be_tagged_in_decision_co
         "behavior_concept_primary": "DC-01",
         "promoted_from_concept_primary": "DC-01",
     }
-    with pytest.raises(ValidationError, match="must be included in metadata.decision_concept_ids"):
+    with pytest.raises(
+        ValidationError,
+        match=r"must be included in metadata\.decision_concept_ids",
+    ):
         CanonicalTask.model_validate(data)

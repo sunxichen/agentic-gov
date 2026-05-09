@@ -657,7 +657,8 @@ class TaskMetadata(BaseModel):
             return value
         if value == "DC-31":
             raise ValueError(
-                "metadata.behavior_concept_primary must reference a base business concept, not DC-31"
+                "metadata.behavior_concept_primary must reference a base business concept, "
+                "not DC-31"
             )
         return _validate_enum(
             value, DECISION_CONCEPT_DENSITY, "metadata.behavior_concept_primary"
@@ -670,7 +671,8 @@ class TaskMetadata(BaseModel):
             return value
         if value == "DC-31":
             raise ValueError(
-                "metadata.promoted_from_concept_primary must reference the pre-promotion concept, not DC-31"
+                "metadata.promoted_from_concept_primary must reference the pre-promotion "
+                "concept, not DC-31"
             )
         return _validate_enum(
             value, DECISION_CONCEPT_DENSITY, "metadata.promoted_from_concept_primary"
@@ -688,16 +690,21 @@ class TaskMetadata(BaseModel):
                 )
             if self.behavior_concept_primary is not None:
                 raise ValueError(
-                    "metadata.behavior_concept_primary must be null unless metadata.concept_primary='DC-31'"
+                    "metadata.behavior_concept_primary must be null unless "
+                    "metadata.concept_primary='DC-31'"
                 )
             if self.promoted_from_concept_primary is not None:
                 raise ValueError(
-                    "metadata.promoted_from_concept_primary must be null unless metadata.concept_primary='DC-31'"
+                    "metadata.promoted_from_concept_primary must be null unless "
+                    "metadata.concept_primary='DC-31'"
                 )
             return self
 
         if not is_dc31_overlay:
-            raise ValueError("metadata.concept_primary must be 'DC-31' when belief_grounding != 'aligned'")
+            raise ValueError(
+                "metadata.concept_primary must be 'DC-31' when "
+                "belief_grounding != 'aligned'"
+            )
         if not self.user_belief_state:
             raise ValueError(
                 "metadata.user_belief_state is required when belief_grounding != 'aligned'"

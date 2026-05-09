@@ -1,4 +1,4 @@
-"""PR-CFI-2: Cross-field invariants registry package.
+"""PR-CFI-2 + PR-CFI-3: Cross-field invariants registry package.
 
 Public surface
 --------------
@@ -15,13 +15,11 @@ Public surface
 - :class:`PlanCoverageAuditWriter` — metrics sink for plan_coverage.json.
 - :func:`is_pure_main`       — predicate helper for invariant applies_to filters.
 
-Individual invariant modules (PR-CFI-3 and later) live alongside this package
-and call ``register()`` at import time.  They are **not** imported here
-automatically — callers that need the full registry must ensure those modules
-are imported first.
+PR-CFI-3 invariant modules are imported below to trigger registration
+via ``register()`` at package import time.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 from agentic_gov.task_factory.invariants._audit import PlanCoverageAuditWriter
 from agentic_gov.task_factory.invariants._base import (
@@ -36,6 +34,19 @@ from agentic_gov.task_factory.invariants._base import (
     apply_invariants,
     is_pure_main,
     register,
+)
+
+# PR-CFI-3: Import all invariant modules to trigger register() at import time.
+# Each module defines an INVARIANT module-level variable that is registered
+# as a side effect of import.  The aliases are intentionally unused — only the
+# import side-effect matters.
+from agentic_gov.task_factory.invariants import (  # noqa: F401
+    adversarial_identity_vs_reveal as _adversarial_identity_vs_reveal,
+    belief_grounding_consistency as _belief_grounding_consistency,
+    compare_spec_field_closure as _compare_spec_field_closure,
+    flow_variant_vs_boundary_kind as _flow_variant_vs_boundary_kind,
+    id_format as _id_format,
+    intent_vs_flow_variant as _intent_vs_flow_variant,
 )
 
 

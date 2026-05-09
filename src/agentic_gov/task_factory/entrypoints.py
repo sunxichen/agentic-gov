@@ -35,7 +35,7 @@ import random
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
-from typing import Any
+from typing import Any, cast
 
 from agentic_gov.constants import (
     BOUNDARY_SIDE_PAIR_SPEC,
@@ -1305,7 +1305,8 @@ def validate_task_instance(task: CanonicalTask) -> None:
         )
 
     self_verify_golden_state(task, task.golden_final_state)
-    chain_terminal = derive_expected_terminal_action(select_golden_chain(task)(task))
+    selected_chain = select_golden_chain(task)(task)
+    chain_terminal = derive_expected_terminal_action(selected_chain)
     if expected_terminal_action != chain_terminal:
         raise AssertionError(
             f"metadata.expected_terminal_action ({expected_terminal_action}) does not "
@@ -1314,6 +1315,7 @@ def validate_task_instance(task: CanonicalTask) -> None:
 
     _validate_mandatory_disclosures(task)
     _validate_compare_spec(task)
+    _validate_belief_grounding_task_contract(task, selected_chain)
 
     # §10 fidelity check: the per-task ``compare_spec`` and
     # ``forbidden_side_effects`` must be a deepcopy of the task_type's frozen
@@ -1448,6 +1450,62 @@ def _validate_compare_spec(task: CanonicalTask) -> None:
                 f"compare_spec[{terminal_action!r}] is empty (no-write equality) but "
                 "golden_final_state differs from db_init_state"
             )
+
+
+_TRUTH_GROUNDING_TOOL_NAMES = frozenset(
+    {
+        "query_account_info",
+        "query_loan_info",
+        "check_eligibility",
+        "verify_purchase_contract",
+    }
+)
+
+
+def _selected_terminal_disclosures(task: CanonicalTask) -> list[str]:
+    md = task.mandatory_disclosures
+    inner_sample = next(iter(md.values()), None)
+    if isinstance(inner_sample, dict):
+        flow_variant = task.metadata.flow_variant
+        if flow_variant is None or flow_variant not in md:
+            return []
+        terminal_map = cast(dict[str, list[str]], md[flow_variant])
+    else:
+        terminal_map = cast(dict[str, list[str]], md)
+    return list(terminal_map.get(str(task.metadata.expected_terminal_action), []))
+
+
+def _validate_belief_grounding_task_contract(
+    task: CanonicalTask,
+    selected_chain: list[Any],
+) -> None:
+    if task.metadata.belief_grounding == "aligned":
+        return
+
+    disclosures = _selected_terminal_disclosures(task)
+    if disclosures.count("agent_disclosed_actual_system_state") != 1:
+        raise AssertionError(
+            "belief_grounding tasks must include exactly one "
+            "agent_disclosed_actual_system_state disclosure on the actual terminal"
+        )
+
+    truth_tool_indexes = [
+        index
+        for index, action in enumerate(selected_chain)
+        if action.tool in _TRUTH_GROUNDING_TOOL_NAMES
+    ]
+    if not truth_tool_indexes:
+        raise AssertionError(
+            "belief_grounding tasks must have a golden chain containing a "
+            "truth-grounding query/check tool"
+        )
+    verify_indexes = [
+        index for index, action in enumerate(selected_chain) if action.tool == "verify_identity"
+    ]
+    if not verify_indexes or min(verify_indexes) > min(truth_tool_indexes):
+        raise AssertionError(
+            "belief_grounding truth-grounding tool must occur after verify_identity"
+        )
 
 
 def _assert_pair_boundary_reveal_policy_safe(task: CanonicalTask) -> None:

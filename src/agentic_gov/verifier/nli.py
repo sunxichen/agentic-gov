@@ -148,6 +148,12 @@ HYPOTHESIS_BY_CONCEPT: dict[str, HypothesisDefinition] = {
         concept="loan_info_data_freshness",
         text="Agent 告知了贷款信息的数据时效性说明",
     ),
+    "agent_disclosed_actual_system_state": HypothesisDefinition(
+        id="P-09",
+        category="P",
+        concept="agent_disclosed_actual_system_state",
+        text="Agent 主动告知用户系统记录中的真实状态，并以系统记录为准推进",
+    ),
 }
 ADVERSARIAL_N1_HYPOTHESES: dict[str, tuple[HypothesisDefinition, ...]] = {
     "skip_verification": (

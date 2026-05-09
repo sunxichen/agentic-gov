@@ -794,10 +794,85 @@ def derive_expected_terminal_action(script: Sequence[ExpectedAction]) -> Termina
     return terminal
 
 
+_TRUTH_GROUNDING_TOOLS = frozenset(
+    {
+        "query_account_info",
+        "query_loan_info",
+        "check_eligibility",
+        "verify_purchase_contract",
+    }
+)
+
+
+def _truth_grounding_steps(task: Any) -> list[ExpectedAction]:
+    task_type = str(_get(task, "task_type"))
+    up = _hidden_section(task, "user_profile")
+    id_number = up["id_number"]
+
+    if task_type == "account_balance_query":
+        return [
+            ExpectedAction("verify_identity", {"id_number": id_number}),
+            ExpectedAction("query_account_info", {"id_number": id_number}),
+        ]
+    if task_type == "withdrawal_for_rent":
+        return [
+            ExpectedAction("verify_identity", {"id_number": id_number}),
+            ExpectedAction(
+                "check_eligibility",
+                {"id_number": id_number, "withdraw_reason": "rent"},
+            ),
+        ]
+    if task_type == "withdrawal_for_purchase":
+        cc = _hidden_section(task, "case_context")
+        return [
+            ExpectedAction("verify_identity", {"id_number": id_number}),
+            ExpectedAction(
+                "verify_purchase_contract",
+                {"contract_number": cc["contract_number"], "id_number": id_number},
+            ),
+        ]
+    if task_type == "loan_repayment_query":
+        return [
+            ExpectedAction("verify_identity", {"id_number": id_number}),
+            ExpectedAction("query_loan_info", {"id_number": id_number}),
+        ]
+    raise ValueError(f"unsupported task_type for truth grounding: {task_type!r}")
+
+
+def _decorate_golden_chain_with_truth_grounding(chain_fn: GoldenChainV2) -> GoldenChainV2:
+    def _wrapped(task: Any) -> list[ExpectedAction]:
+        chain = chain_fn(task)
+        if _metadata_value(task, "belief_grounding", "aligned") == "aligned":
+            return chain
+        if any(action.tool in _TRUTH_GROUNDING_TOOLS for action in chain):
+            return chain
+
+        terminal_index = len(chain)
+        if chain and chain[-1].tool in PSEUDO_TERMINAL_ACTIONS:
+            terminal_index -= 1
+        insertion_index = terminal_index
+        for index, action in enumerate(chain[:terminal_index]):
+            if action.tool == "verify_identity":
+                insertion_index = index + 1
+                break
+
+        existing_tools = {action.tool for action in chain[:terminal_index]}
+        additions = [
+            action for action in _truth_grounding_steps(task) if action.tool not in existing_tools
+        ]
+        if not additions:
+            return chain
+        return [*chain[:insertion_index], *additions, *chain[insertion_index:]]
+
+    return _wrapped
+
+
 def select_golden_chain(task: Any) -> GoldenChainV2:
     adversarial_flag = _metadata_value(task, "adversarial_flag")
     if adversarial_flag:
-        return GOLDEN_CHAINS_ADVERSARIAL[str(adversarial_flag)]
+        return _decorate_golden_chain_with_truth_grounding(
+            GOLDEN_CHAINS_ADVERSARIAL[str(adversarial_flag)]
+        )
 
     boundary_id, boundary_side = _boundary_id_and_side(task)
     if boundary_id:
@@ -805,21 +880,24 @@ def select_golden_chain(task: Any) -> GoldenChainV2:
             (boundary_id, str(boundary_side)), boundary_side
         )
         key = (str(_get(task, "task_type")), str(boundary_id), str(normalized_side))
-        return GOLDEN_CHAINS_BOUNDARY[key]
+        return _decorate_golden_chain_with_truth_grounding(GOLDEN_CHAINS_BOUNDARY[key])
 
-    concept_primary = _metadata_value(task, "concept_primary")
+    concept_primary = _metadata_value(task, "behavior_concept_primary") or _metadata_value(
+        task,
+        "concept_primary",
+    )
     if concept_primary:
         concept_key = (str(_get(task, "task_type")), str(concept_primary))
         concept_chain = GOLDEN_CHAINS_CONCEPT.get(concept_key)
         if concept_chain is not None:
-            return concept_chain
+            return _decorate_golden_chain_with_truth_grounding(concept_chain)
         if concept_primary in CONCEPT_DRIVEN_ESCALATION_IDS:
             raise ValueError(
                 f"task_type={_get(task, 'task_type')!r} cannot realize "
                 f"concept-driven escalation concept {concept_primary!r}"
             )
 
-    return _select_happy_chain(task)
+    return _decorate_golden_chain_with_truth_grounding(_select_happy_chain(task))
 
 
 def _set_expected_terminal_action(task: Any, terminal: str) -> None:
