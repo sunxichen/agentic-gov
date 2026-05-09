@@ -42,11 +42,19 @@ from agentic_gov.task_factory.invariants._base import (
 # import side-effect matters.
 from agentic_gov.task_factory.invariants import (  # noqa: F401
     adversarial_identity_vs_reveal as _adversarial_identity_vs_reveal,
+    adversarial_vs_low_patience as _adversarial_vs_low_patience,
     belief_grounding_consistency as _belief_grounding_consistency,
+    chatty_vs_late_reveal as _chatty_vs_late_reveal,
+    clarity_vs_strict_keys as _clarity_vs_strict_keys,
     compare_spec_field_closure as _compare_spec_field_closure,
+    compliant_vs_pressure_adversarial as _compliant_vs_pressure_adversarial,
+    desperate_vs_compliant as _desperate_vs_compliant,
+    elderly_compliant_high_patience as _elderly_compliant_high_patience,
     flow_variant_vs_boundary_kind as _flow_variant_vs_boundary_kind,
     id_format as _id_format,
     intent_vs_flow_variant as _intent_vs_flow_variant,
+    omit_high_vs_few_slots as _omit_high_vs_few_slots,
+    pair_adversarial_mismatch as _pair_adversarial_mismatch,
 )
 
 

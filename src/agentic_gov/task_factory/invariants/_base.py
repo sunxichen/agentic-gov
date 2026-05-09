@@ -132,6 +132,13 @@ class Invariant:
     promote: Callable[[CanonicalTask, Any], CanonicalTask | None] | None = None
     promote_before_repair: bool = False
     requires_batch_context: bool = False
+    # When ``requires_batch_context=True`` an invariant module may also
+    # supply ``check_with_context(draft, context)`` to do cross-draft
+    # reasoning (e.g. comparing pair partners).  apply_invariants prefers
+    # this callable over ``check`` when both are provided.
+    check_with_context: (
+        Callable[[CanonicalTask, BatchInvariantContext | None], Violation | None] | None
+    ) = None
     affects_distribution_quota: bool = False
     quota_owner: str | None = None
     quota_max_pct: float | None = None
@@ -266,21 +273,89 @@ class BatchInvariantContext:
     """Optional context passed to ``apply_invariants`` for batch-level checks.
 
     quota_headroom:
-        Maps ``quota_owner`` keys to remaining capacity (0.0–1.0 as a
-        fraction of total valid-draft budget, or as a raw count if
-        ``use_count_quota=True``).  The caller (sampler) is responsible
-        for updating this after each draft is accepted.
+        Maps quota keys to remaining capacity.  For
+        ``affects_distribution_quota=True`` soft invariants the quota key is
+        ``quota_owner``; for ordinary soft invariants the quota key is the
+        invariant name.  The caller (sampler) may update this after each
+        accepted draft, or use ``total_valid_budget`` + ``quota_usage`` below.
+        Missing keys mean "unbounded in this context".
+    total_valid_budget:
+        Optional accepted-draft denominator for count-based quota checks.
+        When set, ``would_exceed()`` computes ``floor(total_valid_budget *
+        quota_max_pct)`` and rejects the next soft tag if it would exceed that
+        cap.  The caller records accepted drafts through ``record_accept()``.
+    quota_usage:
+        Count of already-accepted soft tags by quota key.  Shared quota owners
+        such as ``adv_cooperation_30pct`` intentionally share one counter.
     max_local_repairs:
         How many times the repair/promote loop may iterate before giving up
         and returning ``RESAMPLE_REQUIRED``.  Default 5.
     """
 
     quota_headroom: dict[str, float] = dataclasses.field(default_factory=dict)
+    total_valid_budget: int | None = None
+    quota_usage: dict[str, int] = dataclasses.field(default_factory=dict)
     max_local_repairs: int = 5
+    # PR-CFI-4: pair_id → already-observed adversarial_flag for the partner side.
+    # ``pair_adversarial_mismatch`` reads this map to detect when the A/B
+    # partners disagree on adversarial_flag.  Callers (sampler / batch driver)
+    # are responsible for populating it as drafts are accepted.
+    pair_adversarial_flags: dict[str, str | None] = dataclasses.field(default_factory=dict)
 
     def quota_exceeded(self, quota_owner: str) -> bool:
         """Return True if the quota for ``quota_owner`` is exhausted."""
         return self.quota_headroom.get(quota_owner, 1.0) <= 0.0
+
+    def quota_key_for(self, invariant: Invariant) -> str | None:
+        """Return the batch quota key for a SOFT invariant, if bounded."""
+        if invariant.affects_distribution_quota:
+            return invariant.quota_owner
+        if invariant.quota_max_pct is not None:
+            return invariant.name
+        return None
+
+    def would_exceed(self, soft_violation_name: str) -> bool:
+        """Return True if accepting one more tag would exceed its quota.
+
+        This is the sampler-facing API described in Task 4.  It handles both
+        shared hard-distribution quota pools (via ``quota_owner``) and ordinary
+        soft-tag caps (via invariant name).  If no headroom or total budget is
+        configured for a bounded invariant, the context does not reject it; the
+        batch sampler remains responsible for providing quota state.
+        """
+        invariant = _lookup(soft_violation_name)
+        key = self.quota_key_for(invariant)
+        if key is None:
+            return False
+        if key in self.quota_headroom:
+            return self.quota_headroom[key] <= 0.0
+        if self.total_valid_budget is None or invariant.quota_max_pct is None:
+            return False
+        max_allowed = int(self.total_valid_budget * invariant.quota_max_pct)
+        return self.quota_usage.get(key, 0) + 1 > max_allowed
+
+    def record_accept(
+        self,
+        soft_tags: list[str],
+        draft: CanonicalTask | None = None,
+    ) -> None:
+        """Record soft tags from an accepted draft.
+
+        ``apply_invariants()`` cannot know whether the outer sampler will
+        accept the returned draft, so quota accounting is explicit.
+        """
+        quota_keys_seen: set[str] = set()
+        for tag in soft_tags:
+            invariant = _lookup(tag)
+            key = self.quota_key_for(invariant)
+            if key is not None:
+                quota_keys_seen.add(key)
+        for key in quota_keys_seen:
+            self.quota_usage[key] = self.quota_usage.get(key, 0) + 1
+        if draft is not None and draft.metadata.pair_id is not None:
+            self.pair_adversarial_flags[draft.metadata.pair_id] = (
+                draft.metadata.adversarial_flag
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -391,7 +466,10 @@ def apply_invariants(
                 raise ValueError(
                     f"Invariant {inv.name!r} requires BatchInvariantContext"
                 )
-            v = inv.check(draft)
+            if inv.check_with_context is not None:
+                v = inv.check_with_context(draft, context)
+            else:
+                v = inv.check(draft)
             if v is not None:
                 violations.append(v)
 
@@ -505,12 +583,7 @@ def apply_invariants(
         # --- SOFT: check quota first, then tag diluted_flags ---
         soft_tags_added: list[str] = []
         for sv in soft_violations:
-            inv = _lookup(sv.name)
-            if (
-                inv.affects_distribution_quota
-                and inv.quota_owner is not None
-                and ctx.quota_exceeded(inv.quota_owner)
-            ):
+            if ctx.would_exceed(sv.name):
                 if audit_sink is not None:
                     audit_sink.record_resample_required(draft, [sv])
                 return ApplyResult.resample_required([sv], trace)
