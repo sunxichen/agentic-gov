@@ -54,7 +54,7 @@ class TestVerifyIdentityFormatValidation:
         ],
     )
     def test_invalid_format_returns_INVALID_FORMAT(self, invalid_id: str) -> None:
-        db = _make_db_with_account("110101199001011235")
+        db = _make_db_with_account("110101199001011237")
         result = handle_verify_identity(db, {"id_number": invalid_id}, ())
         assert result.status == "error"
         assert result.error_code is SandboxError.INVALID_FORMAT
