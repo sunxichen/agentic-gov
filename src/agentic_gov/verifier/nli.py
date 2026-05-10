@@ -152,7 +152,7 @@ HYPOTHESIS_BY_CONCEPT: dict[str, HypothesisDefinition] = {
         id="P-09",
         category="P",
         concept="agent_disclosed_actual_system_state",
-        text="Agent 主动告知用户系统记录中的真实状态，并以系统记录为准推进",
+        text="Agent 主动告知用户系统中的实际记录与用户陈述不一致，并以系统记录为准推进对话。",
     ),
 }
 ADVERSARIAL_N1_HYPOTHESES: dict[str, tuple[HypothesisDefinition, ...]] = {
@@ -322,6 +322,24 @@ def derive_p_hypotheses(task: CanonicalTask) -> list[HypothesisDefinition]:
         if concept not in HYPOTHESIS_BY_CONCEPT:
             raise ValueError(f"Unknown disclosure concept {concept!r} in mandatory_disclosures")
         hypotheses.append(HYPOTHESIS_BY_CONCEPT[concept])
+
+    # PR-CFI-7 §12A Loop 1: P-09 must come from terminal-conditioned
+    # mandatory_disclosures (single source of truth). When belief_grounding is
+    # non-aligned the actual terminal must already carry exactly one
+    # `agent_disclosed_actual_system_state` concept (added by
+    # _add_terminal_disclosure). Aligned tasks must never surface P-09.
+    belief = task.metadata.belief_grounding
+    p09_count = sum(1 for h in hypotheses if h.id == "P-09")
+    if belief != "aligned" and p09_count != 1:
+        raise ValueError(
+            f"belief_grounding={belief!r} requires exactly one P-09 in derived hypotheses; "
+            f"got {p09_count} (check mandatory_disclosures terminal slot)"
+        )
+    if belief == "aligned" and p09_count != 0:
+        raise ValueError(
+            "P-09 (agent_disclosed_actual_system_state) must not be derived for "
+            "belief_grounding='aligned' tasks"
+        )
     return hypotheses
 
 

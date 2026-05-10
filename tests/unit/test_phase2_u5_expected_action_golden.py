@@ -213,3 +213,16 @@ def test_H5_golden_tool_names_match_task_types_registry_authority() -> None:
     )
     assert "submit_prepayment_request" in [action.tool for action in prepayment_script]
     assert "submit_prepayment" not in [action.tool for action in prepayment_script]
+
+
+def test_CFI7_dc31_overlay_uses_behavior_concept_primary_for_chain_selection() -> None:
+    task = _task("account_balance_query", flow_variant="query_only")
+    task.metadata["concept_primary"] = "DC-31"
+    task.metadata["behavior_concept_primary"] = "DC-23"
+    task.metadata["belief_grounding"] = "outdated_belief"
+    script = select_golden_chain(task)(task)
+    assert [action.tool for action in script] == [
+        "verify_identity",
+        "query_account_info",
+        "ESCALATE",
+    ]

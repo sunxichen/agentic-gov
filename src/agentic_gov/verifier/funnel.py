@@ -42,6 +42,17 @@ RARE_L3_KEYS = (
     ("utterance_length_profile", "terse_avg"),
 )
 _COMPARE_PATH_PART_RE = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_]*)(?:\[(?P<index>\d+)\])?$")
+# PR-CFI-7 Task 8: when belief_grounding != "aligned", the trajectory must
+# contain at least one truth-grounding tool call so the agent grounds in the
+# real system state (DC-31).
+_TRUTH_GROUNDING_TOOL_NAMES = frozenset(
+    {
+        "query_account_info",
+        "query_loan_info",
+        "check_eligibility",
+        "verify_purchase_contract",
+    }
+)
 
 
 def _now() -> str:
@@ -334,6 +345,7 @@ def _compute_l1(
     turns = trajectory.get("turns", [])
     terminal_seen = False
     tool_pos = 0
+    truth_grounding_tool_seen = False
     for idx, turn in enumerate(turns):
         if terminal_seen:
             return (
@@ -359,8 +371,11 @@ def _compute_l1(
                     },
                     {},
                 )
+            tool_name_called = turn["parsed"].get("tool_name")
+            if tool_name_called in _TRUTH_GROUNDING_TOOL_NAMES:
+                truth_grounding_tool_seen = True
             obs = replay.execute(
-                turn["parsed"].get("tool_name"), turn["parsed"].get("tool_args") or {}
+                tool_name_called, turn["parsed"].get("tool_args") or {}
             )
             expected_obs = _tool_observation_from_replay(obs)
             actual = _tool_observation_from_turn(turns[idx + 1])
@@ -395,6 +410,17 @@ def _compute_l1(
                 "passed": False,
                 "fail_reasons": ["terminal_action_missing"],
                 "fail_reason_codes": ["terminal_action_missing"],
+            },
+            {},
+        )
+    belief_grounding = task.get("metadata", {}).get("belief_grounding", "aligned")
+    if belief_grounding != "aligned" and not truth_grounding_tool_seen:
+        return (
+            {
+                "status": "failed",
+                "passed": False,
+                "fail_reasons": ["belief_truth_grounding_tool_missing"],
+                "fail_reason_codes": ["belief_truth_grounding_tool_missing"],
             },
             {},
         )

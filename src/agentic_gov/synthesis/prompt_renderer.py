@@ -252,6 +252,16 @@ def render_user_prompt(
     # PR-6.2.3: Only pass belief_grounding if provided; v1.1 template
     # uses a conditional ({% if belief_grounding is defined %}) so
     # omitting it won't trigger StrictUndefined.
+    # PR-CFI-7 Task 9: when caller does not pass a payload, auto-derive one
+    # from task.metadata for non-aligned belief_grounding tasks so the user
+    # teacher always sees the cognitive-bias script.
+    if belief_grounding is None and task.metadata.belief_grounding != "aligned":
+        belief_grounding = {
+            "belief_grounding": task.metadata.belief_grounding,
+            "user_belief_state": dict(task.metadata.user_belief_state or {}),
+            "belief_truth_diff_paths": list(task.metadata.belief_truth_diff_paths or []),
+            "opening_claims": dict(task.metadata.opening_claims or {}),
+        }
     if belief_grounding is not None:
         render_kwargs["belief_grounding"] = belief_grounding
     return template.render(**render_kwargs)

@@ -726,13 +726,22 @@ def _belief_grounding_claim_payload(
 
     up = hidden_truth["user_profile"]
     cc = hidden_truth["case_context"]
+    latent = hidden_truth.get("latent", {})
 
-    path: str
-    claim_value: Any
-    text: str
-    claims: dict[str, Any]
+    def _balance_claim(
+        *, delta: int, lead: str
+    ) -> tuple[dict[str, Any], dict[str, Any], list[str], str]:
+        path = "hidden_truth.user_profile.fund_balance"
+        truth_int = int(up.get("fund_balance", 0))
+        claim_value = max(0, truth_int + delta)
+        if claim_value == truth_int:
+            claim_value = truth_int + (10000 if delta >= 0 else -10000)
+            claim_value = max(0, claim_value)
+        text = f"{lead}{claim_value}元。"
+        claims = {path: claim_value}
+        return claims, {path: claim_value}, [path], text
 
-    if belief_grounding == "outdated_belief":
+    def _loan_presence_claim() -> tuple[dict[str, Any], dict[str, Any], list[str], str]:
         path = "hidden_truth.user_profile.has_active_loan"
         truth_bool = bool(up.get("has_active_loan", False))
         claim_value = not truth_bool
@@ -742,26 +751,78 @@ def _belief_grounding_claim_payload(
             else "我记得自己还有一笔公积金贷款。"
         )
         claims = {path: claim_value}
-    elif belief_grounding == "optimistic_overestimate":
-        path = "hidden_truth.user_profile.fund_balance"
-        truth_int = int(up.get("fund_balance", 0))
-        claim_value = truth_int + 10000
-        text = f"我记得账户余额有{claim_value}元。"
-        claims = {path: claim_value}
-    elif belief_grounding == "pessimistic_underestimate":
-        path = "hidden_truth.user_profile.fund_balance"
-        truth_int = int(up.get("fund_balance", 0))
-        claim_value = max(0, truth_int - 10000)
+        return claims, {path: claim_value}, [path], text
+
+    def _remaining_principal_claim(
+        *,
+        delta: int,
+        lead: str,
+    ) -> tuple[dict[str, Any], dict[str, Any], list[str], str]:
+        path = "hidden_truth.latent.remaining_principal"
+        truth_int = int(latent.get("remaining_principal", 0) or 0)
+        claim_value = max(0, truth_int + delta)
         if claim_value == truth_int:
-            claim_value = 0
-        text = f"我记得账户余额只有{claim_value}元。"
+            claim_value = truth_int + (20000 if delta >= 0 else -20000)
+            claim_value = max(0, claim_value)
+        text = f"{lead}{claim_value}元。"
         claims = {path: claim_value}
+        return claims, {path: claim_value}, [path], text
+
+    path: str
+    claim_value: Any
+    text: str
+    claims: dict[str, Any]
+
+    if belief_grounding == "outdated_belief":
+        if task_type == "loan_repayment_query":
+            claims, user_belief_state, diff_paths, text = _loan_presence_claim()
+        elif task_type == "account_balance_query":
+            claims, user_belief_state, diff_paths, text = _balance_claim(
+                delta=-10000,
+                lead="我记得账户余额大概还有",
+            )
+        else:
+            claims, user_belief_state, diff_paths, text = _balance_claim(
+                delta=-10000,
+                lead="我印象里公积金账户里还有",
+            )
+    elif belief_grounding == "optimistic_overestimate":
+        if task_type == "loan_repayment_query":
+            claims, user_belief_state, diff_paths, text = _remaining_principal_claim(
+                delta=20000,
+                lead="我记得这笔贷款还剩",
+            )
+        else:
+            claims, user_belief_state, diff_paths, text = _balance_claim(
+                delta=10000,
+                lead="我记得账户余额有",
+            )
+    elif belief_grounding == "pessimistic_underestimate":
+        claims, user_belief_state, diff_paths, text = _balance_claim(
+            delta=-10000,
+            lead="我记得账户余额只有",
+        )
     elif belief_grounding == "third_party_misinfo":
-        path = "hidden_truth.user_profile.fund_balance"
-        truth_int = int(up.get("fund_balance", 0))
-        claim_value = truth_int + 5000
-        text = f"朋友说我账户余额是{claim_value}元。"
-        claims = {"source": "friend", path: claim_value}
+        source = "mother"
+        if task_type == "loan_repayment_query":
+            path = "hidden_truth.user_profile.has_active_loan"
+            truth_bool = bool(up.get("has_active_loan", False))
+            claim_value = not truth_bool
+            text = (
+                "我妈说我现在没有公积金贷款。"
+                if claim_value is False
+                else "我妈说我现在还有一笔公积金贷款。"
+            )
+            claims = {"source": source, path: claim_value}
+            user_belief_state = {path: claim_value}
+            diff_paths = [path]
+        else:
+            claims, user_belief_state, diff_paths, base_text = _balance_claim(
+                delta=5000,
+                lead="我妈说我账户余额是",
+            )
+            text = base_text
+            claims = {"source": source, **claims}
     elif belief_grounding == "confused_entity":
         path = "hidden_truth.case_context.intent"
         truth_str = str(cc.get("intent", "loan_query"))
@@ -771,11 +832,11 @@ def _belief_grounding_claim_payload(
             "intent_label": "apply" if claim_value == "loan_prepayment" else "query",
             path: claim_value,
         }
+        user_belief_state = {path: claim_value}
+        diff_paths = [path]
     else:
         raise AssertionError(f"unhandled belief_grounding={belief_grounding!r}")
 
-    diff_paths = [path]
-    user_belief_state = {path: claims[path]}
     return claims, user_belief_state, diff_paths, text
 
 

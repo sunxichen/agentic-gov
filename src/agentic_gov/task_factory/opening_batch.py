@@ -40,7 +40,7 @@ from agentic_gov.verifier.common import (
     load_json_document,
 )
 
-FULL_BATCH_TARGET = 5520
+FULL_BATCH_TARGET = 5760
 
 
 def _default_persona(**overrides: Any) -> dict[str, Any]:
@@ -69,6 +69,7 @@ class MainOpeningBatchSpec:
     rng_seed: int
     boundary_config: BoundaryConfig | None = None
     adversarial_flag: str | None = None
+    belief_grounding: str = "aligned"
 
 
 @dataclass(frozen=True)
@@ -294,9 +295,9 @@ def _render_report_markdown(report: dict[str, Any]) -> str:
                 "- avg completion tokens/request: "
                 f"`{estimate['avg_completion_tokens_per_request']:.1f}`"
             ),
-            f"- estimated full prompt tokens (5520): `{estimate['estimated_full_prompt_tokens']}`",
+            f"- estimated full prompt tokens (5760): `{estimate['estimated_full_prompt_tokens']}`",
             (
-                "- estimated full completion tokens (5520): "
+                "- estimated full completion tokens (5760): "
                 f"`{estimate['estimated_full_completion_tokens']}`"
             ),
             f"- estimated full cost: `{estimate['estimated_full_cost']}`",
@@ -501,6 +502,7 @@ def _run_single_spec(spec: OpeningBatchSpec, output_dir: Path) -> dict[str, Any]
             persona=spec.persona,
             boundary_config=spec.boundary_config,
             adversarial_flag=spec.adversarial_flag,
+            belief_grounding=spec.belief_grounding,
             rng=random.Random(spec.rng_seed),
             task_id=spec.job_id,
             opening_observer=observer,

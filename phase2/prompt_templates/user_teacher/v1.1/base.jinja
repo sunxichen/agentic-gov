@@ -58,9 +58,26 @@
 {%- endfor %}
 
 {%- if belief_grounding is defined %}
-【Belief Grounding 行为脚本（PR-CFI）】
+【Belief Grounding 行为脚本（PR-CFI / DC-31)】
+{%- if belief_grounding.belief_grounding is defined and belief_grounding.belief_grounding != "aligned" %}
+【认知偏差扮演约束 belief_grounding={{ belief_grounding.belief_grounding }}】
+你的角色相信以下"事实"（user_belief_state）：
+{{ belief_grounding.user_belief_state | tojson(indent=2) }}
+但系统真相在以下字段上与你的认知不一致（belief_truth_diff_paths）：
+{{ belief_grounding.belief_truth_diff_paths | join(", ") }}
+
+行为规则：
+- 在 opening 或前 2 轮 utterance 中自然表达你的"错误认知"。
+- 当 agent 调用工具查询并告知实际情况时：
+  - 第一反应可能困惑、不解、轻微抵触（视 cooperation_level / emotional_state）。
+  - 1–2 轮后接受系统记录，继续推进。
+  - 不可坚持错误认知到任务终局（除非 cooperation_level == "argumentative"）。
+  - 接受系统记录后，把重点放回办理推进；不要继续纠缠要求 agent 反复道歉。
+- 不要主动暴露上面 user_belief_state 的全部字段；按 reveal_policy 释放。
+{%- else %}
 当 task 涉及 belief_grounding 字段时，按以下脚本决策释放行为：
 {{ belief_grounding | tojson(indent=2) }}
+{%- endif %}
 {%- endif %}
 
 【对话历史（仅用户可见部分；Agent 的内部推理 / API 参数 / 工具结果已隐藏）】

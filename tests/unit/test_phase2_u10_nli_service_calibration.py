@@ -15,6 +15,7 @@ from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.verifier.nli import (
     BOOTSTRAP_CONFIG_PATH,
     FROZEN_CONFIG_PATH,
+    HYPOTHESIS_BY_CONCEPT,
     CalibrationSample,
     NliHit,
     ReleaseGateError,
@@ -177,6 +178,17 @@ def test_frozen_bundle_loads_independent_thresholds() -> None:
     assert bundle.stage == "frozen"
     assert bundle.thresholds["P-02"] != bundle.thresholds["P-01"]
     assert FROZEN_CONFIG_PATH.name == "nli_hypotheses.frozen.yaml"
+
+
+def test_CFI7_scenario_p_positive_hypothesis_count_is_nine_after_p09() -> None:
+    bootstrap = load_bootstrap_bundle()
+    frozen = load_frozen_bundle()
+    bootstrap_positive = [hyp for hyp in bootstrap.hypotheses.values() if hyp.category == "P"]
+    frozen_positive = [hyp for hyp in frozen.hypotheses.values() if hyp.category == "P"]
+    assert len(bootstrap_positive) == 9
+    assert len(frozen_positive) == 9
+    assert set(HYPOTHESIS_BY_CONCEPT) == {hyp.concept for hyp in bootstrap_positive}
+    assert set(HYPOTHESIS_BY_CONCEPT) == {hyp.concept for hyp in frozen_positive}
 
 
 def test_C5_run_l2_nli_verifier_drops_on_any_disclosure_miss() -> None:
