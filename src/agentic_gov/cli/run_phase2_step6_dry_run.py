@@ -69,6 +69,7 @@ from agentic_gov.synthesis import SynthesisConfig, synthesize_trajectory
 from agentic_gov.synthesis.llm_client import OpenAITeacher, TeacherCall, TeacherResponse
 from agentic_gov.synthesis.orchestrator import SandboxBuildResult
 from agentic_gov.task_factory.entrypoints import build_task
+from agentic_gov.task_factory.invariants import compute_cross_field_audit
 from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.task_types.registry import TaskTypeRegistry
 from agentic_gov.verifier.funnel import run_verifier_funnel
@@ -792,6 +793,35 @@ def _plan_coverage(tasks: list[CanonicalTask]) -> dict[str, Any]:
             if (t.metadata.boundary_config is not None)
         }
     )
+    # PR-CFI-6 Task 6: cross_field_audit indicators (A-1..A-5) + invariant
+    # trigger / soft-tag quota / repair-vs-resample histograms. Soft-tag
+    # quota targets are pinned to the §3.3.3 SOFT registry; they are
+    # imported lazily to avoid circular imports at module load time.
+    from agentic_gov.task_factory.invariants import get_invariants
+
+    soft_tag_quota_targets: dict[str, float] = {}
+    for inv in get_invariants():
+        if inv.quota_max_pct is not None:
+            soft_tag_quota_targets[inv.name] = inv.quota_max_pct
+
+    cross_field_audit = compute_cross_field_audit(
+        tasks,
+        soft_tag_quota_targets=soft_tag_quota_targets,
+    )
+
+    # PR-CFI-1 Task 6 / §6: belief_grounding distribution audit.
+    belief_counts: Counter[str] = Counter(
+        t.metadata.belief_grounding for t in tasks
+    )
+    belief_total = sum(belief_counts.values()) or 1
+    belief_grounding_distribution = {
+        bg: {
+            "count": cnt,
+            "ratio": cnt / belief_total,
+        }
+        for bg, cnt in sorted(belief_counts.items())
+    }
+
     return {
         "total": len(tasks),
         "task_type_counts": dict(by_type),
@@ -804,6 +834,8 @@ def _plan_coverage(tasks: list[CanonicalTask]) -> dict[str, Any]:
         "flow_variants": flow_variants,
         "adversarial_flag_counts": dict(adv_counts),
         "contrast_boundaries": pair_boundaries,
+        "belief_grounding_distribution": belief_grounding_distribution,
+        "cross_field_audit": cross_field_audit,
     }
 
 

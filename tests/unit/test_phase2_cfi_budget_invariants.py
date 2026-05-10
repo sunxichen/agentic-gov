@@ -42,6 +42,8 @@ def _base_task_dict(
     reveal_policy: dict[str, str] | None = None,
     flow_variant: str | None = None,
 ) -> dict[str, Any]:
+    case_context: dict[str, Any]
+    policy_params: dict[str, Any]
     if task_type == "withdrawal_for_rent":
         case_context = {"requested_amount": 1000}
         concept_primary = concept_primary if concept_primary != "DC-01" else "DC-02"

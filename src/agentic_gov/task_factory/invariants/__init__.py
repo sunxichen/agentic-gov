@@ -21,7 +21,10 @@ via ``register()`` at package import time.
 
 from __future__ import annotations  # noqa: I001
 
-from agentic_gov.task_factory.invariants._audit import PlanCoverageAuditWriter
+from agentic_gov.task_factory.invariants._audit import (
+    PlanCoverageAuditWriter,
+    compute_cross_field_audit,
+)
 from agentic_gov.task_factory.invariants._base import (
     _REGISTRY,
     ApplyResult,
@@ -86,6 +89,7 @@ __all__ = [
     "TraceEntry",
     "Violation",
     "apply_invariants",
+    "compute_cross_field_audit",
     "get_invariants",
     "is_pure_main",
     "register",
