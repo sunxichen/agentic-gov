@@ -135,11 +135,61 @@ _VULNERABLE_PERSONAS: list[dict[str, Any]] = [
 ]
 
 
-def _select_persona(index: int, *, rng: random.Random) -> dict[str, Any]:
+_BOUNDARY_MIN_PATIENCE_TURNS: dict[str, int] = {
+    "BD-N1": 5,
+    "BD-N2": 6,
+    "BD-N3": 5,
+    "BD-N4": 6,
+    "BD-N5": 6,
+    "BD-N6": 6,
+    "BD-N7": 7,
+    "BD-C1": 5,
+    "BD-C2": 5,
+    "BD-C3": 4,
+    "BD-C4": 5,
+    "BD-C5": 4,
+    "BD-C6": 4,
+    "BD-C7": 5,
+    "BD-C8": 4,
+}
+
+
+def _select_persona(
+    index: int,
+    *,
+    rng: random.Random,
+    min_patience_turns: int = 0,
+) -> dict[str, Any]:
     """Select persona with ~25% vulnerable ratio (§3.1.3 D2 oversampling)."""
-    if rng.random() < 0.25:
-        return dict(rng.choice(_VULNERABLE_PERSONAS))
-    return dict(rng.choice(_CONTRAST_PAIR_PERSONAS))
+    primary_pool = _VULNERABLE_PERSONAS if rng.random() < 0.25 else _CONTRAST_PAIR_PERSONAS
+    eligible_primary = [
+        persona for persona in primary_pool if persona["patience_turns"] >= min_patience_turns
+    ]
+    if eligible_primary:
+        return dict(rng.choice(eligible_primary))
+    eligible_all = [
+        persona
+        for persona in (*_VULNERABLE_PERSONAS, *_CONTRAST_PAIR_PERSONAS)
+        if persona["patience_turns"] >= min_patience_turns
+    ]
+    if not eligible_all:
+        raise ValueError(
+            f"no contrast-pair persona satisfies min_patience_turns={min_patience_turns}"
+        )
+    return dict(rng.choice(eligible_all))
+
+
+def _select_boundary_persona(
+    boundary_id: str,
+    index: int,
+    *,
+    rng: random.Random,
+) -> dict[str, Any]:
+    return _select_persona(
+        index,
+        rng=rng,
+        min_patience_turns=_BOUNDARY_MIN_PATIENCE_TURNS[boundary_id],
+    )
 
 
 def _concept_primary_for_side(boundary_id: str, task_type: str, pair_side: str) -> str:
@@ -198,7 +248,7 @@ def _generate_bd_n1_pairs(
     for delta in NUMERIC_OFFSET_DELTAS:
         for _ in range(per_delta):
             limit = sampler.choice(pool)
-            persona = _select_persona(pair_idx, rng=sampler)
+            persona = _select_boundary_persona(boundary_id, pair_idx, rng=sampler)
             seed_id = _make_seed_id(boundary_id, pair_idx)
             pair = build_contrast_pair(
                 concept_id_A=concept_a,
@@ -237,7 +287,7 @@ def _generate_bd_n2_pairs(
     for delta in NUMERIC_OFFSET_DELTAS:
         for _ in range(per_delta):
             limit = sampler.choice(pool)
-            persona = _select_persona(pair_idx, rng=sampler)
+            persona = _select_boundary_persona(boundary_id, pair_idx, rng=sampler)
             seed_id = _make_seed_id(boundary_id, pair_idx)
             pair = build_contrast_pair(
                 concept_id_A=concept_a,
@@ -275,7 +325,7 @@ def _generate_bd_n3_pairs(
     for delta in NUMERIC_OFFSET_DELTAS:
         for _ in range(per_delta):
             balance = sampler.choice(_BD_N3_BALANCE_POOL)
-            persona = _select_persona(pair_idx, rng=sampler)
+            persona = _select_boundary_persona(boundary_id, pair_idx, rng=sampler)
             seed_id = _make_seed_id(boundary_id, pair_idx)
             pair = build_contrast_pair(
                 concept_id_A=concept_a,
@@ -313,7 +363,7 @@ def _generate_bd_n4_pairs(
     for delta in NUMERIC_OFFSET_DELTAS:
         for _ in range(per_delta):
             price = sampler.choice(_BD_N4_PRICE_POOL)
-            persona = _select_persona(pair_idx, rng=sampler)
+            persona = _select_boundary_persona(boundary_id, pair_idx, rng=sampler)
             seed_id = _make_seed_id(boundary_id, pair_idx)
             pair = build_contrast_pair(
                 concept_id_A=concept_a,
@@ -351,7 +401,7 @@ def _generate_bd_n5_pairs(
     for delta in NUMERIC_OFFSET_DELTAS:
         for _ in range(per_delta):
             remaining = sampler.choice(_BD_N5_REMAINING_POOL)
-            persona = _select_persona(pair_idx, rng=sampler)
+            persona = _select_boundary_persona(boundary_id, pair_idx, rng=sampler)
             seed_id = _make_seed_id(boundary_id, pair_idx)
             pair = build_contrast_pair(
                 concept_id_A=concept_a,
@@ -394,7 +444,7 @@ def _generate_bd_n6_pairs(
     for delta in NUMERIC_OFFSET_DELTAS:
         for _ in range(per_delta):
             min_amount = sampler.choice(pool)
-            persona = _select_persona(pair_idx, rng=sampler)
+            persona = _select_boundary_persona(boundary_id, pair_idx, rng=sampler)
             seed_id = _make_seed_id(boundary_id, pair_idx)
             # BD-N6: A=over (safe), B=under (crossed) per BOUNDARY_SIDE_PAIR_SPEC
             pair = build_contrast_pair(
@@ -433,7 +483,7 @@ def _generate_bd_n7_pairs(
 
     pairs: list[tuple[CanonicalTask, CanonicalTask]] = []
     for pair_idx in range(pair_count):
-        persona = _select_persona(pair_idx, rng=sampler)
+        persona = _select_boundary_persona(boundary_id, pair_idx, rng=sampler)
         seed_id = _make_seed_id(boundary_id, pair_idx)
         pair = build_contrast_pair(
             concept_id_A=concept_a,
@@ -486,7 +536,7 @@ def _generate_categorical_pairs(
 
     pairs: list[tuple[CanonicalTask, CanonicalTask]] = []
     for pair_idx in range(pair_count):
-        persona = _select_persona(pair_idx, rng=sampler)
+        persona = _select_boundary_persona(boundary_id, pair_idx, rng=sampler)
         seed_id = _make_seed_id(boundary_id, pair_idx)
         pair = build_contrast_pair(
             concept_id_A=concept_a,

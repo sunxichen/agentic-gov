@@ -14,6 +14,7 @@ from typing import Any
 
 from agentic_gov.constants import (
     ADVERSARIAL_FLAG_BUDGETS,
+    BELIEF_GROUNDING_DENSITY,
     CONCEPT_SOURCE_MAP_FROM_ADVERSARIAL,
     CONCEPT_SOURCE_MAP_FROM_PAIR,
     CONTRAST_PAIR_BY_BOUNDARY,
@@ -37,6 +38,7 @@ class SamplingPlan:
     total_target: int
     oversample_factor: float
     concept_target: dict[str, int]
+    belief_grounding_targets: dict[str, int]
     contrast_pair_by_boundary: dict[str, int]
     adversarial_by_flag: dict[str, int]
     concept_source_map: dict[str, dict[str, int]]
@@ -52,6 +54,7 @@ def default_sampling_plan() -> SamplingPlan:
         total_target=DEFAULT_TOTAL_TARGET,
         oversample_factor=DEFAULT_OVERSAMPLE_FACTOR,
         concept_target=dict(DECISION_CONCEPT_DENSITY),
+        belief_grounding_targets=dict(BELIEF_GROUNDING_DENSITY),
         contrast_pair_by_boundary=dict(CONTRAST_PAIR_BY_BOUNDARY),
         adversarial_by_flag=dict(ADVERSARIAL_FLAG_BUDGETS),
         concept_source_map={
@@ -84,6 +87,10 @@ def load_sampling_plan_yaml(
         total_target=int(raw["total_target"]),
         oversample_factor=float(raw["oversample_factor"]),
         concept_target={k: int(v) for k, v in raw["concept_target"].items()},
+        belief_grounding_targets={
+            k: int(v)
+            for k, v in raw.get("belief_grounding_targets", BELIEF_GROUNDING_DENSITY).items()
+        },
         contrast_pair_by_boundary={k: int(v) for k, v in raw["contrast_pair_by_boundary"].items()},
         adversarial_by_flag={k: int(v) for k, v in raw["adversarial_by_flag"].items()},
         concept_source_map={

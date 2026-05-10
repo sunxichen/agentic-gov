@@ -22,6 +22,8 @@ import pytest
 
 from agentic_gov.constants import (
     ADVERSARIAL_FLAGS,
+    BELIEF_GROUNDING_DENSITY,
+    BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION,
     BOUNDARY_IDS,
     CONCEPT_TO_TASK_TYPE,
     DECISION_CONCEPT_DENSITY,
@@ -79,6 +81,7 @@ class TestSamplingPlanInvariantsC1:
             total_target=plan.total_target,
             oversample_factor=plan.oversample_factor,
             concept_target=dict(plan.concept_target),
+            belief_grounding_targets=dict(plan.belief_grounding_targets),
             contrast_pair_by_boundary=bad_pair_by_boundary,
             adversarial_by_flag=dict(plan.adversarial_by_flag),
             concept_source_map={
@@ -107,6 +110,7 @@ class TestSamplingPlanInvariantsC1:
             total_target=plan.total_target,
             oversample_factor=plan.oversample_factor,
             concept_target=dict(plan.concept_target),
+            belief_grounding_targets=dict(plan.belief_grounding_targets),
             contrast_pair_by_boundary=bad_pair_by_boundary,
             adversarial_by_flag=dict(plan.adversarial_by_flag),
             concept_source_map={
@@ -142,6 +146,7 @@ class TestSamplingPlanInvariantsC1:
             total_target=plan.total_target,
             oversample_factor=plan.oversample_factor,
             concept_target=dict(plan.concept_target),
+            belief_grounding_targets=dict(plan.belief_grounding_targets),
             contrast_pair_by_boundary=dict(plan.contrast_pair_by_boundary),
             adversarial_by_flag=dict(plan.adversarial_by_flag),
             concept_source_map={
@@ -163,6 +168,7 @@ class TestSamplingPlanInvariantsC1:
             total_target=plan.total_target,
             oversample_factor=plan.oversample_factor,
             concept_target=bad_target,
+            belief_grounding_targets=dict(plan.belief_grounding_targets),
             contrast_pair_by_boundary=dict(plan.contrast_pair_by_boundary),
             adversarial_by_flag=dict(plan.adversarial_by_flag),
             concept_source_map=plan.concept_source_map,
@@ -170,6 +176,24 @@ class TestSamplingPlanInvariantsC1:
         )
         with pytest.raises(AssertionError, match="concept_target sum"):
             StratifiedSampler(new_plan)
+
+    def test_C1_belief_grounding_targets_must_sum_to_4800(self) -> None:
+        plan = default_sampling_plan()
+        bad_bg = dict(plan.belief_grounding_targets)
+        bad_bg["aligned"] += 1
+        new_plan = SamplingPlan(
+            version=plan.version,
+            total_target=plan.total_target,
+            oversample_factor=plan.oversample_factor,
+            concept_target=dict(plan.concept_target),
+            belief_grounding_targets=bad_bg,
+            contrast_pair_by_boundary=dict(plan.contrast_pair_by_boundary),
+            adversarial_by_flag=dict(plan.adversarial_by_flag),
+            concept_source_map=plan.concept_source_map,
+            vulnerable_ratio=plan.vulnerable_ratio,
+        )
+        with pytest.raises(AssertionError, match="belief_grounding_targets sum"):
+            StratifiedSampler(new_plan, _allow_noncanonical_plan=True)
 
 
 class TestSamplingPlanContractsM3:
@@ -186,6 +210,7 @@ class TestSamplingPlanContractsM3:
             total_target=plan.total_target,
             oversample_factor=plan.oversample_factor,
             concept_target=dict(plan.concept_target),
+            belief_grounding_targets=dict(plan.belief_grounding_targets),
             contrast_pair_by_boundary=dict(plan.contrast_pair_by_boundary),
             adversarial_by_flag=dict(plan.adversarial_by_flag),
             concept_source_map={
@@ -206,6 +231,7 @@ class TestSamplingPlanContractsM3:
             total_target=plan.total_target,
             oversample_factor=plan.oversample_factor,
             concept_target=dict(plan.concept_target),
+            belief_grounding_targets=dict(plan.belief_grounding_targets),
             contrast_pair_by_boundary=dict(plan.contrast_pair_by_boundary),
             adversarial_by_flag=dict(plan.adversarial_by_flag),
             concept_source_map={
@@ -279,6 +305,74 @@ class TestPersonaPoolC8:
         ):
             assert dim in persona
 
+    def test_C8_min_patience_filter_respects_floor(self) -> None:
+        pool = PersonaPool()
+        rng = random.Random(0)
+        for _ in range(20):
+            persona = pool.sample(rng=rng, min_patience_turns=5)
+            assert persona["patience_turns"] >= 5
+
+
+class TestBeliefGroundingBudget:
+    def test_default_plan_carries_frozen_belief_grounding_targets(self) -> None:
+        plan = default_sampling_plan()
+        assert plan.belief_grounding_targets == BELIEF_GROUNDING_DENSITY
+
+    def test_sample_belief_grounding_obeys_task_type_support(self) -> None:
+        sampler = StratifiedSampler(
+            rng=random.Random(0),
+            pair_builder=_stub_pair_builder,
+            task_builder=_stub_task,
+        )
+        seen_purchase: set[str] = set()
+        seen_loan: set[str] = set()
+        for _ in range(200):
+            seen_purchase.add(
+                sampler.sample_belief_grounding(random.Random(1), "withdrawal_for_purchase")
+            )
+            seen_loan.add(
+                sampler.sample_belief_grounding(random.Random(2), "loan_repayment_query")
+            )
+        assert seen_purchase <= {
+            "aligned",
+            "optimistic_overestimate",
+            "pessimistic_underestimate",
+            "third_party_misinfo",
+        }
+        loan_allowed = {
+            k
+            for k, v in BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION.items()
+            if "loan_repayment_query" in v
+        }
+        assert seen_loan <= ({"aligned"} | loan_allowed)
+
+    def test_dc31_sampler_path_emits_non_aligned_overlay_tasks(self, sampler_with_stubs) -> None:
+        seeds = sampler_with_stubs.generate_all_seeds()
+        dc31 = [task for task in seeds if task.metadata.concept_primary == "DC-31"]
+        assert dc31
+        assert all(task.metadata.belief_grounding != "aligned" for task in dc31)
+        assert all(task.metadata.behavior_concept_primary != "DC-31" for task in dc31)
+
+    def test_phase1_persona_sampling_enforces_min_required_turns_for_prepayment(self) -> None:
+        sampler = StratifiedSampler(
+            rng=random.Random(0),
+            pair_builder=_stub_pair_builder,
+            task_builder=_stub_task,
+        )
+        persona = sampler._sample_persona_for_task(
+            task_type="loan_repayment_query",
+            concept_id="DC-05",
+            boundary_config=None,
+            adversarial_flag=None,
+        )
+        assert sampler._derive_min_required_turns(
+            task_type="loan_repayment_query",
+            concept_id="DC-05",
+            boundary_config=None,
+            adversarial_flag=None,
+        ) == 5
+        assert persona["patience_turns"] >= 5
+
 
 # ---------------------------------------------------------------------------
 # Integration test using mocked pair_builder / task_builder
@@ -294,6 +388,7 @@ def _stub_task(
     adversarial_flag: str | None = None,
     rng: random.Random | None = None,
     task_id: str | None = None,
+    belief_grounding: str = "aligned",
 ):
     """Build a stub object that quacks like CanonicalTask for coverage tests.
 
@@ -305,9 +400,15 @@ def _stub_task(
 
     persona_ns = SimpleNamespace(**persona)
     is_vulnerable = persona["vulnerability_flag"] != "none" or persona["age_group"] == "elderly_70+"
+    concept_primary = "DC-31" if belief_grounding != "aligned" else concept_id
+    decision_concept_ids = (
+        ["DC-31", concept_id] if belief_grounding != "aligned" else [concept_id]
+    )
     metadata = SimpleNamespace(
-        concept_primary=concept_id,
-        decision_concept_ids=[concept_id],
+        concept_primary=concept_primary,
+        decision_concept_ids=decision_concept_ids,
+        behavior_concept_primary=concept_id if belief_grounding != "aligned" else None,
+        belief_grounding=belief_grounding,
         adversarial_flag=adversarial_flag,
         boundary_config=(
             SimpleNamespace(id=boundary_config.id, side=boundary_config.side)
@@ -484,6 +585,12 @@ class TestStratifiedSamplerC3IntegrationStubbed:
         ratio = vulnerable / len(seeds)
         assert 0.20 <= ratio <= 0.30
 
+    def test_phase1_patience_three_ratio_drop_stays_within_5pp(self, sampler_with_stubs) -> None:
+        seeds = sampler_with_stubs.generate_all_seeds()
+        report = coverage_pre_check(seeds, sampler_with_stubs.plan)
+        assert report.patience_three_ratio >= 0.10
+        assert not any("patience_turns=3 ratio" in warning for warning in report.warnings)
+
 
 # ---------------------------------------------------------------------------
 # YAML / dict loader
@@ -498,6 +605,7 @@ class TestSamplingPlanLoader:
             "total_target": plan.total_target,
             "oversample_factor": plan.oversample_factor,
             "concept_target": plan.concept_target,
+            "belief_grounding_targets": plan.belief_grounding_targets,
             "contrast_pair_by_boundary": plan.contrast_pair_by_boundary,
             "adversarial_by_flag": plan.adversarial_by_flag,
             "concept_source_map": plan.concept_source_map,
@@ -506,6 +614,7 @@ class TestSamplingPlanLoader:
         loaded = load_sampling_plan_yaml(raw=raw)
         assert loaded.total_target == plan.total_target
         assert loaded.concept_target == plan.concept_target
+        assert loaded.belief_grounding_targets == plan.belief_grounding_targets
 
 
 # ---------------------------------------------------------------------------

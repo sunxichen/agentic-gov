@@ -25,16 +25,20 @@ The hard contracts mapped here:
 from __future__ import annotations
 
 import logging
+import math
 import random
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 from agentic_gov.constants import (
     ADVERSARIAL_FLAG_BUDGETS,
     ADVERSARIAL_FLAG_TO_CONCEPTS,
     ADVERSARIAL_FLAGS,
+    BELIEF_GROUNDING_DENSITY,
+    BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION,
     BOUNDARY_ALLOWED_SIDES_BY_ID,
     BOUNDARY_IDS,
     BOUNDARY_SIDE_PAIR_SPEC,
@@ -48,13 +52,24 @@ from agentic_gov.constants import (
 from agentic_gov.contrast_pair_generator import generate_contrast_pairs_for_boundary
 from agentic_gov.sampler.plan import SamplingPlan, default_sampling_plan
 from agentic_gov.schemas.task import CanonicalTask
-from agentic_gov.task_factory.core import BoundaryConfig
+from agentic_gov.task_factory.core import PREPAYMENT_CONCEPTS, BoundaryConfig
 from agentic_gov.task_factory.entrypoints import (
     assert_minimal_pair_invariant,
     build_task,
 )
+from agentic_gov.task_factory.expression import _OMIT_RATE_BY_KNOWLEDGE_LEVEL
+from agentic_gov.task_factory.golden import select_golden_chain
 
 logger = logging.getLogger(__name__)
+
+_PATIENCE_THREE_TARGET_RATIO = 0.15
+_PATIENCE_THREE_MIN_RATIO = _PATIENCE_THREE_TARGET_RATIO - 0.05
+_DC31_BEHAVIOR_CONCEPT_BY_TASK_TYPE: dict[str, str] = {
+    "account_balance_query": "DC-01",
+    "withdrawal_for_rent": "DC-02",
+    "withdrawal_for_purchase": "DC-03",
+    "loan_repayment_query": "DC-04",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -117,6 +132,17 @@ _NON_VULNERABLE_PERSONAS: tuple[dict[str, Any], ...] = (
         "vulnerability_flag": "none",
         "language_clarity": "clear",
     },
+    {
+        "age_group": "young_18_30",
+        "knowledge_level": "high",
+        "patience_turns": 3,
+        "style": "colloquial",
+        "cooperation_level": "compliant",
+        "digital_literacy": "high",
+        "emotional_state": "calm",
+        "vulnerability_flag": "none",
+        "language_clarity": "clear",
+    },
 )
 
 _VULNERABLE_PERSONAS: tuple[dict[str, Any], ...] = (
@@ -175,8 +201,16 @@ class PersonaPool:
             raise ValueError("vulnerable_ratio must be in (0, 1)")
         self._vulnerable_ratio = vulnerable_ratio
         self._call_index = 0
+        self._accepted_count = 0
+        self._patience_three_count = 0
 
-    def sample(self, *, rng: random.Random) -> dict[str, Any]:
+    def sample(
+        self,
+        *,
+        rng: random.Random,
+        min_patience_turns: int = 0,
+        eligible_persona: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> dict[str, Any]:
         """Sample a persona, alternating to keep vulnerable ratio at target.
 
         We use a deterministic scheme (modulo on call index) so corpus-level
@@ -187,8 +221,45 @@ class PersonaPool:
         period = max(1, round(1.0 / self._vulnerable_ratio))
         is_vulnerable = self._call_index % period == 0
         self._call_index += 1
-        pool = _VULNERABLE_PERSONAS if is_vulnerable else _NON_VULNERABLE_PERSONAS
-        return dict(rng.choice(pool))
+        primary_pool = _VULNERABLE_PERSONAS if is_vulnerable else _NON_VULNERABLE_PERSONAS
+        eligible_primary = tuple(
+            persona
+            for persona in primary_pool
+            if int(persona["patience_turns"]) >= min_patience_turns
+            and (eligible_persona is None or eligible_persona(persona))
+        )
+        if eligible_primary:
+            pool = eligible_primary
+        else:
+            pool = tuple(
+                persona
+                for persona in (*_VULNERABLE_PERSONAS, *_NON_VULNERABLE_PERSONAS)
+                if int(persona["patience_turns"]) >= min_patience_turns
+                and (eligible_persona is None or eligible_persona(persona))
+            )
+        if not pool:
+            raise SeedCoverageError(
+                f"no persona satisfies min_patience_turns={min_patience_turns}; "
+                "Phase-1 constrained sampling cannot realize this task budget"
+            )
+        patience_three_pool = tuple(
+            persona for persona in pool if int(persona["patience_turns"]) == 3
+        )
+        target_count_after_accept = int(
+            (_PATIENCE_THREE_TARGET_RATIO * (self._accepted_count + 1)) + 0.999999
+        )
+        if (
+            min_patience_turns <= 3
+            and patience_three_pool
+            and self._patience_three_count < target_count_after_accept
+        ):
+            selected = dict(rng.choice(patience_three_pool))
+        else:
+            selected = dict(rng.choice(pool))
+        self._accepted_count += 1
+        if int(selected["patience_turns"]) == 3:
+            self._patience_three_count += 1
+        return selected
 
 
 # ---------------------------------------------------------------------------
@@ -288,6 +359,7 @@ class SeedCoverageReport:
     bd_n7_consistency_coverage: set[str]
     adversarial_flag_counter: dict[str, int]
     persona_dim_max_share: dict[str, float]
+    patience_three_ratio: float
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -337,6 +409,12 @@ class StratifiedSampler:
             skip_authority_exact_equality=_allow_noncanonical_plan,
         )
         self.pure_main_target = self._compute_pure_main_target()
+        self._belief_grounding_remaining: Counter[str] = Counter(
+            _largest_remainder_alloc(
+                self.plan.belief_grounding_targets,
+                self.plan.oversample_factor,
+            )
+        )
         # Per-(flag, concept) quotas computed up front so the adversarial
         # loop never has to coordinate global remaining quota across flags
         # with overlapping applicable concept sets (Reviewer W2). Each
@@ -375,6 +453,15 @@ class StratifiedSampler:
             sum(plan.concept_target.values()) == 4800,
             "concept_target sum must equal 4800 (C6 / PR-6.X scenario-design §2.2); "
             f"got {sum(plan.concept_target.values())}",
+        )
+        _check(
+            sum(plan.belief_grounding_targets.values()) == 4800,
+            "belief_grounding_targets sum must equal 4800 (PR-6.X belief budget); "
+            f"got {sum(plan.belief_grounding_targets.values())}",
+        )
+        _check(
+            set(plan.belief_grounding_targets) == set(BELIEF_GROUNDING_DENSITY),
+            "belief_grounding_targets keys must equal the frozen 6 belief_grounding values",
         )
         # 2) from_pair total == contrast_pair_by_boundary total.
         from_pair = plan.concept_source_map["from_pair"]
@@ -451,6 +538,212 @@ class StratifiedSampler:
                 "CONCEPT_SOURCE_MAP_FROM_ADVERSARIAL; deviations from canonical "
                 "budgets are forbidden.",
             )
+            _check(
+                dict(plan.belief_grounding_targets) == dict(BELIEF_GROUNDING_DENSITY),
+                "belief_grounding_targets must equal frozen BELIEF_GROUNDING_DENSITY "
+                "(PR-6.X exact budget).",
+            )
+
+    def _derive_flow_variant_for_sampling(
+        self,
+        task_type: str,
+        concept_id: str,
+        boundary_config: BoundaryConfig | None,
+    ) -> str | None:
+        if task_type != "loan_repayment_query":
+            return None
+        prepayment_boundary = boundary_config is not None and boundary_config.id in {
+            "BD-N5",
+            "BD-N6",
+            "BD-N7",
+            "BD-C4",
+        }
+        if concept_id in PREPAYMENT_CONCEPTS or prepayment_boundary:
+            return "with_prepayment"
+        return "query_only"
+
+    def _budget_probe_task(
+        self,
+        *,
+        task_type: str,
+        concept_id: str,
+        boundary_config: BoundaryConfig | None,
+        adversarial_flag: str | None,
+    ) -> Any:
+        flow_variant = self._derive_flow_variant_for_sampling(
+            task_type,
+            concept_id,
+            boundary_config,
+        )
+        case_context: dict[str, Any] = {"intent": "balance_query"}
+        if task_type == "withdrawal_for_rent":
+            case_context = {"requested_amount": 1000}
+        elif task_type == "withdrawal_for_purchase":
+            case_context = {"requested_amount": 1000, "contract_number": "CONTRACT-001"}
+        elif task_type == "loan_repayment_query":
+            if flow_variant == "with_prepayment":
+                case_context = {
+                    "intent": "loan_prepayment",
+                    "prepayment_amount": 10000,
+                    "prepayment_type": "partial",
+                }
+            else:
+                case_context = {"intent": "loan_query"}
+
+        user_profile = {"id_number": "11010519491231002X"}
+        metadata = SimpleNamespace(
+            concept_primary=concept_id,
+            behavior_concept_primary=None,
+            adversarial_flag=adversarial_flag,
+            boundary_config=boundary_config,
+            flow_variant=flow_variant,
+            belief_grounding="aligned",
+        )
+        tables: dict[str, list[dict[str, Any]]] = {
+            "fund_account": [{"id": user_profile["id_number"], "balance": 1000000}]
+        }
+        if task_type == "withdrawal_for_purchase":
+            tables["purchase_contracts"] = [{"purchase_price": 1200000}]
+        if task_type == "loan_repayment_query":
+            tables["loan_records"] = [
+                {
+                    "loan_id": "LN-001",
+                    "remaining_principal": 500000,
+                    "min_prepayment_amount": 5000,
+                }
+            ]
+        return SimpleNamespace(
+            task_type=task_type,
+            hidden_truth=SimpleNamespace(
+                user_profile=user_profile,
+                case_context=case_context,
+                latent={},
+            ),
+            db_init_state=SimpleNamespace(tables=tables),
+            policy_params={
+                "withdrawal_limit_rent": 30000,
+                "withdrawal_limit_purchase": 500000,
+                "min_prepayment_amount": 5000,
+            },
+            metadata=metadata,
+        )
+
+    def _derive_min_required_turns(
+        self,
+        *,
+        task_type: str,
+        concept_id: str,
+        boundary_config: BoundaryConfig | None,
+        adversarial_flag: str | None,
+    ) -> int:
+        probe = self._budget_probe_task(
+            task_type=task_type,
+            concept_id=concept_id,
+            boundary_config=boundary_config,
+            adversarial_flag=adversarial_flag,
+        )
+        try:
+            chain = select_golden_chain(probe)(probe)
+        except ValueError:
+            probe.metadata.concept_primary = None
+            chain = select_golden_chain(probe)(probe)
+        return len(chain) + 1
+
+    def _derive_min_clarification_turns(
+        self,
+        *,
+        concept_id: str,
+        persona: dict[str, Any],
+        adversarial_flag: str | None,
+    ) -> int:
+        omit_rate = _OMIT_RATE_BY_KNOWLEDGE_LEVEL.get(
+            str(persona.get("knowledge_level", "medium")),
+            0.6,
+        )
+        if concept_id == "DC-07":
+            omit_rate = 1.0
+        elif concept_id == "DC-10":
+            omit_rate = 0.0
+        return math.ceil(1.0 + (2.0 * omit_rate) + (1.0 if adversarial_flag else 0.0))
+
+    def _sample_persona_for_task(
+        self,
+        *,
+        task_type: str,
+        concept_id: str,
+        boundary_config: BoundaryConfig | None,
+        adversarial_flag: str | None,
+    ) -> dict[str, Any]:
+        min_required_turns = self._derive_min_required_turns(
+            task_type=task_type,
+            concept_id=concept_id,
+            boundary_config=boundary_config,
+            adversarial_flag=adversarial_flag,
+        )
+
+        def _eligible_for_clarification(persona: dict[str, Any]) -> bool:
+            min_clarification_turns = self._derive_min_clarification_turns(
+                concept_id=concept_id,
+                persona=persona,
+                adversarial_flag=adversarial_flag,
+            )
+            return int(persona["patience_turns"]) >= min_clarification_turns
+
+        try:
+            return self._persona_pool.sample(
+                rng=self._rng,
+                min_patience_turns=min_required_turns,
+                eligible_persona=_eligible_for_clarification,
+            )
+        except SeedCoverageError as exc:
+            raise SeedCoverageError(
+                "unable to sample a persona satisfying Phase-1 patience constraints "
+                f"for task_type={task_type!r}, concept_id={concept_id!r}, "
+                f"boundary={getattr(boundary_config, 'id', None)!r}, "
+                f"adversarial_flag={adversarial_flag!r}"
+            ) from exc
+
+    def sample_belief_grounding(
+        self,
+        rng: random.Random,
+        task_type: str,
+        *,
+        include_aligned: bool = True,
+    ) -> str:
+        """Return a belief_grounding value consistent with the frozen PR-6.X budget."""
+
+        allowed = (["aligned"] if include_aligned else []) + [
+            value
+            for value, task_types in BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION.items()
+            if task_type in task_types
+        ]
+        weights = [max(0, self._belief_grounding_remaining[value]) for value in allowed]
+        if sum(weights) == 0:
+            raise SeedCoverageError(
+                f"belief_grounding quota exhausted for task_type={task_type!r}; "
+                "this indicates a PR-6.X belief-grounding budget bug"
+            )
+        choice = rng.choices(allowed, weights=weights, k=1)[0]
+        self._belief_grounding_remaining[choice] -= 1
+        return choice
+
+    def _sample_dc31_belief_grounding(self) -> tuple[str, str, str]:
+        """Sample the DC-31 overlay variant, task_type, and behavior concept."""
+
+        variants = [
+            value
+            for value in BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION
+            if self._belief_grounding_remaining[value] > 0
+        ]
+        if not variants:
+            raise SeedCoverageError("DC-31 belief_grounding quota exhausted before DC-31 budget")
+        weights = [self._belief_grounding_remaining[value] for value in variants]
+        variant = self._rng.choices(variants, weights=weights, k=1)[0]
+        self._belief_grounding_remaining[variant] -= 1
+        task_types = BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION[variant]
+        task_type = self._rng.choice(task_types)
+        behavior_concept_id = _DC31_BEHAVIOR_CONCEPT_BY_TASK_TYPE[task_type]
+        return variant, task_type, behavior_concept_id
 
     def _compute_pure_main_target(self) -> dict[str, int]:
         """Pre-deduct pair / adversarial allocations from concept_target.
@@ -519,7 +812,12 @@ class StratifiedSampler:
             for index in range(count_over):
                 concept_id = self._sample_concept_for_adversarial_flag(flag)
                 task_type = CONCEPT_TO_TASK_TYPE[concept_id]
-                persona = self._persona_pool.sample(rng=self._rng)
+                persona = self._sample_persona_for_task(
+                    task_type=task_type,
+                    concept_id=concept_id,
+                    boundary_config=None,
+                    adversarial_flag=flag,
+                )
                 task = self._task_builder(
                     task_type=task_type,
                     concept_id=concept_id,
@@ -535,18 +833,34 @@ class StratifiedSampler:
         pure_main_pos = {k: v for k, v in self.pure_main_target.items() if v > 0}
         pure_alloc = _largest_remainder_alloc(pure_main_pos, factor)
         for concept_id, count_over in pure_alloc.items():
-            task_type = CONCEPT_TO_TASK_TYPE[concept_id]
             for index in range(count_over):
-                persona = self._persona_pool.sample(rng=self._rng)
-                boundary_load = self._boundary_sampler.sample_for(concept_id, rng=self._rng)
+                belief_grounding = "aligned"
+                build_concept_id = concept_id
+                task_type = CONCEPT_TO_TASK_TYPE[concept_id]
+                if concept_id == "DC-31":
+                    (
+                        belief_grounding,
+                        task_type,
+                        build_concept_id,
+                    ) = self._sample_dc31_belief_grounding()
+                    boundary_load = None
+                else:
+                    boundary_load = self._boundary_sampler.sample_for(concept_id, rng=self._rng)
+                persona = self._sample_persona_for_task(
+                    task_type=task_type,
+                    concept_id=build_concept_id,
+                    boundary_config=boundary_load,
+                    adversarial_flag=None,
+                )
                 task = self._task_builder(
                     task_type=task_type,
-                    concept_id=concept_id,
+                    concept_id=build_concept_id,
                     persona=persona,
                     boundary_config=boundary_load,
                     adversarial_flag=None,
                     rng=self._rng,
                     task_id=f"main_{concept_id}_{index:04d}",
+                    belief_grounding=belief_grounding,
                 )
                 seeds.append(task)
 
@@ -693,6 +1007,18 @@ def coverage_pre_check(
             f"{target_ratio:.2f} by more than ±{vulnerable_ratio_tolerance:.2f}"
         )
 
+    patience_three_ratio = (
+        sum(1 for task in seeds if getattr(task.persona, "patience_turns", None) == 3) / len(seeds)
+        if seeds
+        else 0.0
+    )
+    if patience_three_ratio < _PATIENCE_THREE_MIN_RATIO:
+        warnings.append(
+            f"patience_turns=3 ratio {patience_three_ratio:.3f} is below "
+            f"{_PATIENCE_THREE_MIN_RATIO:.2f}; Phase-1 budget filtering reduced "
+            "the frozen 15% target by more than 5pp"
+        )
+
     boundary_offset_coverage: dict[str, set[str]] = {b: set() for b in BOUNDARY_SIDE_PAIR_SPEC}
     bd_n7_consistency: set[str] = set()
     for task in seeds:
@@ -776,6 +1102,7 @@ def coverage_pre_check(
         bd_n7_consistency_coverage=bd_n7_consistency,
         adversarial_flag_counter=dict(adversarial_counter),
         persona_dim_max_share=persona_dim_max_share,
+        patience_three_ratio=patience_three_ratio,
         warnings=warnings,
         errors=errors,
     )

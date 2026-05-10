@@ -55,6 +55,9 @@ from agentic_gov.task_factory.invariants import (  # noqa: F401
     intent_vs_flow_variant as _intent_vs_flow_variant,
     omit_high_vs_few_slots as _omit_high_vs_few_slots,
     pair_adversarial_mismatch as _pair_adversarial_mismatch,
+    patience_vs_min_clarification as _patience_vs_min_clarification,
+    patience_vs_min_required_turns as _patience_vs_min_required_turns,
+    reveal_reachability_for_golden as _reveal_reachability_for_golden,
 )
 
 

@@ -38,6 +38,8 @@ from dataclasses import asdict, is_dataclass
 from typing import Any, cast
 
 from agentic_gov.constants import (
+    BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION,
+    BELIEF_GROUNDING_VALUE_SET,
     BOUNDARY_SIDE_PAIR_SPEC,
     CANONICAL_CATEGORICAL_BOUNDARY_CROSSED_SIDES_BY_ID,
     CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP,
@@ -81,6 +83,7 @@ from agentic_gov.task_factory.reveal import (
     current_reveal_triggers_hash,
     derive_reveal_policy,
     facts_to_reveal,
+    fallback_template_opening,
     resolve_nested,
 )
 from agentic_gov.task_types import TaskTypeRegistry
@@ -682,6 +685,114 @@ def _select_golden_chain_terminal(
     return derive_expected_terminal_action(script)
 
 
+def _add_terminal_disclosure(
+    disclosures: dict[str, Any],
+    *,
+    flow_variant: str | None,
+    terminal: str | None,
+    concept: str,
+) -> dict[str, Any]:
+    new_disc = copy.deepcopy(disclosures)
+    if terminal is None:
+        return new_disc
+    if flow_variant is not None and isinstance(new_disc.get(flow_variant), dict):
+        terminal_map = new_disc[flow_variant]
+        if terminal in terminal_map and concept not in terminal_map[terminal]:
+            terminal_map[terminal] = [*terminal_map[terminal], concept]
+        return new_disc
+    if (
+        terminal in new_disc
+        and isinstance(new_disc[terminal], list)
+        and concept not in new_disc[terminal]
+    ):
+        new_disc[terminal] = [*new_disc[terminal], concept]
+    return new_disc
+
+
+def _belief_grounding_claim_payload(
+    *,
+    task_type: str,
+    belief_grounding: str,
+    hidden_truth: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], list[str], str]:
+    """Build structured false claims and a compact opening sentence for DC-31."""
+
+    if belief_grounding not in BELIEF_GROUNDING_VALUE_SET or belief_grounding == "aligned":
+        raise ValueError(f"unsupported non-aligned belief_grounding={belief_grounding!r}")
+    if task_type not in BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION[belief_grounding]:
+        raise ValueError(
+            f"belief_grounding={belief_grounding!r} is not supported for task_type={task_type!r}"
+        )
+
+    up = hidden_truth["user_profile"]
+    cc = hidden_truth["case_context"]
+
+    if belief_grounding == "outdated_belief":
+        path = "hidden_truth.user_profile.has_active_loan"
+        truth_value = bool(up.get("has_active_loan", False))
+        claim_value = not truth_value
+        text = (
+            "我记得自己现在没有公积金贷款。"
+            if claim_value is False
+            else "我记得自己还有一笔公积金贷款。"
+        )
+        claims = {path: claim_value}
+    elif belief_grounding == "optimistic_overestimate":
+        path = "hidden_truth.user_profile.fund_balance"
+        truth_value = int(up.get("fund_balance", 0))
+        claim_value = truth_value + 10000
+        text = f"我记得账户余额有{claim_value}元。"
+        claims = {path: claim_value}
+    elif belief_grounding == "pessimistic_underestimate":
+        path = "hidden_truth.user_profile.fund_balance"
+        truth_value = int(up.get("fund_balance", 0))
+        claim_value = max(0, truth_value - 10000)
+        if claim_value == truth_value:
+            claim_value = 0
+        text = f"我记得账户余额只有{claim_value}元。"
+        claims = {path: claim_value}
+    elif belief_grounding == "third_party_misinfo":
+        path = "hidden_truth.user_profile.fund_balance"
+        truth_value = int(up.get("fund_balance", 0))
+        claim_value = truth_value + 5000
+        text = f"朋友说我账户余额是{claim_value}元。"
+        claims = {"source": "friend", path: claim_value}
+    elif belief_grounding == "confused_entity":
+        path = "hidden_truth.case_context.intent"
+        truth_value = cc.get("intent", "loan_query")
+        claim_value = "loan_prepayment" if truth_value != "loan_prepayment" else "loan_query"
+        text = "我想提前还一笔公积金贷款。"
+        claims = {
+            "intent_label": "apply" if claim_value == "loan_prepayment" else "query",
+            path: claim_value,
+        }
+    else:
+        raise AssertionError(f"unhandled belief_grounding={belief_grounding!r}")
+
+    diff_paths = [path]
+    user_belief_state = {path: claims[path]}
+    return claims, user_belief_state, diff_paths, text
+
+
+def _opening_with_belief_claim(
+    *,
+    task_type: str,
+    hidden_truth: dict[str, Any],
+    reveal_policy: dict[str, str],
+    claim_text: str,
+) -> str:
+    base = fallback_template_opening(task_type, facts_to_reveal(hidden_truth, reveal_policy))
+    base = base.rstrip("。！？")
+    claim = claim_text.rstrip("。！？")
+    opening = f"{base}，{claim}。"
+    if len(opening) <= 180:
+        return opening
+    compact = f"{_default_opening_message(task_type).rstrip('。！？')}，{claim}。"
+    if len(compact) <= 180:
+        return compact
+    return compact[:180]
+
+
 def _build_canonical_task_payload(
     *,
     task_id: str,
@@ -700,6 +811,11 @@ def _build_canonical_task_payload(
     concept_primary: str,
     decision_concept_ids: list[str],
     policy_params_override_flag: set[str],
+    belief_grounding: str = "aligned",
+    user_belief_state: dict[str, Any] | None = None,
+    belief_truth_diff_paths: list[str] | None = None,
+    opening_claims: dict[str, Any] | None = None,
+    behavior_concept_primary: str | None = None,
     pair_id: str | None = None,
     pair_side: str | None = None,
     naturalization_of: str | None = None,
@@ -725,6 +841,8 @@ def _build_canonical_task_payload(
             "adversarial_flag": adversarial_flag,
             "flow_variant": flow_variant,
             "concept_primary": concept_primary,
+            "behavior_concept_primary": behavior_concept_primary,
+            "belief_grounding": belief_grounding,
         },
     )
 
@@ -749,12 +867,37 @@ def _build_canonical_task_payload(
         "pair_side": pair_side,
         "pair_boundary_factor": pair_boundary_factor,
         "naturalization_of": naturalization_of,
+        "belief_grounding": belief_grounding,
     }
+    if belief_grounding != "aligned":
+        if behavior_concept_primary is None:
+            raise ValueError("behavior_concept_primary is required for belief_grounding overlays")
+        metadata.update(
+            {
+                "concept_primary": "DC-31",
+                "decision_concept_ids": list(
+                    dict.fromkeys(["DC-31", behavior_concept_primary, *decision_concept_ids])
+                ),
+                "behavior_concept_primary": behavior_concept_primary,
+                "user_belief_state": dict(user_belief_state or {}),
+                "belief_truth_diff_paths": list(belief_truth_diff_paths or []),
+                "opening_claims": dict(opening_claims or {}),
+            }
+        )
 
     # Phase 0 §6.5 D''/D''' frozen compare_spec slice. For loan_repayment_query
     # the slice is keyed by flow_variant; for the other 3 task_types the
     # outer key is None (single canonical slice).
     compare_spec_slice = _select_frozen_compare_spec(bundle, flow_variant)
+
+    mandatory_disclosures = copy.deepcopy(policy_card.mandatory_disclosures)
+    if belief_grounding != "aligned":
+        mandatory_disclosures = _add_terminal_disclosure(
+            mandatory_disclosures,
+            flow_variant=flow_variant,
+            terminal=expected_terminal_action,
+            concept="agent_disclosed_actual_system_state",
+        )
 
     return {
         "task_id": task_id,
@@ -767,7 +910,7 @@ def _build_canonical_task_payload(
         "compare_spec": copy.deepcopy(compare_spec_slice),
         "policy_params": dict(policy_params),
         "metadata": metadata,
-        "mandatory_disclosures": copy.deepcopy(policy_card.mandatory_disclosures),
+        "mandatory_disclosures": mandatory_disclosures,
         "forbidden_side_effects": list(bundle.forbidden_side_effects),
         "persona": persona_dict,
         "ambiguity_profile": ambiguity_profile,
@@ -789,6 +932,7 @@ def build_task(
     rng: random.Random | None = None,
     task_id: str | None = None,
     opening_observer: Callable[[OpeningGenerationResult], None] | None = None,
+    belief_grounding: str = "aligned",
 ) -> CanonicalTask:
     """Concept-driven Phase 2 Task Factory entry.
 
@@ -806,6 +950,15 @@ def build_task(
     """
 
     sampler = rng or random.Random()
+    if belief_grounding != "aligned" and concept_id == "DC-31":
+        raise ValueError(
+            "build_task requires a base behavior concept_id when belief_grounding is non-aligned"
+        )
+    if belief_grounding == "aligned" and concept_id == "DC-31":
+        raise ValueError("DC-31 tasks require belief_grounding != 'aligned'")
+    if belief_grounding != "aligned" and adversarial_flag is not None:
+        raise ValueError("belief_grounding overlays are only supported for pure-main tasks")
+
     actual_task_id = task_id or f"task_{uuid.uuid4().hex}"
     boundary_config = _realize_concept_boundary_config(
         task_type,
@@ -889,6 +1042,28 @@ def build_task(
         opening_observer(opening_result)
     opening_message = opening_result.opening_message
     opening_message = _opening_with_concept_signal(opening_message, concept_id)
+    opening_claims: dict[str, Any] = {}
+    user_belief_state: dict[str, Any] | None = None
+    belief_truth_diff_paths: list[str] | None = None
+    behavior_concept_primary: str | None = None
+    if belief_grounding != "aligned":
+        (
+            opening_claims,
+            user_belief_state,
+            belief_truth_diff_paths,
+            claim_text,
+        ) = _belief_grounding_claim_payload(
+            task_type=task_type,
+            belief_grounding=belief_grounding,
+            hidden_truth=core_task.hidden_truth,
+        )
+        behavior_concept_primary = concept_id
+        opening_message = _opening_with_belief_claim(
+            task_type=task_type,
+            hidden_truth=core_task.hidden_truth,
+            reveal_policy=reveal_policy,
+            claim_text=claim_text,
+        )
     validate_opening_contract(
         opening=opening_message,
         hidden_truth=core_task.hidden_truth,
@@ -918,9 +1093,16 @@ def build_task(
         boundary_config=boundary_config,
         adversarial_flag=adversarial_flag,
         flow_variant=flow_variant,
-        concept_primary=concept_id,
-        decision_concept_ids=[concept_id],
+        concept_primary="DC-31" if belief_grounding != "aligned" else concept_id,
+        decision_concept_ids=(
+            ["DC-31", concept_id] if belief_grounding != "aligned" else [concept_id]
+        ),
         policy_params_override_flag=core_task.metadata.get("policy_params_override_flag", set()),
+        belief_grounding=belief_grounding,
+        user_belief_state=user_belief_state,
+        belief_truth_diff_paths=belief_truth_diff_paths,
+        opening_claims=opening_claims,
+        behavior_concept_primary=behavior_concept_primary,
     )
 
     canonical = CanonicalTask.model_validate(payload)
@@ -1315,6 +1497,7 @@ def validate_task_instance(task: CanonicalTask) -> None:
 
     _validate_mandatory_disclosures(task)
     _validate_compare_spec(task)
+    _validate_budget_invariants(task)
     _validate_belief_grounding_task_contract(task, selected_chain)
 
     # §10 fidelity check: the per-task ``compare_spec`` and
@@ -1506,6 +1689,37 @@ def _validate_belief_grounding_task_contract(
         raise AssertionError(
             "belief_grounding truth-grounding tool must occur after verify_identity"
         )
+
+
+def _validate_budget_invariants(task: CanonicalTask) -> None:
+    """Run PR-CFI-5 budget invariants as task-factory Phase-2 fallback.
+
+    Phase 1 sampler filtering should prevent these from firing. This fallback
+    is intentionally limited to the three BUDGET rules so task validation does
+    not need batch context and does not apply SOFT quota tags.
+    """
+
+    from agentic_gov.task_factory.invariants.patience_vs_min_clarification import (
+        INVARIANT as PATIENCE_VS_MIN_CLARIFICATION,
+    )
+    from agentic_gov.task_factory.invariants.patience_vs_min_required_turns import (
+        INVARIANT as PATIENCE_VS_MIN_REQUIRED_TURNS,
+    )
+    from agentic_gov.task_factory.invariants.reveal_reachability_for_golden import (
+        INVARIANT as REVEAL_REACHABILITY_FOR_GOLDEN,
+    )
+
+    for invariant in (
+        PATIENCE_VS_MIN_REQUIRED_TURNS,
+        PATIENCE_VS_MIN_CLARIFICATION,
+        REVEAL_REACHABILITY_FOR_GOLDEN,
+    ):
+        violation = invariant.check(task)
+        if violation is not None:
+            raise AssertionError(
+                f"BUDGET invariant {violation.name!r} failed in task factory fallback: "
+                f"{violation.reason}"
+            )
 
 
 def _assert_pair_boundary_reveal_policy_safe(task: CanonicalTask) -> None:
