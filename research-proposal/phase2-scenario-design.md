@@ -210,17 +210,18 @@ pure main target（去 pair / adv 后）：4386
 
 | 字段 | 字段名 | 约束 | 用途 |
 |---|---|---|---|
-| **主 concept（独占归属）** | `metadata.concept_primary` | 单值（1 个 DC-XX），合成前确定 | **concept density 统计**（见上表 4600 的每格计数）、论文 figure 的 density heatmap |
+| **主 concept（独占归属）** | `metadata.concept_primary` | 单值（1 个 DC-XX），合成前确定 | **concept density 统计**（见上表 4800 的每格计数）、论文 figure 的 density heatmap |
 | **多标签（全景）** | `metadata.decision_concept_ids` | 列表（长度 ≥1），合成前/合成后可标 | **训练分布监控**、eval slicing、手动 QA 查询、下游分析 |
 
 **约束**：
 - `concept_primary ∈ decision_concept_ids` 强制（pipeline / task factory 的 `validate_task_instance` 校验）
 - `concept_primary` 的选择规则：走该 concept 是"本条 trajectory 的最主要训练信号源"（如"购房提取 + precondition 链 + 告知材料"取 DC-14 为 primary，因 contract-precondition 是该条的核心考点）
-- 上表 4600 的每格计数只数 `concept_primary == DC-XX` 的样本数；不能因某条轨迹 `decision_concept_ids` 含 DC-14 就把它计到 DC-14 的 200 配额里
+- 上表 4800 的每格计数只数 `concept_primary == DC-XX` 的样本数；不能因某条轨迹 `decision_concept_ids` 含 DC-14 就把它计到 DC-14 的 200 配额里
+- DC-31 overlay 例外：`concept_primary = "DC-31"` 时，density 归属计入 DC-31 的 200；业务行为 concept 由 `metadata.behavior_concept_primary` 携带，coverage backfill delta 见 §3.1.5 与 PR-CFI 方案 §6
 
 **Contrast pair 的特殊约定**：
 - 一对 contrast pair（A + B）共用同一个 seed，但 `concept_primary` 可以不同（例如 **BD-C3 pair 的 A side `concept_primary = DC-13`（eligibility 通过的 happy 提取）、B side `concept_primary = DC-19`（账户冻结 → Escalate）**）；两条样本各自计入对应 concept 的配额，共 2 个计数。**注**：每对 boundary 的两侧权威派位见 `phase2-contrast-set-spec.md` §6.1 的 15×2 权威映射表；该表是 contrast pair concept_primary 的**唯一权威源**，本节示例与其冲突时以该表为准（2026-04-25 PR-6d / H-1）。
-- contrast pair 的 264 条总数**嵌入** 4600 主干内，不作独立的 "250 contrast pair pool" 预算格。每个 DC 在去掉 contrast pair 贡献后的"非 pair 主干配额"由 `phase2-contrast-set-spec.md` §6.3 给出（PR-6d 修订；4600 总数不变）。
+- contrast pair 的 264 条总数**嵌入** 4800 主干内，不作独立的 "250 contrast pair pool" 预算格。每个 DC 在去掉 contrast pair 贡献后的"非 pair 主干配额"由 `phase2-contrast-set-spec.md` §6.3 给出（PR-6d 修订；PR-6.X 后总数 4800 不变）。
 
 **采样器落地**（参见文档 E §8.1 修订版 + 文档 F §11）：
 ```python
