@@ -109,6 +109,8 @@ CANONICAL_CONTRAST_PAIR_BOUNDARY_IDS: Final[frozenset[str]] = frozenset(
 CANONICAL_CONTRAST_PAIR_TASK_TYPES: Final[frozenset[str]] = frozenset(
     task_type for _, task_type, _ in CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP
 )
+# 30 = 15 boundary types × 2 concept_primary entries per pair (A/B sides).
+# This is the canonical contrast-pair count, NOT the DC count (which is 31).
 assert len(CANONICAL_CONTRAST_PAIR_CONCEPT_PRIMARY_MAP) == 30
 assert len(CANONICAL_CONTRAST_PAIR_BOUNDARY_IDS) == 15
 

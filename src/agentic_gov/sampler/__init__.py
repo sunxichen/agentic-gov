@@ -12,7 +12,7 @@ Public surface:
 Hard contracts (see phase2-engineering-implementation-plan.md U14):
 
   C-1  three-path budgets must not double-count; pure_main_target ≥ 0.
-  C6   30 DC density buckets sum to 4600; coverage measured by concept_primary.
+  C6   31 DC density buckets sum to 4800; coverage measured by concept_primary.
   H-1  pair contribution follows §6.2 exact 12-DC table (no residual bucket).
   M3   no non-DC keys in concept_source_map; adversarial flag → applicable
        concept allocation precise to 4 DCs (DC-01:15, DC-02:50, DC-03:45,

@@ -37,6 +37,14 @@ def _resolve_path(snapshot_tables: dict[str, Any], path: str) -> bool:
 
     Mirrors ``_resolve_compare_path`` from the verifier funnel but returns
     only the boolean (found / not-found) and operates on the raw tables dict.
+
+    Write-intent exemption: when a table exists in db_init_state but is
+    initially empty (e.g. withdrawal_applications, prepayment_applications),
+    the agent will create rows during synthesis so index [N] is valid by
+    design.  We accept paths into empty tables rather than false-positive on
+    every write-intent task.  We still reject paths that name a non-existent
+    table (catches typos) or an out-of-bounds index in a *non-empty* table
+    (catches wrong index assumptions when seed data exists).
     """
     parts = path.split(".")
     if not parts:
@@ -63,6 +71,10 @@ def _resolve_path(snapshot_tables: dict[str, Any], path: str) -> bool:
         if index is not None:
             if not isinstance(current, list):
                 return False
+            # Write-intent exemption: if the table starts empty, any index is
+            # structurally valid (rows will be created by agent actions).
+            if len(current) == 0:
+                return True
             idx = int(index)
             if idx >= len(current):
                 return False

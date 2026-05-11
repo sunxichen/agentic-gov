@@ -986,7 +986,7 @@ def _build_canonical_task_payload(
 
 
 # ---------------------------------------------------------------------------
-# build_task: concept-driven entry (main 4186 + 150 adversarial)
+# build_task: concept-driven entry (main 4386 + 150 adversarial)
 # ---------------------------------------------------------------------------
 def build_task(
     task_type: str,

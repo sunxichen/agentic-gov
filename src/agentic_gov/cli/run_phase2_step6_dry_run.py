@@ -511,12 +511,27 @@ def main() -> int:
         default=None,
         help="Cap number of tasks (for fast iteration); default = full plan.",
     )
+    parser.add_argument(
+        "--task-ids",
+        type=str,
+        default=None,
+        help=(
+            "Comma-separated list of task_id values to synthesise exclusively. "
+            "Intended for targeted resynthesis (Step 6.2 / 6.3 repair validation). "
+            "The full plan is still built and persisted so plan_coverage stays accurate; "
+            "only the synthesis loop is restricted to the requested ids."
+        ),
+    )
     args = parser.parse_args()
 
     _load_dotenv(Path(".env"))
     if not os.environ.get("OPENAI_API_KEY"):
         print("ERROR: OPENAI_API_KEY missing", file=sys.stderr)
         return 2
+
+    task_id_filter: frozenset[str] | None = None
+    if args.task_ids:
+        task_id_filter = frozenset(tid.strip() for tid in args.task_ids.split(",") if tid.strip())
 
     out_dir = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -531,6 +546,14 @@ def main() -> int:
     tasks, plan_rows = _build_tasks(seed=args.seed)
     if args.limit is not None:
         tasks = tasks[: args.limit]
+    if task_id_filter is not None:
+        unknown = task_id_filter - {t.task_id for t in tasks}
+        if unknown:
+            print(f"[step6] WARNING: unknown task_ids (not in plan): {sorted(unknown)}")
+        tasks_for_synthesis = [t for t in tasks if t.task_id in task_id_filter]
+        print(f"[step6] --task-ids filter: {len(tasks_for_synthesis)}/{len(tasks)} tasks selected")
+    else:
+        tasks_for_synthesis = tasks
     tasks_by_id = {t.task_id: t for t in tasks}
 
     # Persist plan + per-task task JSON immediately so user can inspect now.
@@ -581,7 +604,7 @@ def main() -> int:
                 {
                     "event": "run_started",
                     "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "task_count": len(tasks),
+                    "task_count": len(tasks_for_synthesis),
                     "model": inner_agent.model_id,
                 },
                 ensure_ascii=False,
@@ -590,7 +613,7 @@ def main() -> int:
         )
         progress_log.flush()
 
-        for idx, task in enumerate(tasks, 1):
+        for idx, task in enumerate(tasks_for_synthesis, 1):
             agent_teacher = RecordingTeacher(inner_agent, "agent")
             user_teacher = RecordingTeacher(inner_user, "user")
             seq_counter = {"n": 0}
@@ -735,8 +758,9 @@ def main() -> int:
             progress_log.flush()
             _flush_partial_report(out_dir, summary_records, started_at)
 
+            n_total = len(tasks_for_synthesis)
             print(
-                f"[{idx}/{len(tasks)}] {task.task_type}/{task.metadata.concept_primary} "
+                f"[{idx}/{n_total}] {task.task_type}/{task.metadata.concept_primary} "
                 f"adv={task.metadata.adversarial_flag} vuln={rec['vulnerable']} "
                 f"synth={rec['synthesis_status']} term={terminal_action} "
                 f"verifier_fail={rec['verifier_failed_stage']} "
