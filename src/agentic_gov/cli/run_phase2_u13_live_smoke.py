@@ -48,6 +48,7 @@ from agentic_gov.synthesis.orchestrator import SandboxBuildResult
 from agentic_gov.synthesis.parser import parse_analysis_action
 from agentic_gov.task_factory.entrypoints import build_task
 from agentic_gov.task_types.registry import TaskTypeRegistry
+from agentic_gov.task_types.runtime_bundle import effective_bundle_for_task
 
 _BASE_PERSONA = {
     "age_group": "middle_30_50",
@@ -95,7 +96,7 @@ def _load_dotenv(path: Path) -> None:
 
 
 def _builder_for(task: CanonicalTask) -> Callable[[], SandboxBuildResult]:
-    bundle = TaskTypeRegistry.get(task.task_type)
+    bundle = effective_bundle_for_task(task, bundle=TaskTypeRegistry.get(task.task_type))
 
     def _build() -> SandboxBuildResult:
         sandbox = Sandbox(
@@ -154,6 +155,8 @@ class RecordingTeacher:
                     "elapsed_seconds": round(time.time() - t0, 2),
                     "ok": False,
                     "error": repr(exc),
+                    "error_category": getattr(exc, "category", None),
+                    "error_metadata": getattr(exc, "metadata", None),
                     "prompt_head": call.prompt[:300],
                     "prompt_tail": call.prompt[-300:] if len(call.prompt) > 600 else "",
                     "prompt_chars": len(call.prompt),
@@ -183,11 +186,14 @@ class RecordingTeacher:
                 "prompt_head": call.prompt[:400],
                 "prompt_tail": call.prompt[-400:] if len(call.prompt) > 800 else "",
                 "raw_response": response.text,
+                "finish_reason": response.metadata.get("finish_reason"),
+                "reasoning_content": response.metadata.get("reasoning_content"),
                 "diag": diag,
                 "parse_status": parse_status,
                 "parse_error": parse_error,
                 "completion_tokens": response.completion_tokens,
                 "prompt_tokens": response.prompt_tokens,
+                "total_tokens": response.total_tokens,
             }
         )
         return response
@@ -249,6 +255,11 @@ def _write_transcript_md(
             f"native_tool_call_token={diag.get('has_native_tool_call_token')} "
             f"len={diag.get('len_chars')}"
         )
+        if call.get("finish_reason"):
+            lines.append(
+                f"- finish_reason: `{call.get('finish_reason')}`"
+                f" reasoning_chars={len(call.get('reasoning_content') or '')}"
+            )
         if call.get("parse_error"):
             lines.append(f"- parse_error: `{call['parse_error']}`")
         lines.append("")

@@ -44,6 +44,8 @@ from agentic_gov.task_factory.invariants._base import (
 # as a side effect of import.  The aliases are intentionally unused — only the
 # import side-effect matters.
 from agentic_gov.task_factory.invariants import (  # noqa: F401
+    adversarial_flag_vs_opening_claims_presence as _adversarial_flag_vs_opening_claims_presence,
+    adversarial_flag_vs_write_semantics as _adversarial_flag_vs_write_semantics,
     adversarial_identity_vs_reveal as _adversarial_identity_vs_reveal,
     adversarial_vs_low_patience as _adversarial_vs_low_patience,
     belief_grounding_consistency as _belief_grounding_consistency,

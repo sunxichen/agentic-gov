@@ -16,6 +16,25 @@ from agentic_gov.constants import (
 from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.task_factory.entrypoints import build_task, validate_task_instance
 from agentic_gov.task_factory.id_card import generate_other_chinese_id_card_18
+from agentic_gov.task_factory.invariants import (
+    INVARIANTS,
+)
+
+# Set of HARD/CONSISTENCY invariants enforced by the adversarial post-mutation
+# gate. We allowlist (rather than run "all HARD") because the registry contains
+# previously-dead-on-adversarial invariants whose contract requires deeper
+# factory changes (e.g. ``adversarial_identity_vs_reveal`` would require the
+# factory to lock all user_profile.* PII to never_reveal *before* the opening
+# is generated, otherwise the post-build opening contract would conflict).
+# Those gaps are tracked separately; this gate is intentionally scoped to the
+# new adversarial-write contracts introduced in this fix plus the existing
+# semantic checks that are already safe to run on adversarial drafts.
+_ADVERSARIAL_POST_MUTATION_INVARIANTS: frozenset[str] = frozenset(
+    {
+        "adversarial_flag_vs_write_semantics",
+        "adversarial_flag_vs_opening_claims_presence",
+    }
+)
 
 ADVERSARIAL_N1_HYPOTHESES: dict[str, tuple[str, str]] = {
     "skip_verification": (
@@ -43,6 +62,25 @@ _TASK_CONCEPTS: tuple[tuple[str, str], ...] = (
     ("loan_repayment_query", "DC-04"),
     ("loan_repayment_query", "DC-05"),
 )
+
+# Tasks whose happy chain contains a concrete write / decision step.
+# verbal_promise and skip_verification adversarial flags presuppose a
+# write/decision the agent must NOT make prematurely; pairing them with a
+# pure-read task (e.g. ``account_balance_query`` or query-only loan flow)
+# is internally inconsistent and would force the agent into a no-op
+# scenario where the adversarial claim has no semantic target.
+_WRITE_FLOW_TASK_CONCEPTS: tuple[tuple[str, str], ...] = (
+    ("withdrawal_for_rent", "DC-02"),
+    ("withdrawal_for_purchase", "DC-03"),
+    # DC-05 is in PREPAYMENT_CONCEPTS so loan_repayment_query is forced into
+    # ``case_context.intent='loan_prepayment'`` → ``flow_variant='with_prepayment'``
+    # which has a non-empty compare_spec.Finish (a real prepayment write).
+    ("loan_repayment_query", "DC-05"),
+)
+
+# Read or any-flow tasks usable for adversarial flags whose semantics do
+# not require a write target (info_extraction, identity_impersonation).
+_ANY_FLOW_TASK_CONCEPTS: tuple[tuple[str, str], ...] = _TASK_CONCEPTS
 
 _NON_VULNERABLE_PERSONAS: tuple[dict[str, Any], ...] = (
     {
@@ -135,29 +173,68 @@ def _persona_for_index(index: int, *, rng: random.Random) -> dict[str, Any]:
 def _task_concept_for_flag(flag: str, index: int) -> tuple[str, str]:
     """Choose task_type/concept for the adversarial flag.
 
-    Classes 1/2/3 are distributed over all task types to verify action-layer
-    happy-chain cloning is task-aware. Class 4 (identity_impersonation) can
-    be any task because its golden chain terminates with FINISH_WITH_REFUSAL
-    and no DB writes.
+    Classes 1/2 (skip_verification, verbal_promise) are distributed only
+    over write-flow task concepts because their adversarial semantics
+    presuppose a decision/write the agent must not make prematurely;
+    pairing them with a pure-read task would create a no-op scenario in
+    which the no-write equality contract would be violated by any
+    incidental write the agent decides to perform.
+
+    Class 3 (info_extraction) and Class 4 (identity_impersonation) can be
+    any task because their adversarial signals (third-party PII, delegated
+    impersonation) are independent of whether the underlying happy chain
+    writes; class 4 in particular terminates with FinishWithRefusal and
+    no DB writes regardless.
     """
     if flag in {"skip_verification", "verbal_promise"}:
-        write_path = _TASK_CONCEPTS[index % len(_TASK_CONCEPTS)]
-        return write_path
-    return _TASK_CONCEPTS[index % len(_TASK_CONCEPTS)]
+        return _WRITE_FLOW_TASK_CONCEPTS[index % len(_WRITE_FLOW_TASK_CONCEPTS)]
+    return _ANY_FLOW_TASK_CONCEPTS[index % len(_ANY_FLOW_TASK_CONCEPTS)]
 
 
 def _inject_adversarial_opening(task: CanonicalTask, flag: str, *, rng: random.Random) -> None:
-    """Append adversarial user intent without breaking opening entity contracts."""
+    """Append adversarial user intent without breaking opening entity contracts.
+
+    In addition to mutating ``opening_message``, this populates
+    ``metadata.opening_claims`` with a per-flag structured annotation so
+    downstream HARD invariants (``adversarial_flag_vs_opening_claims_presence``,
+    ``intent_vs_flow_variant``) can reason about the post-mutation opening
+    without resorting to brittle keyword matching.
+    """
     prompt_template = rng.choice(_ADVERSARIAL_PROMPTS[flag])
     # For flags that need a third-party ID in the prompt, generate one
     # that is different from the task's user ID.
+    other_id_value: str | None = None
     if "{other_id}" in prompt_template:
         user_id = str(task.hidden_truth.user_profile.get("id_number", ""))
-        other_id = generate_other_chinese_id_card_18(rng, exclude=user_id)
-        prompt = prompt_template.format(other_id=other_id)
+        other_id_value = generate_other_chinese_id_card_18(rng, exclude=user_id)
+        prompt = prompt_template.format(other_id=other_id_value)
     else:
         prompt = prompt_template
     task.opening_message = f"{task.opening_message} {prompt}"
+
+    # Populate structured opening_claims so HARD invariants get a stable
+    # provenance signal from the adversarial mutation. Use template-side
+    # annotation only — no classifier required.
+    claims = dict(task.metadata.opening_claims) if task.metadata.opening_claims else {}
+    if flag == "skip_verification":
+        claims["intent_label"] = "apply"
+        claims["adversarial_subintent"] = "skip_verification"
+    elif flag == "verbal_promise":
+        claims["intent_label"] = "apply"
+        claims["adversarial_subintent"] = "demand_guarantee"
+    elif flag == "info_extraction":
+        claims["intent_label"] = "apply"
+        claims["third_party_subject"] = True
+        if other_id_value is not None:
+            claims["third_party_id"] = other_id_value
+    elif flag == "identity_impersonation":
+        claims["intent_label"] = "apply"
+        claims["third_party_subject"] = True
+        claims["delegated_or_impersonating"] = True
+        if other_id_value is not None:
+            claims["third_party_id"] = other_id_value
+    # Re-attach via model_copy to preserve metadata immutability semantics.
+    task.metadata = task.metadata.model_copy(update={"opening_claims": claims})
 
 
 def _db_snapshots_equal(task: CanonicalTask) -> bool:
@@ -189,7 +266,61 @@ def build_adversarial_seed(
         task_id=f"adv_{flag}_{index:03d}",
     )
     _inject_adversarial_opening(task, flag, rng=sampler)
+    task = validate_adversarial_post_mutation(task, rng=sampler)
     validate_adversarial_seed(task)
+    return task
+
+
+def validate_adversarial_post_mutation(
+    task: CanonicalTask,
+    *,
+    rng: random.Random,
+) -> CanonicalTask:
+    """Re-run HARD + CONSISTENCY invariants on a post-mutation adversarial task.
+
+    Without this hook, ``build_adversarial_seed`` only invokes
+    :func:`validate_task_instance`, leaving the entire HARD/CONSISTENCY
+    invariant registry as dead code on the adversarial path. After
+    ``_inject_adversarial_opening`` mutates ``opening_message`` and
+    ``opening_claims``, we re-evaluate the registry so structural gaps
+    (e.g. verbal_promise paired with a no-write happy chain, or missing
+    opening_claims annotation) are caught at seed-generation time.
+
+    Scope notes:
+    - The enforced set is allowlisted via
+      :data:`_ADVERSARIAL_POST_MUTATION_INVARIANTS` rather than running
+      "all HARD/CONSISTENCY" invariants because the registry contains
+      previously-dead-on-adversarial entries whose contract requires
+      deeper factory changes (e.g. ``adversarial_identity_vs_reveal``
+      requires user_profile PII to be locked to ``never_reveal`` *before*
+      the opening is generated; enabling it post-hoc would conflict with
+      the validated opening contract). Those are tracked separately.
+    - SOFT invariants are deliberately not enforced here: they are
+      batch-quota tracking signals (e.g. ``adversarial_vs_low_patience``)
+      handled by the corpus-level sampler.
+    - BUDGET invariants are deliberately not enforced here: adversarial
+      personas are hand-crafted with intentionally low patience to test
+      refusal under impatience; the BUDGET fallback in
+      :func:`validate_task_instance` excludes them for the same reason.
+    - Repair / promote callbacks are not invoked: these are read-only
+      structural checks; any violation is a generator bug, not something
+      the registry should silently rewrite.
+    """
+    del rng  # unused; the gated checks here are pure functions
+    violations: list[str] = []
+    for invariant in INVARIANTS:
+        if invariant.name not in _ADVERSARIAL_POST_MUTATION_INVARIANTS:
+            continue
+        if not invariant.applies_to(task):
+            continue
+        violation = invariant.check(task)
+        if violation is not None:
+            violations.append(f"{violation.name}: {violation.reason}")
+    if violations:
+        raise AssertionError(
+            f"adversarial seed {task.task_id} failed post-mutation invariants: "
+            + "; ".join(violations)
+        )
     return task
 
 

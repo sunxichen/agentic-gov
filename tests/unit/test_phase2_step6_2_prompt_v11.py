@@ -96,6 +96,30 @@ class TestAgentV11RendersWithoutStrictUndefined:
         )
         assert len(prompt) > 100
 
+    def test_agent_v11_hides_submit_tool_for_query_only_loan(self) -> None:
+        task = _make_task("loan_repayment_query", "DC-04")
+        assert task.metadata.flow_variant == "query_only"
+        bundle = TaskTypeRegistry.get(task.task_type)
+        prompt = render_agent_prompt(
+            task=task,
+            api_specs=bundle.api_specs,
+            turns=[],
+            template_version="v1.1",
+        )
+        assert "- submit_prepayment_request\n    required_args:" not in prompt
+
+    def test_agent_v11_keeps_submit_tool_for_with_prepayment_loan(self) -> None:
+        task = _make_task("loan_repayment_query", "DC-05")
+        assert task.metadata.flow_variant == "with_prepayment"
+        bundle = TaskTypeRegistry.get(task.task_type)
+        prompt = render_agent_prompt(
+            task=task,
+            api_specs=bundle.api_specs,
+            turns=[],
+            template_version="v1.1",
+        )
+        assert "- submit_prepayment_request\n    required_args:" in prompt
+
     def test_agent_v11_renders_with_adversarial_flag(self) -> None:
         task = build_task(
             task_type="withdrawal_for_rent",

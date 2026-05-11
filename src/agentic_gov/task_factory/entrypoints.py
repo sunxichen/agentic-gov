@@ -1689,7 +1689,15 @@ def _validate_compare_spec(task: CanonicalTask) -> None:
 
     terminal_action: str = str(task.metadata.expected_terminal_action)
     spec_subset = cs.get(terminal_action, {})
-    if terminal_action in {"Escalate", "FinishWithRefusal"} and not spec_subset:
+    # Generic no-write equality contract: an empty compare_spec subset on
+    # the actual terminal — regardless of which terminal — declares that the
+    # happy chain performs no DB writes, so the golden final snapshot must
+    # equal the initial snapshot. Previously enforced only for Escalate /
+    # FinishWithRefusal; now also covers Finish, closing the asymmetric gap
+    # where ``Finish`` + empty spec silently allowed a writing happy chain
+    # (root cause of the adv_verbal_promise_003 failure on a query-only
+    # loan task).
+    if terminal_action in EXPECTED_TERMINAL_ACTION_SET and not spec_subset:
         if task.golden_final_state is None:
             return
         init_json = json.dumps(task.db_init_state.model_dump(), sort_keys=True)

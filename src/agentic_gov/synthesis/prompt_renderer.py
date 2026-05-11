@@ -36,6 +36,7 @@ from agentic_gov.schemas.trajectory import (
     Turn,
     UserTurn,
 )
+from agentic_gov.task_types.runtime_bundle import filter_api_specs_for_task
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TEMPLATE_ROOT = REPO_ROOT / "phase2" / "prompt_templates"
@@ -203,12 +204,13 @@ def render_agent_prompt(
 ) -> str:
     """Render the Agent Teacher prompt for one assistant turn."""
 
+    visible_specs = filter_api_specs_for_task(task, api_specs)
     env = _env_for("agent_teacher", template_version)
     template = env.get_template("base.jinja")
     return template.render(
         task=task,
-        allowed_tools=sorted(api_specs.keys()),
-        api_specs=_api_specs_to_view(api_specs),
+        allowed_tools=sorted(visible_specs.keys()),
+        api_specs=_api_specs_to_view(visible_specs),
         turns=_serialize_turns(turns),
         mandatory_disclosures=_select_mandatory_disclosures(task, task.mandatory_disclosures),
         parse_feedback=parse_feedback,

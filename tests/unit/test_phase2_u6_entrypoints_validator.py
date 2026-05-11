@@ -858,9 +858,13 @@ def test_validate_rejects_compare_spec_drift_from_frozen_table() -> None:
         rng=random.Random(4),
     )
     # Strip the Finish subset and confirm the validator raises.
+    # The "no-write equality" generic check (Step 4 of the adversarial
+    # write-semantics fix) now also fires for ``Finish`` + empty subset
+    # when the happy chain actually writes; either error is a valid
+    # symptom of compare_spec drift on a write-flow task.
     drifted = copy.deepcopy(task)
     drifted.compare_spec["Finish"] = {}
-    with pytest.raises(AssertionError, match="frozen"):
+    with pytest.raises(AssertionError, match=r"frozen|no\-write equality"):
         validate_task_instance(drifted)
 
 

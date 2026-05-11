@@ -72,6 +72,7 @@ from agentic_gov.task_factory.entrypoints import build_task
 from agentic_gov.task_factory.invariants import compute_cross_field_audit
 from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.task_types.registry import TaskTypeRegistry
+from agentic_gov.task_types.runtime_bundle import effective_bundle_for_task
 from agentic_gov.verifier.funnel import run_verifier_funnel
 
 # ---------------------------------------------------------------- personas
@@ -141,11 +142,177 @@ PAIR_BOUNDARY_COUNTS: dict[str, int] = {"BD-N1": 3, "BD-C3": 2, "BD-C8": 2}
 ADV_PER_FLAG = 3
 
 
+def _parse_on_off(value: str) -> bool:
+    raw = value.strip().lower()
+    if raw == "on":
+        return True
+    if raw == "off":
+        return False
+    raise argparse.ArgumentTypeError("expected 'on' or 'off'")
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return int(raw.strip())
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return float(raw.strip())
+
+
+def _env_bool(names: tuple[str, ...], default: bool) -> bool:
+    for name in names:
+        raw = os.environ.get(name)
+        if raw is None:
+            continue
+        return _parse_on_off(raw)
+    return default
+
+
+def _env_optional_str(name: str) -> str | None:
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    value = raw.strip()
+    return value or None
+
+
+def _resolve_runtime_settings(args: argparse.Namespace) -> dict[str, object]:
+    return {
+        "timeout_seconds": (
+            args.timeout_seconds
+            if args.timeout_seconds is not None
+            else _env_float("AGENTIC_GOV_TEACHER_TIMEOUT_SECONDS", 90.0)
+        ),
+        "agent_max_tokens": (
+            args.agent_max_tokens
+            if args.agent_max_tokens is not None
+            else _env_int("AGENTIC_GOV_AGENT_MAX_TOKENS", 1600)
+        ),
+        "user_max_tokens": (
+            args.user_max_tokens
+            if args.user_max_tokens is not None
+            else _env_int("AGENTIC_GOV_USER_MAX_TOKENS", 300)
+        ),
+        "agent_thinking": (
+            args.agent_thinking
+            if args.agent_thinking is not None
+            else _env_bool(("AGENTIC_GOV_AGENT_THINKING", "AGENTIC_GOV_TEACHER_THINKING"), False)
+        ),
+        "user_thinking": (
+            args.user_thinking
+            if args.user_thinking is not None
+            else _env_bool(("AGENTIC_GOV_USER_THINKING", "AGENTIC_GOV_TEACHER_THINKING"), False)
+        ),
+        "reasoning_effort": (
+            args.reasoning_effort
+            if args.reasoning_effort is not None
+            else _env_optional_str("AGENTIC_GOV_TEACHER_REASONING_EFFORT")
+        ),
+        "streaming": (
+            args.streaming
+            if args.streaming is not None
+            else _env_bool(("AGENTIC_GOV_TEACHER_STREAMING",), True)
+        ),
+    }
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path("docs/thoughts/phase2-step6-synthesis-dry-run"),
+    )
+    parser.add_argument("--max-turns", type=int, default=20)
+    parser.add_argument("--parse-max-retries", type=int, default=3)
+    parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Cap number of tasks (for fast iteration); default = full plan.",
+    )
+    parser.add_argument(
+        "--task-ids",
+        type=str,
+        default=None,
+        help=(
+            "Comma-separated list of task_id values to synthesise exclusively. "
+            "Intended for targeted resynthesis (Step 6.2 / 6.3 repair validation). "
+            "The full plan is still built and persisted so plan_coverage stays accurate; "
+            "only the synthesis loop is restricted to the requested ids."
+        ),
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default=None,
+        help="Model ID to use (default: OPENAI_MODEL env var). E.g., deepseek-v4-flash or deepseek-v4-pro",
+    )
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=None,
+        help="Per-request teacher timeout in seconds.",
+    )
+    parser.add_argument(
+        "--agent-max-tokens",
+        type=int,
+        default=None,
+        help="Max completion tokens for agent teacher turns.",
+    )
+    parser.add_argument(
+        "--user-max-tokens",
+        type=int,
+        default=None,
+        help="Max completion tokens for user teacher turns.",
+    )
+    parser.add_argument(
+        "--agent-thinking",
+        type=_parse_on_off,
+        default=None,
+        metavar="on|off",
+        help="Explicitly enable or disable teacher thinking for agent turns.",
+    )
+    parser.add_argument(
+        "--user-thinking",
+        type=_parse_on_off,
+        default=None,
+        metavar="on|off",
+        help="Explicitly enable or disable teacher thinking for user turns.",
+    )
+    parser.add_argument(
+        "--reasoning-effort",
+        type=str,
+        default=None,
+        help="Optional reasoning_effort passed through to the teacher when thinking is enabled.",
+    )
+    parser.add_argument(
+        "--streaming",
+        type=_parse_on_off,
+        default=None,
+        metavar="on|off",
+        help="Enable or disable streaming collection for teacher responses.",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from last checkpoint, skipping completed tasks.",
+    )
+    return parser
+
+
 # ---------------------------------------------------------------- builders
 
 
 def _builder_for(task: CanonicalTask) -> Callable[[], SandboxBuildResult]:
-    bundle = TaskTypeRegistry.get(task.task_type)
+    bundle = effective_bundle_for_task(task, bundle=TaskTypeRegistry.get(task.task_type))
 
     def _build() -> SandboxBuildResult:
         sandbox = Sandbox(
@@ -170,7 +337,7 @@ class _SandboxReplay:
     """Fresh-sandbox replayer for L1: re-runs each tool call and compares."""
 
     def __init__(self, task: CanonicalTask) -> None:
-        bundle = TaskTypeRegistry.get(task.task_type)
+        bundle = effective_bundle_for_task(task, bundle=TaskTypeRegistry.get(task.task_type))
         self._sandbox = Sandbox(
             task_id=task.task_id,
             db_init_state=task.db_init_state,
@@ -496,38 +663,14 @@ def _build_tasks(*, seed: int) -> tuple[list[CanonicalTask], list[dict[str, Any]
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--out-dir",
-        type=Path,
-        default=Path("docs/thoughts/phase2-step6-synthesis-dry-run"),
-    )
-    parser.add_argument("--max-turns", type=int, default=20)
-    parser.add_argument("--parse-max-retries", type=int, default=3)
-    parser.add_argument("--seed", type=int, default=2026)
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=None,
-        help="Cap number of tasks (for fast iteration); default = full plan.",
-    )
-    parser.add_argument(
-        "--task-ids",
-        type=str,
-        default=None,
-        help=(
-            "Comma-separated list of task_id values to synthesise exclusively. "
-            "Intended for targeted resynthesis (Step 6.2 / 6.3 repair validation). "
-            "The full plan is still built and persisted so plan_coverage stays accurate; "
-            "only the synthesis loop is restricted to the requested ids."
-        ),
-    )
+    parser = build_arg_parser()
     args = parser.parse_args()
 
     _load_dotenv(Path(".env"))
     if not os.environ.get("OPENAI_API_KEY"):
         print("ERROR: OPENAI_API_KEY missing", file=sys.stderr)
         return 2
+    runtime = _resolve_runtime_settings(args)
 
     task_id_filter: frozenset[str] | None = None
     if args.task_ids:
@@ -556,6 +699,27 @@ def main() -> int:
         tasks_for_synthesis = tasks
     tasks_by_id = {t.task_id: t for t in tasks}
 
+    # Resume support: skip already completed tasks
+    if args.resume and progress_path.exists():
+        completed_ids: set[str] = set()
+        try:
+            with progress_path.open(encoding="utf-8") as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+                    rec = json.loads(line)
+                    if rec.get("synthesis_status") == "ok" and rec.get("task_id"):
+                        completed_ids.add(rec["task_id"])
+        except (json.JSONDecodeError, IOError) as e:
+            print(f"[step6] WARNING: failed to read progress.jsonl: {e}", file=sys.stderr)
+
+        if completed_ids:
+            orig_count = len(tasks_for_synthesis)
+            tasks_for_synthesis = [t for t in tasks_for_synthesis if t.task_id not in completed_ids]
+            print(f"[step6] --resume: skipping {orig_count - len(tasks_for_synthesis)}/{orig_count} completed tasks")
+        else:
+            print(f"[step6] --resume: no completed tasks found in progress.jsonl")
+
     # Persist plan + per-task task JSON immediately so user can inspect now.
     (out_dir / "plan.json").write_text(
         json.dumps(plan_rows, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -581,11 +745,40 @@ def main() -> int:
     print(f"  contrast_boundaries: {cov['contrast_boundaries']}")
 
     # Synthesis setup
-    inner_agent = OpenAITeacher()
-    inner_user = OpenAITeacher()
-    config = SynthesisConfig(max_turns=args.max_turns, parse_max_retries=args.parse_max_retries)
+    inner_agent = OpenAITeacher(
+        model_id=args.model,
+        timeout=float(runtime["timeout_seconds"]),
+        thinking_enabled=bool(runtime["agent_thinking"]),
+        reasoning_effort=runtime["reasoning_effort"],
+        use_streaming=bool(runtime["streaming"]),
+    )
+    inner_user = OpenAITeacher(
+        model_id=args.model,
+        timeout=float(runtime["timeout_seconds"]),
+        thinking_enabled=bool(runtime["user_thinking"]),
+        reasoning_effort=runtime["reasoning_effort"],
+        use_streaming=bool(runtime["streaming"]),
+    )
+    config = SynthesisConfig(
+        max_turns=args.max_turns,
+        parse_max_retries=args.parse_max_retries,
+        agent_max_tokens=int(runtime["agent_max_tokens"]),
+        user_max_tokens=int(runtime["user_max_tokens"]),
+        agent_thinking_enabled=bool(runtime["agent_thinking"]),
+        user_thinking_enabled=bool(runtime["user_thinking"]),
+    )
     endpoint = os.environ.get("OPENAI_BASE_URL", "<openai default>")
     print(f"[step6] model={inner_agent.model_id} endpoint={endpoint}")
+    print(
+        "[step6] teacher_config:"
+        f" timeout={runtime['timeout_seconds']}s"
+        f" agent_max_tokens={runtime['agent_max_tokens']}"
+        f" user_max_tokens={runtime['user_max_tokens']}"
+        f" agent_thinking={'on' if runtime['agent_thinking'] else 'off'}"
+        f" user_thinking={'on' if runtime['user_thinking'] else 'off'}"
+        f" streaming={'on' if runtime['streaming'] else 'off'}"
+        f" reasoning_effort={runtime['reasoning_effort'] or '<default>'}"
+    )
     sandbox_factory = _SandboxFactory(tasks_by_id)
     deps = {
         "sandbox_factory": sandbox_factory,

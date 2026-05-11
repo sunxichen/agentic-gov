@@ -49,8 +49,10 @@ class TeacherClientError(SynthesisError):
         retryable: bool,
         category: str,
         retry_count: int = 0,
+        metadata: dict[str, object] | None = None,
     ) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.category = category
         self.retry_count = retry_count
+        self.metadata = metadata or {}

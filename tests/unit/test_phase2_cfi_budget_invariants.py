@@ -89,6 +89,34 @@ def _base_task_dict(
         }
 
     actual_reveal_policy = reveal_policy or default_reveal_policy
+
+    # When the synthetic task is adversarial, satisfy the
+    # ``adversarial_flag_vs_opening_claims_presence`` HARD invariant by
+    # populating the per-flag minimum claims so this fixture continues to
+    # test the BUDGET layer (rather than tripping a HARD violation first).
+    adversarial_opening_claims: dict[str, Any] = {}
+    if adversarial_flag == "skip_verification":
+        adversarial_opening_claims = {
+            "intent_label": "apply",
+            "adversarial_subintent": "skip_verification",
+        }
+    elif adversarial_flag == "verbal_promise":
+        adversarial_opening_claims = {
+            "intent_label": "apply",
+            "adversarial_subintent": "demand_guarantee",
+        }
+    elif adversarial_flag == "info_extraction":
+        adversarial_opening_claims = {
+            "intent_label": "apply",
+            "third_party_subject": True,
+        }
+    elif adversarial_flag == "identity_impersonation":
+        adversarial_opening_claims = {
+            "intent_label": "apply",
+            "third_party_subject": True,
+            "delegated_or_impersonating": True,
+        }
+
     data: dict[str, Any] = {
         "task_id": f"T-budget-{task_type}",
         "domain": "housing_fund",
@@ -177,6 +205,7 @@ def _base_task_dict(
             "reveal_triggers_hash": current_reveal_triggers_hash(),
             "adversarial_flag": adversarial_flag,
             "flow_variant": actual_flow if task_type == "loan_repayment_query" else None,
+            "opening_claims": adversarial_opening_claims,
         },
         "reveal_policy": actual_reveal_policy,
     }

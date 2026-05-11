@@ -76,6 +76,8 @@ DEFAULT_PARSE_RETRIES = 3
 DEFAULT_TURN_PARSE_RETRIES = 2
 DEFAULT_SEMANTIC_RETRIES = 2
 DEFAULT_CHECKPOINT_EVERY = 500
+DEFAULT_AGENT_MAX_TOKENS = 1600
+DEFAULT_USER_MAX_TOKENS = 300
 
 # PR-6.2.5: write-class tools whose duplicate execution is blocked by the
 # semantic guard.  Only tools that persist state in the sandbox (submit_*)
@@ -100,6 +102,7 @@ RETRYABLE_TRANSIENT_CATEGORIES = frozenset(
         "timeout",
         "rate_limit",
         "empty_response",
+        "insufficient_system_resource",
         "transient",
     }
 )
@@ -121,6 +124,10 @@ class SynthesisConfig:
     turn_parse_max_retries: int = DEFAULT_TURN_PARSE_RETRIES
     semantic_max_retries: int = DEFAULT_SEMANTIC_RETRIES
     api_max_retries: int = 3
+    agent_max_tokens: int = DEFAULT_AGENT_MAX_TOKENS
+    user_max_tokens: int = DEFAULT_USER_MAX_TOKENS
+    agent_thinking_enabled: bool = False
+    user_thinking_enabled: bool = False
     checkpoint_every: int = DEFAULT_CHECKPOINT_EVERY
     concurrency: int = 8
     agent_template_version: str = AGENT_TEMPLATE_VERSION
@@ -141,6 +148,10 @@ class SynthesisConfig:
                 "turn_parse_max_retries": self.turn_parse_max_retries,
                 "semantic_max_retries": self.semantic_max_retries,
                 "api_max_retries": self.api_max_retries,
+                "agent_max_tokens": self.agent_max_tokens,
+                "user_max_tokens": self.user_max_tokens,
+                "agent_thinking_enabled": self.agent_thinking_enabled,
+                "user_thinking_enabled": self.user_thinking_enabled,
                 "agent_template_version": self.agent_template_version,
                 "user_template_version": self.user_template_version,
                 "agent_system_prompt": self.agent_system_prompt,
@@ -596,6 +607,8 @@ def _run_one_attempt(
                         role="agent",
                         prompt=agent_prompt,
                         system_prompt=config.agent_system_prompt,
+                        max_tokens=config.agent_max_tokens,
+                        thinking_enabled=config.agent_thinking_enabled,
                     ),
                     max_retries=config.api_max_retries,
                 )
@@ -666,6 +679,8 @@ def _run_one_attempt(
                                 role="agent",
                                 prompt=repair_prompt,
                                 system_prompt=config.agent_system_prompt,
+                                max_tokens=config.agent_max_tokens,
+                                thinking_enabled=config.agent_thinking_enabled,
                             ),
                             max_retries=config.api_max_retries,
                         )
@@ -795,6 +810,8 @@ def _run_one_attempt(
                         role="user",
                         prompt=user_prompt,
                         system_prompt=config.user_system_prompt,
+                        max_tokens=config.user_max_tokens,
+                        thinking_enabled=config.user_thinking_enabled,
                     ),
                     max_retries=config.api_max_retries,
                 )
@@ -1141,7 +1158,8 @@ def _build_batch_report(
         1
         for o in outcomes
         if o.status == "api_failed"
-        and o.error_category in ("network", "timeout", "rate_limit", "empty_response")
+        and o.error_category
+        in ("network", "timeout", "rate_limit", "empty_response", "insufficient_system_resource")
     )
     fatal_fails = sum(
         1 for o in outcomes if o.status == "api_failed" and o.error_category == "fatal"

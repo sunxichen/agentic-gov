@@ -29,10 +29,11 @@ from agentic_gov.synthesis.errors import TeacherClientError
 
 # Mirrors task_factory.expression knobs so both U4 (opening) and U13
 # (trajectory synthesis) share fallback behavior.
-DEFAULT_TIMEOUT_SECONDS = 30.0
+DEFAULT_TIMEOUT_SECONDS = 90.0
 DEFAULT_BACKOFF_BASE_SECONDS = 0.5
 DEFAULT_BACKOFF_CAP_SECONDS = 4.0
 DEFAULT_MAX_API_RETRIES = 3
+DEFAULT_THINKING_ENABLED = False
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,9 @@ class TeacherCall:
     system_prompt: str = ""
     temperature: float = 0.4
     max_tokens: int = 800
+    thinking_enabled: bool | None = None
+    reasoning_effort: str | None = None
+    stream: bool = True
 
 
 @dataclass
@@ -112,6 +116,31 @@ def _retry_after_seconds(exc: Exception) -> float | None:
     return None
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on", "enabled"}:
+        return True
+    if value in {"0", "false", "no", "off", "disabled"}:
+        return False
+    return default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    value = raw.strip()
+    if not value:
+        return default
+    try:
+        return float(value)
+    except ValueError:
+        return default
+
+
 def _retry_delay(attempt_index: int, exc: Exception, rng: random.Random) -> float:
     delay = min(
         DEFAULT_BACKOFF_CAP_SECONDS,
@@ -151,6 +180,7 @@ def call_with_retry(
                     retryable=False,
                     category=exc.category,
                     retry_count=attempt - 1,
+                    metadata=exc.metadata,
                 ) from exc
             last_exc = exc
             if attempt < max_retries:
@@ -175,6 +205,7 @@ def call_with_retry(
             retryable=True,
             category=last_exc.category,
             retry_count=max(max_retries - 1, 0),
+            metadata=last_exc.metadata,
         ) from last_exc
     raise TeacherClientError(
         f"teacher call failed after {max_retries} attempts: {last_exc!r}",
@@ -223,6 +254,9 @@ class OpenAITeacher:
         api_key: str | None = None,
         base_url: str | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        thinking_enabled: bool = DEFAULT_THINKING_ENABLED,
+        reasoning_effort: str | None = None,
+        use_streaming: bool = True,
     ) -> None:
         self.model_id = (
             model_id
@@ -232,7 +266,15 @@ class OpenAITeacher:
         )
         self._api_key = api_key or os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY")
         self._base_url = base_url or os.environ.get("OPENAI_BASE_URL")
-        self._timeout = timeout
+        self._timeout = _env_float("AGENTIC_GOV_TEACHER_TIMEOUT_SECONDS", timeout)
+        self._thinking_enabled = _env_bool(
+            "AGENTIC_GOV_TEACHER_THINKING",
+            thinking_enabled,
+        )
+        self._reasoning_effort = os.environ.get("AGENTIC_GOV_TEACHER_REASONING_EFFORT") or (
+            reasoning_effort or None
+        )
+        self._use_streaming = _env_bool("AGENTIC_GOV_TEACHER_STREAMING", use_streaming)
         self._client: Any = None
 
     def _ensure_client(self) -> Any:
@@ -260,29 +302,47 @@ class OpenAITeacher:
         )
         return self._client
 
-    def generate(self, call: TeacherCall) -> TeacherResponse:
-        client = self._ensure_client()
-        messages: list[dict[str, str]] = []
-        if call.system_prompt:
-            messages.append({"role": "system", "content": call.system_prompt})
-        messages.append({"role": "user", "content": call.prompt})
-        completion = client.chat.completions.create(
-            model=self.model_id,
-            messages=messages,
-            temperature=call.temperature,
-            max_tokens=call.max_tokens,
+    def _is_deepseek(self) -> bool:
+        base = (self._base_url or "").lower()
+        model = self.model_id.lower()
+        return "deepseek" in base or model.startswith("deepseek-")
+
+    def _request_kwargs(self, call: TeacherCall) -> dict[str, Any]:
+        thinking_enabled = (
+            self._thinking_enabled if call.thinking_enabled is None else call.thinking_enabled
         )
-        text = (completion.choices[0].message.content or "").strip()
+        reasoning_effort = call.reasoning_effort or self._reasoning_effort
+        kwargs: dict[str, Any] = {
+            "model": self.model_id,
+            "temperature": call.temperature,
+            "max_tokens": call.max_tokens,
+        }
+        if self._is_deepseek():
+            kwargs["extra_body"] = {
+                "thinking": {
+                    "type": "enabled" if thinking_enabled else "disabled",
+                }
+            }
+            if thinking_enabled and reasoning_effort:
+                kwargs["reasoning_effort"] = reasoning_effort
+        return kwargs
+
+    def _response_from_completion(self, completion: Any) -> TeacherResponse:
+        choice = completion.choices[0]
+        message = choice.message
+        text = (message.content or "").strip()
+        reasoning_content = (getattr(message, "reasoning_content", None) or "").strip()
+        finish_reason = getattr(choice, "finish_reason", None)
         if not text:
-            # Reviewer B2 (2026-05-04 live smoke): DeepSeek occasionally
-            # returns HTTP 200 with empty content. This is a transient
-            # API-side glitch; classifying it as a parse failure wastes
-            # the (sandbox-rebuilding) parse_max_retries budget. Re-raise
-            # as retryable so call_with_retry handles it.
             raise TeacherClientError(
-                "teacher returned empty content (HTTP success, body empty)",
+                "teacher returned empty content "
+                f"(HTTP success, body empty, finish_reason={finish_reason!r})",
                 retryable=True,
                 category="empty_response",
+                metadata={
+                    "finish_reason": finish_reason,
+                    "reasoning_content": reasoning_content,
+                },
             )
         usage = getattr(completion, "usage", None)
         prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
@@ -294,4 +354,81 @@ class OpenAITeacher:
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total_tokens,
+            metadata={
+                "finish_reason": finish_reason,
+                "reasoning_content": reasoning_content,
+            },
         )
+
+    def _response_from_stream(self, stream: Any) -> TeacherResponse:
+        text_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        usage: Any = None
+        finish_reason: str | None = None
+        model = self.model_id
+        for chunk in stream:
+            if getattr(chunk, "model", None):
+                model = str(chunk.model)
+            if getattr(chunk, "usage", None) is not None:
+                usage = chunk.usage
+            choices = list(getattr(chunk, "choices", None) or [])
+            if not choices:
+                continue
+            choice = choices[0]
+            delta = getattr(choice, "delta", None)
+            if delta is not None:
+                reasoning_piece = getattr(delta, "reasoning_content", None)
+                if reasoning_piece:
+                    reasoning_parts.append(str(reasoning_piece))
+                content_piece = getattr(delta, "content", None)
+                if content_piece:
+                    text_parts.append(str(content_piece))
+            finish_reason = getattr(choice, "finish_reason", None) or finish_reason
+        text = "".join(text_parts).strip()
+        reasoning_content = "".join(reasoning_parts).strip()
+        if not text:
+            raise TeacherClientError(
+                "teacher returned empty content "
+                f"(stream completed, body empty, finish_reason={finish_reason!r})",
+                retryable=True,
+                category="empty_response",
+                metadata={
+                    "finish_reason": finish_reason,
+                    "reasoning_content": reasoning_content,
+                },
+            )
+        prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+        completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+        total_tokens = int(getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens))
+        return TeacherResponse(
+            text=text,
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            metadata={
+                "finish_reason": finish_reason,
+                "reasoning_content": reasoning_content,
+            },
+        )
+
+    def generate(self, call: TeacherCall) -> TeacherResponse:
+        client = self._ensure_client()
+        messages: list[dict[str, str]] = []
+        if call.system_prompt:
+            messages.append({"role": "system", "content": call.system_prompt})
+        messages.append({"role": "user", "content": call.prompt})
+        kwargs = self._request_kwargs(call)
+        if self._use_streaming and call.stream:
+            stream = client.chat.completions.create(
+                messages=messages,
+                stream=True,
+                stream_options={"include_usage": True},
+                **kwargs,
+            )
+            return self._response_from_stream(stream)
+        completion = client.chat.completions.create(
+            messages=messages,
+            **kwargs,
+        )
+        return self._response_from_completion(completion)

@@ -20,6 +20,7 @@ import asyncio
 import json
 import random
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -40,7 +41,7 @@ from agentic_gov.synthesis import (
     synthesize_trajectory,
 )
 from agentic_gov.synthesis.errors import TeacherClientError
-from agentic_gov.synthesis.llm_client import TeacherResponse
+from agentic_gov.synthesis.llm_client import OpenAITeacher, TeacherCall, TeacherResponse
 from agentic_gov.synthesis.orchestrator import (
     SandboxBuildResult,
     _check_mode_guard,
@@ -586,6 +587,118 @@ def test_api_client_error_marks_status_api_failed() -> None:
     )
     assert outcome.status == "api_failed"
     assert outcome.trajectory is None
+
+
+def test_agent_teacher_call_uses_configured_max_tokens_and_thinking_flag() -> None:
+    task = _make_task()
+    finish = '<analysis>x</analysis><action type="Finish">完成</action>'
+    agent = StubTeacher([finish])
+    outcome = synthesize_trajectory(
+        task=task,
+        sandbox_builder=_make_builder(task),
+        agent_teacher=agent,
+        user_teacher=StubTeacher([]),
+        config=SynthesisConfig(
+            agent_max_tokens=1234,
+            agent_thinking_enabled=True,
+            mode=SynthesisMode.OFFLINE_TEST,
+        ),
+    )
+    assert outcome.status == "ok"
+    assert len(agent.calls) == 1
+    assert agent.calls[0].max_tokens == 1234
+    assert agent.calls[0].thinking_enabled is True
+
+
+def test_openai_teacher_stream_collects_finish_reason_and_reasoning_metadata() -> None:
+    calls: list[dict[str, object]] = []
+    chunks = [
+        SimpleNamespace(
+            model="deepseek-v4-flash",
+            usage=None,
+            choices=[
+                SimpleNamespace(
+                    delta=SimpleNamespace(content="您好", reasoning_content="先想"),
+                    finish_reason=None,
+                )
+            ],
+        ),
+        SimpleNamespace(
+            model="deepseek-v4-flash",
+            usage=None,
+            choices=[
+                SimpleNamespace(
+                    delta=SimpleNamespace(content="，这里可以办理。", reasoning_content="后答"),
+                    finish_reason="stop",
+                )
+            ],
+        ),
+        SimpleNamespace(
+            model="deepseek-v4-flash",
+            usage=SimpleNamespace(prompt_tokens=11, completion_tokens=7, total_tokens=18),
+            choices=[],
+        ),
+    ]
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            return chunks
+
+    teacher = OpenAITeacher(
+        model_id="deepseek-v4-flash",
+        api_key="test-key",
+        base_url="https://api.deepseek.com",
+    )
+    teacher._client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    resp = teacher.generate(
+        TeacherCall(
+            role="agent",
+            prompt="test prompt",
+            max_tokens=123,
+            thinking_enabled=False,
+        )
+    )
+    assert resp.text == "您好，这里可以办理。"
+    assert resp.metadata["finish_reason"] == "stop"
+    assert resp.metadata["reasoning_content"] == "先想后答"
+    assert resp.prompt_tokens == 11
+    assert resp.completion_tokens == 7
+    assert resp.total_tokens == 18
+    assert calls[0]["stream"] is True
+    assert calls[0]["stream_options"] == {"include_usage": True}
+    assert calls[0]["extra_body"] == {"thinking": {"type": "disabled"}}
+
+
+def test_openai_teacher_empty_stream_response_preserves_finish_reason_metadata() -> None:
+    chunks = [
+        SimpleNamespace(
+            model="deepseek-v4-pro",
+            usage=SimpleNamespace(prompt_tokens=9, completion_tokens=0, total_tokens=9),
+            choices=[
+                SimpleNamespace(
+                    delta=SimpleNamespace(content=None, reasoning_content="已经推理"),
+                    finish_reason="insufficient_system_resource",
+                )
+            ],
+        )
+    ]
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            return chunks
+
+    teacher = OpenAITeacher(
+        model_id="deepseek-v4-pro",
+        api_key="test-key",
+        base_url="https://api.deepseek.com",
+    )
+    teacher._client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    with pytest.raises(TeacherClientError) as exc_info:
+        teacher.generate(TeacherCall(role="agent", prompt="test prompt"))
+    assert exc_info.value.category == "empty_response"
+    assert exc_info.value.metadata["finish_reason"] == "insufficient_system_resource"
+    assert exc_info.value.metadata["reasoning_content"] == "已经推理"
 
 
 # ---------------------------------------------------------------------------

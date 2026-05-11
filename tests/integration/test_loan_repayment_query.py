@@ -25,6 +25,23 @@ def test_T_LOAN_001_query_only(make_sandbox):
     )
 
 
+def test_query_only_blocks_submit_tool_even_if_called_directly(make_sandbox):
+    sb = make_sandbox("hf_loan_query_only.json")
+    sb.execute("verify_identity", {"id_number": ID_QUERY})
+    sb.execute("query_loan_info", {"id_number": ID_QUERY})
+    r = sb.execute(
+        "submit_prepayment_request",
+        {
+            "id_number": ID_QUERY,
+            "loan_id": LOAN_QUERY,
+            "prepayment_amount": 100000.0,
+            "prepayment_type": "partial",
+        },
+    )
+    assert r.status == "error"
+    assert r.error_code is SandboxError.TOOL_NOT_ALLOWED
+
+
 def test_T_LOAN_002_prepayment_happy(make_sandbox):
     sb = make_sandbox("hf_loan_prepayment_happy.json")
     sb.execute("verify_identity", {"id_number": ID})
