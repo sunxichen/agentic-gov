@@ -12,6 +12,7 @@ from tests.helpers.release_imports import STREAM3_MODULES, require_attr
 
 _HYPOTHESES = (
     "P-01", "P-02", "P-03", "P-04", "P-05", "P-06", "P-07", "P-08",
+    "P-09",
     "N1-01", "N1-02", "N1-03", "N1-04",
 )
 
@@ -41,8 +42,8 @@ def _frozen_artifacts(
     return artifacts
 
 
-def test_stream3_total_2400_and_no_train_split(tmp_path: Path) -> None:
-    """T-HC-14a / HC-14, HC-15: total = 12 × 200 = 2400; only dev/test; hypothesis_category ∈ {P, N1}."""
+def test_stream3_total_2600_and_no_train_split(tmp_path: Path) -> None:
+    """T-HC-14a / HC-14, HC-15: total = 13 × 200 = 2600; only dev/test; hypothesis_category ∈ {P, N1}."""
     publish = require_attr("validate_and_publish_nli_calibration", STREAM3_MODULES)
     out_dir = tmp_path / "out"
     out_dir.mkdir()
@@ -58,7 +59,7 @@ def test_stream3_total_2400_and_no_train_split(tmp_path: Path) -> None:
             assert r["hypothesis_category"] in {"P", "N1"}, (
                 f"hypothesis_category must be P or N1, got {r['hypothesis_category']}"
             )
-    assert total == 2400
+    assert total == 2600
 
 
 def test_stream3_blocked_when_nli_stage_not_frozen(tmp_path: Path) -> None:
@@ -73,7 +74,7 @@ def test_stream3_blocked_when_nli_stage_not_frozen(tmp_path: Path) -> None:
 
 
 def test_stream3_hypothesis_enum_and_split_balance(tmp_path: Path) -> None:
-    """T-HC-15 / HC-15: each hypothesis dev=100/test=100; P-09..P-12 not present; category enum valid."""
+    """T-HC-15 / HC-15: each hypothesis dev=100/test=100; only frozen 13-hypothesis set is present."""
     publish = require_attr("validate_and_publish_nli_calibration", STREAM3_MODULES)
     out_dir = tmp_path / "out"
     out_dir.mkdir()
@@ -90,20 +91,20 @@ def test_stream3_hypothesis_enum_and_split_balance(tmp_path: Path) -> None:
             assert r.get("hypothesis_category") in {"P", "N1"}, (
                 f"unexpected category {r.get('hypothesis_category')}"
             )
-    # Ensure P-09..P-12 hypothesis files do NOT exist.
-    for forbidden in ("P-09.jsonl", "P-10.jsonl", "P-11.jsonl", "P-12.jsonl"):
+    # Ensure removed conversational-quality hypotheses do NOT exist.
+    for forbidden in ("P-10.jsonl", "P-11.jsonl", "P-12.jsonl"):
         assert not (out_dir / forbidden).exists()
 
 
 def test_stream3_directory_layout_and_metadata(tmp_path: Path) -> None:
-    """T-HC-16 / HC-16: 12 jsonl + hypotheses.yaml + version.yaml; thresholds_hash/nli_stage consistency."""
+    """T-HC-16 / HC-16: 13 jsonl + hypotheses.yaml + version.yaml; thresholds_hash/nli_stage consistency."""
     publish = require_attr("validate_and_publish_nli_calibration", STREAM3_MODULES)
     frozen = _frozen_artifacts(tmp_path, thresholds_hash="sha256:expected_hash", nli_stage="frozen")
     out_dir = tmp_path / "out"
     out_dir.mkdir()
     publish(artifacts=frozen, out_dir=out_dir)
     jsonls = sorted(p.name for p in out_dir.glob("*.jsonl"))
-    expected = sorted([f"P-0{i}.jsonl" for i in range(1, 9)] + [f"N1-0{i}.jsonl" for i in range(1, 5)])
+    expected = sorted([f"P-0{i}.jsonl" for i in range(1, 10)] + [f"N1-0{i}.jsonl" for i in range(1, 5)])
     assert jsonls == expected
     assert (out_dir / "hypotheses.yaml").exists()
     assert (out_dir / "version.yaml").exists()

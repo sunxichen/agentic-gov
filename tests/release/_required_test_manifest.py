@@ -30,7 +30,7 @@ REQUIRED_TESTS: dict[str, str] = {
     "T-HC-12": "test_stream2_source_back_reference",
     "T-HC-13": "test_stream2_supplement_no_stub_generation",
     # Stream③
-    "T-HC-14a": "test_stream3_total_2400_and_no_train_split",
+    "T-HC-14a": "test_stream3_total_2600_and_no_train_split",
     "T-HC-14b": "test_stream3_blocked_when_nli_stage_not_frozen",
     "T-HC-15": "test_stream3_hypothesis_enum_and_split_balance",
     "T-HC-16": "test_stream3_directory_layout_and_metadata",

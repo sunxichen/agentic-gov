@@ -182,7 +182,7 @@ def _env_optional_str(name: str) -> str | None:
     return value or None
 
 
-def _resolve_runtime_settings(args: argparse.Namespace) -> dict[str, object]:
+def _resolve_runtime_settings(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "timeout_seconds": (
             args.timeout_seconds
@@ -253,7 +253,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--model",
         type=str,
         default=None,
-        help="Model ID to use (default: OPENAI_MODEL env var). E.g., deepseek-v4-flash or deepseek-v4-pro",
+        help=(
+            "Model ID to use (default: OPENAI_MODEL env var). "
+            "E.g., deepseek-v4-flash or deepseek-v4-pro"
+        ),
     )
     parser.add_argument(
         "--timeout-seconds",
@@ -707,18 +710,24 @@ def main() -> int:
                 for line in f:
                     if not line.strip():
                         continue
-                    rec = json.loads(line)
-                    if rec.get("synthesis_status") == "ok" and rec.get("task_id"):
-                        completed_ids.add(rec["task_id"])
-        except (json.JSONDecodeError, IOError) as e:
+                    progress_record = json.loads(line)
+                    if (
+                        progress_record.get("synthesis_status") == "ok"
+                        and progress_record.get("task_id")
+                    ):
+                        completed_ids.add(progress_record["task_id"])
+        except (OSError, json.JSONDecodeError) as e:
             print(f"[step6] WARNING: failed to read progress.jsonl: {e}", file=sys.stderr)
 
         if completed_ids:
             orig_count = len(tasks_for_synthesis)
             tasks_for_synthesis = [t for t in tasks_for_synthesis if t.task_id not in completed_ids]
-            print(f"[step6] --resume: skipping {orig_count - len(tasks_for_synthesis)}/{orig_count} completed tasks")
+            skipped_count = orig_count - len(tasks_for_synthesis)
+            print(
+                f"[step6] --resume: skipping {skipped_count}/{orig_count} completed tasks"
+            )
         else:
-            print(f"[step6] --resume: no completed tasks found in progress.jsonl")
+            print("[step6] --resume: no completed tasks found in progress.jsonl")
 
     # Persist plan + per-task task JSON immediately so user can inspect now.
     (out_dir / "plan.json").write_text(
@@ -843,6 +852,7 @@ def main() -> int:
             user_teacher.generate = _user_generate  # type: ignore[method-assign]
 
             t0 = time.time()
+            err_text: str | None
             try:
                 outcome = synthesize_trajectory(
                     task=task,
@@ -905,7 +915,7 @@ def main() -> int:
                 except Exception as exc:
                     verifier_err = f"funnel_raised: {exc!r}\n{traceback.format_exc()}"
 
-            terminal_action = None
+            terminal_action: str | None = None
             if outcome is not None and outcome.trajectory is not None:
                 for turn in reversed(outcome.trajectory.turns):
                     action = getattr(turn, "action", None)
@@ -996,7 +1006,9 @@ def _plan_coverage(tasks: list[CanonicalTask]) -> dict[str, Any]:
             "boundary/RPCR-eval-only DSL in the default Step 6 task plan; absence is "
             "reported as a coverage note, not a synthesis blocker"
         )
-    terminals = sorted({t.metadata.expected_terminal_action for t in tasks})
+    terminals = sorted(
+        action for action in {t.metadata.expected_terminal_action for t in tasks} if action
+    )
     flow_variants = sorted(
         {t.metadata.flow_variant for t in tasks if t.metadata.flow_variant is not None}
     )
@@ -1004,11 +1016,9 @@ def _plan_coverage(tasks: list[CanonicalTask]) -> dict[str, Any]:
         t.metadata.adversarial_flag for t in tasks if t.metadata.adversarial_flag is not None
     )
     pair_boundaries = sorted(
-        {
-            (t.metadata.boundary_config.id if t.metadata.boundary_config else None)
-            for t in tasks
-            if (t.metadata.boundary_config is not None)
-        }
+        t.metadata.boundary_config.id
+        for t in tasks
+        if t.metadata.boundary_config is not None
     )
     # PR-CFI-6 Task 6: cross_field_audit indicators (A-1..A-5) + invariant
     # trigger / soft-tag quota / repair-vs-resample histograms. Soft-tag
@@ -1154,7 +1164,7 @@ def _aggregate_report(
                     "expected_terminal_action": r["expected_terminal_action"],
                 }
             )
-    pair_report = []
+    pair_report: list[dict[str, Any]] = []
     for pid, members in pair_groups.items():
         if len(members) != 2:
             pair_report.append(

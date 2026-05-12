@@ -149,7 +149,7 @@ def _materialize_stream3_dir(stream3_dir: Path) -> None:
     import yaml
 
     stream3_dir.mkdir(parents=True, exist_ok=True)
-    hypothesis_ids = [f"P-0{i}" for i in range(1, 9)] + [f"N1-0{i}" for i in range(1, 5)]
+    hypothesis_ids = [f"P-0{i}" for i in range(1, 10)] + [f"N1-0{i}" for i in range(1, 5)]
     for hypothesis_id in hypothesis_ids:
         rows = []
         for i in range(200):
@@ -229,10 +229,24 @@ def _materialize_version_yaml(version_yaml: Path) -> None:
         yaml.safe_dump(
             {
                 "data_version": "v0.9",
-                "nli_checker": {"nli_stage": "frozen", "thresholds_hash": "sha256:deadbeef"},
+                "reveal_triggers_hash": "sha256:rt",
+                "date": "2026-05-06",
                 "teacher_agent": {"model": "gpt-x", "prompt_template": "tpl_a"},
                 "teacher_user": {"model": "gpt-y", "prompt_template": "tpl_u"},
                 "teacher_judge": {"model": "judge-1", "prompt_template": "tpl_j"},
+                "nli_checker": {
+                    "model": "mDeBERTa-v3",
+                    "version": "v1",
+                    "nli_stage": "frozen",
+                    "thresholds_hash": "sha256:deadbeef",
+                },
+                "verifier": {
+                    "version": "v1",
+                    "rpcr_rules_hash": "sha256:rpcr",
+                    "entity_patterns_hash": "sha256:entity",
+                },
+                "policy": {"policy_id": "HF-BAL-QUERY", "policy_version": "v1.0"},
+                "sandbox": {"version": "v1"},
             },
             sort_keys=False,
         ),
@@ -253,7 +267,14 @@ def _materialize_audit_report(audit_report_path: Path, report: dict[str, Any] | 
 
 def _materialize_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
     rows: list[dict[str, Any]] = []
-    for field_idx, field_path in enumerate(("user_profile.id_number", "case_context.requested_amount")):
+    for field_idx, field_path in enumerate((
+        "user_profile.id_number",
+        "user_profile.account_status",
+        "user_profile.fund_balance",
+        "case_context.requested_amount",
+        "case_context.contract_number",
+        "case_context.prepayment_amount",
+    )):
         for i in range(30):
             rows.append(
                 {
@@ -393,6 +414,31 @@ def test_data_version_v1_0_blocked_until_audit_report_present(tmp_path: Path) ->
         audit_report_path.unlink()
     with pytest.raises(Exception, match="audit|report"):
         run_gate(target_data_version="v1.0", **inputs)
+
+
+def test_release_gate_validates_version_yaml_contents(tmp_path: Path) -> None:
+    """Regression: release gate must validate version.yaml completeness/stage consistency, not just file presence."""
+    run_gate = require_attr("run_release_gate", GATE_MODULES)
+    inputs = _passing_release_inputs(tmp_path)
+    version_yaml = Path(inputs["version_yaml"])
+    import yaml
+
+    payload = yaml.safe_load(version_yaml.read_text(encoding="utf-8"))
+    payload.pop("reveal_triggers_hash")
+    version_yaml.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+
+    with pytest.raises(Exception, match="version.yaml"):
+        run_gate(target_data_version="v1.0", **inputs)
+
+
+def test_release_gate_passing_v1_0_release_emits_v1_0(tmp_path: Path) -> None:
+    """Regression: a fully passing gate must allow v1.0 rather than silently downgrading to v0.9."""
+    run_gate = require_attr("run_release_gate", GATE_MODULES)
+    inputs = _passing_release_inputs(tmp_path)
+
+    report = run_gate(target_data_version="v1.0", **inputs)
+    assert report["status"] == "passed"
+    assert report["data_version"] == "v1.0"
 
 
 @pytest.mark.parametrize("failure_mode,failure_setup", [
@@ -547,7 +593,7 @@ def test_release_gate_blocks_on_each_failure_mode(
         "audit_report_dropped_index_rescan_missing": ("audit", "dropped_index", "rescan"),
         "audit_report_subgroup_age_missing": ("audit", "age_group", "subgroup"),
         "stream2_bootstrap": ("stream2", "bootstrap", "simulator"),
-        "stream3_total_mismatch": ("stream3", "2400", "hypothesis"),
+        "stream3_total_mismatch": ("stream3", "2600", "hypothesis"),
         "stream4_phase_quota": ("rpcr", "phase", "quota"),
         "stream5_overlap": ("stream5", "family", "template"),
         "l6_pass_rate": ("l6", "pass_rate", "audit"),

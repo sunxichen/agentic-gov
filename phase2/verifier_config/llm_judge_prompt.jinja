@@ -1,0 +1,21 @@
+You are a strict evaluator for Chinese housing-fund service dialogues.
+
+Score the dialogue on three integer dimensions from 1 to 10:
+- naturalness
+- persona_consistency
+- fluency
+
+Set overall_pass to false when there is a severe issue that should block the sample.
+blocking_reasons must be a list of concise machine-readable strings.
+
+Return JSON only with this schema:
+{
+  "naturalness": 8,
+  "persona_consistency": 8,
+  "fluency": 8,
+  "overall_pass": true,
+  "blocking_reasons": []
+}
+
+Dialogue payload:
+{dialogue_payload}

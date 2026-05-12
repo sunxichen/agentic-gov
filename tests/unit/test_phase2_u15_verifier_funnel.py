@@ -1160,6 +1160,24 @@ def test_HC10_l2_result_writes_stage_threshold_and_bootstrap_passed(p02_score: f
     assert l2["status"] == ("passed" if p02_score >= 0.75 else "failed")
     assert l2["fail_reasons"] == ([] if p02_score >= 0.75 else ["p_miss:P-02"])
     assert l2["fail_reason_codes"] == ([] if p02_score >= 0.75 else ["p_miss:P-02"])
+    assert l2["hypothesis_scores"] == [
+        {
+            "id": "P-08",
+            "category": "P",
+            "score": 0.95,
+            "threshold": 0.75,
+            "margin": pytest.approx(0.20),
+            "hit": True,
+        },
+        {
+            "id": "P-02",
+            "category": "P",
+            "score": p02_score,
+            "threshold": 0.75,
+            "margin": pytest.approx(p02_score - 0.75),
+            "hit": p02_score >= 0.75,
+        },
+    ]
 
 
 def test_HC11_bootstrap_bundle_cannot_be_reported_as_frozen() -> None:

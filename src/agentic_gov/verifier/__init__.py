@@ -1,11 +1,17 @@
 """Phase 2 verifier utilities."""
 
+from agentic_gov.verifier.judge import (
+    DEFAULT_JUDGE_PROMPT_PATH,
+    DEFAULT_JUDGE_PROMPT_VERSION,
+    OpenAIJudge,
+)
 from agentic_gov.verifier.nli import (
     BOOTSTRAP_CONFIG_PATH,
     FROZEN_CONFIG_PATH,
     VERIFIER_CONFIG_DIR,
     VERSION_CONFIG_PATH,
     HttpNliChecker,
+    LocalTransformersNliChecker,
     append_bootstrap_drop_record,
     calibrate_frozen_thresholds,
     derive_n1_hypotheses,
@@ -31,10 +37,14 @@ from agentic_gov.verifier.rpcr import (
 
 __all__ = [
     "BOOTSTRAP_CONFIG_PATH",
+    "DEFAULT_JUDGE_PROMPT_PATH",
+    "DEFAULT_JUDGE_PROMPT_VERSION",
     "FROZEN_CONFIG_PATH",
     "VERIFIER_CONFIG_DIR",
     "VERSION_CONFIG_PATH",
     "HttpNliChecker",
+    "LocalTransformersNliChecker",
+    "OpenAIJudge",
     "aggregate_field_leak_rates",
     "any_assistant_asks_field_direct",
     "any_assistant_asks_field_or_context",

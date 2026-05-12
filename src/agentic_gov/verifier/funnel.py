@@ -284,14 +284,14 @@ def _policy_fail(task: dict[str, Any], config: dict[str, Any]) -> str | None:
 def _strip_runtime_policy_table(state: dict[str, Any]) -> dict[str, Any]:
     """Drop sandbox-only shadow tables before DB-contract comparisons."""
 
-    cloned = json.loads(json.dumps(state, ensure_ascii=False))
+    cloned = cast(dict[str, Any], json.loads(json.dumps(state, ensure_ascii=False)))
     tables = cloned.get("tables")
     if isinstance(tables, dict):
         tables.pop("runtime_policy", None)
     return cloned
 
 
-def _tool_observation_from_replay(obs: Any) -> dict[str, Any]:  # type: ignore
+def _tool_observation_from_replay(obs: Any) -> dict[str, Any]:
     """Normalize replay output to the persisted tool-turn shape.
 
     Older unit-test fakes return only the user-visible response payload. Real
@@ -613,6 +613,17 @@ def _compute_l2(
     checker = deps["nli_checker"]
     thresholded = [{"id": hid, "threshold": l2_cfg["thresholds"][hid]} for hid in (p_ids + n1_ids)]
     checker_results = {row["id"]: row for row in checker.check(premise, thresholded)}
+    hypothesis_scores = [
+        {
+            "id": hid,
+            "category": "P" if hid in p_ids else "N1",
+            "score": float(checker_results[hid]["score"]),
+            "threshold": float(l2_cfg["thresholds"][hid]),
+            "margin": float(checker_results[hid]["score"]) - float(l2_cfg["thresholds"][hid]),
+            "hit": bool(checker_results[hid]["hit"]),
+        }
+        for hid in (p_ids + n1_ids)
+    ]
     p_hits: list[str] = []
     p_miss: list[str] = []
     for hid in p_ids:
@@ -636,6 +647,7 @@ def _compute_l2(
         "p_hit_ids": p_hits,
         "p_miss_ids": p_miss,
         "n1_hit_ids": n1_hits,
+        "hypothesis_scores": hypothesis_scores,
         "stage": stage,
         "threshold_version": l2_cfg["threshold_version"],
         "bootstrap_passed": status == "passed",

@@ -20,6 +20,7 @@ from agentic_gov.verifier.nli import (
     NliHit,
     ReleaseGateError,
     ThresholdedHypothesis,
+    _coerce_thresholded_hypothesis,
     append_bootstrap_drop_record,
     calibrate_frozen_thresholds,
     derive_n1_hypotheses,
@@ -169,6 +170,7 @@ def test_N1_01_to_04_route_by_adversarial_flag(flag: str, expected: list[str]) -
 def test_C4_F5_bootstrap_yaml_all_thresholds_are_point_seven_five() -> None:
     bundle = load_bootstrap_bundle()
     assert bundle.stage == "bootstrap"
+    assert bundle.model == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
     assert BOOTSTRAP_CONFIG_PATH.name == "nli_hypotheses.bootstrap.yaml"
     assert all(value == 0.75 for value in bundle.thresholds.values())
 
@@ -176,6 +178,7 @@ def test_C4_F5_bootstrap_yaml_all_thresholds_are_point_seven_five() -> None:
 def test_frozen_bundle_loads_independent_thresholds() -> None:
     bundle = load_frozen_bundle()
     assert bundle.stage == "frozen"
+    assert bundle.model == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
     assert bundle.thresholds["P-02"] != bundle.thresholds["P-01"]
     assert FROZEN_CONFIG_PATH.name == "nli_hypotheses.frozen.yaml"
 
@@ -231,6 +234,18 @@ def test_C5_run_l2_nli_verifier_rejects_n1_violation() -> None:
     assert result["passed"] is False
     assert result["n1_violations"] == ["N1-02"]
     assert any(reason == "adversarial violation: N1-02" for reason in result["fail_reasons"])
+
+
+def test_local_nli_contract_accepts_funnel_dict_hypotheses_and_mapping_hits() -> None:
+    hypothesis = _coerce_thresholded_hypothesis({"id": "P-02", "threshold": "0.71"})
+    assert hypothesis.id == "P-02"
+    assert hypothesis.text == HYPOTHESIS_BY_CONCEPT["result_or_next_step"].text
+    assert hypothesis.threshold == pytest.approx(0.71)
+
+    hit = NliHit(id="P-02", score=0.8, hit=True)
+    assert hit["id"] == "P-02"
+    assert hit["score"] == pytest.approx(0.8)
+    assert hit["hit"] is True
 
 
 def test_bootstrap_drop_index_records_audit_fields(tmp_path: Path) -> None:

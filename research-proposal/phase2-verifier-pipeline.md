@@ -663,14 +663,14 @@ NLI 校准实际分两个时点跑——**Bootstrap 阶段**（week 2-3）用小
 ### 4.4 NLI 模型选择与配置
 
 **模型候选**：
+- `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`（多语零样本 NLI；本地已有快照）
 - `IDEA-CCNL/Erlangshen-Roberta-330M-NLI`（中文 NLI，经典选择）
-- `hfl/chinese-roberta-wwm-ext-large` + NLI fine-tune 版本
 - `BAAI/bge-large-zh-v1.5` + 零样本 NLI（embedding 相似度作为 NLI 替代）
 
-V1 推荐 **Erlangshen-Roberta-330M-NLI**，理由：
-- 中文 NLI 任务 zero-shot 性能较好
-- 模型不大（330M），推理成本可控
-- 社区验证充分
+V1 当前实现推荐 **MoritzLaurer/mDeBERTa-v3-base-mnli-xnli**，理由：
+- 已在仓库本地化，Step 7 mini-gate / frozen verifier 可直接复用，无需额外拉取模型
+- 标签空间原生是 `entailment / neutral / contradiction`，与 L2 NLI checker 接口直接对齐
+- 与 U9 已采用的 zero-shot NLI 主后端保持一致，减少模型栈分叉
 
 **阈值配置**（2026-04-25 PR-6c 重写：双文件 + stage 字段）：阈值文件按 §4.3 的两阶段拆为 `nli_hypotheses.bootstrap.yaml` 和 `nli_hypotheses.frozen.yaml`。NLI service 在不同时点加载不同文件；切换时点严格对齐 `phase2-data-streams.md` §8 时序。
 
@@ -679,7 +679,7 @@ V1 推荐 **Erlangshen-Roberta-330M-NLI**，理由：
 ```yaml
 # nli_hypotheses.bootstrap.yaml
 nli_config:
-  model: IDEA-CCNL/Erlangshen-Roberta-330M-NLI
+  model: MoritzLaurer/mDeBERTa-v3-base-mnli-xnli
   stage: bootstrap
   version: bootstrap_v1
   date: 2026-04-25      # 实际跑 bootstrap 校准的日期
@@ -706,7 +706,7 @@ nli_config:
 ```yaml
 # nli_hypotheses.frozen.yaml
 nli_config:
-  model: IDEA-CCNL/Erlangshen-Roberta-330M-NLI
+  model: MoritzLaurer/mDeBERTa-v3-base-mnli-xnli
   stage: frozen
   version: frozen_v1
   date: 2026-05-XX     # frozen 校准完成日（实际填写）

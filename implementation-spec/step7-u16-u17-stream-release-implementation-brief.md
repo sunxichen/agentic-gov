@@ -21,7 +21,7 @@
 - U17
   - Stream① 四文件互斥 split：`agent_sft_main.jsonl`、`agent_sft_contrast_pairs.jsonl`、`agent_sft_naturalized_pairs.jsonl`、`agent_sft_adversarial.jsonl`，互斥写入 + `assert_stream1_corpus_invariants` 写入端断言。
   - Stream② Simulator SFT：`extract_simulator_dialogue` 从**回扫后**的 Stream① 收割 user turn；main 必须按 §5.3 exit criteria（RPCR=100%、persona 一致 ≥90%、信息释放时机 ≥90%、过早终止 ≤5%、无关扯话 ≤5%）逐维过滤，main fail 必须 drop 不得改路由 supplement；supplement A/B/C/D 必须有显式 `source_type ∈ {stream1, diagnose_pool, targeted_synthesis}` + `source_manifest_id` + `source_verifier_stage="frozen"`，分别匹配各自 inclusion criteria（A 不配合/愤怒离场、B 极端低数字素养、C 自我纠错、D 话题飘移）；topic_drift `chitchat`/`vent` 入 supplement_D，不在主池强压 ≥50；任何 bootstrap source / 未知 manifest hard fail。
-  - Stream③ NLI Calibration Set：U17 仅 **validate / publish** U10 frozen calibration artifacts（`nli_hypotheses.frozen.yaml` + 12 jsonl + `thresholds_hash` + `nli_stage` 一致性）；总量 2400（dev 100 + test 100 × 8 P + 4 N1 = 12 hypothesis）；U17 不得执行 NLI labeling / threshold calibration / re-annotation。
+  - Stream③ NLI Calibration Set：U17 仅 **validate / publish** U10 frozen calibration artifacts（`nli_hypotheses.frozen.yaml` + 13 jsonl + `thresholds_hash` + `nli_stage` 一致性）；总量 2600（dev 100 + test 100 × 9 P + 4 N1 = 13 hypothesis）；U17 不得执行 NLI labeling / threshold calibration / re-annotation。
   - Stream④ RPCR Eval：直接消费 U16 输出，约 610 条，写 `rpcr_eval/main.jsonl`；U16 必须 bounded retry 补足 phase quotas，retry exhausted 即 build fail-fast，不发布 underfilled 文件。
   - Stream⑤ Agent Fixed Eval：800–1500 条 family-level holdout；每条写 `metadata.synthesis_stage="agent_fixed_eval"` + `family_id` + `eval_bucket` + `unseen_phrasing`；`eval_bucket` 必须覆盖 §7A.3 冻结 enum 全集；`validate_agent_fixed_eval_split(train_files, eval_file)` 断言 family 互斥、opening template 互斥、loan `flow_variant` 合法、`expected_terminal_action` 与 golden_chain 末步一致、bucket 非零、不得被传入训练 / RL seed / prompt selection / NLI threshold tuning 输入。
   - Coverage-guided expansion 仅在 U15 verifier 完成后执行，按 `concept_primary` 补漏，最多 2 轮；2 轮后非 exempt deficit 必须为 0 才允许发布 v1.0；topic_drift `chitchat`/`vent` 不强压 Stream① ≥50，按 supplement_D 路由。
@@ -52,13 +52,13 @@
 Coding Agent 必须遵守：
 
 - `research-proposal/phase2-engineering-implementation-plan.md`
-  - U16、U17 验收行（含 Coverage-guided expansion、四文件互斥、naturalized 单独文件、bootstrap dropped_index 回扫 release gate、Stream② 只能消费 frozen、Stream③ 2400、Stream④ 约 610、Agent fixed eval 800–1500 family-level split、L6 抽检 10–15% pass rate ≥95%、`version.yaml` 全链路快照）。
+  - U16、U17 验收行（含 Coverage-guided expansion、四文件互斥、naturalized 单独文件、bootstrap dropped_index 回扫 release gate、Stream② 只能消费 frozen、Stream③ 2600、Stream④ 约 610、Agent fixed eval 800–1500 family-level split、L6 抽检 10–15% pass rate ≥95%、`version.yaml` 全链路快照）。
   - Step 7 / Step 8 Coding Agent 调度建议。
 - `research-proposal/phase2-data-streams.md`
   - §3.1 / §3.2：canonical task schema 字段语义（pair_id / pair_side / naturalization_of / verifier_results / synthesis_stage / expected_terminal_action / flow_variant / boundary_config / revealable_slots）。
   - §4.1 / §4.1.1：Stream① 四文件互斥 split 与 `assert_stream1_corpus_invariants` 写入端断言。
   - §5.1–§5.6：Stream② 收割与 4 类 supplement、与 §5.3 exit criteria。
-  - §6：Stream③ NLI calibration 文件组织、12 hypothesis × 200 = 2400。
+  - §6：Stream③ NLI calibration 文件组织、13 hypothesis × 200 = 2600。
   - §7.1–§7.5：Stream④ RPCR Eval 构造、规模公式、`build_rpcr_eval_task` 契约。
   - §7A.1–§7A.4：Stream⑤ Agent Fixed Eval 800–1500 + family-level split + `validate_agent_fixed_eval_split`。
   - §8 / §8.1 / §8.2：bootstrap → frozen 时序与 release gate 入参（hard rule #4(a) 主回扫 / #4(b) 物理回收 / #6 subgroup release gate / dropped_index）。
@@ -73,7 +73,7 @@ Coding Agent 必须遵守：
   - §4.5：L_2 回扫脚本输出 `audit_report.yaml`，Step 7 release gate 必须读它而不是再跑回扫。
   - §7.3：`version.yaml.reveal_triggers_hash` 与 `nli_stage`。
 - `research-proposal/phase2-data-synthesis-framework.md`
-  - §5.5.3：NLI 校准总量 2400 单一真相源。
+  - §5.5.3：NLI 校准总量 2600 单一真相源。
   - §8：发布门与 Phase 2 总验收清单（Stream⑤ family-level split + unseen phrasing 必须断言）。
 - `research-proposal/phase2-task-instance-generation.md`
   - §12.3：`build_rpcr_eval_task` 与 RPCR eval 专用 wrapper 契约（reveal_policy_override 后必须重生 opening + revalidate）。
@@ -85,7 +85,7 @@ Coding Agent 必须遵守：
   - PR-6h / F5：bootstrap 阈值 0.75 + dropped_index 强制回扫 + subgroup-level release gate。
   - PR-6f / M7：Stream④ 总规模 610，删除无消费方的 `agent_prompt_override`，Phase D 用真实字段而非占位。
   - PR-6f / M8：`verifier_results` 统一 `passed` / `fail_reasons` 形态。
-  - PR-6e / M-3 / M-4 / M-5：Stream③ 2400、`revealable_slots == reveal_policy.keys()`、Stream④ 专用入口。
+  - PR-6e / M-3 / M-4 / M-5：Stream③ 2600、`revealable_slots == reveal_policy.keys()`、Stream④ 专用入口。
   - PR-6i：Stream①.1.1 corpus-level 断言入口；release gate 改 §8.2 #4(b) 物理回收为唯一真相源。
   - PR-6m：`flow_variant` schema 显式入字段，loan 必填。
   - Step 6 brief（已落地）的 verifier 状态 schema 与 dropped bootstrap index artifact 形态（U17 必须按这一形态读）。
@@ -114,8 +114,8 @@ Coding Agent 必须遵守：
 ### Stream③ NLI Calibration Set
 
 - HC-14 MUST：U17 的 Stream③ 工作仅是 **validate / publish** 由 U10 frozen calibration 产出的 artifacts；`version.yaml.nli_stage == "frozen"` 且 U10 已输出 `nli_hypotheses.frozen.yaml` 后才允许写出。U17 不得执行 NLI labeling、threshold calibration、阈值调整、re-annotation；调用任何 calibration 函数即视为违约。
-- HC-15 MUST：每条样本 `hypothesis_category ∈ {"P", "N1"}`，`split ∈ {"dev", "test"}`，dev/test 各 100；总量必须为 12 hypothesis × 200 = 2400；不得引入 `train` split；P-09…P-12 这类已被移出 R_disclosure 的 hypothesis 不得重新出现。
-- HC-16 MUST：Stream③ 文件必须按 §6.3 目录结构 (`P-01.jsonl`…`N1-04.jsonl` 共 12 文件 + `hypotheses.yaml` + `version.yaml`) 写出；`thresholds_hash`、`nli_stage`、hypothesis 集合必须与 verifier 服务（U10/U15）当前 frozen artifact 一致；任何不一致 raise。
+- HC-15 MUST：每条样本 `hypothesis_category ∈ {"P", "N1"}`，`split ∈ {"dev", "test"}`，dev/test 各 100；总量必须为 13 hypothesis × 200 = 2600；不得引入 `train` split；P-10…P-12 这类已被移出 R_disclosure 的 hypothesis 不得重新出现；P-09 必须存在。
+- HC-16 MUST：Stream③ 文件必须按 §6.3 目录结构 (`P-01.jsonl`…`P-09.jsonl` + `N1-01.jsonl`…`N1-04.jsonl` 共 13 文件 + `hypotheses.yaml` + `version.yaml`) 写出；`thresholds_hash`、`nli_stage`、hypothesis 集合必须与 verifier 服务（U10/U15）当前 frozen artifact 一致；任何不一致 raise。
 
 ### Stream④ RPCR Eval / U16
 
@@ -159,7 +159,7 @@ Coding Agent 必须遵守：
 
 ### Release gate 总编排
 
-- HC-42 MUST：Release gate 必须按以下任一不通过即阻断 v1.0 发布：(a) `assert_stream1_corpus_invariants` 失败；(b) U10 `audit_report.yaml` schema 缺失字段 / 显示 frozen 通过的 dropped 样本未被物理回收 / subgroup drop max/min > 2× / 整体翻盘率 > 30%；(c) Stream② main 含非 frozen / 非 accepted 来源、supplement 无 source manifest 反查 / 来自未知 manifest、L4 RPCR leak 漏入；(d) Stream③ 总量 ≠ 2400、缺 `frozen` 阶段、`thresholds_hash` 与 verifier 不一致；(e) Stream④ phase quotas 不达标 / 写入 `agent_prompt_override` / 字段非两段式或不可适用；(f) Stream⑤ family-level split 断言失败、`unseen_phrasing` template 与训练重叠、`eval_bucket` 缺枚举值或被传入训练输入；(g) L6 pass rate < 95% 或 sample_manifest_hash 不一致或 reviewer writeback 与 manifest 解耦；(h) `version.yaml` 字段缺失或 `nli_stage != "frozen"`；(i) coverage final gate 仍有 non-exempt deficit。
+- HC-42 MUST：Release gate 必须按以下任一不通过即阻断 v1.0 发布：(a) `assert_stream1_corpus_invariants` 失败；(b) U10 `audit_report.yaml` schema 缺失字段 / 显示 frozen 通过的 dropped 样本未被物理回收 / subgroup drop max/min > 2× / 整体翻盘率 > 30%；(c) Stream② main 含非 frozen / 非 accepted 来源、supplement 无 source manifest 反查 / 来自未知 manifest、L4 RPCR leak 漏入；(d) Stream③ 总量 ≠ 2600、缺 `frozen` 阶段、`thresholds_hash` 与 verifier 不一致；(e) Stream④ phase quotas 不达标 / 写入 `agent_prompt_override` / 字段非两段式或不可适用；(f) Stream⑤ family-level split 断言失败、`unseen_phrasing` template 与训练重叠、`eval_bucket` 缺枚举值或被传入训练输入；(g) L6 pass rate < 95% 或 sample_manifest_hash 不一致或 reviewer writeback 与 manifest 解耦；(h) `version.yaml` 字段缺失或 `nli_stage != "frozen"`；(i) coverage final gate 仍有 non-exempt deficit。
 - HC-43 MUST：Release gate 必须 fail-fast，禁止只 log warning。**任何 manual override / env opt-in / `--force` flag / offline mode / stub mode / fallback mode 不得把失败 gate 转成 v1.0 release pass**；最多只能产出 `status="dry_run_only"` 或 `status="blocked_with_override"` 的 release report，且这两种 status **必须**阻止 `data_version` bump 到 v1.0、阻止 v1.0 发布 artifact 写盘。任何"override 通过"路径出现即视为本单元违约。
 - HC-44 MUST：Release gate 必须输出结构化 release report（jsonl/yaml），列出每条 gate 的 pass/fail/blocked、阻断原因、关联 artifact 路径、override mode（若有）、`data_version` 决策；report 缺失视同发版失败。
 
@@ -182,7 +182,7 @@ Coding Agent 必须遵守：
 - HC-56 MUST：U17 release gate 必须校验 U10 `audit_report.yaml` 的 required schema：`main_rescan_complete`、`dropped_index_rescan_complete`、`frozen_passed_dropped_not_recovered_count`、`bootstrap_to_frozen_flip_rate`、四个 subgroup drop-rate dimensions（age_group / language_clarity / utterance_length_profile / persona_subgroup）、`threshold_version`、`nli_stage`、输入 / 输出 artifact hashes。任一字段缺失或 `frozen_passed_dropped_not_recovered_count > 0` 或 `dropped_index_rescan_complete != true` 必须 fail；不得只检查文件存在性。
 - HC-57 MUST：任何 manual override / offline mode / stub mode / fallback mode 不得把 failed gate 转换成 v1.0 release pass。这些 mode 只能产出 dry-run / non-release artifact，必须强制 `release_report.status != "passed"`、阻止 `data_version` 变 v1.0、阻止 v1.0 文件落盘。
 - HC-58 MUST：L6 sampling frame 必须写 immutable `sample_manifest`，含 `sampling_universe_id` / `sampling_universe_hash` / `denominator` / `sample_count` / `strata_counts` / `random_seed` / `created_at` / `manifest_hash`。Reviewer writeback 必须绑定相同 `manifest_hash`；review 后任何重抽 / 替换 failed sample / 修改 manifest 必须 raise；release gate 读取 pass rate 时必须显式比对 `manifest_hash`。
-- HC-59 MUST：U17 不得执行 NLI labeling、threshold calibration、re-annotation；Stream③ writer 仅 validate / publish U10 已产出的 frozen calibration artifacts，并校验 `hypotheses.yaml`、12 jsonl、`thresholds_hash`、`nli_stage == "frozen"` 一致性。任何 calibration / labeling 函数被调用即视为违约。
+- HC-59 MUST：U17 不得执行 NLI labeling、threshold calibration、re-annotation；Stream③ writer 仅 validate / publish U10 已产出的 frozen calibration artifacts，并校验 `hypotheses.yaml`、13 jsonl、`thresholds_hash`、`nli_stage == "frozen"` 一致性。任何 calibration / labeling 函数被调用即视为违约。
 - HC-60 MUST：Stream⑤ fixed eval 必须覆盖 §7A.3 冻结 `eval_bucket` enum **全 10 值**且每枚举值非零（参见 HC-28 / HC-64 列表）；alias / case / underscore 变体必须 raise；同时不得被任何训练 / RL seed / prompt selection / NLI threshold tuning 输入消费。Release report 必须列出 fixed-eval family / template disjointness 与 bucket denominators。
 - HC-61 MUST：所有 corpus invariants / release gates 必须使用 explicit `raise <Exception>(...)`，不得使用 bare `assert`；行为在 `python -O` 下必须等价（断言不得被解释器移除）。本单元的 corpus invariants（HC-6 / HC-29 / HC-42 / HC-44）以及任何 helper 校验函数都受此约束。
 - HC-62 MUST：`ALL_REVEALABLE_FIELD_PATHS` 必须由 task_type 的 `metadata.revealable_slots` 注册表派生，且每个字段：(i) 必须是两段式路径（如 `user_profile.id_number` / `case_context.requested_amount`）；(ii) 必须至少适用于一个 task_type（即 `field_exists_in_task_type(field, t)` 在某 t 上 True）。Phase A 在某字段 `applicable_types` 为空时必须 fail，不得 silent skip 或 "0 条照样通过"。
@@ -244,14 +244,14 @@ Coding Agent 必须遵守：
 
 ### Stream③ NLI Calibration
 
-- T-HC-14a：`test_stream3_total_2400_and_no_train_split`（unit；`tests/release/test_stream3.py`）  
-  assertion：总量 2400；split ∈ {dev,test}。对应 HC-14。
+- T-HC-14a：`test_stream3_total_2600_and_no_train_split`（unit；`tests/release/test_stream3.py`）  
+  assertion：总量 2600；split ∈ {dev,test}。对应 HC-14。
 - T-HC-14b：`test_stream3_blocked_when_nli_stage_not_frozen`（negative integration）  
   setup：`version.yaml.nli_stage = "bootstrap"`。assertion：raise。对应 HC-14、HC-37。
 - T-HC-15：`test_stream3_hypothesis_enum_and_split_balance`（unit）  
-  assertion：每个 hypothesis dev=100/test=100；P-09..P-12 不出现。对应 HC-15。
+  assertion：每个 hypothesis dev=100/test=100；P-09 必须存在，P-10..P-12 不出现。对应 HC-15。
 - T-HC-16：`test_stream3_directory_layout_and_metadata`（unit）  
-  assertion：12 个 hypothesis 文件 + hypotheses.yaml + version.yaml 路径。对应 HC-16。
+  assertion：13 个 hypothesis 文件 + hypotheses.yaml + version.yaml 路径。对应 HC-16。
 
 ### U16 Stream④ RPCR Eval
 

@@ -1290,7 +1290,7 @@ components:
     model: claude-3.5-sonnet
     prompt_template: judge_teacher/v1.0
   nli_checker:
-    model: IDEA-CCNL/Erlangshen-Roberta-330M-NLI
+    model: MoritzLaurer/mDeBERTa-v3-base-mnli-xnli
     version: frozen_20260420
     thresholds_hash: sha256:abc123...
   verifier:

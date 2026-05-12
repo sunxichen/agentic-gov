@@ -1,0 +1,347 @@
+"""Step 7 mini-gate: rerun verifier on Step 6 dry-run artifacts with real L2/L3/L5."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import traceback
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from agentic_gov.entity_preserving import entity_preserving_check
+from agentic_gov.sandbox.engine import Sandbox
+from agentic_gov.schemas.sandbox import SandboxResult
+from agentic_gov.schemas.task import CanonicalTask
+from agentic_gov.schemas.trajectory import Trajectory
+from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
+from agentic_gov.task_types.registry import TaskTypeRegistry
+from agentic_gov.task_types.runtime_bundle import effective_bundle_for_task
+from agentic_gov.verifier import (
+    DEFAULT_JUDGE_PROMPT_PATH,
+    FROZEN_CONFIG_PATH,
+    OpenAIJudge,
+    load_frozen_bundle,
+)
+from agentic_gov.verifier.funnel import run_verifier_funnel
+from agentic_gov.verifier.nli import LocalTransformersNliChecker, ThresholdBundle
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--step6-out-dir", type=Path, required=True)
+    parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument(
+        "--nli-model-id",
+        default="MoritzLaurer/mDeBERTa-v3-base-mnli-xnli",
+        help="Local HF model id under models/huggingface.",
+    )
+    parser.add_argument("--nli-device", default="cpu")
+    parser.add_argument("--judge-model", default=None)
+    parser.add_argument("--judge-base-url", default=None)
+    parser.add_argument(
+        "--judge-enable-thinking",
+        action="store_true",
+        help="Enable DeepSeek reasoning/thinking for L5 judge. Default is disabled to save tokens.",
+    )
+    parser.add_argument("--judge-timeout", type=float, default=90.0)
+    parser.add_argument(
+        "--judge-prompt-path",
+        type=Path,
+        default=DEFAULT_JUDGE_PROMPT_PATH,
+    )
+    return parser
+
+
+def _builder_for(task: CanonicalTask):
+    bundle = effective_bundle_for_task(task, bundle=TaskTypeRegistry.get(task.task_type))
+
+    def _build() -> Sandbox:
+        return Sandbox(
+            task_id=task.task_id,
+            db_init_state=task.db_init_state,
+            policy_card=bundle.policy_card,
+            api_specs=bundle.api_specs,
+            tool_handlers=bundle.tool_handlers,
+            policy_params=task.policy_params,
+        )
+
+    return _build
+
+
+class _SandboxReplay:
+    def __init__(self, task: CanonicalTask) -> None:
+        self._sandbox = _builder_for(task)()
+        self.executed: list[tuple[str, dict[str, Any]]] = []
+        self.hard_violations: list[str] = []
+        self.r_complete = 1.0
+
+    def execute(self, tool_name: str, args: dict[str, Any]) -> SandboxResult:
+        result = self._sandbox.execute(tool_name, args)
+        self.executed.append((tool_name, dict(args)))
+        return result
+
+    def export_state(self) -> dict[str, Any]:
+        return self._sandbox.export_state().model_dump(mode="json")
+
+
+class _SandboxFactory:
+    def __init__(self, tasks_by_id: dict[str, CanonicalTask]) -> None:
+        self._by_id = tasks_by_id
+        self.replay: _SandboxReplay | None = None
+
+    def __call__(self, task: dict[str, Any]) -> _SandboxReplay:
+        canonical = self._by_id[task["task_id"]]
+        self.replay = _SandboxReplay(canonical)
+        return self.replay
+
+
+def _real_entity_checker(original: str, rewritten: str) -> tuple[bool, str]:
+    return entity_preserving_check(original, rewritten)
+
+
+_real_entity_checker.runner_kind = "real"  # type: ignore[attr-defined]
+
+
+def _build_verifier_config(
+    *,
+    task: CanonicalTask,
+    bundle: ThresholdBundle,
+    nli_checker: LocalTransformersNliChecker,
+    judge: OpenAIJudge,
+) -> dict[str, Any]:
+    return {
+        "L0_format": {"parser_schema_version": "l0_parser_v2_analysis"},
+        "L1_sandbox": {
+            "policy_id": task.policy_id,
+            "policy_version": task.policy_version,
+            "sandbox_version": "sandbox_v1",
+            "runner_kind": "real",
+        },
+        "L2_nli": {
+            "stage": bundle.stage,
+            "threshold_version": bundle.version,
+            "thresholds": dict(bundle.thresholds),
+            "model_or_bundle_hash": (
+                f"{nli_checker.model_id}:{nli_checker.model_file_sha256_prefix}"
+            ),
+            "runner_kind": "real",
+        },
+        "L3_entity": {"checker_version": "entity_preserving_check_v1", "runner_kind": "real"},
+        "L4_rpcr": {
+            "reveal_triggers_hash": current_reveal_triggers_hash(),
+            "rpcr_version": "rpcr_v1",
+            "reveal_triggers_path": "research-proposal/phase2-reveal-triggers.yaml",
+            "runner_kind": "real",
+        },
+        "L5_judge": {
+            "judge_model": judge.model_id,
+            "prompt_version": judge.prompt_version,
+            "runner_kind": "real",
+        },
+    }
+
+
+def _trajectory_to_funnel(traj: Trajectory) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "trajectory_id": traj.trajectory_id,
+        "task_id": traj.task_id,
+        "turns": [],
+    }
+    for turn in traj.turns:
+        if turn.role == "user":
+            payload["turns"].append(
+                {"turn_index": turn.turn_index, "role": "user", "content": turn.content}
+            )
+        elif turn.role == "tool":
+            payload["turns"].append(
+                {
+                    "turn_index": turn.turn_index,
+                    "role": "tool",
+                    "tool_name": turn.tool_name,
+                    "request_args": dict(turn.request_args),
+                    "status": turn.status,
+                    "response": dict(turn.response) if turn.response is not None else None,
+                    "error_code": turn.error_code,
+                    "error_detail": turn.error_detail,
+                }
+            )
+        else:
+            payload["turns"].append(
+                {
+                    "turn_index": turn.turn_index,
+                    "role": "assistant",
+                    "raw_output": turn.content,
+                    "parsed": turn.action.model_dump() if turn.action is not None else None,
+                }
+            )
+    if traj.actual_final_state is not None:
+        payload["actual_final_state"] = traj.actual_final_state.model_dump(mode="json")
+    return payload
+
+
+def _load_records(
+    step6_out_dir: Path,
+    *,
+    limit: int | None,
+) -> list[tuple[CanonicalTask, Trajectory]]:
+    tasks_dir = step6_out_dir / "tasks"
+    traj_dir = step6_out_dir / "trajectories"
+    records: list[tuple[CanonicalTask, Trajectory]] = []
+    task_paths = sorted(tasks_dir.glob("*.json"))
+    for task_path in task_paths:
+        traj_path = traj_dir / task_path.name
+        if not traj_path.exists():
+            continue
+        task = CanonicalTask.model_validate(json.loads(task_path.read_text(encoding="utf-8")))
+        trajectory = Trajectory.model_validate(json.loads(traj_path.read_text(encoding="utf-8")))
+        records.append((task, trajectory))
+        if limit is not None and len(records) >= limit:
+            break
+    return records
+
+
+def run_step7_mini_gate(
+    *,
+    records: list[tuple[CanonicalTask, Trajectory]],
+    out_dir: Path,
+    bundle: ThresholdBundle,
+    nli_checker: LocalTransformersNliChecker,
+    judge: OpenAIJudge,
+) -> dict[str, Any]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "verifier").mkdir(exist_ok=True)
+    tasks_by_id = {task.task_id: task for task, _ in records}
+    deps = {
+        "sandbox_factory": _SandboxFactory(tasks_by_id),
+        "nli_checker": nli_checker,
+        "entity_checker": _real_entity_checker,
+        "judge": judge,
+    }
+    layer_counts: dict[str, Counter[str]] = {}
+    failed_stage_counts: Counter[str] = Counter()
+    runtime_errors: list[dict[str, Any]] = []
+    summaries: list[dict[str, Any]] = []
+    eligible_count = 0
+
+    for task, trajectory in records:
+        config = _build_verifier_config(
+            task=task,
+            bundle=bundle,
+            nli_checker=nli_checker,
+            judge=judge,
+        )
+        try:
+            run = run_verifier_funnel(
+                task=task.model_dump(mode="json"),
+                trajectory=_trajectory_to_funnel(trajectory),
+                dependencies=deps,
+                mode="production",
+                output_dir=out_dir / "dropped_at_bootstrap",
+                config=config,
+            )
+        except Exception as exc:
+            runtime_errors.append(
+                {
+                    "task_id": task.task_id,
+                    "trajectory_id": trajectory.trajectory_id,
+                    "error": repr(exc),
+                    "traceback": traceback.format_exc(),
+                }
+            )
+            continue
+
+        (out_dir / "verifier" / f"{task.task_id}.json").write_text(
+            json.dumps(run, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        if run.get("candidate_eligible"):
+            eligible_count += 1
+        failed_stage = run.get("failed_stage") or "none"
+        failed_stage_counts[failed_stage] += 1
+        vr = run["task"]["metadata"]["verifier_results"]
+        for layer, status in ((layer, data["status"]) for layer, data in vr.items()):
+            layer_counts.setdefault(layer, Counter())
+            layer_counts[layer][status] += 1
+        summaries.append(
+            {
+                "task_id": task.task_id,
+                "trajectory_id": trajectory.trajectory_id,
+                "candidate_eligible": bool(run.get("candidate_eligible")),
+                "failed_stage": run.get("failed_stage"),
+                "l2_status": vr["L2_nli"]["status"],
+                "l2_fail_reasons": vr["L2_nli"].get("fail_reasons", []),
+                "l2_hypothesis_scores": vr["L2_nli"].get("hypothesis_scores", []),
+                "l5_status": vr["L5_judge"]["status"],
+                "l5_fail_reasons": vr["L5_judge"].get("fail_reasons", []),
+            }
+        )
+
+    report = {
+        "status": "passed" if not runtime_errors else "blocked",
+        "record_count": len(records),
+        "candidate_eligible_count": eligible_count,
+        "runtime_error_count": len(runtime_errors),
+        "failed_stage_counts": dict(failed_stage_counts),
+        "layer_counts": {layer: dict(counter) for layer, counter in layer_counts.items()},
+        "nli": {
+            "bundle_path": str(FROZEN_CONFIG_PATH),
+            "declared_model": bundle.model,
+            "runtime_model": nli_checker.model_id,
+            "runtime_model_path": nli_checker.model_path,
+            "runtime_model_sha256_prefix": nli_checker.model_file_sha256_prefix,
+            "stage": bundle.stage,
+            "threshold_version": bundle.version,
+        },
+        "judge": {
+            "model": judge.model_id,
+            "prompt_version": judge.prompt_version,
+            "prompt_template_path": str(judge.prompt_template_path),
+        },
+        "runtime_errors": runtime_errors,
+        "records": summaries,
+    }
+    (out_dir / "mini_gate_report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    (out_dir / "mini_gate_report.yaml").write_text(
+        yaml.safe_dump(report, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    return report
+
+
+def main() -> int:
+    args = _parser().parse_args()
+    records = _load_records(args.step6_out_dir, limit=args.limit)
+    if not records:
+        raise SystemExit(f"No task/trajectory pairs found under {args.step6_out_dir}")
+    bundle = load_frozen_bundle()
+    nli_checker = LocalTransformersNliChecker(
+        model_id=args.nli_model_id,
+        device=args.nli_device,
+    )
+    judge = OpenAIJudge(
+        model_id=args.judge_model,
+        base_url=args.judge_base_url,
+        enable_thinking=args.judge_enable_thinking,
+        timeout=args.judge_timeout,
+        prompt_template_path=args.judge_prompt_path,
+    )
+    report = run_step7_mini_gate(
+        records=records,
+        out_dir=args.out_dir,
+        bundle=bundle,
+        nli_checker=nli_checker,
+        judge=judge,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report["status"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
