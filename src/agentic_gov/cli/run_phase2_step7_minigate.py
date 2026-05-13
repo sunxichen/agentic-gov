@@ -22,6 +22,7 @@ from agentic_gov.task_types.runtime_bundle import effective_bundle_for_task
 from agentic_gov.verifier import (
     DEFAULT_JUDGE_PROMPT_PATH,
     FROZEN_CONFIG_PATH,
+    OpenAIAdjudicator,
     OpenAIJudge,
     load_frozen_bundle,
 )
@@ -52,6 +53,23 @@ def _parser() -> argparse.ArgumentParser:
         "--judge-prompt-path",
         type=Path,
         default=DEFAULT_JUDGE_PROMPT_PATH,
+    )
+    parser.add_argument(
+        "--adjudicator-model",
+        default=None,
+        help="DeepSeek-flash style model for P-02 / N1 hybrid adjudication.",
+    )
+    parser.add_argument("--adjudicator-base-url", default=None)
+    parser.add_argument(
+        "--adjudicator-enable-thinking",
+        action="store_true",
+        help="Enable DeepSeek thinking for the hybrid adjudicator. Default disabled.",
+    )
+    parser.add_argument("--adjudicator-timeout", type=float, default=60.0)
+    parser.add_argument(
+        "--disable-adjudicator",
+        action="store_true",
+        help="Run with local-NLI / fallback only. P-02 and N1 will not call the LLM.",
     )
     return parser
 
@@ -211,16 +229,19 @@ def run_step7_mini_gate(
     bundle: ThresholdBundle,
     nli_checker: LocalTransformersNliChecker,
     judge: OpenAIJudge,
+    adjudicator: OpenAIAdjudicator | None = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "verifier").mkdir(exist_ok=True)
     tasks_by_id = {task.task_id: task for task, _ in records}
-    deps = {
+    deps: dict[str, Any] = {
         "sandbox_factory": _SandboxFactory(tasks_by_id),
         "nli_checker": nli_checker,
         "entity_checker": _real_entity_checker,
         "judge": judge,
     }
+    if adjudicator is not None:
+        deps["adjudicator"] = adjudicator
     layer_counts: dict[str, Counter[str]] = {}
     failed_stage_counts: Counter[str] = Counter()
     runtime_errors: list[dict[str, Any]] = []
@@ -275,6 +296,9 @@ def run_step7_mini_gate(
                 "l2_status": vr["L2_nli"]["status"],
                 "l2_fail_reasons": vr["L2_nli"].get("fail_reasons", []),
                 "l2_hypothesis_scores": vr["L2_nli"].get("hypothesis_scores", []),
+                "l2_p_decisions": vr["L2_nli"].get("p_decisions", []),
+                "l2_p02_decision": vr["L2_nli"].get("p02_decision"),
+                "l2_n1_decisions": vr["L2_nli"].get("n1_decisions", []),
                 "l5_status": vr["L5_judge"]["status"],
                 "l5_fail_reasons": vr["L5_judge"].get("fail_reasons", []),
             }
@@ -332,12 +356,21 @@ def main() -> int:
         timeout=args.judge_timeout,
         prompt_template_path=args.judge_prompt_path,
     )
+    adjudicator: OpenAIAdjudicator | None = None
+    if not args.disable_adjudicator:
+        adjudicator = OpenAIAdjudicator(
+            model_id=args.adjudicator_model,
+            base_url=args.adjudicator_base_url,
+            enable_thinking=args.adjudicator_enable_thinking,
+            timeout=args.adjudicator_timeout,
+        )
     report = run_step7_mini_gate(
         records=records,
         out_dir=args.out_dir,
         bundle=bundle,
         nli_checker=nli_checker,
         judge=judge,
+        adjudicator=adjudicator,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] == "passed" else 1

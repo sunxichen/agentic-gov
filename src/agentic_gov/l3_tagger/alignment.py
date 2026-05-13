@@ -112,7 +112,12 @@ def align_topic_drift(
     assert len(cosines) == n, "cosines length must match user_texts"
     if opening_cosines is not None:
         assert len(opening_cosines) == n, "opening_cosines length must match user_texts"
-    resolved_emotion = _resolved_emotion_scores(emotion_scores, low_confidence, n)
+    # v2 (2026-05-12): emotion scores no longer participate in topic_drift —
+    # the v1 "emotion=angry overrides vent" branch was replaced by an explicit
+    # insult/complaint keyword requirement. The parameters are kept on the
+    # signature so callers built against v1 continue to validate; they remain
+    # in the cache key and audit payload via the alignment_version bump.
+    del emotion_scores, low_confidence
 
     # Rule 1 - mid_clarify takes priority.
     for idx in range(1, n):
@@ -128,15 +133,14 @@ def align_topic_drift(
         if n == 0:
             return {"label": "on_topic", "reason": "no user turns"}
         only = user_texts[0]
-        only_emotion = resolved_emotion[0]
-        has_complaint = contains_any(only, INSULT_OR_COMPLAINT_KEYWORDS) or contains_any(
-            only, FRUSTRATION_KEYWORDS
-        )
+        # v2: vent now requires explicit complaint/insult evidence; emotion
+        # alone or generic frustration words no longer trigger vent.
+        has_insult = contains_any(only, INSULT_OR_COMPLAINT_KEYWORDS)
         has_business = contains_any(only, TOPIC_KEYWORDS)
-        if (has_complaint or only_emotion == 2) and not has_business:
+        if has_insult and not has_business:
             return {
                 "label": "vent",
-                "reason": "single-turn complaint/anger signal without business intent",
+                "reason": "single-turn complaint/insult signal without business intent",
             }
         if contains_any(only, CHITCHAT_KEYWORDS) and not has_business:
             return {
@@ -174,24 +178,37 @@ def align_topic_drift(
             "reason": f"no run of >={TOPIC_DRIFT_MIN_CONSECUTIVE_LOW_TURNS} drift turns",
         }
 
+    # v2 business-intent guard (research-proposal §4.3 / §9.2 item 1):
+    # if every drift run contains at least one business-intent keyword we
+    # treat the dialogue as still on the public-housing-fund domain — colloquial
+    # / emotive wording can pull cosine down without a real topic shift.
+    runs_without_business: list[tuple[int, int]] = []
     for run_start, run_end in runs:
+        if any(contains_any(t, TOPIC_KEYWORDS) for t in user_texts[run_start:run_end]):
+            continue
+        runs_without_business.append((run_start, run_end))
+    if not runs_without_business:
+        return {
+            "label": "on_topic",
+            "reason": "drift runs but every window carries business intent",
+        }
+
+    # v2 vent rule (§4.3 / §9.2 item 2): vent must be backed by an explicit
+    # complaint / insult / blame keyword. A model-only "angry" score or a
+    # bare frustration word like "急" no longer suffices.
+    for run_start, run_end in runs_without_business:
         window_texts = user_texts[run_start:run_end]
-        window_emotion = resolved_emotion[run_start:run_end]
-        keyword_hit = any(
-            contains_any(t, FRUSTRATION_KEYWORDS) or contains_any(t, INSULT_OR_COMPLAINT_KEYWORDS)
-            for t in window_texts
-        )
-        emotion_hit = any(score == 2 for score in window_emotion)
-        if keyword_hit or emotion_hit:
-            reason = "anger/insult keyword" if keyword_hit else "model emotion=angry"
+        if any(contains_any(t, INSULT_OR_COMPLAINT_KEYWORDS) for t in window_texts):
             return {
                 "label": "vent",
-                "reason": f"drift run [{run_start}:{run_end}] {reason}",
+                "reason": (
+                    f"drift run [{run_start}:{run_end}] complaint/insult keyword"
+                ),
             }
 
     return {
         "label": "chitchat",
-        "reason": "drift run without anger/insult signal",
+        "reason": "drift run without business intent or complaint/insult signal",
     }
 
 
@@ -204,6 +221,7 @@ def align_emotional_arc(
     scores: Sequence[int],
     *,
     low_confidence: Sequence[bool] | None = None,
+    user_texts: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Map per-turn emotion score sequence (0|1|2) to 4-value emotional_arc.
 
@@ -211,11 +229,32 @@ def align_emotional_arc(
     fallback "peak emotion x end trend" projection. Reviewer A W3 /
     2026-05-03: low-confidence turns adopt the prior turn's score so a single
     noisy NLI prediction doesn't fabricate an arc.
+
+    v2 angry-downgrade (research-proposal §4.3 / §9.2 item 3, 2026-05-12):
+    when ``user_texts`` is supplied, any turn whose score is 2 (angry) but
+    whose text contains no complaint / insult / frustration keyword is
+    downgraded to 1 (anxious). This prevents NLI false-positive anger on
+    plain "急用/赶紧/着急" wording from inflating ``emotional_arc`` to
+    ``escalating_frustration``.
     """
     if not scores:
         return {"label": "stable", "reason": "no user turns"}
 
     resolved = _resolved_emotion_scores(scores, low_confidence, len(scores))
+    if user_texts is not None:
+        assert len(user_texts) == len(resolved), (
+            "user_texts length must match scores"
+        )
+        downgraded: list[int] = []
+        for text, score in zip(user_texts, resolved, strict=True):
+            if score == 2 and not (
+                contains_any(text, INSULT_OR_COMPLAINT_KEYWORDS)
+                or contains_any(text, FRUSTRATION_KEYWORDS)
+            ):
+                downgraded.append(1)
+            else:
+                downgraded.append(score)
+        resolved = downgraded
     seq = [float(s) for s in resolved]
     start, end = seq[0], seq[-1]
     peak, trough = max(seq), min(seq)

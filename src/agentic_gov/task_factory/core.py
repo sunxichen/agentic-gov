@@ -19,7 +19,7 @@ from typing import Any, Literal
 from agentic_gov import constants
 from agentic_gov.schemas.policy import PolicyCard
 from agentic_gov.task_factory.id_card import (
-    generate_chinese_id_card_18,
+    generate_chinese_id_card_18_for_age_group,
     generate_other_chinese_id_card_18,
 )
 from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
@@ -165,7 +165,7 @@ def sample_user_profile(
         "elderly_70+": (10000, 80000),
     }
     lo, hi = balance_ranges.get(age_group, balance_ranges["middle_30_50"])
-    id_number = generate_chinese_id_card_18(sampler)
+    id_number = generate_chinese_id_card_18_for_age_group(sampler, age_group)
     profile: dict[str, Any] = {
         "name": sampler.choice(surnames) + sampler.choice(given_names),
         "id_number": id_number,

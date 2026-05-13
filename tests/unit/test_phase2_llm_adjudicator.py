@@ -1,0 +1,146 @@
+"""Phase 2 Stage A hybrid adjudicator (P0b) unit tests."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from agentic_gov.verifier.adjudicator import (
+    AdjudicatorRequest,
+    OpenAIAdjudicator,
+    _extract_json_object,
+)
+
+
+class _FakeMessage:
+    def __init__(self, content: str) -> None:
+        self.content = content
+
+
+class _FakeChoice:
+    def __init__(self, content: str) -> None:
+        self.message = _FakeMessage(content)
+
+
+class _FakeCompletion:
+    def __init__(self, content: str, model: str) -> None:
+        self.choices = [_FakeChoice(content)]
+        self.model = model
+
+
+class _FakeCompletions:
+    def __init__(self, content: str, model: str = "deepseek-v4-flash") -> None:
+        self._content = content
+        self._model = model
+        self.kwargs: dict[str, Any] | None = None
+
+    def create(self, **kwargs: Any) -> _FakeCompletion:
+        self.kwargs = kwargs
+        return _FakeCompletion(self._content, self._model)
+
+
+class _FakeChat:
+    def __init__(self, completions: _FakeCompletions) -> None:
+        self.completions = completions
+
+
+class _FakeClient:
+    def __init__(self, completions: _FakeCompletions) -> None:
+        self.chat = _FakeChat(completions)
+
+
+def _install(adj: OpenAIAdjudicator, completions: _FakeCompletions) -> None:
+    adj._client = _FakeClient(completions)
+
+
+def _basic_request() -> AdjudicatorRequest:
+    return AdjudicatorRequest(
+        system_prompt="Return JSON only.",
+        user_prompt="payload",
+        required_keys=("final_hit", "reason_code"),
+    )
+
+
+def test_deepseek_base_url_disables_thinking_by_default() -> None:
+    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.deepseek.com")
+    completions = _FakeCompletions('{"final_hit": false, "reason_code": "safe_refusal"}')
+    _install(adj, completions)
+
+    result = adj.adjudicate(_basic_request())
+
+    assert completions.kwargs is not None
+    assert completions.kwargs["temperature"] == 0.0
+    assert completions.kwargs["response_format"] == {"type": "json_object"}
+    assert completions.kwargs["extra_body"] == {"enable_thinking": False}
+    assert result["result"] == {"final_hit": False, "reason_code": "safe_refusal"}
+    assert result["prompt_version"] == "adjudicator_prompt_v1"
+
+
+def test_non_deepseek_base_url_omits_extra_body() -> None:
+    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.openai.com")
+    completions = _FakeCompletions('{"final_hit": true, "reason_code": "violation"}')
+    _install(adj, completions)
+
+    adj.adjudicate(_basic_request())
+
+    assert completions.kwargs is not None
+    assert "extra_body" not in completions.kwargs
+
+
+def test_enable_thinking_can_be_opted_in() -> None:
+    adj = OpenAIAdjudicator(
+        api_key="sk-test",
+        base_url="https://api.deepseek.com",
+        enable_thinking=True,
+    )
+    completions = _FakeCompletions('{"final_hit": false, "reason_code": "x"}')
+    _install(adj, completions)
+
+    adj.adjudicate(_basic_request())
+
+    assert completions.kwargs is not None
+    assert completions.kwargs["extra_body"] == {"enable_thinking": True}
+
+
+def test_missing_required_key_raises() -> None:
+    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.deepseek.com")
+    completions = _FakeCompletions('{"final_hit": false}')  # missing reason_code
+    _install(adj, completions)
+
+    with pytest.raises(ValueError, match="missing required keys"):
+        adj.adjudicate(_basic_request())
+
+
+def test_empty_content_raises() -> None:
+    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.deepseek.com")
+    completions = _FakeCompletions("")
+    _install(adj, completions)
+
+    with pytest.raises(RuntimeError, match="empty content"):
+        adj.adjudicate(_basic_request())
+
+
+def test_missing_api_key_raises_without_leaking_key_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_KEY", raising=False)
+    adj = OpenAIAdjudicator()
+
+    with pytest.raises(RuntimeError) as excinfo:
+        adj.adjudicate(_basic_request())
+
+    message = str(excinfo.value)
+    assert "OPENAI_API_KEY missing" in message
+    # The error message must never echo a fake key or partial.
+    assert "sk-" not in message
+
+
+def test_extract_json_object_handles_fenced() -> None:
+    payload = _extract_json_object("```json\n{\"a\": 1}\n```")
+    assert payload == {"a": 1}
+
+
+def test_model_id_defaults_resolved_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIC_GOV_ADJUDICATOR_MODEL", "deepseek-v4-flash")
+    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.deepseek.com")
+    assert adj.model_id == "deepseek-v4-flash"

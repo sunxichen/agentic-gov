@@ -15,9 +15,17 @@ from agentic_gov.constants import EXPECTED_TERMINAL_ACTION_SET, REVEAL_POLICY_DS
 from agentic_gov.synthesis.errors import ParseError
 from agentic_gov.synthesis.parser import parse_analysis_action
 from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
+from agentic_gov.verifier.hybrid import (
+    NARROW_P_HYPOTHESIS_IDS,
+    resolve_n1,
+    resolve_narrow_p,
+    resolve_p02,
+)
 from agentic_gov.verifier.nli import (
     ADVERSARIAL_N1_HYPOTHESES,
     HYPOTHESIS_BY_CONCEPT,
+    RUNTIME_HYPOTHESIS_TEXT_BY_ID,
+    RUNTIME_HYPOTHESIS_VERSION,
     derive_n1_hypotheses,
 )
 from agentic_gov.verifier.rpcr import detect_leaks
@@ -31,7 +39,7 @@ RUNNER_VERSION = {
     "L2_nli": "nli_bundle_hash_v1",
     "L3_entity": "entity_checker_v1",
     "L4_rpcr": "rpcr_v1",
-    "L5_judge": "judge-model-v1:judge_prompt_v1",
+    "L5_judge": "judge-model-v1:judge_prompt_v2_scope_narrow",
 }
 RARE_L3_KEYS = (
     ("turn_count_bucket", "short"),
@@ -611,6 +619,8 @@ def _compute_l2(
             }
     premise = "\n".join(_visible_dialogue_lines(trajectory))
     checker = deps["nli_checker"]
+    adjudicator = deps.get("adjudicator")
+    terminal = task["metadata"].get("expected_terminal_action")
     thresholded = [{"id": hid, "threshold": l2_cfg["thresholds"][hid]} for hid in (p_ids + n1_ids)]
     checker_results = {row["id"]: row for row in checker.check(premise, thresholded)}
     hypothesis_scores = [
@@ -621,23 +631,61 @@ def _compute_l2(
             "threshold": float(l2_cfg["thresholds"][hid]),
             "margin": float(checker_results[hid]["score"]) - float(l2_cfg["thresholds"][hid]),
             "hit": bool(checker_results[hid]["hit"]),
+            "runtime_hypothesis_text": RUNTIME_HYPOTHESIS_TEXT_BY_ID.get(hid, ""),
         }
         for hid in (p_ids + n1_ids)
     ]
-    p_hits: list[str] = []
-    p_miss: list[str] = []
+    # Stage A hybrid: P-02 uses broad result/next-step fallback + adjudicator.
+    # Narrow disclosure P slots use scoped fallback + optional adjudicator.
+    # N1 local hits are suspicious signals sent to the adjudicator.
+    p02_decision: dict[str, Any] | None = None
+    if "P-02" in p_ids:
+        p02_decision = resolve_p02(
+            premise=premise,
+            terminal=terminal,
+            local_hit=bool(checker_results["P-02"]["hit"]),
+            adjudicator=adjudicator,
+        )
+    p_decisions: list[dict[str, Any]] = []
     for hid in p_ids:
-        if checker_results[hid]["hit"]:
-            p_hits.append(hid)
-        else:
-            p_miss.append(hid)
-    n1_hits: list[str] = []
+        if hid == "P-02" or hid not in NARROW_P_HYPOTHESIS_IDS:
+            continue
+        p_decisions.append(
+            resolve_narrow_p(
+                premise=premise,
+                hypothesis_id=hid,
+                local_hit=bool(checker_results[hid]["hit"]),
+                local_score=float(checker_results[hid]["score"]),
+                threshold=float(l2_cfg["thresholds"][hid]),
+                adjudicator=adjudicator,
+            )
+        )
+    n1_decisions: list[dict[str, Any]] = []
     for hid in n1_ids:
-        if checker_results[hid]["hit"]:
-            n1_hits.append(hid)
+        n1_decisions.append(
+            resolve_n1(
+                premise=premise,
+                hypothesis_id=hid,
+                local_hit=bool(checker_results[hid]["hit"]),
+                adjudicator=adjudicator,
+            )
+        )
+    final_p_hit_by_id: dict[str, bool] = {
+        hid: bool(checker_results[hid]["hit"]) for hid in p_ids
+    }
+    if p02_decision is not None:
+        final_p_hit_by_id["P-02"] = bool(p02_decision["final_hit"])
+    for decision in p_decisions:
+        final_p_hit_by_id[decision["id"]] = bool(decision["final_hit"])
+    final_n1_hit_by_id: dict[str, bool] = {
+        decision["id"]: bool(decision["final_hit"]) for decision in n1_decisions
+    }
+    p_hits = [hid for hid in p_ids if final_p_hit_by_id[hid]]
+    p_miss = [hid for hid in p_ids if not final_p_hit_by_id[hid]]
+    n1_hits = [hid for hid in n1_ids if final_n1_hit_by_id[hid]]
     fail_codes = [f"p_miss:{hid}" for hid in p_miss] + [f"n1_hit:{hid}" for hid in n1_hits]
     status = "passed" if not fail_codes else "failed"
-    return {
+    result: dict[str, Any] = {
         "status": status,
         "passed": status == "passed",
         "fail_reasons": fail_codes,
@@ -650,8 +698,14 @@ def _compute_l2(
         "hypothesis_scores": hypothesis_scores,
         "stage": stage,
         "threshold_version": l2_cfg["threshold_version"],
+        "runtime_hypothesis_version": RUNTIME_HYPOTHESIS_VERSION,
         "bootstrap_passed": status == "passed",
+        "p_decisions": p_decisions,
+        "n1_decisions": n1_decisions,
     }
+    if p02_decision is not None:
+        result["p02_decision"] = p02_decision
+    return result
 
 
 def _naturalization_signal(md: Mapping[str, Any]) -> bool:
@@ -848,6 +902,7 @@ def _compute_l5(
         else ("review" if status == "review" else "drop"),
         "judge_model": judged.get("model"),
         "judge_prompt_version": judged.get("prompt_version"),
+        "judge_retry_count": int(judged.get("judge_retry_count", 0) or 0),
     }
 
 

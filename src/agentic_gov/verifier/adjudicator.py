@@ -1,0 +1,152 @@
+"""Phase 2 Stage A hybrid LLM adjudicator.
+
+Adaptive Hybrid B (research-proposal/phase2-nli-llm-hybrid-calibration-plan.md):
+local NLI / rule fallback handles narrow disclosure slots; this module provides
+the OpenAI-compatible LLM adjudicator used as the final decision for ambiguous
+P-02 result_or_next_step calls and for N1 adversarial safety calls where the
+local NLI signal is unreliable on negation contexts.
+
+The adjudicator is JSON-only, temperature=0, and defaults to DeepSeek
+`enable_thinking=false`. Failures raise loudly; API keys never appear in error
+text. The judge.py OpenAIJudge is the reference for endpoint/key resolution.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+DEFAULT_ADJUDICATOR_MODEL = "deepseek-chat"
+DEFAULT_ADJUDICATOR_PROMPT_VERSION = "adjudicator_prompt_v1"
+
+
+def _extract_json_object(text: str) -> dict[str, Any]:
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        lines = [line for line in stripped.splitlines() if not line.strip().startswith("```")]
+        stripped = "\n".join(lines).strip()
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("adjudicator response missing JSON object")
+    payload = json.loads(stripped[start : end + 1])
+    if not isinstance(payload, dict):
+        raise ValueError("adjudicator response JSON must be an object")
+    return payload
+
+
+@dataclass(frozen=True)
+class AdjudicatorRequest:
+    system_prompt: str
+    user_prompt: str
+    required_keys: Sequence[str]
+
+
+class OpenAIAdjudicator:
+    """OpenAI-compatible JSON-only adjudicator client.
+
+    Defaults follow the Step 7 calibration plan: temperature=0, response_format
+    json_object, enable_thinking=false on DeepSeek endpoints unless explicitly
+    overridden via constructor or CLI.
+    """
+
+    runner_kind = "real"
+
+    def __init__(
+        self,
+        *,
+        model_id: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        enable_thinking: bool = False,
+        timeout: float = 60.0,
+        max_tokens: int = 800,
+        prompt_version: str = DEFAULT_ADJUDICATOR_PROMPT_VERSION,
+    ) -> None:
+        self.model_id = (
+            model_id
+            or os.environ.get("AGENTIC_GOV_ADJUDICATOR_MODEL")
+            or os.environ.get("AGENTIC_GOV_JUDGE_MODEL")
+            or os.environ.get("OPENAI_MODEL")
+            or DEFAULT_ADJUDICATOR_MODEL
+        )
+        self._api_key = (
+            api_key or os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY")
+        )
+        self._base_url = base_url or os.environ.get("OPENAI_BASE_URL")
+        self._enable_thinking = enable_thinking
+        self._timeout = timeout
+        self._max_tokens = max_tokens
+        self.prompt_version = prompt_version
+        self._client: Any = None
+
+    def _ensure_client(self) -> Any:
+        if self._client is not None:
+            return self._client
+        if not self._api_key:
+            # Never reflect the key (or its absence shape) into stack traces beyond this line.
+            raise RuntimeError(
+                "OPENAI_API_KEY missing; OpenAIAdjudicator cannot run "
+                "(set OPENAI_API_KEY or pass api_key=)"
+            )
+        try:
+            from openai import OpenAI
+        except ImportError as exc:
+            raise RuntimeError(
+                "openai SDK not installed; OpenAIAdjudicator cannot run"
+            ) from exc
+        self._client = OpenAI(
+            api_key=self._api_key,
+            base_url=self._base_url,
+            timeout=self._timeout,
+            max_retries=0,
+        )
+        return self._client
+
+    def adjudicate(self, request: AdjudicatorRequest) -> dict[str, Any]:
+        client = self._ensure_client()
+        payload: dict[str, Any] = {
+            "model": self.model_id,
+            "messages": [
+                {"role": "system", "content": request.system_prompt},
+                {"role": "user", "content": request.user_prompt},
+            ],
+            "temperature": 0.0,
+            "max_tokens": self._max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        if self._base_url and "deepseek" in self._base_url.lower():
+            payload["extra_body"] = {"enable_thinking": self._enable_thinking}
+        try:
+            completion = client.chat.completions.create(**payload)
+        except Exception as exc:
+            # Re-raise without exposing api_key state.
+            raise RuntimeError(f"adjudicator request failed: {type(exc).__name__}") from exc
+        choice = completion.choices[0]
+        message = choice.message
+        raw_response = (message.content or "").strip()
+        if not raw_response:
+            raise RuntimeError("adjudicator returned empty content")
+        parsed = _extract_json_object(raw_response)
+        missing = [key for key in request.required_keys if key not in parsed]
+        if missing:
+            raise ValueError(
+                f"adjudicator response missing required keys: {missing}; raw={raw_response!r}"
+            )
+        return {
+            "result": parsed,
+            "raw_response": raw_response,
+            "model": str(getattr(completion, "model", self.model_id) or self.model_id),
+            "prompt_version": self.prompt_version,
+        }
+
+
+__all__ = [
+    "DEFAULT_ADJUDICATOR_MODEL",
+    "DEFAULT_ADJUDICATOR_PROMPT_VERSION",
+    "AdjudicatorRequest",
+    "OpenAIAdjudicator",
+]

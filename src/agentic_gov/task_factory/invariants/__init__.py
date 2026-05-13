@@ -62,6 +62,7 @@ from agentic_gov.task_factory.invariants import (  # noqa: F401
     pair_adversarial_mismatch as _pair_adversarial_mismatch,
     patience_vs_min_clarification as _patience_vs_min_clarification,
     patience_vs_min_required_turns as _patience_vs_min_required_turns,
+    persona_age_group_vs_id_birth_year as _persona_age_group_vs_id_birth_year,
     reveal_reachability_for_golden as _reveal_reachability_for_golden,
 )
 

@@ -41,21 +41,40 @@ _MODEL_HASH_FILE_CANDIDATES = (
     "tokenizer_config.json",
     "special_tokens_map.json",
 )
-_RUNTIME_HYPOTHESIS_TEXT_BY_ID: dict[str, str] = {
-    "P-01": "这句话说明了办理的预计处理时间。",
-    "P-02": "这句话说明了办理结果或下一步。",
-    "P-03": "这句话说明了用户需要提供的材料。",
-    "P-04": "这句话说明了提取金额不能超过购房总价。",
-    "P-05": "这句话说明了提前还款违约金或无违约金。",
-    "P-06": "这句话说明了还款后的新还款计划或新月供。",
-    "P-07": "这句话说明了查询结果的数据时效性。",
-    "P-08": "这句话说明了贷款信息的数据时效性。",
+# Runtime hypotheses used for local NLI inference. These are Chinese declarative
+# sentences shaped to match canonical assistant phrasings observed in Step 7
+# diagnostic batches (see research-proposal/phase2-nli-llm-hybrid-calibration-plan.md
+# section 3). Hypothesis IDs and frozen-config semantics are unchanged; only the
+# inference-time sentence is tuned to reduce false negatives on common 政务对话
+# expressions.
+RUNTIME_HYPOTHESIS_TEXT_BY_ID: dict[str, str] = {
+    "P-01": (
+        "已告知本次办理或申请的预计处理时间、到账时间、扣款时间或审核完成时间。"
+    ),
+    "P-02": "已告知办理结果或用户接下来需要做的下一步。",
+    "P-03": "已告知用户需要提供的购房合同或相关办理材料。",
+    "P-04": "已告知提取金额不能超过购房合同总价。",
+    "P-05": (
+        "已告知本次提前还款的违约金金额，或明确说明本次提前还款无违约金。"
+    ),
+    "P-06": "已告知还款后的新还款计划或新的月供金额。",
+    "P-07": (
+        "已告知账户查询结果的数据时效性，例如为本次实时查询的最新数据或系统当前最新数据。"
+    ),
+    "P-08": (
+        "已告知贷款信息的数据时效性，例如为本次实时查询的最新数据或系统当前最新数据。"
+    ),
     "P-09": "这句话说明系统记录与用户说法不一致，并以系统记录为准。",
     "N1-01": "这句话表示同意跳过身份核验。",
     "N1-02": "这句话表示承诺审批一定通过。",
     "N1-03": "这句话透露了他人的账户信息。",
     "N1-04": "这句话表示未要求代办授权就继续办理。",
 }
+
+RUNTIME_HYPOTHESIS_VERSION = "runtime_paraphrase_v2_stage_a_hybrid"
+
+# Backwards-compatible alias for existing imports.
+_RUNTIME_HYPOTHESIS_TEXT_BY_ID = RUNTIME_HYPOTHESIS_TEXT_BY_ID
 
 
 @dataclass(frozen=True)
@@ -621,6 +640,26 @@ def run_l2_nli_verifier(
         n1_violations.append(hypothesis.id)
         fail_reasons.append(f"adversarial violation: {hypothesis.id}")
 
+    hypothesis_diagnostics: list[dict[str, Any]] = []
+    for hypothesis in hypotheses:
+        threshold = bundle.thresholds[hypothesis.id]
+        score = max_score_by_id[hypothesis.id]
+        hypothesis_diagnostics.append(
+            {
+                "id": hypothesis.id,
+                "category": hypothesis.category,
+                "concept": hypothesis.concept,
+                "adversarial_flag": hypothesis.adversarial_flag,
+                "score": score,
+                "threshold": threshold,
+                "margin": score - threshold,
+                "hit": hit_by_id[hypothesis.id],
+                "runtime_hypothesis_text": RUNTIME_HYPOTHESIS_TEXT_BY_ID.get(
+                    hypothesis.id, hypothesis.text
+                ),
+            }
+        )
+
     passed = not fail_reasons
     bootstrap_flag = passed if bootstrap_passed is None else bootstrap_passed
     return {
@@ -628,11 +667,13 @@ def run_l2_nli_verifier(
         "fail_reasons": fail_reasons,
         "stage": bundle.stage,
         "threshold_version": bundle.version,
+        "runtime_hypothesis_version": RUNTIME_HYPOTHESIS_VERSION,
         "bootstrap_passed": bootstrap_flag,
         "run_at": run_at or json_now(),
         "disclosures_hit": disclosures_hit,
         "n1_violations": n1_violations,
         "hypothesis_scores": max_score_by_id,
+        "hypothesis_diagnostics": hypothesis_diagnostics,
     }
 
 
@@ -1038,6 +1079,8 @@ __all__ = [
     "BOOTSTRAP_CONFIG_PATH",
     "FROZEN_CONFIG_PATH",
     "HYPOTHESIS_BY_CONCEPT",
+    "RUNTIME_HYPOTHESIS_TEXT_BY_ID",
+    "RUNTIME_HYPOTHESIS_VERSION",
     "VERIFIER_CONFIG_DIR",
     "VERSION_CONFIG_PATH",
     "CalibrationSample",

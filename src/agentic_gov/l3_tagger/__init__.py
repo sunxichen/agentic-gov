@@ -296,7 +296,11 @@ def _tag_batch_model_v1(
             low_confidence=low_confidence,
             opening_cosines=opening_cosines,
         )
-        emotion_alignment = align_emotional_arc(emotion_scores, low_confidence=low_confidence)
+        emotion_alignment = align_emotional_arc(
+            emotion_scores,
+            low_confidence=low_confidence,
+            user_texts=user_texts,
+        )
 
         tags_dict = {
             "turn_count_bucket": tag_turn_count(traj),

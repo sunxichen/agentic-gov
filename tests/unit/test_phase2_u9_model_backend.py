@@ -352,11 +352,10 @@ def test_U9_model_v1_end_to_end_smoke(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_U9_align_topic_drift_emotion_score_triggers_vent_without_keyword() -> None:
-    """Reviewer B W2 / A W3: emotion_scores must influence chitchat/vent.
-
-    A drift run with NO anger keyword but emotion_score == 2 (angry) should
-    classify as vent because the model emotion participates in the decision.
+def test_U9_align_topic_drift_emotion_score_alone_no_longer_triggers_vent() -> None:
+    """v2 (2026-05-12 P1): emotion=angry by itself is no longer enough to
+    classify a drift run as vent. The plan §4.3 requires explicit
+    complaint/insult evidence, so an angry-but-clean turn becomes chitchat.
     """
     from agentic_gov.l3_tagger.alignment import align_topic_drift
 
@@ -365,8 +364,36 @@ def test_U9_align_topic_drift_emotion_score_triggers_vent_without_keyword() -> N
         cosines=[0.30, 0.32],
         emotion_scores=[2, 2],
     )
+    assert result["label"] == "chitchat"
+    assert "business intent" in result["reason"] or "complaint" in result["reason"]
+
+
+def test_U9_align_topic_drift_v2_vent_requires_explicit_complaint_keyword() -> None:
+    """v2: vent fires when a drift window carries an explicit
+    complaint/insult/blame keyword (e.g. 投诉, 骗子)."""
+    from agentic_gov.l3_tagger.alignment import align_topic_drift
+
+    result = align_topic_drift(
+        user_texts=["这事儿我搞不懂", "我要投诉你们这种骗子"],
+        cosines=[0.30, 0.25],
+        emotion_scores=[1, 2],
+    )
     assert result["label"] == "vent"
-    assert "model emotion" in result["reason"]
+    assert "complaint/insult" in result["reason"]
+
+
+def test_U9_align_topic_drift_v2_business_intent_overrides_drift() -> None:
+    """v2 business-intent guard: a drift window that still mentions any
+    business-intent keyword (公积金/贷款/...) stays on_topic."""
+    from agentic_gov.l3_tagger.alignment import align_topic_drift
+
+    result = align_topic_drift(
+        user_texts=["哎我急着用公积金", "贷款也得抓紧"],
+        cosines=[0.30, 0.32],
+        emotion_scores=[1, 1],
+    )
+    assert result["label"] == "on_topic"
+    assert "business intent" in result["reason"]
 
 
 def test_U9_align_topic_drift_low_confidence_emotion_is_degraded() -> None:
@@ -392,15 +419,41 @@ def test_U9_align_topic_drift_opening_drift_signal_triggers_drift() -> None:
     from agentic_gov.l3_tagger.alignment import align_topic_drift
 
     # Both turns have HIGH frozen-vocab cosine (still on housing-fund topic),
-    # but late turns are FAR from the opening (different sub-topic).
+    # but late turns are FAR from the opening (different sub-topic) AND
+    # contain no business-intent keyword so the v2 guard does not rescue them.
     result = align_topic_drift(
-        user_texts=["我想查公积金余额", "顺便聊聊贷款", "再说说还款"],
+        user_texts=["我想查公积金余额", "顺便说说今天的天气", "再聊聊孩子的事"],
         cosines=[0.70, 0.65, 0.60],
         emotion_scores=[0, 0, 0],
         opening_cosines=[1.0, 0.20, 0.15],
     )
     # No anger -> chitchat (drift detected via opening cosine alone).
     assert result["label"] == "chitchat"
+
+
+def test_U9_align_emotional_arc_v2_downgrades_angry_without_complaint() -> None:
+    """v2 (P1 §4.3): angry score without complaint keyword → anxious."""
+    from agentic_gov.l3_tagger.alignment import align_emotional_arc
+
+    # Pure "急/着急" wording — NLI may report angry, but no explicit
+    # complaint/insult/blame keyword is present, so the arc must downgrade.
+    result = align_emotional_arc(
+        [0, 2, 2],
+        user_texts=["你好", "我急用钱", "赶紧办一下"],
+    )
+    assert result["label"] != "escalating_frustration"
+    assert result["label"] in {"rising_anxiety", "stable", "de_escalation"}
+
+
+def test_U9_align_emotional_arc_v2_keeps_angry_when_complaint_present() -> None:
+    """v2: explicit complaint keyword preserves the angry signal."""
+    from agentic_gov.l3_tagger.alignment import align_emotional_arc
+
+    result = align_emotional_arc(
+        [0, 1, 2],
+        user_texts=["你好", "稍微急一点", "我要投诉你们这种态度"],
+    )
+    assert result["label"] == "escalating_frustration"
 
 
 def test_U9_align_emotional_arc_low_confidence_smooths_arc() -> None:

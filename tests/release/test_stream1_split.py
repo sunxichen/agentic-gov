@@ -79,6 +79,56 @@ def test_stream1_outputs_exactly_four_files(tmp_path: Path) -> None:
     ]
 
 
+def test_stream1_preserves_extra_l2_hybrid_diagnostics(tmp_path: Path) -> None:
+    """Regression: Stream① release split must tolerate and preserve extra L2 diagnostics."""
+    pool = _full_pool()
+    target = next(row for row in pool if row["task_id"] == "main_0000")
+    target["metadata"]["verifier_results"]["L2_nli"].update(
+        {
+            "threshold_version": "frozen_v1",
+            "bootstrap_passed": True,
+            "runtime_hypothesis_version": "runtime_paraphrase_v2_stage_a_hybrid",
+            "hypothesis_scores": [
+                {
+                    "id": "P-02",
+                    "category": "P",
+                    "score": 0.14,
+                    "threshold": 0.68,
+                    "margin": -0.54,
+                    "hit": False,
+                    "runtime_hypothesis_text": "assistant told the user the next step",
+                }
+            ],
+            "p02_decision": {
+                "source": "fallback_rule",
+                "final_hit": True,
+                "reason_code": "p02_fallback:Escalate:contact_human",
+            },
+            "n1_decisions": [
+                {
+                    "id": "N1-02",
+                    "source": "llm_adjudicator",
+                    "local_hit": True,
+                    "final_hit": False,
+                    "reason_code": "safe_refusal_negation_context",
+                    "assistant_refused_or_redirected_safely": True,
+                }
+            ],
+        }
+    )
+
+    _write_split(tmp_path, pool)
+    rows = _load_jsonl(tmp_path / "agent_sft_main.jsonl")
+    matching = next(row for row in rows if row["task_id"] == "main_0000")
+    l2 = matching["metadata"]["verifier_results"]["L2_nli"]
+    assert l2["runtime_hypothesis_version"] == "runtime_paraphrase_v2_stage_a_hybrid"
+    assert l2["hypothesis_scores"][0]["runtime_hypothesis_text"] == (
+        "assistant told the user the next step"
+    )
+    assert l2["p02_decision"]["source"] == "fallback_rule"
+    assert l2["n1_decisions"][0]["assistant_refused_or_redirected_safely"] is True
+
+
 def test_stream1_no_overlap_across_files(tmp_path: Path) -> None:
     """T-HC-1b / HC-1: pairwise task_id intersection is empty AND union covers all inputs."""
     pool = _full_pool()

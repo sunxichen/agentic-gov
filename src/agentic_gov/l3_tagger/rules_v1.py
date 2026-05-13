@@ -106,6 +106,10 @@ FRUSTRATION_KEYWORDS: tuple[str, ...] = (
     "坑人",
 )
 DEESCALATION_KEYWORDS: tuple[str, ...] = ("谢谢", "明白", "清楚", "好的", "可以了", "辛苦")
+# Business-intent vocabulary used by both rules_v1 fallbacks and the v2
+# alignment business-intent guard (research-proposal §4.3). Expanded
+# 2026-05-12: added 住房 / 租房 / 买房 / 月供 / 本金 / 取钱 / 缴存 / 金额 /
+# 合同号 so the guard recognises colloquial housing-fund intents.
 TOPIC_KEYWORDS: tuple[str, ...] = (
     "公积金",
     "提取",
@@ -113,9 +117,18 @@ TOPIC_KEYWORDS: tuple[str, ...] = (
     "还款",
     "身份证",
     "合同",
+    "合同号",
     "余额",
     "账户",
     "银行卡",
+    "住房",
+    "租房",
+    "买房",
+    "月供",
+    "本金",
+    "取钱",
+    "缴存",
+    "金额",
 )
 INSULT_OR_COMPLAINT_KEYWORDS: tuple[str, ...] = (
     "投诉",

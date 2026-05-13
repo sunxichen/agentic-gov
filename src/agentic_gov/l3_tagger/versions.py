@@ -25,8 +25,13 @@ TARGET_EMOTIONAL_ARC_AUDIT_BACKEND: Final[str] = "IDEA-CCNL/Erlangshen-Roberta-1
 TOPIC_VOCAB_VERSION: Final[str] = "topic_vocab_v1"
 
 # Alignment layer version. Bump when alignment rule logic changes.
-TOPIC_DRIFT_ALIGNMENT_VERSION: Final[str] = "topic_drift_align_v1"
-EMOTIONAL_ARC_ALIGNMENT_VERSION: Final[str] = "emotional_arc_align_v1"
+# v2 (2026-05-12, Stage A P1 follow-up): business-intent guard on multi-turn
+# drift runs, vent now requires explicit complaint/insult keywords (no
+# emotion-only triggering), and emotional_arc downgrades angry-without-
+# complaint turns to anxious. See research-proposal/phase2-nli-llm-hybrid-
+# calibration-plan.md §§4.3 + §9.2.
+TOPIC_DRIFT_ALIGNMENT_VERSION: Final[str] = "topic_drift_align_v2"
+EMOTIONAL_ARC_ALIGNMENT_VERSION: Final[str] = "emotional_arc_align_v2"
 
 # Threshold version. "bootstrap" until Step 6 dry-run calibration freezes it.
 TOPIC_DRIFT_THRESHOLD_VERSION: Final[str] = "bootstrap_2026_05_02"

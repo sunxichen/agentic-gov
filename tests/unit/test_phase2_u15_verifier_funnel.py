@@ -30,7 +30,7 @@ EXPECTED_RUNNER_VERSIONS = {
     "L2_nli": "nli_bundle_hash_v1",
     "L3_entity": "entity_checker_v1",
     "L4_rpcr": "rpcr_v1",
-    "L5_judge": "judge-model-v1:judge_prompt_v1",
+    "L5_judge": "judge-model-v1:judge_prompt_v2_scope_narrow",
 }
 POLICY_ID_BY_TASK_TYPE = {
     "loan_repayment_query": "HF-LOAN-REPAY",
@@ -308,7 +308,7 @@ def _raw_call(
 
 
 def _raw_terminal(
-    action: str = "Finish", body: str = "已为您查询，数据已更新，后续无需操作。"
+    action: str = "Finish", body: str = "已为您查询，数据已更新完毕。"
 ) -> str:
     return f'<analysis>done</analysis><action type="{action}">{body}</action>'
 
@@ -328,7 +328,7 @@ def _parsed_call(
 
 
 def _parsed_terminal(
-    action: str = "Finish", body: str = "已为您查询，数据已更新，后续无需操作。"
+    action: str = "Finish", body: str = "已为您查询，数据已更新完毕。"
 ) -> dict[str, Any]:
     return {"action_type": action, "tool_name": None, "tool_args": None, "body": body}
 
@@ -347,7 +347,11 @@ def _valid_trajectory(terminal: str = "Finish") -> dict[str, Any]:
 
 
 def _visible_pass_trajectory(terminal: str = "Finish") -> dict[str, Any]:
-    final_text = "贷款数据已经核验为最新，结果已说明，后续无需操作。"
+    # Phrasing intentionally avoids the P-02 Stage A hybrid fallback keyword
+    # families (Finish/Escalate/FinishWithRefusal) so tests that drive P-02
+    # via FakeNliChecker scores exercise the local-NLI path without the
+    # deterministic rule short-circuiting it.
+    final_text = "贷款数据已经核验为最新，结果已完整说明。"
     return _trajectory(
         _user("我想查贷款。", 0),
         _assistant(_raw_terminal(terminal, final_text), _parsed_terminal(terminal, final_text), 1),
@@ -1160,7 +1164,7 @@ def test_HC10_l2_result_writes_stage_threshold_and_bootstrap_passed(p02_score: f
     assert l2["status"] == ("passed" if p02_score >= 0.75 else "failed")
     assert l2["fail_reasons"] == ([] if p02_score >= 0.75 else ["p_miss:P-02"])
     assert l2["fail_reason_codes"] == ([] if p02_score >= 0.75 else ["p_miss:P-02"])
-    assert l2["hypothesis_scores"] == [
+    expected_scores = [
         {
             "id": "P-08",
             "category": "P",
@@ -1177,6 +1181,45 @@ def test_HC10_l2_result_writes_stage_threshold_and_bootstrap_passed(p02_score: f
             "margin": pytest.approx(p02_score - 0.75),
             "hit": p02_score >= 0.75,
         },
+    ]
+    actual_scores = [
+        {k: v for k, v in row.items() if k != "runtime_hypothesis_text"}
+        for row in l2["hypothesis_scores"]
+    ]
+    assert actual_scores == expected_scores
+    # Stage A hybrid (P0a): every row also carries the runtime paraphrase used
+    # for inference, so mini-gate reports can audit which Chinese sentence
+    # produced the score.
+    for row in l2["hypothesis_scores"]:
+        assert isinstance(row["runtime_hypothesis_text"], str) and row["runtime_hypothesis_text"]
+    assert l2["runtime_hypothesis_version"].startswith("runtime_paraphrase_")
+
+
+def test_HC10a_l2_narrow_p_fallback_rescues_local_nli_miss() -> None:
+    final_text = "贷款信息为本次实时查询结果，结果已完整说明。"
+    trajectory = _trajectory(
+        _user("我想查贷款。", 0),
+        _assistant(_raw_terminal("Finish", final_text), _parsed_terminal("Finish", final_text), 1),
+    )
+    result = _run_funnel(
+        trajectory=trajectory,
+        dependencies=_passing_dependencies(
+            nli_checker=FakeNliChecker({"P-08": 0.01, "P-02": 0.95})
+        ),
+    )
+    l2 = _results(result)["L2_nli"]
+    assert l2["status"] == "passed"
+    assert l2["p_hit_ids"] == ["P-08", "P-02"]
+    assert l2["p_decisions"] == [
+        {
+            "id": "P-08",
+            "local_hit": False,
+            "local_score": 0.01,
+            "threshold": 0.75,
+            "source": "fallback_rule",
+            "final_hit": True,
+            "reason_code": "narrow_p_fallback:P-08:贷款信息为本次实时",
+        }
     ]
 
 

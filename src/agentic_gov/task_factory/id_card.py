@@ -13,14 +13,69 @@ Check character = ``"10X98765432"[sum(d_i * w_i for i, d_i in enumerate(digits))
 
 from __future__ import annotations
 
+import hashlib
 import random
 import re
 
 __all__ = [
+    "BIRTH_YEAR_RANGE_BY_AGE_GROUP",
+    "DATASET_REFERENCE_YEAR",
+    "birth_year_from_id",
+    "birth_year_range_for_age_group",
     "generate_chinese_id_card_18",
+    "generate_chinese_id_card_18_for_age_group",
     "generate_other_chinese_id_card_18",
     "is_valid_chinese_id_card",
 ]
+
+# Reference year used to convert persona.age_group windows into 18-digit ID
+# birth-year ranges. Pinned so a deterministic task replay does not drift as
+# the wall clock advances; refresh by hand when the dataset is regenerated.
+DATASET_REFERENCE_YEAR: int = 2026
+
+# Mapping from persona.age_group → inclusive birth-year window. Windows are
+# clamped to the 1950-2005 range that ``generate_chinese_id_card_18`` supports
+# so the generator can always honour the constraint.
+BIRTH_YEAR_RANGE_BY_AGE_GROUP: dict[str, tuple[int, int]] = {
+    "young_18_30": (
+        max(1950, DATASET_REFERENCE_YEAR - 30),
+        min(2005, DATASET_REFERENCE_YEAR - 18),
+    ),
+    "middle_30_50": (
+        max(1950, DATASET_REFERENCE_YEAR - 50),
+        min(2005, DATASET_REFERENCE_YEAR - 30),
+    ),
+    "senior_50_70": (
+        max(1950, DATASET_REFERENCE_YEAR - 70),
+        min(2005, DATASET_REFERENCE_YEAR - 50),
+    ),
+    # The 1950 lower bound is imposed by ``generate_chinese_id_card_18``;
+    # IDs older than that are not modelled by the generator.
+    "elderly_70+": (1950, min(2005, DATASET_REFERENCE_YEAR - 70)),
+}
+
+
+def birth_year_range_for_age_group(age_group: str) -> tuple[int, int]:
+    """Return the inclusive ``(lo, hi)`` birth-year window for an age group.
+
+    Falls back to the ``middle_30_50`` window for unknown age groups so the
+    caller does not have to defend against schema drift.
+    """
+    return BIRTH_YEAR_RANGE_BY_AGE_GROUP.get(
+        age_group, BIRTH_YEAR_RANGE_BY_AGE_GROUP["middle_30_50"]
+    )
+
+
+def birth_year_from_id(s: str) -> int | None:
+    """Extract the 4-digit birth year from a valid 18-digit Chinese ID.
+
+    Returns ``None`` for any input that is not a syntactically valid 18-digit
+    ID (length / regex / checksum) so callers can treat unknown formats as a
+    no-op rather than raising.
+    """
+    if not is_valid_chinese_id_card(s):
+        return None
+    return int(s[6:10])
 
 # ── region codes (6-digit administrative division codes) ──────────────
 # A representative subset covering major municipalities and provinces.
@@ -80,6 +135,41 @@ def generate_chinese_id_card_18(rng: random.Random) -> str:
     day = rng.randint(1, max_day)
     seq = rng.randint(0, 999)
     digits_17 = f"{region}{year:04d}{month:02d}{day:02d}{seq:03d}"
+    return digits_17 + _compute_check_char(digits_17)
+
+
+def generate_chinese_id_card_18_for_age_group(
+    rng: random.Random, age_group: str
+) -> str:
+    """Generate a valid 18-digit Chinese ID whose birth year matches *age_group*.
+
+    Internally delegates to :func:`generate_chinese_id_card_18` (so the
+    *outer* PRNG stream advances by exactly the same amount as the legacy
+    code path — keeping downstream deterministic outputs stable) and only
+    re-rolls the YYYY/MM/DD section if the sampled year falls outside the
+    age group's window. The re-roll uses a derived sub-PRNG seeded from the
+    base ID so the outer stream is untouched.
+    """
+    base = generate_chinese_id_card_18(rng)
+    year_lo, year_hi = birth_year_range_for_age_group(age_group)
+    base_year = int(base[6:10])
+    if year_lo <= base_year <= year_hi:
+        return base
+    # Year is outside the persona window — rewrite YYYY/MM/DD via a derived
+    # sub-PRNG. Region (chars 0..5) and seq+gender (chars 14..16) are kept
+    # from the base ID; only the date portion is replaced before the
+    # checksum is recomputed.
+    seed_bytes = hashlib.sha256(f"id_card_age_group:{base}:{age_group}".encode()).digest()
+    sub = random.Random(int.from_bytes(seed_bytes[:8], "big"))
+    year = sub.randint(year_lo, year_hi)
+    month = sub.randint(1, 12)
+    max_day = 31 if month in (1, 3, 5, 7, 8, 10, 12) else (
+        30 if month != 2 else (29 if _is_leap_year(year) else 28)
+    )
+    day = sub.randint(1, max_day)
+    region = base[:6]
+    seq = base[14:17]
+    digits_17 = f"{region}{year:04d}{month:02d}{day:02d}{seq}"
     return digits_17 + _compute_check_char(digits_17)
 
 
