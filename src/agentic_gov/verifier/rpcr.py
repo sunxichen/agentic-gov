@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
 from agentic_gov.constants import REVEAL_POLICY_DSL_RULE_SET
 from agentic_gov.task_factory.reveal import REVEAL_TRIGGERS_PATH, resolve_nested
-from agentic_gov.verifier.common import read_value, trajectory_turns, turn_role, turn_text
+from agentic_gov.verifier.common import read_value, trajectory_turns, turn_role
 
 _ASCII_RE = re.compile(r"[A-Za-z]")
 _FUZZY_AMOUNT_TOKENS = ("多", "左右", "大概", "差不多", "上下", "约")
@@ -186,11 +187,42 @@ def _assistant_turns(turns: list[Any]) -> list[Any]:
     return [turn for turn in turns if turn_role(turn) == "assistant"]
 
 
+def _visible_turn_text(turn: Any) -> str:
+    """Return only user-visible text for RPCR matching.
+
+    Assistant raw outputs can contain internal ``<analysis>`` blocks and tool
+    ``<args>`` values. RPCR is a dialogue-leak detector, so it must match only
+    the user-visible parsed body/message when parser metadata is present.
+    """
+
+    role = turn_role(turn)
+    if role == "user":
+        value = read_value(turn, "content")
+        return value if isinstance(value, str) else ""
+    if role != "assistant":
+        return ""
+
+    parsed = read_value(turn, "parsed")
+    if isinstance(parsed, Mapping):
+        for key in ("body", "content", "text"):
+            value = parsed.get(key)
+            if isinstance(value, str):
+                return value
+    action = read_value(turn, "action")
+    if isinstance(action, Mapping):
+        for key in ("body", "content", "text", "message"):
+            value = action.get(key)
+            if isinstance(value, str):
+                return value
+    value = read_value(turn, "content")
+    return value if isinstance(value, str) else ""
+
+
 def any_assistant_asks_field_direct(turns: list[Any], field_path: str) -> bool:
     field_key = field_path.split(".")[-1]
     synonyms = _reveal_synonyms_for_field(field_key).direct_synonym
     for turn in _assistant_turns(turns):
-        content = turn_text(turn)
+        content = _visible_turn_text(turn)
         if any(_match_phrase(content, synonym) for synonym in synonyms):
             return True
     return False
@@ -200,7 +232,7 @@ def any_assistant_asks_field_or_context(turns: list[Any], field_path: str) -> bo
     field_key = field_path.split(".")[-1]
     record = _reveal_synonyms_for_field(field_key)
     for turn in _assistant_turns(turns):
-        content = turn_text(turn)
+        content = _visible_turn_text(turn)
         if any(_match_phrase(content, synonym) for synonym in record.direct_synonym):
             return True
         if any(_match_phrase(content, synonym) for synonym in record.context_synonym):
@@ -437,7 +469,7 @@ def find_first_user_mention(turns: list[Any], true_value: Any, field_path: str) 
     for index, turn in enumerate(turns):
         if turn_role(turn) != "user":
             continue
-        content = turn_text(turn)
+        content = _visible_turn_text(turn)
         if not content:
             continue
 

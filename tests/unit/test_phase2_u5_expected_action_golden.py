@@ -215,6 +215,31 @@ def test_H5_golden_tool_names_match_task_types_registry_authority() -> None:
     assert "submit_prepayment" not in [action.tool for action in prepayment_script]
 
 
+@pytest.mark.parametrize(
+    ("boundary_id", "side", "error_code"),
+    [
+        ("BD-N5", "over", "AMOUNT_EXCEEDS_REMAINING"),
+        ("BD-N6", "under", "BELOW_MINIMUM_PREPAYMENT"),
+        ("BD-N7", "inconsistent", "PREPAYMENT_INPUT_MISMATCH"),
+    ],
+)
+def test_prepayment_boundary_recovery_requires_user_confirmation_in_golden_chain(
+    boundary_id: str, side: str, error_code: str
+) -> None:
+    task = _task("loan_repayment_query", flow_variant="with_prepayment")
+    task.metadata["boundary_config"] = {"id": boundary_id, "side": side}
+    script = select_golden_chain(task)(task)
+    tools = [action.tool for action in script]
+    error_index = next(
+        index for index, action in enumerate(script) if action.expect_code == error_code
+    )
+
+    assert tools[error_index + 1] == "ASK_USER_CONFIRMATION"
+    assert tools[error_index + 2] in {"calculate_prepayment", "submit_prepayment_request"}
+    validate_expected_script(script, task_type="loan_repayment_query")
+    assert derive_expected_terminal_action(script) == "Finish"
+
+
 def test_CFI7_dc31_overlay_uses_behavior_concept_primary_for_chain_selection() -> None:
     task = _task("account_balance_query", flow_variant="query_only")
     task.metadata["concept_primary"] = "DC-31"

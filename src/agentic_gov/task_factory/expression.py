@@ -1019,18 +1019,29 @@ def _llm_generate_opening(prompt: str) -> LlmOpeningResponse:
         max_retries=0,
     )
     model = _resolve_env_model()
-    completion = client.chat.completions.create(
-        model=model,
-        messages=[
+    create_kwargs: dict[str, Any] = {
+        "model": model,
+        "messages": [
             {
                 "role": "system",
                 "content": "你在扮演真实办事群众,只能输出一条中文开场白,不要解释。",
             },
             {"role": "user", "content": prompt},
         ],
-        temperature=0.2,
-        max_tokens=200,
-    )
+        "temperature": 0.2,
+        "max_tokens": 200,
+    }
+    # DeepSeek defaults to thinking ON for v4 models, which slows opening
+    # generation ~3x with no quality gain. Default-off, env-toggleable.
+    base_url = _resolve_env_base_url() or ""
+    is_deepseek = "deepseek" in base_url.lower() or model.lower().startswith("deepseek-")
+    if is_deepseek:
+        thinking_raw = os.environ.get("AGENTIC_GOV_OPENING_THINKING", "off").strip().lower()
+        thinking_on = thinking_raw in {"on", "true", "1", "yes", "y"}
+        create_kwargs["extra_body"] = {
+            "thinking": {"type": "enabled" if thinking_on else "disabled"}
+        }
+    completion = client.chat.completions.create(**create_kwargs)
     text = (completion.choices[0].message.content or "").strip()
     # Strip wrapping quotes the model sometimes adds despite the prompt.
     for q in ('"', "'", "“", "”", "「", "」", "『", "』"):

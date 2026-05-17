@@ -30,14 +30,19 @@ class _FakeCompletion:
 
 
 class _FakeCompletions:
-    def __init__(self, content: str, model: str = "deepseek-v4-flash") -> None:
-        self._content = content
+    def __init__(
+        self, content: str | list[str], model: str = "deepseek-v4-flash"
+    ) -> None:
+        self._contents = [content] if isinstance(content, str) else list(content)
         self._model = model
         self.kwargs: dict[str, Any] | None = None
+        self.call_count = 0
 
     def create(self, **kwargs: Any) -> _FakeCompletion:
         self.kwargs = kwargs
-        return _FakeCompletion(self._content, self._model)
+        self.call_count += 1
+        index = min(self.call_count - 1, len(self._contents) - 1)
+        return _FakeCompletion(self._contents[index], self._model)
 
 
 class _FakeChat:
@@ -113,12 +118,32 @@ def test_missing_required_key_raises() -> None:
 
 
 def test_empty_content_raises() -> None:
-    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.deepseek.com")
+    adj = OpenAIAdjudicator(
+        api_key="sk-test",
+        base_url="https://api.deepseek.com",
+        retry_delay_seconds=0,
+    )
     completions = _FakeCompletions("")
     _install(adj, completions)
 
     with pytest.raises(RuntimeError, match="empty content"):
         adj.adjudicate(_basic_request())
+    assert completions.call_count == 3
+
+
+def test_empty_content_retry_can_recover() -> None:
+    adj = OpenAIAdjudicator(
+        api_key="sk-test",
+        base_url="https://api.deepseek.com",
+        retry_delay_seconds=0,
+    )
+    completions = _FakeCompletions(["", '{"final_hit": true, "reason_code": "ok"}'])
+    _install(adj, completions)
+
+    result = adj.adjudicate(_basic_request())
+
+    assert completions.call_count == 2
+    assert result["result"] == {"final_hit": True, "reason_code": "ok"}
 
 
 def test_missing_api_key_raises_without_leaking_key_value(monkeypatch: pytest.MonkeyPatch) -> None:

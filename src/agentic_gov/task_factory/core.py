@@ -857,6 +857,25 @@ def apply_boundary_to_hidden_truth(
         )
     elif boundary_config.id == "BD-N7":
         case_context["intent"] = "loan_prepayment"
+        # CFI fix (post canary v3, 2026-05-16): BD-N7's seed hardener pins
+        # prepayment_type=partial unconditionally so the ±1 drift on the
+        # inconsistent (B) side survives the handler check. But on the
+        # consistent (A) side, when prepayment_amount happens to equal
+        # latent.remaining_principal, "partial" is mutually inconsistent
+        # with the amount and the agent (correctly) flips to "full" — which
+        # then trips L1 final_state_mismatch. Enforce the cross-field
+        # invariant: when amount == remaining_principal on the consistent
+        # side, type must be "full". Inconsistent side keeps "partial"
+        # because its drifted amount stays strictly inside (remaining-1, etc.).
+        if boundary_config.side == "consistent":
+            remaining = latent.get("remaining_principal")
+            amount = case_context.get("prepayment_amount")
+            if (
+                remaining is not None
+                and amount is not None
+                and int(amount) == int(remaining)
+            ):
+                case_context["prepayment_type"] = "full"
 
     if boundary_config.id == "BD-C3":
         if boundary_config.side == "frozen":

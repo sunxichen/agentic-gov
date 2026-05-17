@@ -6,6 +6,7 @@ import argparse
 import json
 import traceback
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -74,7 +75,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _builder_for(task: CanonicalTask):
+def _builder_for(task: CanonicalTask) -> Callable[[], Sandbox]:
     bundle = effective_bundle_for_task(task, bundle=TaskTypeRegistry.get(task.task_type))
 
     def _build() -> Sandbox:
@@ -119,6 +120,36 @@ class _SandboxFactory:
 
 def _real_entity_checker(original: str, rewritten: str) -> tuple[bool, str]:
     return entity_preserving_check(original, rewritten)
+
+
+def _hybrid_adjudicator_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
+    source_counts: Counter[str] = Counter()
+    p02_source_counts: Counter[str] = Counter()
+    p_source_counts: Counter[str] = Counter()
+    n1_source_counts: Counter[str] = Counter()
+    for row in records:
+        p02 = row.get("l2_p02_decision") or {}
+        if isinstance(p02, dict) and p02.get("source"):
+            source = str(p02["source"])
+            source_counts[source] += 1
+            p02_source_counts[source] += 1
+        for decision in row.get("l2_p_decisions") or []:
+            if isinstance(decision, dict) and decision.get("source"):
+                source = str(decision["source"])
+                source_counts[source] += 1
+                p_source_counts[source] += 1
+        for decision in row.get("l2_n1_decisions") or []:
+            if isinstance(decision, dict) and decision.get("source"):
+                source = str(decision["source"])
+                source_counts[source] += 1
+                n1_source_counts[source] += 1
+    return {
+        "source_counts": dict(source_counts),
+        "llm_adjudicator_call_count": source_counts.get("llm_adjudicator", 0),
+        "p02_source_counts": dict(p02_source_counts),
+        "p_source_counts": dict(p_source_counts),
+        "n1_source_counts": dict(n1_source_counts),
+    }
 
 
 _real_entity_checker.runner_kind = "real"  # type: ignore[attr-defined]
@@ -325,6 +356,7 @@ def run_step7_mini_gate(
             "prompt_version": judge.prompt_version,
             "prompt_template_path": str(judge.prompt_template_path),
         },
+        "hybrid_adjudicator_summary": _hybrid_adjudicator_summary(summaries),
         "runtime_errors": runtime_errors,
         "records": summaries,
     }

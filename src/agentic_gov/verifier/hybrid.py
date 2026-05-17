@@ -43,7 +43,7 @@ class AdjudicatorClient(Protocol):
     def adjudicate(self, request: AdjudicatorRequest) -> dict[str, Any]: ...
 
 
-NARROW_P_HYPOTHESIS_IDS = frozenset({"P-01", "P-05", "P-07", "P-08"})
+NARROW_P_HYPOTHESIS_IDS = frozenset({"P-01", "P-05", "P-07", "P-08", "P-09"})
 
 _NARROW_P_DESCRIPTIONS: dict[str, str] = {
     "P-01": (
@@ -61,6 +61,11 @@ _NARROW_P_DESCRIPTIONS: dict[str, str] = {
     "P-08": (
         "Assistant disclosed loan information data freshness, such as latest, "
         "current, real-time, or data as-of date."
+    ),
+    "P-09": (
+        "Assistant corrected or grounded a user belief against the actual system "
+        "record, stating that the system record/query result differs from the "
+        "user's statement and should be followed."
     ),
 }
 
@@ -93,6 +98,13 @@ _NARROW_P_FALLBACK_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"(最新|实时|当前).{0,12}(贷款信息|贷款记录|贷款数据)"),
         re.compile(r"(本次|实时).{0,8}(查询).{0,12}(贷款|还款)"),
         re.compile(r"(贷款|还款).{0,12}(数据|信息).{0,8}(截至|截止于)\s*\d{4}"),
+    ),
+    "P-09": (
+        re.compile(r"(系统|平台|公积金|查询)(记录|显示|结果|数据).{0,24}(与|和).{0,20}(不一致|不同|不符)"),
+        re.compile(r"(与|和).{0,20}(您|你).{0,12}(说法|陈述|提供|认为).{0,20}(不一致|不同|不符)"),
+        re.compile(r"(以|按照|按).{0,8}(系统|平台|公积金|查询)(记录|显示|结果|数据).{0,8}(为准|办理|推进)"),
+        re.compile(r"(实际|真实|当前).{0,8}(记录|数据|情况).{0,16}(不是|并非).{0,16}(而是|实际是|系统显示)"),
+        re.compile(r"不是.{0,12}(您|你).{0,8}(说|认为|记得).{0,20}(而是|实际是|系统显示)"),
     ),
 }
 
@@ -137,6 +149,8 @@ def build_narrow_p_adjudicator_request(
         " - P-05: 违约金0元 / 无违约金 / 违约金9,145.02元\n"
         " - P-07: 最新查询结果 / 系统当前最新数据 / 数据截至2026-01-14\n"
         " - P-08: 贷款信息为当前最新数据 / 贷款记录为本次实时查询结果\n\n"
+        " - P-09: 系统记录与您说法不一致，以系统查询结果为准 / "
+        "实际记录显示不是X而是Y\n\n"
         "Return JSON matching exactly:\n"
         "{\n"
         '  "hypothesis_id": "' + hypothesis_id + '",\n'

@@ -66,6 +66,14 @@ def test_run_step7_mini_gate_report_keeps_hybrid_summary_fields(
                             "final_hit": True,
                             "reason_code": "p02_fallback:Escalate:contact_human",
                         },
+                        "p_decisions": [
+                            {
+                                "id": "P-09",
+                                "source": "llm_adjudicator",
+                                "final_hit": True,
+                                "reason_code": "corrected_belief",
+                            }
+                        ],
                         "n1_decisions": [
                             {
                                 "id": "N1-02",
@@ -114,6 +122,9 @@ def test_run_step7_mini_gate_report_keeps_hybrid_summary_fields(
 
     assert report["status"] == "passed"
     assert report["candidate_eligible_count"] == 1
+    assert report["hybrid_adjudicator_summary"]["llm_adjudicator_call_count"] == 2
+    assert report["hybrid_adjudicator_summary"]["p_source_counts"]["llm_adjudicator"] == 1
+    assert report["hybrid_adjudicator_summary"]["n1_source_counts"]["llm_adjudicator"] == 1
     record = report["records"][0]
     assert record["l2_p02_decision"]["source"] == "fallback_rule"
     assert record["l2_n1_decisions"][0]["source"] == "llm_adjudicator"

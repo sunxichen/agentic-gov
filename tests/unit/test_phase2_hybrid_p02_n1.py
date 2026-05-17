@@ -108,6 +108,22 @@ def test_narrow_p_fallback_recognises_loan_freshness() -> None:
     assert "P-08" in (reason or "")
 
 
+def test_narrow_p_fallback_recognises_p09_corrected_belief() -> None:
+    hit, reason = narrow_p_keyword_fallback(
+        "系统查询结果与您刚才的说法不一致，本次按系统记录为准继续办理。", "P-09"
+    )
+    assert hit is True
+    assert "P-09" in (reason or "")
+
+
+def test_narrow_p_fallback_rejects_generic_actual_record_as_p09() -> None:
+    hit, reason = narrow_p_keyword_fallback(
+        "系统当前记录显示您的贷款余额为20000元。", "P-09"
+    )
+    assert hit is False
+    assert reason is None
+
+
 def test_narrow_p_fallback_rejects_generic_result_only() -> None:
     hit, reason = narrow_p_keyword_fallback("您的申请已提交，请留意后续通知。", "P-01")
     assert hit is False
@@ -358,3 +374,11 @@ def test_narrow_p_adjudicator_request_requires_final_hit_and_reason_code() -> No
     assert "reason_code" in req.required_keys
     assert "P-07" in req.user_prompt
     assert "generic next step" in req.user_prompt
+
+
+def test_p09_adjudicator_request_describes_corrected_belief() -> None:
+    req = build_narrow_p_adjudicator_request(premise="对话内容", hypothesis_id="P-09")
+    assert "final_hit" in req.required_keys
+    assert "P-09" in req.user_prompt
+    assert "system record" in req.user_prompt
+    assert "系统记录与您说法不一致" in req.user_prompt

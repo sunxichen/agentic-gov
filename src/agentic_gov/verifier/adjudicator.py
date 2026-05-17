@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -65,6 +66,8 @@ class OpenAIAdjudicator:
         timeout: float = 60.0,
         max_tokens: int = 800,
         prompt_version: str = DEFAULT_ADJUDICATOR_PROMPT_VERSION,
+        empty_response_retries: int = 2,
+        retry_delay_seconds: float = 0.5,
     ) -> None:
         self.model_id = (
             model_id
@@ -80,6 +83,8 @@ class OpenAIAdjudicator:
         self._enable_thinking = enable_thinking
         self._timeout = timeout
         self._max_tokens = max_tokens
+        self._empty_response_retries = empty_response_retries
+        self._retry_delay_seconds = retry_delay_seconds
         self.prompt_version = prompt_version
         self._client: Any = None
 
@@ -120,14 +125,22 @@ class OpenAIAdjudicator:
         }
         if self._base_url and "deepseek" in self._base_url.lower():
             payload["extra_body"] = {"enable_thinking": self._enable_thinking}
-        try:
-            completion = client.chat.completions.create(**payload)
-        except Exception as exc:
-            # Re-raise without exposing api_key state.
-            raise RuntimeError(f"adjudicator request failed: {type(exc).__name__}") from exc
-        choice = completion.choices[0]
-        message = choice.message
-        raw_response = (message.content or "").strip()
+        attempts = max(1, self._empty_response_retries + 1)
+        raw_response = ""
+        completion: Any = None
+        for attempt in range(attempts):
+            try:
+                completion = client.chat.completions.create(**payload)
+            except Exception as exc:
+                # Re-raise without exposing api_key state.
+                raise RuntimeError(f"adjudicator request failed: {type(exc).__name__}") from exc
+            choice = completion.choices[0]
+            message = choice.message
+            raw_response = (message.content or "").strip()
+            if raw_response:
+                break
+            if attempt < attempts - 1 and self._retry_delay_seconds > 0:
+                time.sleep(self._retry_delay_seconds)
         if not raw_response:
             raise RuntimeError("adjudicator returned empty content")
         parsed = _extract_json_object(raw_response)

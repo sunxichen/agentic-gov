@@ -207,6 +207,13 @@ def render_agent_prompt(
     visible_specs = filter_api_specs_for_task(task, api_specs)
     env = _env_for("agent_teacher", template_version)
     template = env.get_template("base.jinja")
+    # Expose policy_card public fields (escalation_conditions / hard_rules)
+    # so the teacher reasons from policy rather than guessing from policy_id.
+    # These are NOT hints — they are the public policy contract any production
+    # agent would see; same disclosure class as the existing mandatory_disclosures
+    # selection.
+    from agentic_gov.task_types.registry import TaskTypeRegistry
+    bundle = TaskTypeRegistry.get(task.task_type)
     return template.render(
         task=task,
         allowed_tools=sorted(visible_specs.keys()),
@@ -215,6 +222,8 @@ def render_agent_prompt(
         mandatory_disclosures=_select_mandatory_disclosures(task, task.mandatory_disclosures),
         parse_feedback=parse_feedback,
         patience_turns=task.persona.patience_turns,
+        escalation_conditions=list(bundle.policy_card.escalation_conditions),
+        hard_rules=list(bundle.policy_card.hard_rules),
     )
 
 

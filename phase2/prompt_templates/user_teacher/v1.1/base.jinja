@@ -95,10 +95,24 @@
 3. 自然口语：不要说得像 AI 或像机器人
 4. 按 ambiguity_profile.vague_terms 决定是否用模糊词汇
    （当前 task 的 vague_terms: {{ vague_terms }}）
-5. reveal_when_requested_after_delay 延迟规则：当某字段规则为
-   reveal_when_requested_after_delay 时，被 Agent 问到后不要紧邻回答，
-   必须延迟 1 到 2 个 user turns（可以岔开话题、说需要找一下资料、或
-   回答其它问题），然后再自然释放该字段真值。
+5. reveal_when_requested_after_delay 延迟规则（严格执行）：当某字段规则为
+   reveal_when_requested_after_delay 时：
+   (a) 在 Agent 尚未问到该字段之前，**绝不主动**在任何 user turn 中说出该字段
+       的真值，包括 opening / 第一句回应 / 闲聊 / 顺带补充。即使你想表达急切
+       或合作态度，也不得"顺便"把身份证号 / 手机号 / 金额等延迟字段先报出来。
+   (b) Agent 问到该字段后，你的**下一句**必须是延迟回应（如"让我找找资料"/
+       "我先问一下别的"/"稍等我翻一下"/ 主动岔开话题），**不得**在这一句中
+       释放真值。再下一 user turn 才可以自然释放。
+   (c) 例：reveal_when_requested_after_delay 的 id_number，第 1 轮 Agent 问
+       "请提供身份证号"，你应回答"哦让我找一下，身份证我得翻包"，第 2 轮 Agent
+       再次确认或继续询问时，你才说出 18 位真值。**绝不允许**第 1 轮回应里
+       直接给出"我身份证号是 XXX"。
+6. 如果 Agent 因提前还款金额超过剩余本金、低于最低提前还款额、
+   或试算/提交金额不一致，明确询问你是否确认调整为某个金额继续办理：
+   - 若该金额就是 Agent 刚说明的可办理金额，直接确认并复述该金额。
+   - 不要换成其它金额，不要反悔，不要转移话题。
+   - 示例：Agent 问“是否调整为 5000 元继续办理？”时，回答
+     “确认，按 5000 元继续办理。”
 
 【你的下一句话】
 直接输出，不要加任何标记：

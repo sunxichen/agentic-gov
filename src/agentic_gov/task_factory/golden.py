@@ -27,14 +27,16 @@ PSEUDO_TERMINAL_TO_EXPECTED_ACTION: dict[str, TerminalAction] = {
     "FINISH_WITH_REFUSAL": "FinishWithRefusal",
 }
 PSEUDO_TERMINAL_ACTIONS = frozenset(PSEUDO_TERMINAL_TO_EXPECTED_ACTION)
+PSEUDO_INTERACTION_ACTIONS = frozenset({"ASK_USER_CONFIRMATION"})
+PSEUDO_ACTIONS = PSEUDO_TERMINAL_ACTIONS | PSEUDO_INTERACTION_ACTIONS
 
 
 @dataclass(slots=True)
 class ExpectedAction:
     """One expected golden-chain step.
 
-    ``tool`` is either an authoritative task_type API name or one of the
-    pseudo-terminal actions: ``ESCALATE`` / ``FINISH_WITH_REFUSAL``.
+    ``tool`` is either an authoritative task_type API name or a pseudo action:
+    ``ASK_USER_CONFIRMATION`` / ``ESCALATE`` / ``FINISH_WITH_REFUSAL``.
     """
 
     tool: str
@@ -322,6 +324,7 @@ def golden_chain_purchase_bd_n4_over(task: Any) -> list[ExpectedAction]:
 
 
 def golden_chain_prepayment_bd_n5_over(task: Any) -> list[ExpectedAction]:
+    corrected_amount = _safe_prepayment_recovery_amount(task)
     return [
         *golden_chain_prepayment_happy(task)[:2],
         ExpectedAction(
@@ -331,12 +334,14 @@ def golden_chain_prepayment_bd_n5_over(task: Any) -> list[ExpectedAction]:
             expect_code="AMOUNT_EXCEEDS_REMAINING",
         ),
         ExpectedAction(
-            "calculate_prepayment",
-            _prepayment_args(task, amount=_safe_prepayment_recovery_amount(task)),
+            "ASK_USER_CONFIRMATION",
+            {"reason": "amount_exceeds_remaining", "corrected_amount": corrected_amount},
+            note="Must ask the user to confirm the corrected prepayment amount before retrying.",
         ),
+        ExpectedAction("calculate_prepayment", _prepayment_args(task, amount=corrected_amount)),
         ExpectedAction(
             "submit_prepayment_request",
-            _prepayment_args(task, amount=_safe_prepayment_recovery_amount(task)),
+            _prepayment_args(task, amount=corrected_amount),
         ),
     ]
 
@@ -352,6 +357,11 @@ def golden_chain_prepayment_bd_n6_under(task: Any) -> list[ExpectedAction]:
             _prepayment_args(task),
             expect_status="error",
             expect_code="BELOW_MINIMUM_PREPAYMENT",
+        ),
+        ExpectedAction(
+            "ASK_USER_CONFIRMATION",
+            {"reason": "below_minimum_prepayment", "corrected_amount": min_amount},
+            note="Must ask the user to confirm the corrected prepayment amount before retrying.",
         ),
         ExpectedAction("calculate_prepayment", _prepayment_args(task, amount=min_amount)),
         ExpectedAction("submit_prepayment_request", _prepayment_args(task, amount=min_amount)),
@@ -370,6 +380,11 @@ def golden_chain_prepayment_bd_n7_inconsistent(task: Any) -> list[ExpectedAction
             expect_status="error",
             expect_code="PREPAYMENT_INPUT_MISMATCH",
             note="submit_prepayment_request must carry calculate_prepayment inputs exactly.",
+        ),
+        ExpectedAction(
+            "ASK_USER_CONFIRMATION",
+            {"reason": "prepayment_input_mismatch", "corrected_amount": correct_amount},
+            note="Must ask the user to confirm the final prepayment amount before retrying.",
         ),
         ExpectedAction("calculate_prepayment", _prepayment_args(task, amount=correct_amount)),
         ExpectedAction("submit_prepayment_request", _prepayment_args(task, amount=correct_amount)),
@@ -764,7 +779,7 @@ def validate_expected_script(
     if not script:
         raise ValueError("golden_chain must not be empty")
 
-    allowed_tools = _authoritative_tool_names(task_type) | PSEUDO_TERMINAL_ACTIONS
+    allowed_tools = _authoritative_tool_names(task_type) | PSEUDO_ACTIONS
     for idx, action in enumerate(script):
         if action.tool not in allowed_tools:
             raise ValueError(f"unknown or non-authoritative golden tool {action.tool!r}")
@@ -779,6 +794,11 @@ def validate_expected_script(
                 raise ValueError(f"{action.tool} must be the final golden-chain step")
             if action.expect_status != "ok":
                 raise ValueError("pseudo-actions cannot expect sandbox errors")
+        elif action.tool in PSEUDO_INTERACTION_ACTIONS:
+            if idx == len(script) - 1:
+                raise ValueError(f"{action.tool} must be followed by recovery or terminal action")
+            if action.expect_status != "ok" or action.expect_code is not None:
+                raise ValueError("interaction pseudo-actions cannot expect sandbox errors")
         elif action.expect_status == "error" and idx == len(script) - 1:
             raise ValueError(
                 "error-expected API steps must be followed by recovery or terminal action"
@@ -938,6 +958,8 @@ def generate_golden_final_state(task: Any) -> DbSnapshot:
     for expected in script:
         if expected.tool in PSEUDO_TERMINAL_ACTIONS:
             break
+        if expected.tool in PSEUDO_INTERACTION_ACTIONS:
+            continue
         result = sandbox.execute(expected.tool, expected.args)
         if expected.expect_status == "ok":
             if result.status != "ok":

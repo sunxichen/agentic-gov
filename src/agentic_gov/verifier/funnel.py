@@ -14,6 +14,7 @@ from typing import Any, cast
 from agentic_gov.constants import EXPECTED_TERMINAL_ACTION_SET, REVEAL_POLICY_DSL_RULE_SET
 from agentic_gov.synthesis.errors import ParseError
 from agentic_gov.synthesis.parser import parse_analysis_action
+from agentic_gov.task_factory.id_card import birth_year_from_id, birth_year_range_for_age_group
 from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 from agentic_gov.verifier.hybrid import (
     NARROW_P_HYPOTHESIS_IDS,
@@ -340,6 +341,51 @@ def _tool_observation_from_turn(turn: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+_PREPAYMENT_CONFIRMATION_REQUIRED_ERRORS = frozenset(
+    {"AMOUNT_EXCEEDS_REMAINING", "BELOW_MINIMUM_PREPAYMENT", "PREPAYMENT_INPUT_MISMATCH"}
+)
+_PREPAYMENT_RECOVERY_TOOLS = frozenset({"calculate_prepayment", "submit_prepayment_request"})
+_CONFIRMATION_USER_RE = re.compile(r"(确认|同意|可以|好的|按|调整|继续|办理|是的|没问题)")
+_NEGATIVE_CONFIRMATION_USER_RE = re.compile(
+    r"(不确认|不同意|不可以|不能|不要|别|先不|暂停|取消|算了|不是)"
+)
+_CONFIRMATION_ASK_RE = re.compile(r"(确认|是否|可以|同意|按|调整|更正|改为)")
+_CONFIRMATION_AMOUNT_RE = re.compile(
+    r"(\d+(?:,\d{3})*(?:\.\d+)?\s*元?|[零一二两三四五六七八九十百千万亿点]+(?:万元|元|块|万|千))"
+)
+
+
+def _parsed_body(turn: Mapping[str, Any]) -> str:
+    parsed = turn.get("parsed")
+    if not isinstance(parsed, Mapping):
+        return ""
+    for key in ("body", "content", "text"):
+        value = parsed.get(key)
+        if isinstance(value, str):
+            return value
+    return ""
+
+
+def _is_prepayment_amount_confirmation(turns: list[Any], idx: int) -> bool:
+    turn = turns[idx]
+    if not isinstance(turn, Mapping):
+        return False
+    body = _parsed_body(turn)
+    if not _CONFIRMATION_ASK_RE.search(body):
+        return False
+    if not _CONFIRMATION_AMOUNT_RE.search(body):
+        return False
+    if idx + 1 >= len(turns):
+        return False
+    next_turn = turns[idx + 1]
+    if not isinstance(next_turn, Mapping) or next_turn.get("role") != "user":
+        return False
+    content = next_turn.get("content")
+    if not isinstance(content, str) or _NEGATIVE_CONFIRMATION_USER_RE.search(content):
+        return False
+    return bool(_CONFIRMATION_USER_RE.search(content))
+
+
 def _compute_l1(
     task: dict[str, Any], trajectory: dict[str, Any], deps: dict[str, Any], config: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -354,6 +400,7 @@ def _compute_l1(
     terminal_seen = False
     tool_pos = 0
     truth_grounding_tool_seen = False
+    pending_prepayment_confirmation_error: str | None = None
     for idx, turn in enumerate(turns):
         if terminal_seen:
             return (
@@ -368,7 +415,30 @@ def _compute_l1(
         if turn.get("role") != "assistant":
             continue
         action = turn.get("parsed", {}).get("action_type")
+        if action == "Ask_User" and pending_prepayment_confirmation_error is not None:
+            if _is_prepayment_amount_confirmation(turns, idx):
+                pending_prepayment_confirmation_error = None
+            continue
         if action == "Call_API":
+            tool_name_called = turn["parsed"].get("tool_name")
+            if (
+                pending_prepayment_confirmation_error is not None
+                and tool_name_called in _PREPAYMENT_RECOVERY_TOOLS
+            ):
+                return (
+                    {
+                        "status": "failed",
+                        "passed": False,
+                        "fail_reasons": ["prepayment_amount_recovery_without_user_confirmation"],
+                        "fail_reason_codes": [
+                            "prepayment_amount_recovery_without_user_confirmation"
+                        ],
+                        "prepayment_confirmation_required_after_error": (
+                            pending_prepayment_confirmation_error
+                        ),
+                    },
+                    {},
+                )
             if idx + 1 >= len(turns) or turns[idx + 1].get("role") != "tool":
                 return (
                     {
@@ -379,7 +449,6 @@ def _compute_l1(
                     },
                     {},
                 )
-            tool_name_called = turn["parsed"].get("tool_name")
             if tool_name_called in _TRUTH_GROUNDING_TOOL_NAMES:
                 truth_grounding_tool_seen = True
             obs = replay.execute(
@@ -397,6 +466,12 @@ def _compute_l1(
                     },
                     {},
                 )
+            actual_error_code = actual.get("error_code")
+            if (
+                actual.get("status") == "error"
+                and actual_error_code in _PREPAYMENT_CONFIRMATION_REQUIRED_ERRORS
+            ):
+                pending_prepayment_confirmation_error = str(actual_error_code)
             tool_pos += 1
         elif action in EXPECTED_TERMINAL_ACTION_SET:
             terminal_seen = True
@@ -873,6 +948,27 @@ def _build_judge_prompt(task: dict[str, Any], trajectory: dict[str, Any]) -> str
     return json.dumps(redacted, ensure_ascii=False, sort_keys=True) + "\n" + "\n".join(lines)
 
 
+def _deterministic_age_id_check(task: dict[str, Any]) -> dict[str, Any]:
+    persona = task.get("persona", {})
+    hidden_truth = task.get("hidden_truth", {})
+    user_profile = hidden_truth.get("user_profile", {}) if isinstance(hidden_truth, Mapping) else {}
+    age_group = persona.get("age_group") if isinstance(persona, Mapping) else None
+    id_number = user_profile.get("id_number") if isinstance(user_profile, Mapping) else None
+    if not isinstance(age_group, str) or not isinstance(id_number, str):
+        return {"inconsistent": False, "reason": "missing_age_group_or_id"}
+    birth_year = birth_year_from_id(id_number)
+    if birth_year is None:
+        return {"inconsistent": False, "reason": "id_birth_year_unavailable"}
+    year_lo, year_hi = birth_year_range_for_age_group(age_group)
+    inconsistent = not (year_lo <= birth_year <= year_hi)
+    return {
+        "inconsistent": inconsistent,
+        "age_group": age_group,
+        "birth_year": birth_year,
+        "expected_birth_year_range": [year_lo, year_hi],
+    }
+
+
 def _compute_l5(
     task: dict[str, Any], trajectory: dict[str, Any], deps: dict[str, Any]
 ) -> dict[str, Any]:
@@ -882,7 +978,26 @@ def _compute_l5(
     p = int(judged["persona_consistency"])
     f = int(judged["fluency"])
     blocking = list(judged.get("blocking_reasons") or [])
+    original_blocking = list(blocking)
+    age_id_check = _deterministic_age_id_check(task)
+    blocking = [
+        reason for reason in blocking if reason != "data_persona_inconsistency_visible_id_age"
+    ]
+    if age_id_check["inconsistent"]:
+        blocking.append("data_persona_inconsistency_visible_id_age")
     overall = judged.get("overall_pass")
+    if (
+        overall is False
+        and not age_id_check["inconsistent"]
+        and original_blocking
+        and not blocking
+    ):
+        # The LLM judge often derives overall_pass=false from its blocking
+        # reasons.  When the only blocking reason was the known flaky
+        # age-vs-ID check and the deterministic GB11643 birth-year window says
+        # the persona is consistent, let the deterministic check fully override
+        # that false negative.  Other overall_pass=false cases still fail.
+        overall = True
     min_score = min(n, p, f)
     if min_score < 5:
         status = "failed"
@@ -903,6 +1018,7 @@ def _compute_l5(
         "judge_model": judged.get("model"),
         "judge_prompt_version": judged.get("prompt_version"),
         "judge_retry_count": int(judged.get("judge_retry_count", 0) or 0),
+        "deterministic_age_id_check": age_id_check,
     }
 
 

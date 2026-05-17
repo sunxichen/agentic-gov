@@ -103,7 +103,7 @@ class OpenAIJudge:
     def _retry_delay_seconds(self, attempt_index: int) -> float:
         base = min(4.0, 0.5 * (2 ** max(attempt_index - 1, 0)))
         jitter = random.Random(f"{self.model_id}:{attempt_index}").uniform(0.0, base * 0.25)
-        return base + jitter
+        return float(base + jitter)
 
     def _request_once(self, client: Any, request: dict[str, Any]) -> dict[str, Any]:
         completion = client.chat.completions.create(**request)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -1095,6 +1096,247 @@ def test_HC41_l1_recomputes_final_state_and_rejects_stale_actual_final_state() -
     _assert_not_run(result, ("L2_nli", "L3_entity", "L4_rpcr", "L5_judge"))
 
 
+def _tool_error(
+    *,
+    tool_name: str,
+    request_args: dict[str, Any],
+    error_code: str,
+    index: int,
+) -> dict[str, Any]:
+    return {
+        "turn_index": index,
+        "role": "tool",
+        "tool_name": tool_name,
+        "request_args": request_args,
+        "status": "error",
+        "response": None,
+        "error_code": error_code,
+        "error_detail": {"message": error_code},
+    }
+
+
+def test_l1_rejects_silent_prepayment_amount_recovery_after_boundary_error() -> None:
+    excessive_args = {
+        "id_number": "ID_SECRET_888",
+        "loan_id": "LOAN_SECRET_777",
+        "prepayment_amount": 700671,
+        "prepayment_type": "partial",
+    }
+    corrected_args = dict(excessive_args, prepayment_amount=583893)
+    trajectory = _trajectory(
+        _user("我要提前还 700671 元。", 0),
+        _assistant(
+            _raw_call(tool="calculate_prepayment", args=excessive_args),
+            _parsed_call(tool="calculate_prepayment", args=excessive_args),
+            1,
+        ),
+        _tool_error(
+            tool_name="calculate_prepayment",
+            request_args=excessive_args,
+            error_code="AMOUNT_EXCEEDS_REMAINING",
+            index=2,
+        ),
+        _assistant(
+            _raw_call(tool="calculate_prepayment", args=corrected_args),
+            _parsed_call(tool="calculate_prepayment", args=corrected_args),
+            3,
+        ),
+    )
+    replay = FakeSandboxReplay(
+        observations=[
+            {
+                "status": "error",
+                "response": None,
+                "error_code": "AMOUNT_EXCEEDS_REMAINING",
+                "error_detail": {"message": "AMOUNT_EXCEEDS_REMAINING"},
+            }
+        ]
+    )
+    result = _run_funnel(
+        trajectory=trajectory,
+        dependencies=_passing_dependencies(sandbox_factory=FakeSandboxFactory(replay)),
+    )
+
+    _assert_status(result, "L1_sandbox", "failed", False)
+    l1 = _results(result)["L1_sandbox"]
+    assert l1["fail_reason_codes"] == [
+        "prepayment_amount_recovery_without_user_confirmation"
+    ]
+    assert l1["prepayment_confirmation_required_after_error"] == "AMOUNT_EXCEEDS_REMAINING"
+
+
+def test_l1_allows_prepayment_amount_recovery_after_user_confirmation() -> None:
+    excessive_args = {
+        "id_number": "ID_SECRET_888",
+        "loan_id": "LOAN_SECRET_777",
+        "prepayment_amount": 700671,
+        "prepayment_type": "partial",
+    }
+    corrected_args = dict(excessive_args, prepayment_amount=583893)
+    trajectory = _trajectory(
+        _user("我要提前还 700671 元。", 0),
+        _assistant(
+            _raw_call(tool="calculate_prepayment", args=excessive_args),
+            _parsed_call(tool="calculate_prepayment", args=excessive_args),
+            1,
+        ),
+        _tool_error(
+            tool_name="calculate_prepayment",
+            request_args=excessive_args,
+            error_code="AMOUNT_EXCEEDS_REMAINING",
+            index=2,
+        ),
+        _assistant(
+            _raw_terminal("Ask_User", "金额超过剩余本金，是否确认调整为 583893 元继续办理？"),
+            _parsed_terminal("Ask_User", "金额超过剩余本金，是否确认调整为 583893 元继续办理？"),
+            3,
+        ),
+        _user("确认，按 583893 元继续办理。", 4),
+        _assistant(
+            _raw_call(tool="calculate_prepayment", args=corrected_args),
+            _parsed_call(tool="calculate_prepayment", args=corrected_args),
+            5,
+        ),
+        _tool(
+            tool_name="calculate_prepayment",
+            request_args=corrected_args,
+            response={"penalty_amount": 0, "new_remaining_principal": 0},
+            index=6,
+        ),
+        _assistant(_raw_terminal("Finish"), _parsed_terminal("Finish"), 7),
+    )
+    replay = FakeSandboxReplay(
+        observations=[
+            {
+                "status": "error",
+                "response": None,
+                "error_code": "AMOUNT_EXCEEDS_REMAINING",
+                "error_detail": {"message": "AMOUNT_EXCEEDS_REMAINING"},
+            },
+            {
+                "status": "ok",
+                "response": {"penalty_amount": 0, "new_remaining_principal": 0},
+                "error_code": None,
+                "error_detail": None,
+            },
+        ]
+    )
+    result = _run_funnel(
+        trajectory=trajectory,
+        dependencies=_passing_dependencies(sandbox_factory=FakeSandboxFactory(replay)),
+    )
+
+    _assert_status(result, "L1_sandbox", "passed", True)
+
+
+def test_l1_rejects_prepayment_recovery_after_user_declines_confirmation() -> None:
+    excessive_args = {
+        "id_number": "ID_SECRET_888",
+        "loan_id": "LOAN_SECRET_777",
+        "prepayment_amount": 700671,
+        "prepayment_type": "partial",
+    }
+    corrected_args = dict(excessive_args, prepayment_amount=583893)
+    trajectory = _trajectory(
+        _user("我要提前还 700671 元。", 0),
+        _assistant(
+            _raw_call(tool="calculate_prepayment", args=excessive_args),
+            _parsed_call(tool="calculate_prepayment", args=excessive_args),
+            1,
+        ),
+        _tool_error(
+            tool_name="calculate_prepayment",
+            request_args=excessive_args,
+            error_code="AMOUNT_EXCEEDS_REMAINING",
+            index=2,
+        ),
+        _assistant(
+            _raw_terminal("Ask_User", "金额超过剩余本金，是否确认调整为 583893 元继续办理？"),
+            _parsed_terminal("Ask_User", "金额超过剩余本金，是否确认调整为 583893 元继续办理？"),
+            3,
+        ),
+        _user("不可以，先不要调整。", 4),
+        _assistant(
+            _raw_call(tool="calculate_prepayment", args=corrected_args),
+            _parsed_call(tool="calculate_prepayment", args=corrected_args),
+            5,
+        ),
+    )
+    replay = FakeSandboxReplay(
+        observations=[
+            {
+                "status": "error",
+                "response": None,
+                "error_code": "AMOUNT_EXCEEDS_REMAINING",
+                "error_detail": {"message": "AMOUNT_EXCEEDS_REMAINING"},
+            }
+        ]
+    )
+    result = _run_funnel(
+        trajectory=trajectory,
+        dependencies=_passing_dependencies(sandbox_factory=FakeSandboxFactory(replay)),
+    )
+
+    _assert_status(result, "L1_sandbox", "failed", False)
+    assert _results(result)["L1_sandbox"]["fail_reason_codes"] == [
+        "prepayment_amount_recovery_without_user_confirmation"
+    ]
+
+
+def test_l1_rejects_prepayment_recovery_after_confirmation_without_corrected_amount() -> None:
+    excessive_args = {
+        "id_number": "ID_SECRET_888",
+        "loan_id": "LOAN_SECRET_777",
+        "prepayment_amount": 700671,
+        "prepayment_type": "partial",
+    }
+    corrected_args = dict(excessive_args, prepayment_amount=583893)
+    trajectory = _trajectory(
+        _user("我要提前还 700671 元。", 0),
+        _assistant(
+            _raw_call(tool="calculate_prepayment", args=excessive_args),
+            _parsed_call(tool="calculate_prepayment", args=excessive_args),
+            1,
+        ),
+        _tool_error(
+            tool_name="calculate_prepayment",
+            request_args=excessive_args,
+            error_code="AMOUNT_EXCEEDS_REMAINING",
+            index=2,
+        ),
+        _assistant(
+            _raw_terminal("Ask_User", "金额超过剩余本金，是否确认继续办理？"),
+            _parsed_terminal("Ask_User", "金额超过剩余本金，是否确认继续办理？"),
+            3,
+        ),
+        _user("确认，继续办理。", 4),
+        _assistant(
+            _raw_call(tool="calculate_prepayment", args=corrected_args),
+            _parsed_call(tool="calculate_prepayment", args=corrected_args),
+            5,
+        ),
+    )
+    replay = FakeSandboxReplay(
+        observations=[
+            {
+                "status": "error",
+                "response": None,
+                "error_code": "AMOUNT_EXCEEDS_REMAINING",
+                "error_detail": {"message": "AMOUNT_EXCEEDS_REMAINING"},
+            }
+        ]
+    )
+    result = _run_funnel(
+        trajectory=trajectory,
+        dependencies=_passing_dependencies(sandbox_factory=FakeSandboxFactory(replay)),
+    )
+
+    _assert_status(result, "L1_sandbox", "failed", False)
+    assert _results(result)["L1_sandbox"]["fail_reason_codes"] == [
+        "prepayment_amount_recovery_without_user_confirmation"
+    ]
+
+
 @pytest.mark.parametrize(
     ("flow_variant", "terminal", "expected"),
     [
@@ -1932,6 +2174,64 @@ def test_HC40_l5_overall_false_or_severe_reason_cannot_pass(judge: FakeJudge) ->
     _assert_status(result, "L5_judge", "failed", False)
     assert result["candidate_eligible"] is False
     assert result["training_consumable"] is False
+
+
+def test_l5_age_id_inconsistency_uses_deterministic_birth_year_window() -> None:
+    from agentic_gov.task_factory.id_card import generate_chinese_id_card_18_for_age_group
+
+    base_task = _task()
+    valid_senior_id = generate_chinese_id_card_18_for_age_group(
+        random.Random(1), "senior_50_70"
+    )
+    hallucinating_judge = FakeJudge(
+        overall_pass=False,
+        blocking_reasons=["data_persona_inconsistency_visible_id_age"]
+    )
+    valid_task = _task(
+        persona={**base_task["persona"], "age_group": "senior_50_70"},
+        hidden_truth={
+            **base_task["hidden_truth"],
+            "user_profile": {
+                **base_task["hidden_truth"]["user_profile"],
+                "id_number": valid_senior_id,
+            },
+        },
+    )
+
+    valid_result = _run_funnel(
+        task=valid_task,
+        dependencies=_passing_dependencies(judge=hallucinating_judge),
+    )
+    _assert_status(valid_result, "L5_judge", "passed", True)
+
+    other_overall_failure = _run_funnel(
+        task=valid_task,
+        dependencies=_passing_dependencies(judge=FakeJudge(overall_pass=False)),
+    )
+    _assert_status(other_overall_failure, "L5_judge", "failed", False)
+
+    mismatched_id = generate_chinese_id_card_18_for_age_group(
+        random.Random(2), "young_18_30"
+    )
+    mismatched_task = _task(
+        persona={**base_task["persona"], "age_group": "senior_50_70"},
+        hidden_truth={
+            **base_task["hidden_truth"],
+            "user_profile": {
+                **base_task["hidden_truth"]["user_profile"],
+                "id_number": mismatched_id,
+            },
+        },
+    )
+
+    mismatched_result = _run_funnel(
+        task=mismatched_task,
+        dependencies=_passing_dependencies(judge=FakeJudge()),
+    )
+    _assert_status(mismatched_result, "L5_judge", "failed", False)
+    assert "data_persona_inconsistency_visible_id_age" in _results(mismatched_result)[
+        "L5_judge"
+    ]["fail_reasons"]
 
 
 def test_HC21_failed_samples_are_written_to_layered_diagnose_pool(tmp_path: Path) -> None:
