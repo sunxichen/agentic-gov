@@ -141,6 +141,33 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
+def _extract_cache_tokens(usage: Any) -> tuple[int, int]:
+    """Pull DeepSeek-style ``prompt_cache_hit_tokens`` / ``prompt_cache_miss_tokens``.
+
+    DeepSeek returns these on the ``usage`` object directly. OpenAI uses
+    ``prompt_tokens_details.cached_tokens`` instead; we fall back to that
+    so this helper also works with non-DeepSeek providers when available.
+    Returns ``(hit, miss)``. When neither field is present, both are ``0``.
+    """
+
+    if usage is None:
+        return 0, 0
+    hit = getattr(usage, "prompt_cache_hit_tokens", None)
+    miss = getattr(usage, "prompt_cache_miss_tokens", None)
+    if hit is None:
+        details = getattr(usage, "prompt_tokens_details", None)
+        if details is not None:
+            cached = getattr(details, "cached_tokens", None)
+            if cached is not None:
+                hit = int(cached)
+                prompt = int(getattr(usage, "prompt_tokens", 0) or 0)
+                miss = max(prompt - hit, 0)
+    try:
+        return int(hit or 0), int(miss or 0)
+    except (TypeError, ValueError):
+        return 0, 0
+
+
 def _retry_delay(attempt_index: int, exc: Exception, rng: random.Random) -> float:
     delay = min(
         DEFAULT_BACKOFF_CAP_SECONDS,
@@ -348,6 +375,7 @@ class OpenAITeacher:
         prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
         completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
         total_tokens = int(getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens))
+        cache_hit, cache_miss = _extract_cache_tokens(usage)
         return TeacherResponse(
             text=text,
             model=str(getattr(completion, "model", self.model_id) or self.model_id),
@@ -357,6 +385,8 @@ class OpenAITeacher:
             metadata={
                 "finish_reason": finish_reason,
                 "reasoning_content": reasoning_content,
+                "prompt_cache_hit_tokens": cache_hit,
+                "prompt_cache_miss_tokens": cache_miss,
             },
         )
 
@@ -400,6 +430,7 @@ class OpenAITeacher:
         prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
         completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
         total_tokens = int(getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens))
+        cache_hit, cache_miss = _extract_cache_tokens(usage)
         return TeacherResponse(
             text=text,
             model=model,
@@ -409,6 +440,8 @@ class OpenAITeacher:
             metadata={
                 "finish_reason": finish_reason,
                 "reasoning_content": reasoning_content,
+                "prompt_cache_hit_tokens": cache_hit,
+                "prompt_cache_miss_tokens": cache_miss,
             },
         )
 

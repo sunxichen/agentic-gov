@@ -3,6 +3,11 @@
      - 18-digit ID card copying rule replaces old ID_######## preservation
      - belief_grounding placeholder (conditional, won't break StrictUndefined)
      - reveal_when_requested_after_delay: explicit delay instruction
+   v1.1 patch (2026-05-17, Opt-1 KV-cache prefix optimization, no semantic change):
+     - 【对话历史】 moved to the tail (just before 【你的下一句话】) so the static
+       prefix (persona / hidden_truth / reveal_policy / reveal_triggers /
+       belief_grounding / 行为规则 1-6) becomes a stable cacheable prefix across
+       turns within the same task. Token order is reversed but no rule wording changed.
    Source of truth: phase2-pipeline-architecture.md §5.3 (2026-04-24
    修订, Phase 2 Review C1).
 
@@ -80,11 +85,6 @@
 {%- endif %}
 {%- endif %}
 
-【对话历史（仅用户可见部分；Agent 的内部推理 / API 参数 / 工具结果已隐藏）】
-{%- for turn in turns %}
-[{{ turn.role }}] {{ turn.content }}
-{%- endfor %}
-
 【行为规则】
 1. 严守 reveal_policy 的 5 条 DSL 语义
    - 如果某个字段可以释放，必须从 Hidden Truth 中逐字复制真实值。
@@ -113,6 +113,15 @@
    - 不要换成其它金额，不要反悔，不要转移话题。
    - 示例：Agent 问“是否调整为 5000 元继续办理？”时，回答
      “确认，按 5000 元继续办理。”
+
+{# ---- Opt-1: dynamic per-turn suffix kept at the very tail so the entire
+   static prefix above (persona / hidden_truth / reveal_policy / reveal_triggers /
+   belief_grounding / 行为规则 1-6) maximizes DeepSeek auto KV-cache hit rate
+   across turns within one task. ---- #}
+【对话历史（仅用户可见部分；Agent 的内部推理 / API 参数 / 工具结果已隐藏）】
+{%- for turn in turns %}
+[{{ turn.role }}] {{ turn.content }}
+{%- endfor %}
 
 【你的下一句话】
 直接输出，不要加任何标记：
