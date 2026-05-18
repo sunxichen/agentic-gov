@@ -133,6 +133,8 @@ def _make_naturalized_task(
       - ``naturalization_of`` is set to the canonical pair_id.
       - ``pair_side`` stays in ``{A, B}`` (no A2/B2 enum).
       - ``task_id`` is suffixed so downstream dedupes don't collide.
+      - ``original_utterance`` / ``rewritten_utterance`` persisted in metadata
+        so the L3_entity verifier can re-check entity preservation.
     """
 
     payload = canonical.model_dump()
@@ -141,6 +143,8 @@ def _make_naturalized_task(
     metadata = payload.get("metadata", {}) or {}
     metadata["pair_id"] = f"{canonical_pair_id}__nat"
     metadata["naturalization_of"] = canonical_pair_id
+    metadata["original_utterance"] = canonical.opening_message
+    metadata["rewritten_utterance"] = rewritten_opening
     payload["metadata"] = metadata
     return CanonicalTask.model_validate(payload)
 

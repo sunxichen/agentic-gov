@@ -470,6 +470,13 @@ class TaskMetadata(BaseModel):
     pair_side: str | None = None
     pair_boundary_factor: str | None = None
     naturalization_of: str | None = None
+    # PR-NAT-1: persisted by NaturalizedPairGenerator so the L3_entity verifier
+    # can re-check entity preservation against the canonical opening. Both
+    # fields are required (non-empty) when pair_id ends with __nat; forbidden
+    # otherwise. See model_validator below. Distinctness is enforced upstream
+    # by NaturalizedPairGenerator and downstream by L3_entity, not here.
+    original_utterance: str | None = None
+    rewritten_utterance: str | None = None
     policy_params_override_flag: set[str] = Field(default_factory=set)
     verifier_results: VerifierResults | None = None
     synthesis_stage: str | None = None
@@ -826,6 +833,32 @@ class TaskMetadata(BaseModel):
             if self.pair_id != expected_pair_id:
                 raise ValueError(
                     "naturalized pair metadata requires pair_id == naturalization_of + '__nat'"
+                )
+
+        # PR-NAT-1: naturalized tasks MUST carry the original + rewritten
+        # openings so L3_entity can re-check entity preservation. Canonical
+        # / non-naturalized tasks MUST NOT carry these fields. Distinctness
+        # is enforced upstream by NaturalizedPairGenerator's no-op check and
+        # downstream by the L3_entity verifier; the schema only validates
+        # structural presence so tests using identity_rewriter (opt-in) can
+        # still round-trip.
+        if is_naturalized_pair:
+            if not isinstance(self.original_utterance, str) or not self.original_utterance.strip():
+                raise ValueError(
+                    "naturalized pair metadata requires non-empty original_utterance"
+                )
+            if (
+                not isinstance(self.rewritten_utterance, str)
+                or not self.rewritten_utterance.strip()
+            ):
+                raise ValueError(
+                    "naturalized pair metadata requires non-empty rewritten_utterance"
+                )
+        else:
+            if self.original_utterance is not None or self.rewritten_utterance is not None:
+                raise ValueError(
+                    "metadata.original_utterance / rewritten_utterance may only be set on "
+                    "naturalized tasks (pair_id ending with __nat)"
                 )
         return self
 

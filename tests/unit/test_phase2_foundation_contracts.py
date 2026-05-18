@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
@@ -263,10 +265,14 @@ def test_F4_naturalized_pair_schema_accepts_pair_side_suffix_and_reference() -> 
         "pair_side": "A",
         "pair_boundary_factor": "requested_amount_vs_withdrawal_limit_rent",
         "naturalization_of": "pair_BD-N1-007",
+        "original_utterance": "我要办理租房提取。",
+        "rewritten_utterance": "我想申请用公积金交房租。",
     }
     task = CanonicalTask.model_validate(data)
     assert task.metadata.pair_side == "A"
     assert task.metadata.naturalization_of == "pair_BD-N1-007"
+    assert task.metadata.original_utterance == "我要办理租房提取。"
+    assert task.metadata.rewritten_utterance == "我想申请用公积金交房租。"
 
 
 @pytest.mark.parametrize(
@@ -289,6 +295,61 @@ def test_F4_naturalized_pair_schema_rejects_invalid_suffix_or_reference(
         "naturalization_of": naturalization_of,
     }
     with pytest.raises(ValidationError):
+        CanonicalTask.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "missing_field",
+    ["original_utterance", "rewritten_utterance"],
+)
+def test_F4_naturalized_pair_metadata_requires_utterance_fields(missing_field: str) -> None:
+    data = _valid_task_base()
+    data["task_type"] = "withdrawal_for_rent"
+    data["policy_id"] = "HF-WD-RENT"
+    data["policy_params"] = {"withdrawal_limit_rent": 50000}
+    data["reveal_policy"] = {
+        "user_profile.id_number": "reveal_when_requested",
+        "case_context.requested_amount": "reveal_in_opening",
+    }
+    metadata: dict[str, Any] = {
+        "decision_concept_ids": ["DC-02"],
+        "concept_primary": "DC-02",
+        "persona_subgroup": "non_vulnerable",
+        "expected_terminal_action": "Finish",
+        "revealable_slots": [
+            "user_profile.id_number",
+            "case_context.requested_amount",
+        ],
+        "reveal_triggers_hash": current_reveal_triggers_hash(),
+        "boundary_config": {
+            "id": "BD-N1",
+            "side": "under",
+            "boundary_factor": "requested_amount_vs_withdrawal_limit_rent",
+        },
+        "boundary_tags": [{"boundary_id": "BD-N1", "side": "under"}],
+        "pair_id": "pair_BD-N1-007__nat",
+        "pair_side": "A",
+        "pair_boundary_factor": "requested_amount_vs_withdrawal_limit_rent",
+        "naturalization_of": "pair_BD-N1-007",
+        "original_utterance": "我要办理租房提取。",
+        "rewritten_utterance": "我想申请用公积金交房租。",
+    }
+    metadata.pop(missing_field)
+    data["metadata"] = metadata
+    with pytest.raises(ValidationError, match=missing_field):
+        CanonicalTask.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ["original_utterance", "rewritten_utterance"],
+)
+def test_F4_non_naturalized_metadata_forbids_utterance_fields(field_name: str) -> None:
+    data = _valid_task_base()
+    metadata = data["metadata"]
+    assert isinstance(metadata, dict)
+    metadata[field_name] = "我要办理。"
+    with pytest.raises(ValidationError, match="original_utterance"):
         CanonicalTask.model_validate(data)
 
 

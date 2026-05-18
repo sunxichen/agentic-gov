@@ -221,6 +221,30 @@ class TestNaturalizedPairF4:
         assert nat_a.metadata.naturalization_of == canonical_pair_id
         assert nat_b.metadata.naturalization_of == canonical_pair_id
 
+    def test_F4_persists_original_and_rewritten_utterance_in_metadata(self) -> None:
+        # PR-NAT-1 regression: L3_entity verifier reads these fields from
+        # task.metadata; previously _make_naturalized_task forgot to write
+        # them, so every naturalized task failed L3 with
+        # malformed_or_identity_naturalized. Make sure both sides round-trip
+        # the original canonical opening and the rewriter's output.
+        canonical_a, canonical_b = _bd_n1_pair_fixture()
+
+        def whitespace_rewriter(original: str, *, side: str, context: dict[str, object]) -> str:
+            return f"{original}（{side}）"
+
+        gen = NaturalizedPairGenerator(rewriter=whitespace_rewriter)
+        result = gen.naturalize_one(canonical_a, canonical_b)
+        assert result.is_full_pair()
+        nat_a = result.naturalized_task_a
+        nat_b = result.naturalized_task_b
+        assert nat_a is not None and nat_b is not None
+        assert nat_a.metadata.original_utterance == canonical_a.opening_message
+        assert nat_b.metadata.original_utterance == canonical_b.opening_message
+        assert nat_a.metadata.rewritten_utterance == nat_a.opening_message
+        assert nat_b.metadata.rewritten_utterance == nat_b.opening_message
+        assert nat_a.metadata.rewritten_utterance != nat_a.metadata.original_utterance
+        assert nat_b.metadata.rewritten_utterance != nat_b.metadata.original_utterance
+
     def test_F4_pair_side_enum_remains_A_B(self) -> None:
         canonical_a, canonical_b = _bd_n1_pair_fixture()
         gen = _make_test_generator()
