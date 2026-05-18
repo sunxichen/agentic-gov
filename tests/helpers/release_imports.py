@@ -13,7 +13,8 @@ may pick different paths; if they do, update this shim to the real path.
 from __future__ import annotations
 
 import importlib
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 
 def _try_import(module_name: str) -> Any | None:

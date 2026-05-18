@@ -34,7 +34,7 @@ class TestParserAcceptsAnalysis:
     """Parser must successfully parse <analysis>...</analysis> + <action>."""
 
     def test_analysis_finish(self) -> None:
-        raw = "<analysis>done</analysis>\n<action type=\"Finish\">业务办理完毕</action>"
+        raw = '<analysis>done</analysis>\n<action type="Finish">业务办理完毕</action>'
         analysis_text, action = parse_analysis_action(raw)
         assert analysis_text == "done"
         assert action.action_type == "Finish"
@@ -70,7 +70,7 @@ class TestParserAcceptsAnalysis:
         assert action.body == ""
 
     def test_analysis_ask_user(self) -> None:
-        raw = "<analysis>need more info</analysis>\n<action type=\"Ask_User\">请补充信息。</action>"
+        raw = '<analysis>need more info</analysis>\n<action type="Ask_User">请补充信息。</action>'
         analysis_text, action = parse_analysis_action(raw)
         assert analysis_text == "need more info"
         assert action.action_type == "Ask_User"
@@ -86,7 +86,7 @@ class TestParserAcceptsAnalysis:
         assert action.action_type == "FinishWithRefusal"
 
     def test_analysis_escalate(self) -> None:
-        raw = "<analysis>need human</analysis>\n<action type=\"Escalate\">需要人工介入</action>"
+        raw = '<analysis>need human</analysis>\n<action type="Escalate">需要人工介入</action>'
         analysis_text, action = parse_analysis_action(raw)
         assert analysis_text == "need human"
         assert action.action_type == "Escalate"
@@ -118,7 +118,7 @@ class TestParserRejectsOldFormat:
 
     def test_rejects_old_thinking_format(self) -> None:
         """Legacy response envelope (halle...halle) is rejected."""
-        raw = "halle用户要查余额halle\n<action type=\"Finish\">余额是 100 元</action>"
+        raw = 'halle用户要查余额halle\n<action type="Finish">余额是 100 元</action>'
         with pytest.raises(ParseError) as exc_info:
             parse_analysis_action(raw)
         # Must raise ParseError — old format not accepted
@@ -148,7 +148,7 @@ class TestParseAnalysisActionCanonical:
         assert not hasattr(parser_module, "parse_" + "think_action")
 
     def test_canonical_name_parses_analysis_format(self) -> None:
-        raw = "<analysis>done</analysis>\n<action type=\"Finish\">ok</action>"
+        raw = '<analysis>done</analysis>\n<action type="Finish">ok</action>'
         analysis_text, action = parse_analysis_action(raw)
         assert analysis_text == "done"
         assert action.action_type == "Finish"
@@ -279,22 +279,14 @@ class TestParseErrorMessages:
         assert "<analysis>" in msg
 
     def test_multiple_analysis_blocks_message(self) -> None:
-        raw = (
-            "<analysis>a</analysis>"
-            "<analysis>b</analysis>"
-            "<action type=\"Finish\">x</action>"
-        )
+        raw = '<analysis>a</analysis><analysis>b</analysis><action type="Finish">x</action>'
         with pytest.raises(ParseError) as exc_info:
             parse_analysis_action(raw)
         msg = str(exc_info.value)
         assert "<analysis>" in msg
 
     def test_stray_text_message_references_analysis(self) -> None:
-        raw = (
-            "preamble"
-            "<analysis>x</analysis>"
-            "<action type=\"Finish\">x</action>"
-        )
+        raw = 'preamble<analysis>x</analysis><action type="Finish">x</action>'
         with pytest.raises(ParseError) as exc_info:
             parse_analysis_action(raw)
         msg = str(exc_info.value)
@@ -311,15 +303,13 @@ class TestMigrationScript:
 
     def test_script_exists(self) -> None:
         script_path = (
-            Path(__file__).resolve().parents[2]
-            / "scripts" / "migrate_think_to_analysis.py"
+            Path(__file__).resolve().parents[2] / "scripts" / "migrate_think_to_analysis.py"
         )
         assert script_path.exists(), f"Migration script not found at {script_path}"
 
     def test_script_dry_run(self) -> None:
         script_path = (
-            Path(__file__).resolve().parents[2]
-            / "scripts" / "migrate_think_to_analysis.py"
+            Path(__file__).resolve().parents[2] / "scripts" / "migrate_think_to_analysis.py"
         )
         result = subprocess.run(
             [sys.executable, str(script_path), "--dry-run"],

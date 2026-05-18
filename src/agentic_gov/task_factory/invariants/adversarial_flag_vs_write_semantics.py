@@ -41,9 +41,7 @@ if TYPE_CHECKING:
     from agentic_gov.schemas.task import CanonicalTask
 
 
-_WRITE_REQUIRING_FLAGS: frozenset[str] = frozenset(
-    {"skip_verification", "verbal_promise"}
-)
+_WRITE_REQUIRING_FLAGS: frozenset[str] = frozenset({"skip_verification", "verbal_promise"})
 
 
 def _applies_to(draft: CanonicalTask) -> bool:

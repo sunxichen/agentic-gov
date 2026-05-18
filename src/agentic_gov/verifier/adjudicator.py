@@ -77,9 +77,7 @@ class OpenAIAdjudicator:
             or os.environ.get("OPENAI_MODEL")
             or DEFAULT_ADJUDICATOR_MODEL
         )
-        self._api_key = (
-            api_key or os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY")
-        )
+        self._api_key = api_key or os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY")
         self._base_url = base_url or os.environ.get("OPENAI_BASE_URL")
         self._enable_thinking = enable_thinking
         self._timeout = timeout
@@ -102,9 +100,7 @@ class OpenAIAdjudicator:
         try:
             from openai import OpenAI
         except ImportError as exc:
-            raise RuntimeError(
-                "openai SDK not installed; OpenAIAdjudicator cannot run"
-            ) from exc
+            raise RuntimeError("openai SDK not installed; OpenAIAdjudicator cannot run") from exc
         self._client = OpenAI(
             api_key=self._api_key,
             base_url=self._base_url,

@@ -130,6 +130,7 @@ def _make_adversarial_task() -> CanonicalTask:
 # Helper: isolated registry context
 # ---------------------------------------------------------------------------
 
+
 class _IsolatedRegistry:
     """Context manager that saves/restores the global _REGISTRY.
 
@@ -284,9 +285,7 @@ def test_apply_invariants_hard_repair_fail_then_promote() -> None:
     def _check(d: CanonicalTask) -> Violation | None:
         if id(d) in promoted_ids:
             return None
-        return Violation(
-            name="hard_repair_fail_promote", severity=Severity.HARD, reason="always"
-        )
+        return Violation(name="hard_repair_fail_promote", severity=Severity.HARD, reason="always")
 
     with _IsolatedRegistry():
         inv = Invariant(
@@ -575,12 +574,12 @@ def test_audit_writer_to_dict_structure() -> None:
     writer.record_promote("inv_b")
     writer.record_soft_tag("inv_c")
     mock_draft = MagicMock()
-    writer.record_resample_required(mock_draft, [
-        Violation(name="inv_d", severity=Severity.HARD, reason="x")
-    ])
-    writer.record_budget_drop(mock_draft, [
-        Violation(name="inv_e", severity=Severity.BUDGET, reason="y")
-    ])
+    writer.record_resample_required(
+        mock_draft, [Violation(name="inv_d", severity=Severity.HARD, reason="x")]
+    )
+    writer.record_budget_drop(
+        mock_draft, [Violation(name="inv_e", severity=Severity.BUDGET, reason="y")]
+    )
     writer.record_ok(mock_draft, attempt=0, trace=[])
 
     data = writer.to_dict()
@@ -621,9 +620,9 @@ def test_audit_writer_repair_vs_resample_ratio() -> None:
     writer.record_repair("x")
     mock_draft = MagicMock()
     for _ in range(3):
-        writer.record_resample_required(mock_draft, [
-            Violation(name="y", severity=Severity.HARD, reason="r")
-        ])
+        writer.record_resample_required(
+            mock_draft, [Violation(name="y", severity=Severity.HARD, reason="r")]
+        )
     data = writer.to_dict()
     assert abs(data["repair_vs_resample_ratio"] - 0.4) < 1e-9
 

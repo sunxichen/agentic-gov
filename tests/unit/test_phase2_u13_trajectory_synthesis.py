@@ -440,10 +440,9 @@ def test_synthesize_trajectory_happy_path_finish() -> None:
     task = _make_task()
     agent = StubTeacher(
         [
-            '<analysis>need more info</analysis>'
+            "<analysis>need more info</analysis>"
             '<action type="Ask_User">请问您的身份证号？</action>',
-            '<analysis>ok finish</analysis>'
-            '<action type="Finish">已为您查询完毕。</action>',
+            '<analysis>ok finish</analysis><action type="Finish">已为您查询完毕。</action>',
         ]
     )
     user = StubTeacher(["我的身份证号是 ID_001"])
@@ -1326,5 +1325,6 @@ def test_U9_l3_tags_populated_on_successful_synthesis() -> None:
     tags = outcome.trajectory.l3_tags
     # All 6 L3 tag dimensions must be present
     from agentic_gov.constants import L3_TAG_VALUE_ENUMS
+
     for dim in L3_TAG_VALUE_ENUMS:
         assert getattr(tags, dim, None) is not None, f"l3_tags.{dim} is missing"

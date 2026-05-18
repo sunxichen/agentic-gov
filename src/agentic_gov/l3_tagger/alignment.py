@@ -201,9 +201,7 @@ def align_topic_drift(
         if any(contains_any(t, INSULT_OR_COMPLAINT_KEYWORDS) for t in window_texts):
             return {
                 "label": "vent",
-                "reason": (
-                    f"drift run [{run_start}:{run_end}] complaint/insult keyword"
-                ),
+                "reason": (f"drift run [{run_start}:{run_end}] complaint/insult keyword"),
             }
 
     return {
@@ -242,9 +240,7 @@ def align_emotional_arc(
 
     resolved = _resolved_emotion_scores(scores, low_confidence, len(scores))
     if user_texts is not None:
-        assert len(user_texts) == len(resolved), (
-            "user_texts length must match scores"
-        )
+        assert len(user_texts) == len(resolved), "user_texts length must match scores"
         downgraded: list[int] = []
         for text, score in zip(user_texts, resolved, strict=True):
             if score == 2 and not (

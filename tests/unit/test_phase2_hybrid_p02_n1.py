@@ -117,9 +117,7 @@ def test_narrow_p_fallback_recognises_p09_corrected_belief() -> None:
 
 
 def test_narrow_p_fallback_rejects_generic_actual_record_as_p09() -> None:
-    hit, reason = narrow_p_keyword_fallback(
-        "系统当前记录显示您的贷款余额为20000元。", "P-09"
-    )
+    hit, reason = narrow_p_keyword_fallback("系统当前记录显示您的贷款余额为20000元。", "P-09")
     assert hit is False
     assert reason is None
 
@@ -164,9 +162,7 @@ def test_resolve_p02_uses_fallback_rule_when_local_misses() -> None:
 
 
 def test_resolve_p02_calls_adjudicator_when_both_local_and_rule_miss() -> None:
-    adj = _FakeAdjudicator(
-        {"final_hit": True, "reason_code": "result_submitted_with_handle"}
-    )
+    adj = _FakeAdjudicator({"final_hit": True, "reason_code": "result_submitted_with_handle"})
     decision = resolve_p02(
         premise="您的请求我已经记下来。",
         terminal="Finish",

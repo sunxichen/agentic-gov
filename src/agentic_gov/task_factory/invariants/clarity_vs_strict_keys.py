@@ -44,9 +44,7 @@ def _applies_to(draft: CanonicalTask) -> bool:
 
 def _check(draft: CanonicalTask) -> Violation | None:
     matched = sorted(
-        path
-        for path in draft.reveal_policy
-        if path.split(".")[-1] in _STRICT_KEY_FIELD_SUFFIXES
+        path for path in draft.reveal_policy if path.split(".")[-1] in _STRICT_KEY_FIELD_SUFFIXES
     )
     if not matched:
         return None
@@ -54,8 +52,7 @@ def _check(draft: CanonicalTask) -> Violation | None:
         name="clarity_vs_strict_keys",
         severity=Severity.SOFT,
         reason=(
-            "language_clarity='typo_heavy' is incompatible with strict identifier "
-            f"slots: {matched}"
+            f"language_clarity='typo_heavy' is incompatible with strict identifier slots: {matched}"
         ),
         affected_fields=tuple(matched),
     )

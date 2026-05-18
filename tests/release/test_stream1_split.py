@@ -30,7 +30,9 @@ def _write_split(out_dir: Path, candidates: list[dict[str, Any]]) -> None:
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def _full_pool() -> list[dict[str, Any]]:
@@ -149,16 +151,18 @@ def test_stream1_no_overlap_across_files(tmp_path: Path) -> None:
     for s in sets.values():
         union |= s
     assert union == input_ids, (
-        f"not all inputs uniquely consumed: missing={input_ids - union}, "
-        f"extra={union - input_ids}"
+        f"not all inputs uniquely consumed: missing={input_ids - union}, extra={union - input_ids}"
     )
 
 
-@pytest.mark.parametrize("bad_field,bad_value", [
-    ("pair_id", "pair_999"),
-    ("adversarial_flag", "fragmented_input"),
-    ("naturalization_of", "pair_000"),
-])
+@pytest.mark.parametrize(
+    "bad_field,bad_value",
+    [
+        ("pair_id", "pair_999"),
+        ("adversarial_flag", "fragmented_input"),
+        ("naturalization_of", "pair_000"),
+    ],
+)
 def test_main_rejects_pair_or_adversarial(tmp_path: Path, bad_field: str, bad_value: str) -> None:
     """T-HC-2 / HC-2, HC-45: main file must not contain pair / adversarial / naturalized samples.
 
@@ -177,9 +181,7 @@ def test_main_rejects_pair_or_adversarial(tmp_path: Path, bad_field: str, bad_va
     if bad_field == "pair_id":
         bad_main["metadata"]["pair_side"] = "A"
 
-    (tmp_path / "agent_sft_main.jsonl").write_text(
-        json.dumps(bad_main) + "\n", encoding="utf-8"
-    )
+    (tmp_path / "agent_sft_main.jsonl").write_text(json.dumps(bad_main) + "\n", encoding="utf-8")
 
     with pytest.raises(Exception) as exc:
         invariants_fn(tmp_path)
@@ -239,13 +241,12 @@ def test_contrast_pair_rejects_naturalized_suffix(tmp_path: Path) -> None:
 
 
 def test_naturalized_ab_balance_and_back_reference(tmp_path: Path) -> None:
-    """T-HC-4a / HC-4: A==B; per-pair exactly {A,B}; naturalization_of points to canonical pair_id."""
+    """T-HC-4a / HC-4: A==B; pairs are {A,B}; naturalization_of points canonical."""
     pool = _full_pool()
     _write_split(tmp_path, pool)
     nat_rows = _load_jsonl(tmp_path / "agent_sft_naturalized_pairs.jsonl")
     canonical_ids = {
-        r["metadata"]["pair_id"]
-        for r in _load_jsonl(tmp_path / "agent_sft_contrast_pairs.jsonl")
+        r["metadata"]["pair_id"] for r in _load_jsonl(tmp_path / "agent_sft_contrast_pairs.jsonl")
     }
     sides = [r["metadata"]["pair_side"] for r in nat_rows]
     assert sides.count("A") == sides.count("B") and sides.count("A") > 0
@@ -256,8 +257,12 @@ def test_naturalized_ab_balance_and_back_reference(tmp_path: Path) -> None:
         pid = r["metadata"]["pair_id"]
         by_pair.setdefault(pid, []).append(r["metadata"]["pair_side"])
     for pid, sides_list in by_pair.items():
-        assert len(sides_list) == 2, f"pair_id {pid} has {len(sides_list)} entries, expected exactly 2"
-        assert set(sides_list) == {"A", "B"}, f"pair_id {pid} has sides {sides_list}, expected {{A,B}}"
+        assert len(sides_list) == 2, (
+            f"pair_id {pid} has {len(sides_list)} entries, expected exactly 2"
+        )
+        assert set(sides_list) == {"A", "B"}, (
+            f"pair_id {pid} has sides {sides_list}, expected {{A,B}}"
+        )
 
     # Back-reference and __nat suffix checks
     for r in nat_rows:
@@ -310,7 +315,8 @@ def test_adversarial_with_pair_id_raises(tmp_path: Path) -> None:
     """
     pool = _full_pool()
     adv_tasks = [
-        t for t in pool
+        t
+        for t in pool
         if t["metadata"].get("adversarial_flag") and t["metadata"].get("pair_id") is None
     ]
     assert adv_tasks, "pool must contain adversarial tasks to mutate"
@@ -320,9 +326,12 @@ def test_adversarial_with_pair_id_raises(tmp_path: Path) -> None:
         _write_split(tmp_path, pool)
 
 
-def test_assert_stream1_corpus_invariants_called_after_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """T-HC-6 / HC-6, HC-43, HC-45: invariants helper must be invoked after write AND failures must propagate."""
+def test_assert_stream1_corpus_invariants_called_after_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-HC-6 / HC-6, HC-43, HC-45: post-write invariant failures propagate."""
     import importlib
+
     invariants_fn = require_attr("assert_stream1_corpus_invariants", STREAM1_MODULES)
     write_split = require_attr("write_stream1_split", STREAM1_MODULES)
 
@@ -365,11 +374,14 @@ def test_assert_stream1_corpus_invariants_called_after_write(tmp_path: Path, mon
         write_split(_full_pool(), out_dir=out2)
 
 
-@pytest.mark.parametrize("layer_key", [
-    "L2_nli",
-    "L4_rpcr",
-    "L5_judge",
-])
+@pytest.mark.parametrize(
+    "layer_key",
+    [
+        "L2_nli",
+        "L4_rpcr",
+        "L5_judge",
+    ],
+)
 def test_stream1_rejects_bootstrap_stage(tmp_path: Path, layer_key: str) -> None:
     """T-HC-7 / HC-7, HC-8, HC-48: any verifier layer with stage='bootstrap' must raise.
 
@@ -381,7 +393,9 @@ def test_stream1_rejects_bootstrap_stage(tmp_path: Path, layer_key: str) -> None
     bs = make_main_task("bootstrap_main")
 
     # Set ONLY the target layer to bootstrap; do not contaminate other layers.
-    existing = dict(bs["metadata"]["verifier_results"].get(layer_key, {"passed": True, "fail_reasons": []}))
+    existing = dict(
+        bs["metadata"]["verifier_results"].get(layer_key, {"passed": True, "fail_reasons": []})
+    )
     existing["stage"] = "bootstrap"
     bs["metadata"]["verifier_results"][layer_key] = existing
 
@@ -395,14 +409,17 @@ def test_stream1_rejects_bootstrap_stage(tmp_path: Path, layer_key: str) -> None
     assert "bootstrap" in str(exc.value).lower() or "bootstrap_main" in str(exc.value)
 
 
-@pytest.mark.parametrize("target_file,layer_key", [
-    ("main", "L4_rpcr"),
-    ("main", "L5_judge"),
-    ("contrast_pairs", "L4_rpcr"),
-    ("naturalized_pairs", "L4_rpcr"),
-    ("naturalized_pairs", "L3_entity"),
-    ("adversarial", "L4_rpcr"),
-])
+@pytest.mark.parametrize(
+    "target_file,layer_key",
+    [
+        ("main", "L4_rpcr"),
+        ("main", "L5_judge"),
+        ("contrast_pairs", "L4_rpcr"),
+        ("naturalized_pairs", "L4_rpcr"),
+        ("naturalized_pairs", "L3_entity"),
+        ("adversarial", "L4_rpcr"),
+    ],
+)
 def test_stream1_rejects_unpassed_verifier_layer(
     tmp_path: Path, target_file: str, layer_key: str
 ) -> None:
@@ -416,11 +433,26 @@ def test_stream1_rejects_unpassed_verifier_layer(
 
     # Pick the first sample from the correct file category and mutate it
     if target_file == "main":
-        candidates = [t for t in pool if t["metadata"].get("pair_id") is None and t["metadata"].get("adversarial_flag") is None]
+        candidates = [
+            t
+            for t in pool
+            if t["metadata"].get("pair_id") is None
+            and t["metadata"].get("adversarial_flag") is None
+        ]
     elif target_file == "contrast_pairs":
-        candidates = [t for t in pool if t["metadata"].get("pair_id") is not None and not t["metadata"].get("pair_id", "").endswith("__nat")]
+        candidates = [
+            t
+            for t in pool
+            if t["metadata"].get("pair_id") is not None
+            and not t["metadata"].get("pair_id", "").endswith("__nat")
+        ]
     elif target_file == "naturalized_pairs":
-        candidates = [t for t in pool if t["metadata"].get("pair_id") is not None and t["metadata"].get("pair_id", "").endswith("__nat")]
+        candidates = [
+            t
+            for t in pool
+            if t["metadata"].get("pair_id") is not None
+            and t["metadata"].get("pair_id", "").endswith("__nat")
+        ]
     elif target_file == "adversarial":
         candidates = [t for t in pool if t["metadata"].get("adversarial_flag") is not None]
     else:
@@ -429,7 +461,10 @@ def test_stream1_rejects_unpassed_verifier_layer(
     assert candidates, f"no {target_file} samples in pool to mutate"
     victim = candidates[0]
     task_id = victim["task_id"]
-    victim["metadata"]["verifier_results"][layer_key] = {"passed": False, "fail_reasons": ["forced_fail"]}
+    victim["metadata"]["verifier_results"][layer_key] = {
+        "passed": False,
+        "fail_reasons": ["forced_fail"],
+    }
 
     with pytest.raises(Exception) as exc:
         _write_split(tmp_path, pool)
@@ -451,12 +486,15 @@ def test_contrast_pair_each_pair_id_exactly_two_sides(tmp_path: Path) -> None:
         _write_split(tmp_path, pool)
 
 
-@pytest.mark.parametrize("malformation", [
-    "empty_naturalized",
-    "incomplete_canonical_backref",
-    "group_not_two_way",
-    "out_of_range_high",
-])
+@pytest.mark.parametrize(
+    "malformation",
+    [
+        "empty_naturalized",
+        "incomplete_canonical_backref",
+        "group_not_two_way",
+        "out_of_range_high",
+    ],
+)
 def test_naturalized_nonzero_count_and_exact_two_way_groups(
     tmp_path: Path, malformation: str
 ) -> None:
@@ -505,12 +543,16 @@ def test_naturalized_nonzero_count_and_exact_two_way_groups(
         # A naturalized group with two A sides (not {A,B})
         pool = _full_pool()
         bad_nat = make_task(
-            "bad_nat_A1", pair_id="pair_bad__nat", pair_side="A",
+            "bad_nat_A1",
+            pair_id="pair_bad__nat",
+            pair_side="A",
             naturalization_of="pair_000",
         )
         bad_nat["metadata"]["verifier_results"]["L3_entity"] = {"passed": True, "fail_reasons": []}
         bad_nat2 = make_task(
-            "bad_nat_A2", pair_id="pair_bad__nat", pair_side="A",
+            "bad_nat_A2",
+            pair_id="pair_bad__nat",
+            pair_side="A",
             naturalization_of="pair_000",
         )
         bad_nat2["metadata"]["verifier_results"]["L3_entity"] = {"passed": True, "fail_reasons": []}
@@ -530,11 +572,14 @@ def test_naturalized_nonzero_count_and_exact_two_way_groups(
             _write_split(tmp_path, pool)
 
 
-@pytest.mark.parametrize("target_file", [
-    "contrast_pairs",
-    "naturalized_pairs",
-    "adversarial",
-])
+@pytest.mark.parametrize(
+    "target_file",
+    [
+        "contrast_pairs",
+        "naturalized_pairs",
+        "adversarial",
+    ],
+)
 def test_stream1_rejects_conflicting_pair_and_adversarial_metadata(
     tmp_path: Path, target_file: str
 ) -> None:
@@ -549,7 +594,8 @@ def test_stream1_rejects_conflicting_pair_and_adversarial_metadata(
     if target_file == "contrast_pairs":
         # Mutate an existing canonical contrast task to add adversarial_flag
         canonical_tasks = [
-            t for t in pool
+            t
+            for t in pool
             if t["metadata"].get("pair_id") is not None
             and not t["metadata"].get("pair_id", "").endswith("__nat")
             and t["metadata"].get("adversarial_flag") is None
@@ -560,7 +606,8 @@ def test_stream1_rejects_conflicting_pair_and_adversarial_metadata(
     elif target_file == "naturalized_pairs":
         # Mutate an existing naturalized task to add adversarial_flag
         nat_tasks = [
-            t for t in pool
+            t
+            for t in pool
             if t["metadata"].get("pair_id", "").endswith("__nat")
             and t["metadata"].get("adversarial_flag") is None
         ]
@@ -570,7 +617,8 @@ def test_stream1_rejects_conflicting_pair_and_adversarial_metadata(
     elif target_file == "adversarial":
         # Mutate an existing adversarial task to add pair_id + pair_side
         adv_tasks = [
-            t for t in pool
+            t
+            for t in pool
             if t["metadata"].get("adversarial_flag") is not None
             and t["metadata"].get("pair_id") is None
         ]

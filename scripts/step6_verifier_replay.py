@@ -13,16 +13,16 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from agentic_gov.cli.run_phase2_step6_dry_run import (
-    _PassThroughJudge,
-    _PassThroughNliChecker,
-    _SandboxFactory,
+from agentic_gov.cli.run_phase2_step6_dry_run import (  # noqa: E402
     _aggregate_report,
     _build_verifier_config,
     _entity_checker,
+    _PassThroughJudge,
+    _PassThroughNliChecker,
+    _SandboxFactory,
 )
-from agentic_gov.schemas.task import CanonicalTask
-from agentic_gov.verifier.funnel import run_verifier_funnel
+from agentic_gov.schemas.task import CanonicalTask  # noqa: E402
+from agentic_gov.verifier.funnel import run_verifier_funnel  # noqa: E402
 
 
 def _load_json(path: Path) -> Any:
@@ -114,7 +114,9 @@ def _to_funnel_trajectory(raw_traj: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Offline verifier replay for Step 6 run artifacts.")
+    parser = argparse.ArgumentParser(
+        description="Offline verifier replay for Step 6 run artifacts."
+    )
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     args = parser.parse_args()

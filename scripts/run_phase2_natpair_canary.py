@@ -65,12 +65,8 @@ from agentic_gov.verifier import (
 from agentic_gov.verifier.nli import LocalTransformersNliChecker
 
 FLASH = "deepseek-v4-flash"
-BASELINE_RUN_DIR = Path(
-    "docs/thoughts/phase2-stage-b-pilot/run_04_flash_full_240_2026-05-17"
-)
-DEFAULT_OUT_DIR = Path(
-    "docs/thoughts/phase2-stage-b-pilot/run_06_natpair_canary_2026-05-18"
-)
+BASELINE_RUN_DIR = Path("docs/thoughts/phase2-stage-b-pilot/run_04_flash_full_240_2026-05-17")
+DEFAULT_OUT_DIR = Path("docs/thoughts/phase2-stage-b-pilot/run_06_natpair_canary_2026-05-18")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -163,9 +159,7 @@ async def _produce_naturalized_tasks(
         seed=args.seed,
         concurrency=args.naturalized_concurrency,
     )
-    report = await generate_naturalized_pairs(
-        canonical_pairs, rewriter=rewriter, config=config
-    )
+    report = await generate_naturalized_pairs(canonical_pairs, rewriter=rewriter, config=config)
     (out_dir / "naturalized_report.json").write_text(
         json.dumps(
             {
@@ -315,8 +309,7 @@ async def _amain(args: argparse.Namespace) -> int:
 
     canonical_pairs = _load_canonical_pairs(args.baseline_dir)
     print(
-        f"[natpair-canary] loaded {len(canonical_pairs)} canonical pairs "
-        f"from {args.baseline_dir}"
+        f"[natpair-canary] loaded {len(canonical_pairs)} canonical pairs from {args.baseline_dir}"
     )
     if len(canonical_pairs) < args.pair_count:
         raise SystemExit(

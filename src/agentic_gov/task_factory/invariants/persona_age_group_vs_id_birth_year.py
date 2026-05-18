@@ -90,9 +90,7 @@ def _repair(draft: CanonicalTask, rng: Any) -> CanonicalTask:
     # Update hidden_truth.user_profile.
     new_user_profile = dict(draft.hidden_truth.user_profile)
     new_user_profile["id_number"] = new_id
-    new_hidden_truth = draft.hidden_truth.model_copy(
-        update={"user_profile": new_user_profile}
-    )
+    new_hidden_truth = draft.hidden_truth.model_copy(update={"user_profile": new_user_profile})
 
     # Cascade through db_init_state — replace ONLY rows that referenced the
     # old hidden ID (other IDs belong to e.g. BD-C2 buyer_id_number mismatches

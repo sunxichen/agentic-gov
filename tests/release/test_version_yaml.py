@@ -55,10 +55,18 @@ def _write_version(
     return write_fn(out, **kwargs)
 
 
-@pytest.mark.parametrize("missing_field", [
-    "teacher_agent", "teacher_user", "teacher_judge", "nli_checker",
-    "verifier", "policy", "sandbox",
-])
+@pytest.mark.parametrize(
+    "missing_field",
+    [
+        "teacher_agent",
+        "teacher_user",
+        "teacher_judge",
+        "nli_checker",
+        "verifier",
+        "policy",
+        "sandbox",
+    ],
+)
 def test_version_yaml_full_snapshot_required(tmp_path: Path, missing_field: str) -> None:
     """T-HC-35 / HC-35, HC-65: missing top-level component must raise."""
     out = tmp_path / "version.yaml"
@@ -68,28 +76,33 @@ def test_version_yaml_full_snapshot_required(tmp_path: Path, missing_field: str)
         _write_version(out, components=bad)
 
 
-@pytest.mark.parametrize("component,subfield,bad_value", [
-    ("teacher_user", "model", None),
-    ("teacher_user", "model", ""),
-    ("teacher_judge", "prompt_template", None),
-    ("teacher_judge", "prompt_template", ""),
-    ("teacher_agent", "model", None),
-    ("teacher_agent", "prompt_template", ""),
-    ("teacher_agent", "all", {}),       # empty dict
-    ("teacher_user", "all", {}),
-    ("teacher_judge", "all", {}),
-    ("nli_checker", "thresholds_hash", "sha256:WRONG"),
-    ("nli_checker", "nli_stage", "bootstrap"),
-    ("nli_checker", "model", None),
-    ("nli_checker", "version", None),
-    ("verifier", "rpcr_rules_hash", ""),
-    ("verifier", "entity_patterns_hash", None),
-    ("policy", "policy_id", ""),
-    ("policy", "policy_version", None),
-    ("sandbox", "version", ""),
-])
-def test_version_yaml_field_validation(tmp_path: Path, component: str, subfield: str, bad_value: Any) -> None:
-    """T-HC-35 / HC-35, HC-65: per-field validation covers model, prompt_template, hashes, stages."""
+@pytest.mark.parametrize(
+    "component,subfield,bad_value",
+    [
+        ("teacher_user", "model", None),
+        ("teacher_user", "model", ""),
+        ("teacher_judge", "prompt_template", None),
+        ("teacher_judge", "prompt_template", ""),
+        ("teacher_agent", "model", None),
+        ("teacher_agent", "prompt_template", ""),
+        ("teacher_agent", "all", {}),  # empty dict
+        ("teacher_user", "all", {}),
+        ("teacher_judge", "all", {}),
+        ("nli_checker", "thresholds_hash", "sha256:WRONG"),
+        ("nli_checker", "nli_stage", "bootstrap"),
+        ("nli_checker", "model", None),
+        ("nli_checker", "version", None),
+        ("verifier", "rpcr_rules_hash", ""),
+        ("verifier", "entity_patterns_hash", None),
+        ("policy", "policy_id", ""),
+        ("policy", "policy_version", None),
+        ("sandbox", "version", ""),
+    ],
+)
+def test_version_yaml_field_validation(
+    tmp_path: Path, component: str, subfield: str, bad_value: Any
+) -> None:
+    """T-HC-35 / HC-35, HC-65: per-field component validation."""
     out = tmp_path / "version.yaml"
     comps = _full_components()
     if subfield == "all":
@@ -126,7 +139,13 @@ def test_data_version_bump_blocked_until_release_gate_passes(tmp_path: Path) -> 
     """T-HC-38 / HC-38, HC-42: corpus invariants failure must block v1.0 bump."""
     bump_fn = require_attr("bump_data_version", VERSION_MODULES)
     with pytest.raises(Exception):
-        bump_fn(target="v1.0", release_report={"status": "fail", "gates": [{"name": "corpus_invariants", "status": "fail"}]})
+        bump_fn(
+            target="v1.0",
+            release_report={
+                "status": "fail",
+                "gates": [{"name": "corpus_invariants", "status": "fail"}],
+            },
+        )
 
 
 def test_version_yaml_teacher_components_require_model_and_prompt_template(tmp_path: Path) -> None:
@@ -164,4 +183,6 @@ def test_version_yaml_teacher_components_require_model_and_prompt_template(tmp_p
     bad_stage = _full_components()
     bad_stage["nli_checker"]["nli_stage"] = "bootstrap"
     with pytest.raises(Exception):
-        _write_version(out, components=bad_stage, data_version="v1.0", u10_frozen_nli_stage="frozen")
+        _write_version(
+            out, components=bad_stage, data_version="v1.0", u10_frozen_nli_stage="frozen"
+        )

@@ -32,10 +32,7 @@ def _check(draft: CanonicalTask) -> Violation | None:
     return Violation(
         name="desperate_vs_compliant",
         severity=Severity.SOFT,
-        reason=(
-            "emotional_state='desperate' is incongruent with "
-            "cooperation_level='compliant'"
-        ),
+        reason=("emotional_state='desperate' is incongruent with cooperation_level='compliant'"),
         affected_fields=(
             "persona.emotional_state",
             "persona.cooperation_level",

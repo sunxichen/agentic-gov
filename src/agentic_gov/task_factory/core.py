@@ -870,11 +870,7 @@ def apply_boundary_to_hidden_truth(
         if boundary_config.side == "consistent":
             remaining = latent.get("remaining_principal")
             amount = case_context.get("prepayment_amount")
-            if (
-                remaining is not None
-                and amount is not None
-                and int(amount) == int(remaining)
-            ):
+            if remaining is not None and amount is not None and int(amount) == int(remaining):
                 case_context["prepayment_type"] = "full"
 
     if boundary_config.id == "BD-C3":

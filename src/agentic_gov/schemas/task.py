@@ -652,8 +652,7 @@ class TaskMetadata(BaseModel):
             raise ValueError(
                 "metadata.belief_truth_diff_paths entries must use paths rooted at "
                 "hidden_truth.{user_profile,case_context,latent} or "
-                "db_init_state.tables.<table>[i].<field>; rejected: "
-                + str(bad)
+                "db_init_state.tables.<table>[i].<field>; rejected: " + str(bad)
             )
         return value
 
@@ -667,9 +666,7 @@ class TaskMetadata(BaseModel):
                 "metadata.behavior_concept_primary must reference a base business concept, "
                 "not DC-31"
             )
-        return _validate_enum(
-            value, DECISION_CONCEPT_DENSITY, "metadata.behavior_concept_primary"
-        )
+        return _validate_enum(value, DECISION_CONCEPT_DENSITY, "metadata.behavior_concept_primary")
 
     @field_validator("promoted_from_concept_primary")
     @classmethod
@@ -709,8 +706,7 @@ class TaskMetadata(BaseModel):
 
         if not is_dc31_overlay:
             raise ValueError(
-                "metadata.concept_primary must be 'DC-31' when "
-                "belief_grounding != 'aligned'"
+                "metadata.concept_primary must be 'DC-31' when belief_grounding != 'aligned'"
             )
         if not self.user_belief_state:
             raise ValueError(
@@ -844,16 +840,12 @@ class TaskMetadata(BaseModel):
         # still round-trip.
         if is_naturalized_pair:
             if not isinstance(self.original_utterance, str) or not self.original_utterance.strip():
-                raise ValueError(
-                    "naturalized pair metadata requires non-empty original_utterance"
-                )
+                raise ValueError("naturalized pair metadata requires non-empty original_utterance")
             if (
                 not isinstance(self.rewritten_utterance, str)
                 or not self.rewritten_utterance.strip()
             ):
-                raise ValueError(
-                    "naturalized pair metadata requires non-empty rewritten_utterance"
-                )
+                raise ValueError("naturalized pair metadata requires non-empty rewritten_utterance")
         else:
             if self.original_utterance is not None or self.rewritten_utterance is not None:
                 raise ValueError(

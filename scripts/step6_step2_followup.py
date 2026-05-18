@@ -15,9 +15,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from agentic_gov.adversarial_seed_generator import build_adversarial_seed
-from agentic_gov.l3_tagger import classifier_backend_versions, tag_tasks
-from agentic_gov.schemas.task import L3TagsMeta
+from agentic_gov.adversarial_seed_generator import build_adversarial_seed  # noqa: E402
+from agentic_gov.l3_tagger import classifier_backend_versions, tag_tasks  # noqa: E402
+from agentic_gov.schemas.task import L3TagsMeta  # noqa: E402
 
 L3_KEYS = (
     "turn_count_bucket",
@@ -104,9 +104,7 @@ def _build_replay_breakdown(
     ]
     for row in rows:
         lines.append(
-            "| {task_id} | {L0} | {L1} | {L2} | {L3} | {L4} | {L5} | {fail_reason} |".format(
-                **row
-            )
+            "| {task_id} | {L0} | {L1} | {L2} | {L3} | {L4} | {L5} | {fail_reason} |".format(**row)
         )
     (out_dir / "step02_replay_adversarial_breakdown.md").write_text(
         "\n".join(lines) + "\n",
@@ -177,7 +175,9 @@ def main() -> int:
     args = parser.parse_args()
 
     run02_report = _load_json(args.run_dir / "report.json")
-    replay_report = _load_json(args.followup_dir / "verifier_replay" / "verifier_replay_report.json")
+    replay_report = _load_json(
+        args.followup_dir / "verifier_replay" / "verifier_replay_report.json"
+    )
     crash_task_ids = _extract_crash_task_ids(run02_report)
     _build_replay_breakdown(crash_task_ids, replay_report, args.followup_dir)
     _rebuild_adv_tasks(crash_task_ids, args.followup_dir / "rebuild_adv_tasks")

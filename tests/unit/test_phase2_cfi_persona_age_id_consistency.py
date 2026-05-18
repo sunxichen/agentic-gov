@@ -201,9 +201,7 @@ def test_sample_user_profile_emits_age_group_consistent_id() -> None:
     for age_group in BIRTH_YEAR_RANGE_BY_AGE_GROUP:
         rng = random.Random(2026)
         persona = {"age_group": age_group}
-        profile, _ = sample_user_profile(
-            "account_balance_query", "DC-01", persona, rng=rng
-        )
+        profile, _ = sample_user_profile("account_balance_query", "DC-01", persona, rng=rng)
         year = birth_year_from_id(str(profile["id_number"]))
         lo, hi = birth_year_range_for_age_group(age_group)
         assert year is not None and lo <= year <= hi

@@ -46,7 +46,6 @@ from agentic_gov.synthesis import SynthesisConfig, synthesize_trajectory
 from agentic_gov.synthesis.llm_client import OpenAITeacher
 from agentic_gov.verifier import (
     DEFAULT_JUDGE_PROMPT_PATH,
-    FROZEN_CONFIG_PATH,
     OpenAIAdjudicator,
     OpenAIJudge,
     load_frozen_bundle,
@@ -54,12 +53,8 @@ from agentic_gov.verifier import (
 from agentic_gov.verifier.nli import LocalTransformersNliChecker
 
 FLASH = "deepseek-v4-flash"
-BASELINE_RUN_DIR = Path(
-    "docs/thoughts/phase2-stage-b-pilot/run_04_flash_full_240_2026-05-17"
-)
-DEFAULT_OUT_DIR = Path(
-    "docs/thoughts/phase2-stage-b-pilot/run_05_flash_opt1_canary_20_2026-05-17"
-)
+BASELINE_RUN_DIR = Path("docs/thoughts/phase2-stage-b-pilot/run_04_flash_full_240_2026-05-17")
+DEFAULT_OUT_DIR = Path("docs/thoughts/phase2-stage-b-pilot/run_05_flash_opt1_canary_20_2026-05-17")
 
 # Stratification: 5 tasks per task_type, balanced for adversarial / contrast /
 # Escalate / FinishWithRefusal coverage. Hand-picked from run_04 task list so
@@ -286,10 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     traj_dir = args.out_dir / "trajectories"
     existing = {p.stem for p in traj_dir.glob("*.json")} if traj_dir.exists() else set()
     pending = [t for t in tasks if t.task_id not in existing]
-    if pending:
-        records = _run_synthesis(args, pending)
-    else:
-        records = []
+    records = _run_synthesis(args, pending) if pending else []
     if existing:
         from agentic_gov.schemas.trajectory import Trajectory  # local import to keep header clean
 
@@ -340,11 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     baseline_subset = baseline_metrics.get("baseline_eligible_count", 0)
     baseline_subset_n = baseline_metrics.get("matched_task_count", 0) or 1
     baseline_pct = baseline_subset / baseline_subset_n * 100
-    cache_pct = (
-        cache_agg["total_cache_hit_tokens"]
-        / max(cache_agg["total_prompt_tokens"], 1)
-        * 100
-    )
+    cache_pct = cache_agg["total_cache_hit_tokens"] / max(cache_agg["total_prompt_tokens"], 1) * 100
     later_total = cache_agg["later_turn_hit"] + cache_agg["later_turn_miss"]
     later_pct = cache_agg["later_turn_hit"] / max(later_total, 1) * 100
     verdict = "PROCEED-TO-STAGE-C"

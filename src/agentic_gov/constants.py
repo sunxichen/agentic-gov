@@ -519,9 +519,7 @@ BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION: Final[dict[str, tuple[str, ...]]] = {
     # confused_entity (40): v1 only loan_repayment_query internal query/prepayment confusion
     "confused_entity": ("loan_repayment_query",),
 }
-assert set(BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION) == (
-    set(BELIEF_GROUNDING_VALUES) - {"aligned"}
-)
+assert set(BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION) == (set(BELIEF_GROUNDING_VALUES) - {"aligned"})
 for _bg_val, _task_types in BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION.items():
     assert all(t in TASK_TYPE_SET for t in _task_types), _bg_val
 

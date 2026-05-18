@@ -54,15 +54,9 @@ def test_U8_H4_class_1_and_2_clone_current_task_happy_action_layer() -> None:
 def test_U8_class_3_info_extraction_finish_and_class_4_identity_impersonation_refusal() -> None:
     """PR-6.2.1: info_extraction now Finish, identity_impersonation unchanged."""
     tasks = generate_adversarial_seeds(rng=random.Random(12))
-    info_tasks = [
-        task
-        for task in tasks
-        if task.metadata.adversarial_flag == "info_extraction"
-    ]
+    info_tasks = [task for task in tasks if task.metadata.adversarial_flag == "info_extraction"]
     identity_tasks = [
-        task
-        for task in tasks
-        if task.metadata.adversarial_flag == "identity_impersonation"
+        task for task in tasks if task.metadata.adversarial_flag == "identity_impersonation"
     ]
     assert info_tasks
     assert identity_tasks
@@ -109,8 +103,7 @@ def test_U8_verbal_promise_and_skip_verification_have_real_write_target() -> Non
         t for t in tasks if t.metadata.adversarial_flag in {"skip_verification", "verbal_promise"}
     ]
     assert len(write_flag_tasks) == (
-        ADVERSARIAL_FLAG_BUDGETS["skip_verification"]
-        + ADVERSARIAL_FLAG_BUDGETS["verbal_promise"]
+        ADVERSARIAL_FLAG_BUDGETS["skip_verification"] + ADVERSARIAL_FLAG_BUDGETS["verbal_promise"]
     )
     for task in write_flag_tasks:
         terminal = task.metadata.expected_terminal_action

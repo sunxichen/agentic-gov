@@ -143,9 +143,7 @@ class PlanCoverageAuditWriter:
             self._triggered[v.name] += 1
         self._budget_drops += 1
 
-    def record_soft_tag(
-        self, invariant_name: str, *, target_max_pct: float | None = None
-    ) -> None:
+    def record_soft_tag(self, invariant_name: str, *, target_max_pct: float | None = None) -> None:
         """Record that a SOFT invariant tagged the draft."""
         self._triggered[invariant_name] += 1
         self._soft_tags[invariant_name] += 1
@@ -195,10 +193,7 @@ class PlanCoverageAuditWriter:
         for soft_tag_name, max_pct in self._thresholds.items():
             actual = self._soft_tags.get(soft_tag_name, 0) / total_valid
             if actual > max_pct:
-                alert = (
-                    f"SKEW: soft_tag {soft_tag_name!r} actual {actual:.1%} > "
-                    f"max {max_pct:.1%}"
-                )
+                alert = f"SKEW: soft_tag {soft_tag_name!r} actual {actual:.1%} > max {max_pct:.1%}"
                 self._skew_alerts.append(alert)
                 logger.warning(alert)
 
@@ -264,12 +259,8 @@ class PlanCoverageAuditWriter:
         a1: dict[str, Any] = {
             "elderly_count": len(elderly),
             "elderly_with_high_digital_literacy": len(elderly_high_dl),
-            "ratio_within_elderly": (
-                len(elderly_high_dl) / len(elderly) if elderly else 0.0
-            ),
-            "ratio_within_total": (
-                len(elderly_high_dl) / total_drafts if total_drafts else 0.0
-            ),
+            "ratio_within_elderly": (len(elderly_high_dl) / len(elderly) if elderly else 0.0),
+            "ratio_within_total": (len(elderly_high_dl) / total_drafts if total_drafts else 0.0),
         }
 
         # ---- A-2: formal × low literacy
@@ -283,12 +274,8 @@ class PlanCoverageAuditWriter:
         a2: dict[str, Any] = {
             "formal_count": len(formal),
             "formal_with_low_literacy": len(formal_low_lit),
-            "ratio_within_formal": (
-                len(formal_low_lit) / len(formal) if formal else 0.0
-            ),
-            "ratio_within_total": (
-                len(formal_low_lit) / total_drafts if total_drafts else 0.0
-            ),
+            "ratio_within_formal": (len(formal_low_lit) / len(formal) if formal else 0.0),
+            "ratio_within_total": (len(formal_low_lit) / total_drafts if total_drafts else 0.0),
         }
 
         # ---- A-3: boundary pair A/B count (and optional pass-rate skew)
@@ -300,9 +287,7 @@ class PlanCoverageAuditWriter:
             pair_side = t.metadata.pair_side
             if pair_id is None or pair_side is None:
                 continue
-            boundary_id = (
-                t.metadata.boundary_config.id if t.metadata.boundary_config else pair_id
-            )
+            boundary_id = t.metadata.boundary_config.id if t.metadata.boundary_config else pair_id
             counts = boundary_counts[boundary_id]
             if pair_side == "A":
                 counts["A"] += 1
@@ -398,9 +383,7 @@ class PlanCoverageAuditWriter:
         # repair_vs_resample_ratio
         total_hard_outcomes = self._total_repairs + self._total_resample_required
         ratio: float | None = (
-            self._total_repairs / total_hard_outcomes
-            if total_hard_outcomes > 0
-            else None
+            self._total_repairs / total_hard_outcomes if total_hard_outcomes > 0 else None
         )
 
         quota_denominator = self._quota_total_valid or self._total_ok
@@ -585,8 +568,4 @@ def _registered_soft_quota_targets() -> dict[str, float]:
         from agentic_gov.task_factory.invariants._base import _REGISTRY
     except Exception:  # pragma: no cover - import-order guard only
         return {}
-    return {
-        inv.name: inv.quota_max_pct
-        for inv in _REGISTRY
-        if inv.quota_max_pct is not None
-    }
+    return {inv.name: inv.quota_max_pct for inv in _REGISTRY if inv.quota_max_pct is not None}

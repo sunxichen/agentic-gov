@@ -38,16 +38,23 @@ def _build_universe(n: int = 5000) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for i in range(n):
         is_adv = (i % 50) == 0
-        is_pair = (i % 8 == 0)
-        is_nat = (i % 16 == 0)
-        is_boundary = (i % 32 == 0)
-        is_vulnerable = (i % 5 == 0)
-        l3_rare = (i % 40 == 0)
+        is_pair = i % 8 == 0
+        is_nat = i % 16 == 0
+        is_boundary = i % 32 == 0
+        is_vulnerable = i % 5 == 0
+        l3_rare = i % 40 == 0
         md: dict[str, Any] = {
             "concept_primary": f"DC-{(i % 30) + 1:02d}",
-            "task_type": ("account_balance_query", "withdrawal_for_rent", "withdrawal_for_purchase", "loan_repayment_query")[i % 4],
+            "task_type": (
+                "account_balance_query",
+                "withdrawal_for_rent",
+                "withdrawal_for_purchase",
+                "loan_repayment_query",
+            )[i % 4],
             "adversarial_flag": "fragmented_input" if is_adv else None,
-            "persona_subgroup": ("non_vulnerable", "elderly", "low_literacy", "non_native_speaker")[i % 4],
+            "persona_subgroup": ("non_vulnerable", "elderly", "low_literacy", "non_native_speaker")[
+                i % 4
+            ],
             # All universe tasks must carry U15 accepted verifier_results (HC-39, HC-51)
             "verifier_results": {
                 "L0_format": {"passed": True, "fail_reasons": []},
@@ -86,10 +93,12 @@ def test_l6_sampling_frame_covers_required_strata(tmp_path: Path) -> None:
     sample_count = _get(frame, "sample_count")
     denominator = _get(frame, "denominator")
     assert 0.10 <= sample_count / len(universe) <= 0.15, (
-        f"sample_count/universe ratio {sample_count/len(universe):.3f} not in [0.10, 0.15]"
+        f"sample_count/universe ratio {sample_count / len(universe):.3f} not in [0.10, 0.15]"
     )
     # Ratio must also match manifest: sample_count / denominator ∈ [10%, 15%]
-    assert denominator == len(universe), "denominator must equal universe size (Stream① U15 accepted)"
+    assert denominator == len(universe), (
+        "denominator must equal universe size (Stream① U15 accepted)"
+    )
     strata = _get(frame, "strata_counts")
     present_dims = set(strata.keys())
     missing = _REQUIRED_STRATA_DIMS - present_dims
@@ -125,7 +134,9 @@ def test_l6_pass_rate_below_95_blocks_release(tmp_path: Path) -> None:
 
 
 def test_l6_resampling_to_inflate_pass_rate_rejected(tmp_path: Path) -> None:
-    """T-HC-40b / HC-40, HC-49: post-review resample / replace failed sample / mutate manifest must raise.
+    """T-HC-40b / HC-40, HC-49.
+
+    Post-review resample / replace failed sample / mutate manifest must raise.
 
     Uses frozen sample_ids in the manifest so replacement detection is reliable —
     replacement task_ids that are NOT in sample_ids are provably outside the manifest.
@@ -184,15 +195,18 @@ def test_l6_no_self_pass_in_release_path(tmp_path: Path) -> None:
     # Reviews missing 'l6_audit' sub-dict — signals auto-pass attempt — must raise.
     reviews_bad = [{"task_id": f"u_{i}", "manifest_hash": "sha256:auto"} for i in range(50)]
     with pytest.raises(Exception):
-        aggregate(sample_manifest=sample_manifest, reviews=reviews_bad, threshold=0.95, release_path=True)
+        aggregate(
+            sample_manifest=sample_manifest, reviews=reviews_bad, threshold=0.95, release_path=True
+        )
 
     # Reviews with flat 'passed' but no l6_audit sub-dict must also raise
     reviews_flat = [
-        {"task_id": f"u_{i}", "manifest_hash": "sha256:auto", "passed": True}
-        for i in range(50)
+        {"task_id": f"u_{i}", "manifest_hash": "sha256:auto", "passed": True} for i in range(50)
     ]
     with pytest.raises(Exception):
-        aggregate(sample_manifest=sample_manifest, reviews=reviews_flat, threshold=0.95, release_path=True)
+        aggregate(
+            sample_manifest=sample_manifest, reviews=reviews_flat, threshold=0.95, release_path=True
+        )
 
     # Valid reviews must use metadata.l6_audit = {reviewer_id, score, note, passed} shape
     reviews_valid = [
@@ -210,11 +224,15 @@ def test_l6_no_self_pass_in_release_path(tmp_path: Path) -> None:
         }
         for i in range(50)
     ]
-    result = aggregate(sample_manifest=sample_manifest, reviews=reviews_valid, threshold=0.95, release_path=True)
+    result = aggregate(
+        sample_manifest=sample_manifest, reviews=reviews_valid, threshold=0.95, release_path=True
+    )
     # Result must bind pass_rate with the correct value
-    result_dict = result if isinstance(result, dict) else {
-        k: getattr(result, k) for k in dir(result) if not k.startswith("_")
-    }
+    result_dict = (
+        result
+        if isinstance(result, dict)
+        else {k: getattr(result, k) for k in dir(result) if not k.startswith("_")}
+    )
     pass_rate = result_dict.get("pass_rate") or getattr(result, "pass_rate", None)
     assert pass_rate is not None, "aggregate result must include pass_rate"
     assert pass_rate >= 0.95, (
@@ -260,17 +278,20 @@ def test_l6_manifest_denominator_count_and_hash_immutable(tmp_path: Path) -> Non
     sample_id_list = sorted(sample_ids)[:sample_count]
 
     # Build sample_manifest dict for aggregate
-    sample_manifest = frame if isinstance(frame, dict) else {
-        "sample_count": sample_count,
-        "manifest_hash": manifest_hash,
-        "denominator": denominator,
-        "sample_ids": sample_id_list,
-    }
+    sample_manifest = (
+        frame
+        if isinstance(frame, dict)
+        else {
+            "sample_count": sample_count,
+            "manifest_hash": manifest_hash,
+            "denominator": denominator,
+            "sample_ids": sample_id_list,
+        }
+    )
 
     # Mismatched hash on review writeback must raise.
     bad_hash_reviews = [
-        {"task_id": tid, "manifest_hash": "sha256:WRONG", "passed": True}
-        for tid in sample_id_list
+        {"task_id": tid, "manifest_hash": "sha256:WRONG", "passed": True} for tid in sample_id_list
     ]
     with pytest.raises(Exception):
         aggregate(sample_manifest=sample_manifest, reviews=bad_hash_reviews, threshold=0.95)
@@ -304,9 +325,15 @@ def test_l6_manifest_denominator_count_and_hash_immutable(tmp_path: Path) -> Non
 
     # Modifying denominator post-review must raise.
     mutated_manifest = {
-        **(sample_manifest if isinstance(sample_manifest, dict) else {
-            "sample_count": sample_count, "manifest_hash": manifest_hash, "denominator": denominator,
-        }),
+        **(
+            sample_manifest
+            if isinstance(sample_manifest, dict)
+            else {
+                "sample_count": sample_count,
+                "manifest_hash": manifest_hash,
+                "denominator": denominator,
+            }
+        ),
         "denominator": denominator + 100,
     }
     with pytest.raises(Exception):

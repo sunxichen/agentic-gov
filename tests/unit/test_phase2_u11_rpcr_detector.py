@@ -230,7 +230,7 @@ def test_rpcr_ignores_assistant_internal_args_and_analysis() -> None:
             {
                 "role": "assistant",
                 "raw_output": (
-                    '<analysis>用户账户里还有 20000 元</analysis>'
+                    "<analysis>用户账户里还有 20000 元</analysis>"
                     '<action type="Call_API" tool="verify_identity">'
                     '<args>{"id_number":"ID_888","fund_balance":20000}</args>'
                     "<message>请告诉我身份证号。</message></action>"
@@ -257,7 +257,7 @@ def test_rpcr_uses_action_body_before_raw_assistant_content() -> None:
             {
                 "role": "assistant",
                 "content": (
-                    '<analysis>用户账户里还有 20000 元</analysis>'
+                    "<analysis>用户账户里还有 20000 元</analysis>"
                     '<action type="Ask_User">'
                     "请告诉我身份证号。"
                     "</action>"

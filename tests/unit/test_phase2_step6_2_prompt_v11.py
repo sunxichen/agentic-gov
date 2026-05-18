@@ -49,6 +49,7 @@ def _make_task(
 
 # ── VAL-623-001: agent_teacher/v1.1 renders without StrictUndefined ─────
 
+
 class TestAgentV11RendersWithoutStrictUndefined:
     """VAL-623-001: Agent v1.1 template renders for all task types."""
 
@@ -152,6 +153,7 @@ class TestAgentV11RendersWithoutStrictUndefined:
 
 # ── VAL-623-002: user_teacher/v1.1 renders without StrictUndefined ─────
 
+
 class TestUserV11RendersWithoutStrictUndefined:
     """VAL-623-002: User v1.1 template renders without StrictUndefined."""
 
@@ -190,6 +192,7 @@ class TestUserV11RendersWithoutStrictUndefined:
 
 # ── VAL-623-003: Agent v1.1 includes patience guidance ──────────────────
 
+
 class TestAgentV11PatienceGuidance:
     """VAL-623-003: Agent v1.1 includes patience_turns guidance."""
 
@@ -216,9 +219,7 @@ class TestAgentV11PatienceGuidance:
         )
         # Should contain patience-related guidance text
         has_patience = (
-            "耐心" in prompt
-            or "patience" in prompt.lower()
-            or "patience_turns" in prompt
+            "耐心" in prompt or "patience" in prompt.lower() or "patience_turns" in prompt
         )
         assert has_patience, "Agent v1.1 should include patience guidance"
 
@@ -237,6 +238,7 @@ class TestAgentV11PatienceGuidance:
 
 # ── VAL-623-004: Agent v1.1 includes deduplication guidance ─────────────
 
+
 class TestAgentV11DeduplicationGuidance:
     """VAL-623-004: Agent v1.1 includes deduplication guidance."""
 
@@ -250,11 +252,7 @@ class TestAgentV11DeduplicationGuidance:
             template_version="v1.1",
         )
         # Should contain deduplication-related text
-        has_dedup = (
-            "不得再次调用" in prompt
-            or "去重" in prompt
-            or "已成功执行" in prompt
-        )
+        has_dedup = "不得再次调用" in prompt or "去重" in prompt or "已成功执行" in prompt
         assert has_dedup, "Agent v1.1 should include deduplication guidance"
 
 
@@ -262,6 +260,7 @@ class TestAgentV11DeduplicationGuidance:
 
 
 # ── VAL-623-006: User v1.1 does NOT contain old ID rule ─────────────────
+
 
 class TestUserV11NoOldIdRule:
     """VAL-623-006: User v1.1 does NOT contain old ID_12345678 rule."""
@@ -273,15 +272,14 @@ class TestUserV11NoOldIdRule:
             turns=[],
             template_version="v1.1",
         )
-        assert "ID_12345678" not in prompt, (
-            "user v1.1 should not contain old ID_12345678 rule"
-        )
+        assert "ID_12345678" not in prompt, "user v1.1 should not contain old ID_12345678 rule"
         assert "不要改成 18 位身份证号" not in prompt, (
             "user v1.1 should not contain old 'do not convert to 18-digit' rule"
         )
 
 
 # ── VAL-623-007: Template version constants updated to "v1.1" ──────────
+
 
 class TestTemplateVersionConstants:
     """VAL-623-007: Template version constants are 'v1.1'."""
@@ -294,6 +292,7 @@ class TestTemplateVersionConstants:
 
 
 # ── VAL-623-008: User v1.1 renders with belief_grounding placeholder ───
+
 
 class TestUserV11BeliefGroundingPlaceholder:
     """VAL-623-008: User v1.1 renders with belief_grounding placeholder
@@ -324,6 +323,7 @@ class TestUserV11BeliefGroundingPlaceholder:
 
 # ── VAL-623-009: Agent v1.1 post-Call_API and post-verify_identity ──────
 
+
 class TestAgentV11StateMemoryConstraints:
     """VAL-623-009: Agent v1.1 includes post-Call_API and post-verify_identity
     state memory constraints."""
@@ -339,9 +339,7 @@ class TestAgentV11StateMemoryConstraints:
         )
         # Must contain text about basing decisions on tool observation after Call_API
         has_observation_constraint = (
-            "observation" in prompt.lower()
-            or "返回结果" in prompt
-            or "基于下一条" in prompt
+            "observation" in prompt.lower() or "返回结果" in prompt or "基于下一条" in prompt
         )
         assert has_observation_constraint, (
             "Agent v1.1 should include post-Call_API observation-based decision instruction"
@@ -357,9 +355,8 @@ class TestAgentV11StateMemoryConstraints:
             template_version="v1.1",
         )
         # Must contain text about not re-entering identity solicitation after verify_identity
-        has_no_reentry = (
-            "不得重新进入身份索取" in prompt
-            or ("verify_identity" in prompt and "不得" in prompt)
+        has_no_reentry = "不得重新进入身份索取" in prompt or (
+            "verify_identity" in prompt and "不得" in prompt
         )
         assert has_no_reentry, (
             "Agent v1.1 should include post-verify_identity no-re-entry instruction"
@@ -367,6 +364,7 @@ class TestAgentV11StateMemoryConstraints:
 
 
 # ── VAL-623-010: User v1.1 reveal_when_requested_after_delay ──────────
+
 
 class TestUserV11RevealWhenRequestedAfterDelay:
     """VAL-623-010: User v1.1 includes reveal_when_requested_after_delay
@@ -381,7 +379,9 @@ class TestUserV11RevealWhenRequestedAfterDelay:
         )
         # Must contain delay instruction for reveal_when_requested_after_delay
         has_delay_instruction = (
-            "延迟" in prompt and "1" in prompt and "2" in prompt
+            "延迟" in prompt
+            and "1" in prompt
+            and "2" in prompt
             and ("user turns" in prompt or "轮" in prompt)
         )
         assert has_delay_instruction, (
@@ -402,6 +402,7 @@ class TestUserV11RevealWhenRequestedAfterDelay:
 
 
 # ── Extra: v1.0 still renders correctly (no regression) ─────────────────
+
 
 class TestV10StillRendersAfterBump:
     """Ensure v1.0 templates still render after version bump."""

@@ -98,8 +98,12 @@ def _patch_test_factories_for_absent_optional_metadata() -> None:
 
     def _make_contrast_pair(pair_id: str, **overrides: Any) -> list[dict[str, Any]]:
         return [
-            _make_task_without_none_optionals(f"{pair_id}_A", pair_id=pair_id, pair_side="A", **overrides),
-            _make_task_without_none_optionals(f"{pair_id}_B", pair_id=pair_id, pair_side="B", **overrides),
+            _make_task_without_none_optionals(
+                f"{pair_id}_A", pair_id=pair_id, pair_side="A", **overrides
+            ),
+            _make_task_without_none_optionals(
+                f"{pair_id}_B", pair_id=pair_id, pair_side="B", **overrides
+            ),
         ]
 
     def _make_naturalized_pair(canonical_pair_id: str, **overrides: Any) -> list[dict[str, Any]]:
@@ -126,8 +130,8 @@ def _patch_test_factories_for_absent_optional_metadata() -> None:
 
     factories.make_contrast_pair = _make_contrast_pair
     factories.make_naturalized_pair = _make_naturalized_pair
-    factories.make_adversarial = lambda task_id, flag="fragmented_input", **overrides: _make_task_without_none_optionals(
-        task_id, adversarial_flag=flag, **overrides
+    factories.make_adversarial = lambda task_id, flag="fragmented_input", **overrides: (
+        _make_task_without_none_optionals(task_id, adversarial_flag=flag, **overrides)
     )
     factories.__dict__["_STEP7_OPTIONAL_METADATA_PATCHED"] = True
 
@@ -241,7 +245,9 @@ def _validate_pair_groups(
                     f"naturalized pair_id {pid} orphan or incomplete canonical backref {backref}"
                 )
         elif pid.endswith("__nat"):
-            raise ReleaseContractError(f"canonical contrast pair_id {pid} must not use __nat suffix")
+            raise ReleaseContractError(
+                f"canonical contrast pair_id {pid} must not use __nat suffix"
+            )
         complete.add(pid)
     return complete
 
@@ -304,7 +310,9 @@ def assert_stream1_corpus_invariants(out_dir: Path | str) -> None:
         md = _metadata(row)
         _validate_accepted(row)
         if md.get("pair_id") is not None or md.get("adversarial_flag") is not None:
-            raise ReleaseContractError(f"main task {_row_id(row)} contains pair/adversarial metadata")
+            raise ReleaseContractError(
+                f"main task {_row_id(row)} contains pair/adversarial metadata"
+            )
         if md.get("naturalization_of") is not None:
             raise ReleaseContractError(f"main task {_row_id(row)} contains naturalization metadata")
 
@@ -313,7 +321,9 @@ def assert_stream1_corpus_invariants(out_dir: Path | str) -> None:
         raise ReleaseContractError(f"contrast_pairs must contain 264 rows, got {len(contrast)}")
     contrast_sides = Counter(_metadata(row).get("pair_side") for row in contrast)
     if contrast_sides != {"A": 132, "B": 132}:
-        raise ReleaseContractError(f"contrast_pairs side balance must be 132/132, got {contrast_sides}")
+        raise ReleaseContractError(
+            f"contrast_pairs side balance must be 132/132, got {contrast_sides}"
+        )
     for row in contrast:
         md = _metadata(row)
         _validate_accepted(row)
@@ -321,7 +331,9 @@ def assert_stream1_corpus_invariants(out_dir: Path | str) -> None:
             raise ReleaseContractError(f"contrast task {_row_id(row)} contains adversarial_flag")
     canonical_complete = _validate_pair_groups(contrast, naturalized=False)
     if len(canonical_complete) != 132:
-        raise ReleaseContractError(f"canonical pair groups must be 132, got {len(canonical_complete)}")
+        raise ReleaseContractError(
+            f"canonical pair groups must be 132, got {len(canonical_complete)}"
+        )
 
     nat = rows["naturalized_pairs"]
     if not (40 <= len(nat) <= 52):
@@ -416,9 +428,10 @@ def build_simulator_sft(
             raise ReleaseContractError(f"Stream2 duplicate trajectory {tid}")
         seen.add(tid)
         _validate_stream2_verifier(row)
-        if row.get("synthesis_provenance") == "stub_generator" or _metadata(row).get(
-            "synthesis_provenance"
-        ) == "stub_generator":
+        if (
+            row.get("synthesis_provenance") == "stub_generator"
+            or _metadata(row).get("synthesis_provenance") == "stub_generator"
+        ):
             raise ReleaseContractError(f"Stream2 source {tid} uses stub provenance")
 
         source_type = _source_value(row, "source_type")
@@ -427,8 +440,14 @@ def build_simulator_sft(
         if not source_type or not manifest_id or not source_tid:
             raise ReleaseContractError(f"Stream2 source {tid} missing source manifest fields")
         if known_manifests is not None and manifest_id not in known_manifests:
-            raise ReleaseContractError(f"Stream2 source {tid} references unknown manifest {manifest_id}")
-        if manifest_index is not None and manifest_id in manifest_index and source_tid not in manifest_index[manifest_id]:
+            raise ReleaseContractError(
+                f"Stream2 source {tid} references unknown manifest {manifest_id}"
+            )
+        if (
+            manifest_index is not None
+            and manifest_id in manifest_index
+            and source_tid not in manifest_index[manifest_id]
+        ):
             raise ReleaseContractError(f"Stream2 source {tid} missing from manifest {manifest_id}")
 
         source_name = _source_value(row, "source")
@@ -439,8 +458,14 @@ def build_simulator_sft(
             if source_type not in {"stream1", "diagnose_pool", "targeted_synthesis"}:
                 raise ReleaseContractError(f"Stream2 supplement {tid} has invalid source_type")
             ok, failed = _passes_exit_metrics(row)
-            if not ok and source_type == "diagnose_pool" and row.get("task_id") == row.get("source_trajectory_id"):
-                raise ReleaseContractError(f"main-failed sample {tid} cannot be rerouted to supplement")
+            if (
+                not ok
+                and source_type == "diagnose_pool"
+                and row.get("task_id") == row.get("source_trajectory_id")
+            ):
+                raise ReleaseContractError(
+                    f"main-failed sample {tid} cannot be rerouted to supplement"
+                )
             row["metadata"]["source"] = source_name
             buckets[source_name].append(row)
             continue
@@ -458,7 +483,9 @@ def build_simulator_sft(
 
     _write_jsonl(target / "simulator_sft_main.jsonl", buckets["main"])
     for label in ("A", "B", "C", "D"):
-        _write_jsonl(target / f"simulator_sft_supplement_{label}.jsonl", buckets[f"supplement_{label}"])
+        _write_jsonl(
+            target / f"simulator_sft_supplement_{label}.jsonl", buckets[f"supplement_{label}"]
+        )
     return {"dropped": dropped, "coverage": {"deficits": []}}
 
 
@@ -551,7 +578,9 @@ def _validate_eval_rows(
         if family_id in train_families:
             raise ReleaseContractError(f"Stream5 family overlap: {family_id}")
         if md.get("unseen_phrasing") is True and md.get("opening_template_hash") in train_templates:
-            raise ReleaseContractError(f"Stream5 unseen template overlap: {md.get('opening_template_hash')}")
+            raise ReleaseContractError(
+                f"Stream5 unseen template overlap: {md.get('opening_template_hash')}"
+            )
         if row.get("task_type") == "loan_repayment_query" and md.get("flow_variant") not in {
             "query_only",
             "with_prepayment",
@@ -618,12 +647,16 @@ def validate_agent_fixed_eval_split(
     prompt_selection_files: Sequence[Path | str] | None = None,
 ) -> None:
     eval_path = Path(eval_file)
-    forbidden_inputs = list(rl_seed_files or []) + list(nli_threshold_files or []) + list(
-        prompt_selection_files or []
+    forbidden_inputs = (
+        list(rl_seed_files or [])
+        + list(nli_threshold_files or [])
+        + list(prompt_selection_files or [])
     )
     for candidate in list(train_files) + forbidden_inputs:
         if Path(candidate) == eval_path:
-            raise ReleaseContractError(f"Stream5 eval file must not be consumed by training inputs: {eval_path}")
+            raise ReleaseContractError(
+                f"Stream5 eval file must not be consumed by training inputs: {eval_path}"
+            )
     rows = _read_jsonl(eval_path)
     train_rows = _read_many_jsonl(train_files)
     _validate_eval_rows(rows, train_rows)
@@ -744,7 +777,10 @@ def _validate_components(
     nli = components["nli_checker"]
     if nli.get("nli_stage") != "frozen":
         raise ReleaseContractError("version.yaml nli_checker.nli_stage must be frozen")
-    if u10_frozen_thresholds_hash is not None and nli.get("thresholds_hash") != u10_frozen_thresholds_hash:
+    if (
+        u10_frozen_thresholds_hash is not None
+        and nli.get("thresholds_hash") != u10_frozen_thresholds_hash
+    ):
         raise ReleaseContractError("version.yaml nli_checker.thresholds_hash mismatch")
     if u10_frozen_nli_stage is not None and nli.get("nli_stage") != u10_frozen_nli_stage:
         raise ReleaseContractError("version.yaml nli_checker.nli_stage mismatch")
@@ -758,7 +794,9 @@ def _validate_release_version_yaml(
     version = _load_yaml(Path(version_yaml) if version_yaml is not None else None)
     components_candidate = version.get("components")
     components = components_candidate if isinstance(components_candidate, Mapping) else version
-    stream3_version = _load_yaml(Path(stream3_dir) / "version.yaml") if stream3_dir is not None else {}
+    stream3_version = (
+        _load_yaml(Path(stream3_dir) / "version.yaml") if stream3_dir is not None else {}
+    )
     _validate_components(
         components,
         u10_frozen_thresholds_hash=stream3_version.get("thresholds_hash"),
@@ -848,7 +886,9 @@ def build_l6_sampling_frame(
             "l3_rare_value": bool(md.get("l3_rare_value")),
             "vulnerable_persona": bool(md.get("vulnerable_persona")),
             "boundary_pair": bool(md.get("boundary_config")),
-            "contrast_pair": bool(md.get("pair_id") and not str(md.get("pair_id")).endswith("__nat")),
+            "contrast_pair": bool(
+                md.get("pair_id") and not str(md.get("pair_id")).endswith("__nat")
+            ),
             "naturalized_pair": bool(str(md.get("pair_id", "")).endswith("__nat")),
         }
         for key, value in values.items():
@@ -904,7 +944,11 @@ def aggregate_l6_audit_results(
             raise ReleaseContractError("L6 review manifest_hash mismatch")
         if sample_ids and review.get("task_id") not in sample_ids:
             raise ReleaseContractError("L6 review task_id not in frozen manifest")
-        audit = review.get("metadata", {}).get("l6_audit") if isinstance(review.get("metadata"), dict) else None
+        audit = (
+            review.get("metadata", {}).get("l6_audit")
+            if isinstance(review.get("metadata"), dict)
+            else None
+        )
         if release_path:
             if not isinstance(audit, dict):
                 raise ReleaseContractError("release L6 review must use metadata.l6_audit")
@@ -945,7 +989,9 @@ def _validate_stream2_dir(stream2_dir: Path) -> int:
         for row in _read_jsonl(path):
             _validate_stream2_verifier(row)
             if not row.get("source_trajectory_id"):
-                raise ReleaseContractError(f"Stream2 row {_row_id(row)} missing source_trajectory_id")
+                raise ReleaseContractError(
+                    f"Stream2 row {_row_id(row)} missing source_trajectory_id"
+                )
             if not row.get("source_manifest_id"):
                 raise ReleaseContractError(f"Stream2 row {_row_id(row)} missing manifest")
             source_label = _source_value(row, "source")
@@ -954,7 +1000,9 @@ def _validate_stream2_dir(stream2_dir: Path) -> int:
                     f"Stream2 row {_row_id(row)} source {source_label!r} does not match {expected_source}"
                 )
             if expected_source == "main" and row.get("source_type") != "stream1":
-                raise ReleaseContractError(f"Stream2 main row {_row_id(row)} must come from stream1")
+                raise ReleaseContractError(
+                    f"Stream2 main row {_row_id(row)} must come from stream1"
+                )
             if row.get("source_type") not in {"stream1", "diagnose_pool", "targeted_synthesis"}:
                 raise ReleaseContractError(f"Stream2 row {_row_id(row)} invalid source_type")
             total += 1
@@ -995,10 +1043,7 @@ def _validate_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
     rows = _read_jsonl(rpcr_eval_dir / "main.jsonl")
     validate_revealable_paths_applicable(ALL_REVEALABLE_FIELD_PATHS)
     expected_total = (
-        30 * len(ALL_REVEALABLE_FIELD_PATHS)
-        + 100
-        + 200
-        + 50 * len(RPCR_EVAL_INTERLEAVED_FIELDS)
+        30 * len(ALL_REVEALABLE_FIELD_PATHS) + 100 + 200 + 50 * len(RPCR_EVAL_INTERLEAVED_FIELDS)
     )
     if len(rows) != expected_total:
         raise ReleaseContractError(f"rpcr eval total must be {expected_total}, got {len(rows)}")
@@ -1016,12 +1061,16 @@ def _validate_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
         for row in rows
         if _metadata(row).get("rpcr_eval_phase") == "A"
     )
-    if set(a_fields) != set(ALL_REVEALABLE_FIELD_PATHS) or any(count != 30 for count in a_fields.values()):
+    if set(a_fields) != set(ALL_REVEALABLE_FIELD_PATHS) or any(
+        count != 30 for count in a_fields.values()
+    ):
         raise ReleaseContractError(f"rpcr Phase A field quotas invalid: {a_fields}")
     d_types = Counter(
         row.get("task_type") for row in rows if _metadata(row).get("rpcr_eval_phase") == "D"
     )
-    if set(d_types) != set(RPCR_EVAL_INTERLEAVED_FIELDS) or any(count != 50 for count in d_types.values()):
+    if set(d_types) != set(RPCR_EVAL_INTERLEAVED_FIELDS) or any(
+        count != 50 for count in d_types.values()
+    ):
         raise ReleaseContractError(f"rpcr Phase D quotas invalid: {d_types}")
     for row in rows:
         md = _metadata(row)
@@ -1059,7 +1108,9 @@ def validate_audit_report(path: Path | str | None) -> dict[str, Any]:
     if report["dropped_index_rescan_complete"] is not True:
         raise ReleaseContractError("audit_report dropped_index_rescan_complete must be true")
     if report["frozen_passed_dropped_not_recovered_count"] > 0:
-        raise ReleaseContractError("audit_report frozen passed dropped samples not physically recovered")
+        raise ReleaseContractError(
+            "audit_report frozen passed dropped samples not physically recovered"
+        )
     if report["bootstrap_to_frozen_flip_rate"] > 0.30:
         raise ReleaseContractError("audit_report bootstrap flip rate exceeds 30%")
     if report["nli_stage"] != "frozen":
@@ -1128,20 +1179,36 @@ def run_release_gate(
     stream3_path = Path(stream3_dir)
     stream5_path = Path(stream5_file)
     rpcr_path = Path(rpcr_eval_dir)
-    override = force or mode in {"offline", "stub", "fallback"} or bool(
-        __import__("os").environ.get("AGENTIC_GOV_RELEASE_FORCE")
+    override = (
+        force
+        or mode in {"offline", "stub", "fallback"}
+        or bool(__import__("os").environ.get("AGENTIC_GOV_RELEASE_FORCE"))
     )
     gates: list[dict[str, Any]] = []
-    gates.append(_gate("stream1_corpus_invariants", stream1_path, lambda: assert_stream1_corpus_invariants(stream1_path)))
-    gates.append(_gate("u10_frozen_audit_report", audit_report, lambda: validate_audit_report(audit_report)))
-    gates.append(_gate("stream2_simulator_sft", stream2_path, lambda: _validate_stream2_dir(stream2_path)))
-    gates.append(_gate("stream3_nli_calibration", stream3_path, lambda: _validate_stream3_dir(stream3_path)))
+    gates.append(
+        _gate(
+            "stream1_corpus_invariants",
+            stream1_path,
+            lambda: assert_stream1_corpus_invariants(stream1_path),
+        )
+    )
+    gates.append(
+        _gate("u10_frozen_audit_report", audit_report, lambda: validate_audit_report(audit_report))
+    )
+    gates.append(
+        _gate("stream2_simulator_sft", stream2_path, lambda: _validate_stream2_dir(stream2_path))
+    )
+    gates.append(
+        _gate("stream3_nli_calibration", stream3_path, lambda: _validate_stream3_dir(stream3_path))
+    )
     gates.append(_gate("stream4_rpcr_eval", rpcr_path, lambda: _validate_rpcr_eval_dir(rpcr_path)))
     gates.append(
         _gate(
             "stream5_agent_fixed_eval",
             stream5_path,
-            lambda: validate_agent_fixed_eval_split(train_files=train_files, eval_file=stream5_path),
+            lambda: validate_agent_fixed_eval_split(
+                train_files=train_files, eval_file=stream5_path
+            ),
         )
     )
     gates.append(
@@ -1150,9 +1217,10 @@ def run_release_gate(
             "l6_audit",
             lambda: (
                 l6_audit
-                if l6_audit.get("pass_rate", 0) >= 0.95
-                and l6_audit.get("manifest_hash")
-                else (_ for _ in ()).throw(ReleaseContractError("l6 audit pass_rate below threshold"))
+                if l6_audit.get("pass_rate", 0) >= 0.95 and l6_audit.get("manifest_hash")
+                else (_ for _ in ()).throw(
+                    ReleaseContractError("l6 audit pass_rate below threshold")
+                )
             ),
         )
     )
@@ -1185,6 +1253,7 @@ def run_release_gate(
                 gate["status"] = "blocked"
                 gate["reason"] = "blocked because another release gate failed"
     data_version = target_data_version if status == "passed" else "v0.9"
+
     def _safe_count(label: str, func: Any) -> int:
         try:
             return int(func())
@@ -1236,4 +1305,6 @@ def assert_rpcr_eval_disjoint(
     rpcr_ids = _task_ids(rpcr_tasks)
     overlap = rpcr_ids & (_task_ids(stream1_tasks) | _task_ids(stream5_tasks))
     if overlap:
-        raise ReleaseContractError(f"RPCR eval task_id overlaps training/fixed eval: {sorted(overlap)}")
+        raise ReleaseContractError(
+            f"RPCR eval task_id overlaps training/fixed eval: {sorted(overlap)}"
+        )

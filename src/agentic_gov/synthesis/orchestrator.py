@@ -92,9 +92,7 @@ _WRITE_TOOLS = frozenset(
 
 # Identity-related keywords in Ask_User body text that trigger the
 # post-submit semantic guard (PR-6.2.5 §7.5).
-_IDENTITY_KEYWORDS = frozenset(
-    {"身份证", "证件号", "身份", "id_number", "证件号码", "身份号"}
-)
+_IDENTITY_KEYWORDS = frozenset({"身份证", "证件号", "身份", "id_number", "证件号码", "身份号"})
 
 RETRYABLE_TRANSIENT_CATEGORIES = frozenset(
     {

@@ -30,9 +30,7 @@ class _FakeCompletion:
 
 
 class _FakeCompletions:
-    def __init__(
-        self, content: str | list[str], model: str = "deepseek-v4-flash"
-    ) -> None:
+    def __init__(self, content: str | list[str], model: str = "deepseek-v4-flash") -> None:
         self._contents = [content] if isinstance(content, str) else list(content)
         self._model = model
         self.kwargs: dict[str, Any] | None = None
@@ -192,7 +190,7 @@ def test_missing_api_key_raises_without_leaking_key_value(monkeypatch: pytest.Mo
 
 
 def test_extract_json_object_handles_fenced() -> None:
-    payload = _extract_json_object("```json\n{\"a\": 1}\n```")
+    payload = _extract_json_object('```json\n{"a": 1}\n```')
     assert payload == {"a": 1}
 
 

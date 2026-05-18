@@ -26,8 +26,7 @@ class _FixedScoreChecker:
         hypotheses: Sequence[ThresholdedHypothesis],
     ) -> Sequence[NliHit]:
         return [
-            NliHit(id=h.id, score=self.score, hit=self.score >= h.threshold)
-            for h in hypotheses
+            NliHit(id=h.id, score=self.score, hit=self.score >= h.threshold) for h in hypotheses
         ]
 
 

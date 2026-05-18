@@ -290,9 +290,7 @@ def build_stage_d_preflight_report(
         for bucket, filename in STREAM1_PREVIEW_FILES.items():
             _write_jsonl(paths.stream1_preview_dir / filename, stream1_rows[bucket])
 
-    all_training_rows = [
-        row for bucket_rows in stream1_rows.values() for row in bucket_rows
-    ]
+    all_training_rows = [row for bucket_rows in stream1_rows.values() for row in bucket_rows]
     bucket_counts = {bucket: len(rows) for bucket, rows in stream1_rows.items()}
     adversarial_by_flag = _count_metadata(stream1_rows["adversarial"], "adversarial_flag")
     concept_counts = _count_metadata(all_training_rows, "concept_primary")

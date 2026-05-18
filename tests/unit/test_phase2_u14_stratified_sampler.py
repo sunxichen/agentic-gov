@@ -330,9 +330,7 @@ class TestBeliefGroundingBudget:
             seen_purchase.add(
                 sampler.sample_belief_grounding(random.Random(1), "withdrawal_for_purchase")
             )
-            seen_loan.add(
-                sampler.sample_belief_grounding(random.Random(2), "loan_repayment_query")
-            )
+            seen_loan.add(sampler.sample_belief_grounding(random.Random(2), "loan_repayment_query"))
         assert seen_purchase <= {
             "aligned",
             "optimistic_overestimate",
@@ -365,12 +363,15 @@ class TestBeliefGroundingBudget:
             boundary_config=None,
             adversarial_flag=None,
         )
-        assert sampler._derive_min_required_turns(
-            task_type="loan_repayment_query",
-            concept_id="DC-05",
-            boundary_config=None,
-            adversarial_flag=None,
-        ) == 5
+        assert (
+            sampler._derive_min_required_turns(
+                task_type="loan_repayment_query",
+                concept_id="DC-05",
+                boundary_config=None,
+                adversarial_flag=None,
+            )
+            == 5
+        )
         assert persona["patience_turns"] >= 5
 
 
@@ -401,9 +402,7 @@ def _stub_task(
     persona_ns = SimpleNamespace(**persona)
     is_vulnerable = persona["vulnerability_flag"] != "none" or persona["age_group"] == "elderly_70+"
     concept_primary = "DC-31" if belief_grounding != "aligned" else concept_id
-    decision_concept_ids = (
-        ["DC-31", concept_id] if belief_grounding != "aligned" else [concept_id]
-    )
+    decision_concept_ids = ["DC-31", concept_id] if belief_grounding != "aligned" else [concept_id]
     metadata = SimpleNamespace(
         concept_primary=concept_primary,
         decision_concept_ids=decision_concept_ids,

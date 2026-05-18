@@ -388,14 +388,9 @@ class _PassThroughNliChecker:
 
     runner_kind = "fake"
 
-    def check(
-        self, premise: str, hypotheses: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
+    def check(self, premise: str, hypotheses: list[dict[str, Any]]) -> list[dict[str, Any]]:
         del premise
-        return [
-            {"id": h["id"], "score": 0.85, "hit": h["threshold"] <= 0.85}
-            for h in hypotheses
-        ]
+        return [{"id": h["id"], "score": 0.85, "hit": h["threshold"] <= 0.85} for h in hypotheses]
 
 
 def _entity_checker(original: str, rewritten: str) -> tuple[bool, str]:
@@ -711,9 +706,8 @@ def main() -> int:
                     if not line.strip():
                         continue
                     progress_record = json.loads(line)
-                    if (
-                        progress_record.get("synthesis_status") == "ok"
-                        and progress_record.get("task_id")
+                    if progress_record.get("synthesis_status") == "ok" and progress_record.get(
+                        "task_id"
                     ):
                         completed_ids.add(progress_record["task_id"])
         except (OSError, json.JSONDecodeError) as e:
@@ -723,9 +717,7 @@ def main() -> int:
             orig_count = len(tasks_for_synthesis)
             tasks_for_synthesis = [t for t in tasks_for_synthesis if t.task_id not in completed_ids]
             skipped_count = orig_count - len(tasks_for_synthesis)
-            print(
-                f"[step6] --resume: skipping {skipped_count}/{orig_count} completed tasks"
-            )
+            print(f"[step6] --resume: skipping {skipped_count}/{orig_count} completed tasks")
         else:
             print("[step6] --resume: no completed tasks found in progress.jsonl")
 
@@ -1016,9 +1008,7 @@ def _plan_coverage(tasks: list[CanonicalTask]) -> dict[str, Any]:
         t.metadata.adversarial_flag for t in tasks if t.metadata.adversarial_flag is not None
     )
     pair_boundaries = sorted(
-        t.metadata.boundary_config.id
-        for t in tasks
-        if t.metadata.boundary_config is not None
+        t.metadata.boundary_config.id for t in tasks if t.metadata.boundary_config is not None
     )
     # PR-CFI-6 Task 6: cross_field_audit indicators (A-1..A-5) + invariant
     # trigger / soft-tag quota / repair-vs-resample histograms. Soft-tag
@@ -1037,9 +1027,7 @@ def _plan_coverage(tasks: list[CanonicalTask]) -> dict[str, Any]:
     )
 
     # PR-CFI-1 Task 6 / §6: belief_grounding distribution audit.
-    belief_counts: Counter[str] = Counter(
-        t.metadata.belief_grounding for t in tasks
-    )
+    belief_counts: Counter[str] = Counter(t.metadata.belief_grounding for t in tasks)
     belief_total = sum(belief_counts.values()) or 1
     belief_grounding_distribution = {
         bg: {
@@ -1167,9 +1155,7 @@ def _aggregate_report(
     pair_report: list[dict[str, Any]] = []
     for pid, members in pair_groups.items():
         if len(members) != 2:
-            pair_report.append(
-                {"pair_id": pid, "issue": "incomplete_pair", "members": members}
-            )
+            pair_report.append({"pair_id": pid, "issue": "incomplete_pair", "members": members})
             continue
         a, b = sorted(members, key=lambda m: m.get("side") or "")
         both_ok = (

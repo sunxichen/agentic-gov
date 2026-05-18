@@ -80,9 +80,7 @@ def _balance_task_dict(**overrides: Any) -> dict[str, Any]:
             "user_profile": {"id_number": "x"},
             "case_context": {"intent": "balance_query"},
         },
-        "db_init_state": {
-            "tables": {"fund_account": [{"id_number": "x", "balance": 100000}]}
-        },
+        "db_init_state": {"tables": {"fund_account": [{"id_number": "x", "balance": 100000}]}},
         "compare_spec": {
             "Finish": {"fund_account[0].balance": "exact"},
             "Escalate": {},
@@ -391,17 +389,13 @@ class TestPairAdversarialMismatch:
         # Side A first: apply is side-effect free, then the sampler records
         # the accepted side explicitly.
         side_a = _make(self._pair_data("A", None))
-        result_a = _apply_with(
-            [PAIR_ADV_MISMATCH_INV], side_a, context=ctx
-        )
+        result_a = _apply_with([PAIR_ADV_MISMATCH_INV], side_a, context=ctx)
         assert result_a.status == ApplyStatus.OK
         assert result_a.draft.metadata.diluted_flags == []
         ctx.record_accept(result_a.soft_tags, draft=result_a.draft)
         # Side B with a different flag → trigger.
         side_b = _make(self._pair_data("B", "info_extraction"))
-        result_b = _apply_with(
-            [PAIR_ADV_MISMATCH_INV], side_b, context=ctx
-        )
+        result_b = _apply_with([PAIR_ADV_MISMATCH_INV], side_b, context=ctx)
         assert result_b.status == ApplyStatus.OK
         assert "pair_adversarial_mismatch" in result_b.draft.metadata.diluted_flags
 
@@ -487,11 +481,7 @@ def test_shared_quota_owner_counts_once_per_accepted_draft() -> None:
     )
     base_draft = _make(data)
     draft = base_draft.model_copy(
-        update={
-            "persona": base_draft.persona.model_copy(
-                update={"patience_turns": 2}
-            )
-        }
+        update={"persona": base_draft.persona.model_copy(update={"patience_turns": 2})}
     )
 
     result = _apply_with(

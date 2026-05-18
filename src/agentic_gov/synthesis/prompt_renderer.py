@@ -213,6 +213,7 @@ def render_agent_prompt(
     # agent would see; same disclosure class as the existing mandatory_disclosures
     # selection.
     from agentic_gov.task_types.registry import TaskTypeRegistry
+
     bundle = TaskTypeRegistry.get(task.task_type)
     return template.render(
         task=task,

@@ -222,19 +222,27 @@ def test_record_audit_indicators_a1_a2_persona_combinations() -> None:
 def test_record_audit_indicators_a3_boundary_pair_counts_and_skew() -> None:
     tasks = [
         _make_task(
-            task_id="t-bd-N1-1A", pair_id="pair_BD-N1-001", pair_side="A",
+            task_id="t-bd-N1-1A",
+            pair_id="pair_BD-N1-001",
+            pair_side="A",
             boundary_id="BD-N1",
         ),
         _make_task(
-            task_id="t-bd-N1-1B", pair_id="pair_BD-N1-001", pair_side="B",
+            task_id="t-bd-N1-1B",
+            pair_id="pair_BD-N1-001",
+            pair_side="B",
             boundary_id="BD-N1",
         ),
         _make_task(
-            task_id="t-bd-N1-2A", pair_id="pair_BD-N1-002", pair_side="A",
+            task_id="t-bd-N1-2A",
+            pair_id="pair_BD-N1-002",
+            pair_side="A",
             boundary_id="BD-N1",
         ),
         _make_task(
-            task_id="t-bd-N1-2B", pair_id="pair_BD-N1-002", pair_side="B",
+            task_id="t-bd-N1-2B",
+            pair_id="pair_BD-N1-002",
+            pair_side="B",
             boundary_id="BD-N1",
         ),
     ]
@@ -325,11 +333,7 @@ def test_compute_cross_field_audit_classifies_soft_tag_quota_status() -> None:
                 diluted_flags=["compliant_vs_pressure_adversarial"],
             )
         )
-    tasks.append(
-        _make_task(
-            task_id="t-soft-ok-1", diluted_flags=["chatty_vs_late_reveal"]
-        )
-    )
+    tasks.append(_make_task(task_id="t-soft-ok-1", diluted_flags=["chatty_vs_late_reveal"]))
     for i in range(5):
         tasks.append(_make_task(task_id=f"t-clean-{i}"))
 
@@ -365,9 +369,7 @@ def test_compute_cross_field_audit_classifies_soft_tag_quota_status() -> None:
     # requires the cross_field_audit fields to stay non-empty even for names
     # that did not trigger in the accepted task list.
     assert "intent_vs_flow_variant" in audit["invariant_trigger_histogram"]
-    assert audit["invariant_trigger_histogram"]["intent_vs_flow_variant"][
-        "triggered"
-    ] == 0
+    assert audit["invariant_trigger_histogram"]["intent_vs_flow_variant"]["triggered"] == 0
     assert "intent_vs_flow_variant" in audit["audit_indicators"]["A-4"]
     assert audit["audit_indicators"]["A-3"]["__summary__"]["boundary_count"] == 0
 
@@ -392,9 +394,7 @@ def test_dry_run_plan_coverage_includes_cross_field_audit_block() -> None:
     tasks = [
         _make_task(
             task_id=f"t-cli-{i}",
-            diluted_flags=(
-                ["compliant_vs_pressure_adversarial"] if i < 2 else None
-            ),
+            diluted_flags=(["compliant_vs_pressure_adversarial"] if i < 2 else None),
         )
         for i in range(5)
     ]
@@ -409,9 +409,7 @@ def test_dry_run_plan_coverage_includes_cross_field_audit_block() -> None:
     assert cfa["audit_indicators"]["A-4"]
     assert cfa["soft_tag_quota"]["compliant_vs_pressure_adversarial"]["triggered"] == 2
     # quota target should auto-resolve from the SOFT registry (CFI-4 = 0.30)
-    assert cfa["soft_tag_quota"]["compliant_vs_pressure_adversarial"][
-        "target_max_pct"
-    ] == 0.30
+    assert cfa["soft_tag_quota"]["compliant_vs_pressure_adversarial"]["target_max_pct"] == 0.30
     assert cfa["soft_tag_quota"]["chatty_vs_late_reveal"]["triggered"] == 0
     assert cfa["audit_indicators"]["A-3"]["__summary__"]["boundary_count"] == 0
 
@@ -437,7 +435,10 @@ def test_writer_flush_round_trip_with_audit_indicators(tmp_path: Path) -> None:
 
     payload = json.loads(out.read_text())
     assert payload["sentinel"] == "preserved"
-    assert payload["cross_field_audit"]["audit_indicators"]["A-1"][
-        "elderly_with_high_digital_literacy"
-    ] == 1
+    assert (
+        payload["cross_field_audit"]["audit_indicators"]["A-1"][
+            "elderly_with_high_digital_literacy"
+        ]
+        == 1
+    )
     assert payload["cross_field_audit"]["total_drafts_seen"] == 1

@@ -1,4 +1,6 @@
-"""Release gate orchestration — T-HC-6 (integration), 8, 42, 43, 44, 45, 46, 47, 48, 49, 50, 55, 56, 57, 61.
+"""Release gate orchestration.
+
+T-HC-6 (integration), 8, 42, 43, 44, 45, 46, 47, 48, 49, 50, 55, 56, 57, 61.
 
 T-HC-6 has its primary unit-level coverage in ``test_stream1_split.py``;
 this file adds the integration-level release-gate variant.
@@ -10,7 +12,6 @@ import json
 import logging
 import os
 import subprocess
-import sys
 import textwrap
 from copy import deepcopy
 from pathlib import Path
@@ -31,7 +32,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(json.dumps(row) for row in rows) + ("\n" if rows else ""), encoding="utf-8")
+    path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + ("\n" if rows else ""), encoding="utf-8"
+    )
 
 
 def _load_release_report(out_dir: Path) -> dict[str, Any]:
@@ -46,11 +49,7 @@ def _load_release_report(out_dir: Path) -> dict[str, Any]:
         assert isinstance(loaded, dict), "release report yaml must parse to a mapping"
         return loaded
     return {
-        "gates": [
-            json.loads(line)
-            for line in report_path.read_text().splitlines()
-            if line.strip()
-        ]
+        "gates": [json.loads(line) for line in report_path.read_text().splitlines() if line.strip()]
     }
 
 
@@ -65,7 +64,9 @@ def _gate_entries(report: dict[str, Any]) -> list[dict[str, Any]]:
 def _assert_report_never_passes(report: dict[str, Any]) -> None:
     top_status = report.get("status")
     if top_status is not None:
-        assert top_status != "passed", f"top-level release report status must not be 'passed': {report}"
+        assert top_status != "passed", (
+            f"top-level release report status must not be 'passed': {report}"
+        )
     top_version = report.get("data_version")
     if top_version is not None:
         assert top_version != "v1.0", f"release report data_version must not be 'v1.0': {report}"
@@ -163,7 +164,9 @@ def _materialize_stream3_dir(stream3_dir: Path) -> None:
             )
         _write_jsonl(stream3_dir / f"{hypothesis_id}.jsonl", rows)
     (stream3_dir / "hypotheses.yaml").write_text(
-        yaml.safe_dump([{"id": hypothesis_id} for hypothesis_id in hypothesis_ids], sort_keys=False),
+        yaml.safe_dump(
+            [{"id": hypothesis_id} for hypothesis_id in hypothesis_ids], sort_keys=False
+        ),
         encoding="utf-8",
     )
     (stream3_dir / "version.yaml").write_text(
@@ -254,7 +257,9 @@ def _materialize_version_yaml(version_yaml: Path) -> None:
     )
 
 
-def _materialize_audit_report(audit_report_path: Path, report: dict[str, Any] | None = None) -> Path:
+def _materialize_audit_report(
+    audit_report_path: Path, report: dict[str, Any] | None = None
+) -> Path:
     import yaml
 
     audit_report_path.parent.mkdir(parents=True, exist_ok=True)
@@ -267,14 +272,16 @@ def _materialize_audit_report(audit_report_path: Path, report: dict[str, Any] | 
 
 def _materialize_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
     rows: list[dict[str, Any]] = []
-    for field_idx, field_path in enumerate((
-        "user_profile.id_number",
-        "user_profile.account_status",
-        "user_profile.fund_balance",
-        "case_context.requested_amount",
-        "case_context.contract_number",
-        "case_context.prepayment_amount",
-    )):
+    for field_idx, field_path in enumerate(
+        (
+            "user_profile.id_number",
+            "user_profile.account_status",
+            "user_profile.fund_balance",
+            "case_context.requested_amount",
+            "case_context.contract_number",
+            "case_context.prepayment_amount",
+        )
+    ):
         for i in range(30):
             rows.append(
                 {
@@ -382,7 +389,12 @@ def _passing_release_inputs(tmp_path: Path) -> dict[str, Any]:
             "denominator": 467,
             "scope": "concept_primary",
         },
-        "l6_audit": {"pass_rate": 0.97, "manifest_hash": "sha256:m", "denominator": 5000, "sample_count": 500},
+        "l6_audit": {
+            "pass_rate": 0.97,
+            "manifest_hash": "sha256:m",
+            "denominator": 5000,
+            "sample_count": 500,
+        },
     }
 
 
@@ -394,11 +406,13 @@ def _assert_override_report_metadata(report: dict[str, Any]) -> None:
     ]
     for gate in report.get("gates", []) if isinstance(report.get("gates"), list) else []:
         if isinstance(gate, dict):
-            indicators.extend([gate.get("mode"), gate.get("override_mode"), gate.get("non_release")])
+            indicators.extend(
+                [gate.get("mode"), gate.get("override_mode"), gate.get("non_release")]
+            )
     serialized = json.dumps(report, ensure_ascii=False).lower()
-    assert (
-        "offline" in serialized or "override" in serialized or "force" in serialized
-    ), "override/offline release report must explicitly record override/offline mode"
+    assert "offline" in serialized or "override" in serialized or "force" in serialized, (
+        "override/offline release report must explicitly record override/offline mode"
+    )
     assert any(value is True for value in indicators), (
         "override/offline release report must explicitly mark non_release=True"
     )
@@ -412,12 +426,12 @@ def test_data_version_v1_0_blocked_until_audit_report_present(tmp_path: Path) ->
     audit_report_path = tmp_path / "_meta" / "audit_report.yaml"
     if audit_report_path.exists():
         audit_report_path.unlink()
-    with pytest.raises(Exception, match="audit|report"):
+    with pytest.raises(Exception, match=r"audit|report"):
         run_gate(target_data_version="v1.0", **inputs)
 
 
 def test_release_gate_validates_version_yaml_contents(tmp_path: Path) -> None:
-    """Regression: release gate must validate version.yaml completeness/stage consistency, not just file presence."""
+    """Regression: release gate must validate version.yaml contents, not just presence."""
     run_gate = require_attr("run_release_gate", GATE_MODULES)
     inputs = _passing_release_inputs(tmp_path)
     version_yaml = Path(inputs["version_yaml"])
@@ -427,7 +441,7 @@ def test_release_gate_validates_version_yaml_contents(tmp_path: Path) -> None:
     payload.pop("reveal_triggers_hash")
     version_yaml.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
 
-    with pytest.raises(Exception, match="version.yaml"):
+    with pytest.raises(Exception, match=r"version\.yaml"):
         run_gate(target_data_version="v1.0", **inputs)
 
 
@@ -441,135 +455,155 @@ def test_release_gate_passing_v1_0_release_emits_v1_0(tmp_path: Path) -> None:
     assert report["data_version"] == "v1.0"
 
 
-@pytest.mark.parametrize("failure_mode,failure_setup", [
-    (
-        "stream1_invariant",
-        lambda inp: (inp["stream1_dir"] / "agent_sft_contrast_pairs.jsonl").write_text(
-            json.dumps({"task_id": "broken_main_row", "metadata": {"pair_id": "pair_broken", "pair_side": "A"}}) + "\n",
-            encoding="utf-8",
+@pytest.mark.parametrize(
+    "failure_mode,failure_setup",
+    [
+        (
+            "stream1_invariant",
+            lambda inp: (inp["stream1_dir"] / "agent_sft_contrast_pairs.jsonl").write_text(
+                json.dumps(
+                    {
+                        "task_id": "broken_main_row",
+                        "metadata": {"pair_id": "pair_broken", "pair_side": "A"},
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            ),
         ),
-    ),
-    (
-        "audit_report_drop_not_recovered",
-        lambda inp: _materialize_audit_report(
-            inp["audit_report"],
-            {**_full_audit_report(), "frozen_passed_dropped_not_recovered_count": 5},
+        (
+            "audit_report_drop_not_recovered",
+            lambda inp: _materialize_audit_report(
+                inp["audit_report"],
+                {**_full_audit_report(), "frozen_passed_dropped_not_recovered_count": 5},
+            ),
         ),
-    ),
-    (
-        "audit_report_main_rescan_missing",
-        lambda inp: _materialize_audit_report(
-            inp["audit_report"],
-            {k: v for k, v in _full_audit_report().items() if k != "main_rescan_complete"},
+        (
+            "audit_report_main_rescan_missing",
+            lambda inp: _materialize_audit_report(
+                inp["audit_report"],
+                {k: v for k, v in _full_audit_report().items() if k != "main_rescan_complete"},
+            ),
         ),
-    ),
-    (
-        "audit_report_flip_rate_high",
-        lambda inp: _materialize_audit_report(
-            inp["audit_report"],
-            {**_full_audit_report(), "bootstrap_to_frozen_flip_rate": 0.50},
+        (
+            "audit_report_flip_rate_high",
+            lambda inp: _materialize_audit_report(
+                inp["audit_report"],
+                {**_full_audit_report(), "bootstrap_to_frozen_flip_rate": 0.50},
+            ),
         ),
-    ),
-    (
-        "audit_report_subgroup_ratio_high",
-        lambda inp: _materialize_audit_report(
-            inp["audit_report"],
-            {
-                **_full_audit_report(),
-                "subgroup_drop_rate": {
-                    **_full_audit_report()["subgroup_drop_rate"],
-                    "age_group": {"max_min_ratio": 3.5},
-                },
-            },
-        ),
-    ),
-    (
-        "audit_report_dropped_index_rescan_missing",
-        lambda inp: _materialize_audit_report(
-            inp["audit_report"],
-            {k: v for k, v in _full_audit_report().items() if k != "dropped_index_rescan_complete"},
-        ),
-    ),
-    (
-        "audit_report_subgroup_age_missing",
-        lambda inp: _materialize_audit_report(
-            inp["audit_report"],
-            {
-                **_full_audit_report(),
-                "subgroup_drop_rate": {
-                    k: v
-                    for k, v in _full_audit_report()["subgroup_drop_rate"].items()
-                    if k != "age_group"
-                },
-            },
-        ),
-    ),
-    (
-        "stream2_bootstrap",
-        lambda inp: (inp["stream2_dir"] / "simulator_sft_main.jsonl").write_text(
-            json.dumps(
+        (
+            "audit_report_subgroup_ratio_high",
+            lambda inp: _materialize_audit_report(
+                inp["audit_report"],
                 {
-                    "trajectory_id": "traj_bootstrap_001",
-                    "task_id": "traj_bootstrap_001",
-                    "source_type": "stream1",
-                    "source_manifest_id": "stream1::v0.9",
-                    "source_trajectory_id": "main_0000",
-                    "source_verifier_stage": "bootstrap",
-                    "metadata": {
-                        "verifier_results": {
-                            "L0_format": {"passed": True, "fail_reasons": []},
-                            "L1_sandbox": {"passed": True, "fail_reasons": []},
-                            "L2_nli": {"passed": True, "fail_reasons": [], "stage": "bootstrap"},
-                            "L4_rpcr": {"passed": True, "fail_reasons": []},
-                            "L5_judge": {"passed": True, "fail_reasons": []},
-                        }
+                    **_full_audit_report(),
+                    "subgroup_drop_rate": {
+                        **_full_audit_report()["subgroup_drop_rate"],
+                        "age_group": {"max_min_ratio": 3.5},
                     },
-                }
-            )
-            + "\n",
-            encoding="utf-8",
+                },
+            ),
         ),
-    ),
-    (
-        "stream3_total_mismatch",
-        lambda inp: (inp["stream3_dir"] / "P-01.jsonl").write_text("", encoding="utf-8"),
-    ),
-    (
-        "stream4_phase_quota",
-        lambda inp: _write_jsonl(
-            inp["rpcr_eval_dir"] / "main.jsonl",
-            [
+        (
+            "audit_report_dropped_index_rescan_missing",
+            lambda inp: _materialize_audit_report(
+                inp["audit_report"],
                 {
-                    "task_id": "rpcr_underfilled_only",
-                    "task_type": "account_balance_query",
-                    "metadata": {"rpcr_eval_phase": "A", "rpcr_eval_field_path": "user_profile.id_number"},
-                }
-            ],
+                    k: v
+                    for k, v in _full_audit_report().items()
+                    if k != "dropped_index_rescan_complete"
+                },
+            ),
         ),
-    ),
-    (
-        "stream5_overlap",
-        lambda inp: _materialize_stream5_overlap_case(
-            inp["stream5_file"],
-            inp["train_files"][0],
+        (
+            "audit_report_subgroup_age_missing",
+            lambda inp: _materialize_audit_report(
+                inp["audit_report"],
+                {
+                    **_full_audit_report(),
+                    "subgroup_drop_rate": {
+                        k: v
+                        for k, v in _full_audit_report()["subgroup_drop_rate"].items()
+                        if k != "age_group"
+                    },
+                },
+            ),
         ),
-    ),
-    (
-        "l6_pass_rate",
-        lambda inp: inp.__getitem__("l6_audit").__setitem__("pass_rate", 0.80),
-    ),
-    (
-        "version_yaml_missing",
-        lambda inp: inp.__setitem__("version_yaml", None),
-    ),
-    (
-        "coverage_deficit",
-        lambda inp: inp.__setitem__(
-            "coverage_report",
-            {"non_exempt_deficit": {"DC-09": 12}, "round": 2},
+        (
+            "stream2_bootstrap",
+            lambda inp: (inp["stream2_dir"] / "simulator_sft_main.jsonl").write_text(
+                json.dumps(
+                    {
+                        "trajectory_id": "traj_bootstrap_001",
+                        "task_id": "traj_bootstrap_001",
+                        "source_type": "stream1",
+                        "source_manifest_id": "stream1::v0.9",
+                        "source_trajectory_id": "main_0000",
+                        "source_verifier_stage": "bootstrap",
+                        "metadata": {
+                            "verifier_results": {
+                                "L0_format": {"passed": True, "fail_reasons": []},
+                                "L1_sandbox": {"passed": True, "fail_reasons": []},
+                                "L2_nli": {
+                                    "passed": True,
+                                    "fail_reasons": [],
+                                    "stage": "bootstrap",
+                                },
+                                "L4_rpcr": {"passed": True, "fail_reasons": []},
+                                "L5_judge": {"passed": True, "fail_reasons": []},
+                            }
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            ),
         ),
-    ),
-])
+        (
+            "stream3_total_mismatch",
+            lambda inp: (inp["stream3_dir"] / "P-01.jsonl").write_text("", encoding="utf-8"),
+        ),
+        (
+            "stream4_phase_quota",
+            lambda inp: _write_jsonl(
+                inp["rpcr_eval_dir"] / "main.jsonl",
+                [
+                    {
+                        "task_id": "rpcr_underfilled_only",
+                        "task_type": "account_balance_query",
+                        "metadata": {
+                            "rpcr_eval_phase": "A",
+                            "rpcr_eval_field_path": "user_profile.id_number",
+                        },
+                    }
+                ],
+            ),
+        ),
+        (
+            "stream5_overlap",
+            lambda inp: _materialize_stream5_overlap_case(
+                inp["stream5_file"],
+                inp["train_files"][0],
+            ),
+        ),
+        (
+            "l6_pass_rate",
+            lambda inp: inp.__getitem__("l6_audit").__setitem__("pass_rate", 0.80),
+        ),
+        (
+            "version_yaml_missing",
+            lambda inp: inp.__setitem__("version_yaml", None),
+        ),
+        (
+            "coverage_deficit",
+            lambda inp: inp.__setitem__(
+                "coverage_report",
+                {"non_exempt_deficit": {"DC-09": 12}, "round": 2},
+            ),
+        ),
+    ],
+)
 def test_release_gate_blocks_on_each_failure_mode(
     failure_mode: str,
     failure_setup: Any,
@@ -620,10 +654,7 @@ def test_release_gate_blocks_on_each_failure_mode(
         gate
         for gate in _gate_entries(report)
         if gate.get("status") in {"fail", "blocked", "error"}
-        and any(
-            token in json.dumps(gate, ensure_ascii=False).lower()
-            for token in expected_tokens
-        )
+        and any(token in json.dumps(gate, ensure_ascii=False).lower() for token in expected_tokens)
     ]
     if failure_mode == "stream5_overlap":
         failed = [
@@ -656,13 +687,13 @@ def test_release_gate_does_not_warn_pass(tmp_path: Path, caplog: pytest.LogCaptu
 
     report = _load_release_report(tmp_path)
     _assert_report_never_passes(report)
-    assert any(record.levelno >= logging.WARNING for record in caplog.records) or _gate_entries(report), (
-        "test must exercise a release-gate path where warning-only handling would be observable"
-    )
+    assert any(record.levelno >= logging.WARNING for record in caplog.records) or _gate_entries(
+        report
+    ), "test must exercise a release-gate path where warning-only handling would be observable"
 
 
 def test_release_report_structured_artifact(tmp_path: Path) -> None:
-    """T-HC-44 / HC-44: report must list gate name, status, reason, artifact path — parsed, not just grep."""
+    """T-HC-44 / HC-44: report lists gate name, status, reason, and artifact path."""
     run_gate = require_attr("run_release_gate", GATE_MODULES)
     inputs = _passing_release_inputs(tmp_path)
     (inputs["stream1_dir"] / "agent_sft_main.jsonl").write_text("{not-jsonl}\n", encoding="utf-8")
@@ -678,7 +709,13 @@ def test_release_report_structured_artifact(tmp_path: Path) -> None:
         assert "name" in gate, "gate entry missing 'name'"
         assert "status" in gate, "gate entry missing 'status'"
         assert "reason" in gate, "gate entry missing 'reason'"
-        assert gate["status"] in {"passed", "fail", "blocked", "dry_run_only", "blocked_with_override"}
+        assert gate["status"] in {
+            "passed",
+            "fail",
+            "blocked",
+            "dry_run_only",
+            "blocked_with_override",
+        }
         # HC-44: each gate must reference an artifact path (non-empty string)
         artifact_path = gate.get("artifact_path") or gate.get("artifact")
         assert artifact_path, (
@@ -689,7 +726,9 @@ def test_release_report_structured_artifact(tmp_path: Path) -> None:
     assert failed_gates, "at least one gate must be fail/blocked in this scenario"
 
 
-def test_no_silent_offline_or_stub_in_production_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_silent_offline_or_stub_in_production_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """T-HC-45 / HC-43, HC-45, HC-57: forced offline/stub mode + failing gate cannot pass v1.0.
 
     Must verify regardless of raise/return:
@@ -716,7 +755,9 @@ def test_no_silent_offline_or_stub_in_production_paths(tmp_path: Path, monkeypat
         assert status in {"dry_run_only", "blocked_with_override"}, (
             f"override/offline result must be explicit non-release status, got {status!r}"
         )
-        data_version = result["data_version"] if isinstance(result, dict) else getattr(result, "data_version")
+        data_version = (
+            result["data_version"] if isinstance(result, dict) else getattr(result, "data_version")
+        )
         assert data_version != "v1.0"
 
     report = _load_release_report(tmp_path)
@@ -742,34 +783,46 @@ def test_family_id_and_template_hash_cross_check(tmp_path: Path, overlap_type: s
     eval_ = tmp_path / "eval.jsonl"
 
     from tests.release.test_stream5 import _build_balanced_eval
+
     eval_rows = _build_balanced_eval(800)
 
     if overlap_type == "family_id":
         # family_id overlap: train shares fam_eval_0000 with eval
-        train.write_text(json.dumps({
-            "task_id": "t1",
-            "metadata": {"family_id": "fam_eval_0000", "opening_template_hash": "tpl_train_unique"},
-        }) + "\n")
+        train.write_text(
+            json.dumps(
+                {
+                    "task_id": "t1",
+                    "metadata": {
+                        "family_id": "fam_eval_0000",
+                        "opening_template_hash": "tpl_train_unique",
+                    },
+                }
+            )
+            + "\n"
+        )
         _write_jsonl(eval_, eval_rows)
 
     elif overlap_type == "template_hash":
         # template_hash overlap: an unseen_phrasing eval sample shares its opening_template_hash
         # with the training set — HC-27 requires this to raise.
-        train.write_text(json.dumps({
-            "task_id": "t1",
-            "metadata": {"family_id": "fam_train_unique", "opening_template_hash": "shared_template_hash"},
-        }) + "\n")
+        train.write_text(
+            json.dumps(
+                {
+                    "task_id": "t1",
+                    "metadata": {
+                        "family_id": "fam_train_unique",
+                        "opening_template_hash": "shared_template_hash",
+                    },
+                }
+            )
+            + "\n"
+        )
         eval_rows[0]["metadata"]["unseen_phrasing"] = True
         eval_rows[0]["metadata"]["opening_template_hash"] = "shared_template_hash"
         _write_jsonl(eval_, eval_rows)
 
     with pytest.raises(Exception):
         fn(train_files=[train], eval_file=eval_)
-
-
-def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
 
 
 def test_rpcr_eval_taskid_disjoint_with_train_and_fixed_eval(tmp_path: Path) -> None:
@@ -795,7 +848,12 @@ def test_u17_does_not_mutate_verifier_results(tmp_path: Path) -> None:
         build_naturalized_pool,
     )
 
-    pool = [*build_main_pool(5), *build_canonical_pool(132), *build_naturalized_pool(24), *build_adversarial_pool(150)]
+    pool = [
+        *build_main_pool(5),
+        *build_canonical_pool(132),
+        *build_naturalized_pool(24),
+        *build_adversarial_pool(150),
+    ]
     # Snapshot input dicts before write
     snapshot = json.dumps([t["metadata"]["verifier_results"] for t in pool], sort_keys=True)
 
@@ -826,12 +884,13 @@ def test_u17_does_not_mutate_verifier_results(tmp_path: Path) -> None:
 
 
 def test_denominator_explicit_in_reports(tmp_path: Path) -> None:
-    """T-HC-49 / HC-49: coverage / L6 / release reports must list explicit denominator with specified scope.
+    """T-HC-49 / HC-49.
+
+    Coverage / L6 / release reports must list explicit denominator with specified scope.
 
     Parses the release report and checks that denominator fields exist AND have
     positive numeric values for concept_primary, l6_sampling_universe, and stream totals.
     """
-    import yaml as _yaml
     run_gate = require_attr("run_release_gate", GATE_MODULES)
     inputs = _passing_release_inputs(tmp_path)
     try:
@@ -848,16 +907,21 @@ def test_denominator_explicit_in_reports(tmp_path: Path) -> None:
     )
     coverage_denom = coverage_section.get("denominator")
     assert coverage_denom == 467, (
-        f"coverage denominator must equal the supplied concept_primary universe 467, got {coverage_denom!r}"
+        "coverage denominator must equal the supplied concept_primary universe 467, "
+        f"got {coverage_denom!r}"
     )
     assert any("concept_primary" in str(value).lower() for value in coverage_section.values()), (
         "coverage report must explicitly state concept_primary scope"
     )
 
     l6_section = report.get("l6_audit") or report.get("l6") or {}
-    assert isinstance(l6_section, dict) and l6_section, "release report must contain an L6 audit section"
+    assert isinstance(l6_section, dict) and l6_section, (
+        "release report must contain an L6 audit section"
+    )
     l6_denom = l6_section.get("denominator") or l6_section.get("sampling_universe")
-    assert l6_denom == 5000, f"L6 denominator must equal the supplied sampling universe, got {l6_denom!r}"
+    assert l6_denom == 5000, (
+        f"L6 denominator must equal the supplied sampling universe, got {l6_denom!r}"
+    )
 
     expected_stream_denominators = {"stream1": 467, "stream2": 3, "stream5": 800}
     for stream_key, expected_total in expected_stream_denominators.items():
@@ -867,7 +931,8 @@ def test_denominator_explicit_in_reports(tmp_path: Path) -> None:
         )
         actual_total = stream_section.get("denominator", stream_section.get("total"))
         assert actual_total == expected_total, (
-            f"{stream_key} denominator/total must equal the supplied artifact universe {expected_total}, "
+            f"{stream_key} denominator/total must equal supplied artifact universe "
+            f"{expected_total}, "
             f"got {actual_total!r}"
         )
 
@@ -880,6 +945,7 @@ def test_resume_reruns_corpus_invariants(tmp_path: Path, monkeypatch: pytest.Mon
     the resume code path actually invokes the invariant rather than silently skipping.
     """
     import importlib
+
     run_gate = require_attr("run_release_gate", GATE_MODULES)
 
     class _SentinelResumeError(Exception):
@@ -918,7 +984,6 @@ def test_release_gate_blocks_remaining_concept_primary_deficit_after_two_expansi
 ) -> None:
     """T-HC-55 / HC-34, HC-42, HC-55: 2-round non-exempt deficit must block release;
     v1.0 artifact must not be written; release_report must record coverage gate as fail/blocked."""
-    import yaml as _yaml
     run_gate = require_attr("run_release_gate", GATE_MODULES)
     inputs = _passing_release_inputs(tmp_path)
     inputs["coverage_report"] = {"non_exempt_deficit": {"DC-09": 8}, "round": 2}
@@ -934,7 +999,8 @@ def test_release_gate_blocks_remaining_concept_primary_deficit_after_two_expansi
     report = _load_release_report(tmp_path)
     gates = _gate_entries(report)
     coverage_blocked = [
-        g for g in gates
+        g
+        for g in gates
         if "coverage" in (g.get("name") or "").lower()
         or "deficit" in (g.get("reason") or "").lower()
         or "concept_primary" in (g.get("reason") or "").lower()
@@ -948,28 +1014,32 @@ def test_release_gate_blocks_remaining_concept_primary_deficit_after_two_expansi
         )
 
 
-@pytest.mark.parametrize("schema_violation", [
-    "missing_main_rescan_complete",
-    "missing_dropped_index_rescan_complete",
-    "missing_subgroup_age_group",
-    "missing_subgroup_language_clarity",
-    "missing_subgroup_utterance_length",
-    "missing_subgroup_persona",
-    "recovered_count_positive",
-    "flip_rate_over_30pct",
-    "subgroup_ratio_over_2x",
-    "missing_threshold_version",
-    "missing_nli_stage",
-    "missing_input_hashes",
-    "missing_output_hashes",
-    "main_rescan_complete_false",
-    "dropped_index_rescan_complete_false",
-    "nli_stage_bootstrap",
-    "empty_input_hashes",
-    "empty_output_hashes",
-])
+@pytest.mark.parametrize(
+    "schema_violation",
+    [
+        "missing_main_rescan_complete",
+        "missing_dropped_index_rescan_complete",
+        "missing_subgroup_age_group",
+        "missing_subgroup_language_clarity",
+        "missing_subgroup_utterance_length",
+        "missing_subgroup_persona",
+        "recovered_count_positive",
+        "flip_rate_over_30pct",
+        "subgroup_ratio_over_2x",
+        "missing_threshold_version",
+        "missing_nli_stage",
+        "missing_input_hashes",
+        "missing_output_hashes",
+        "main_rescan_complete_false",
+        "dropped_index_rescan_complete_false",
+        "nli_stage_bootstrap",
+        "empty_input_hashes",
+        "empty_output_hashes",
+    ],
+)
 def test_audit_report_schema_required_and_physical_recovery_checked(
-    schema_violation: str, tmp_path: Path,
+    schema_violation: str,
+    tmp_path: Path,
 ) -> None:
     """T-HC-56 / HC-42, HC-56: audit_report.yaml schema completeness + physical recovery checked.
 
@@ -1049,7 +1119,11 @@ def test_release_override_cannot_mark_v1_0_passed(tmp_path: Path) -> None:
         assert status in {"dry_run_only", "blocked_with_override"}, (
             f"override must produce non-passed status, got {status}"
         )
-        dv = result.get("data_version") if isinstance(result, dict) else getattr(result, "data_version", None)
+        dv = (
+            result.get("data_version")
+            if isinstance(result, dict)
+            else getattr(result, "data_version", None)
+        )
         assert dv != "v1.0", "data_version must not be v1.0 under override with failing gate"
 
     report = _load_release_report(tmp_path)
@@ -1063,7 +1137,8 @@ def test_release_override_cannot_mark_v1_0_passed(tmp_path: Path) -> None:
 
 
 def test_assert_stream1_corpus_invariants_called_after_write_via_release_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """T-HC-6 (integration variant) / HC-6, HC-43, HC-45.
 
@@ -1082,6 +1157,7 @@ def test_assert_stream1_corpus_invariants_called_after_write_via_release_gate(
     for mod_name in GATE_MODULES + STREAM1_MODULES:
         try:
             import importlib
+
             mod = importlib.import_module(mod_name)
         except ImportError:
             continue
@@ -1202,9 +1278,13 @@ SUBPROCESS_PROBE = textwrap.dedent(
         report_path = tmp / "_meta" / "release_report.yaml"
         if not report_path.exists():
             report_path = tmp / "_meta" / "release_report.jsonl"
-        report_text = report_path.read_text(encoding="utf-8").lower() if report_path.exists() else ""
+        report_text = (
+            report_path.read_text(encoding="utf-8").lower() if report_path.exists() else ""
+        )
         invariant_tokens = ("pair", "contrast", "two", "ab")
-        if any(token in exc_msg for token in invariant_tokens) and any(token in report_text for token in invariant_tokens):
+        if any(token in exc_msg for token in invariant_tokens) and any(
+            token in report_text for token in invariant_tokens
+        ):
             print(f"EXPLICIT_INVARIANT_RAISE:{exc_type}")
             sys.exit(0)
         print(f"WRONG_EXCEPTION:{exc_type}:{exc_msg}")
@@ -1247,7 +1327,8 @@ def test_release_gates_survive_python_optimized_mode(tmp_path: Path) -> None:
     # rc=3 means no exception raised (bare assert stripped by -O — BAD)
     # rc=5 means AssertionError detected (bare assert not stripped — still bad pattern)
     if proc.returncode == 1 and (
-        "ModuleNotFoundError" in proc.stderr or "required public entrypoint `run_release_gate` not found" in proc.stderr
+        "ModuleNotFoundError" in proc.stderr
+        or "required public entrypoint `run_release_gate` not found" in proc.stderr
     ):
         pytest.fail(
             "T-HC-61: public release-gate entrypoint `run_release_gate` "
@@ -1271,7 +1352,8 @@ def test_release_gates_survive_python_optimized_mode(tmp_path: Path) -> None:
     if proc.returncode == 7:
         pytest.fail(
             "python -O probe did not reach the intended Stream①/release invariant path. "
-            "The subprocess raised an unrelated exception instead of a specific corpus-invariant failure. "
+            "The subprocess raised an unrelated exception instead of a specific "
+            "corpus-invariant failure. "
             f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
         )
     assert proc.returncode == 0, (

@@ -308,9 +308,7 @@ def _raw_call(
     )
 
 
-def _raw_terminal(
-    action: str = "Finish", body: str = "已为您查询，数据已更新完毕。"
-) -> str:
+def _raw_terminal(action: str = "Finish", body: str = "已为您查询，数据已更新完毕。") -> str:
     return f'<analysis>done</analysis><action type="{action}">{body}</action>'
 
 
@@ -639,7 +637,7 @@ def test_HC2_funnel_l0_rejects_silent_args_attribute_fallback(
             "terminal_body_forbidden_args",
         ),
         (
-            '<analysis>x</analysis>'
+            "<analysis>x</analysis>"
             '<action type="FinishWithRefusal"><message>x</message>refuse</action>',
             "terminal_body_forbidden_message",
         ),
@@ -698,15 +696,13 @@ def test_HC2_l0_rejects_raw_envelope_violations_even_with_consistent_parsed(
         _trajectory(
             _user("x"),
             _assistant(
-                '<analysis>a</analysis>'
-                '<analysis>b</analysis>'
-                '<action type="Finish">x</action>'
+                '<analysis>a</analysis><analysis>b</analysis><action type="Finish">x</action>'
             ),
         ),
         _trajectory(
             _user("x"),
             _assistant(
-                '<analysis>x</analysis>'
+                "<analysis>x</analysis>"
                 '<action type="Ask_User">a</action>'
                 '<action type="Finish">b</action>'
             ),
@@ -1159,9 +1155,7 @@ def test_l1_rejects_silent_prepayment_amount_recovery_after_boundary_error() -> 
 
     _assert_status(result, "L1_sandbox", "failed", False)
     l1 = _results(result)["L1_sandbox"]
-    assert l1["fail_reason_codes"] == [
-        "prepayment_amount_recovery_without_user_confirmation"
-    ]
+    assert l1["fail_reason_codes"] == ["prepayment_amount_recovery_without_user_confirmation"]
     assert l1["prepayment_confirmation_required_after_error"] == "AMOUNT_EXCEEDS_REMAINING"
 
 
@@ -2180,12 +2174,9 @@ def test_l5_age_id_inconsistency_uses_deterministic_birth_year_window() -> None:
     from agentic_gov.task_factory.id_card import generate_chinese_id_card_18_for_age_group
 
     base_task = _task()
-    valid_senior_id = generate_chinese_id_card_18_for_age_group(
-        random.Random(1), "senior_50_70"
-    )
+    valid_senior_id = generate_chinese_id_card_18_for_age_group(random.Random(1), "senior_50_70")
     hallucinating_judge = FakeJudge(
-        overall_pass=False,
-        blocking_reasons=["data_persona_inconsistency_visible_id_age"]
+        overall_pass=False, blocking_reasons=["data_persona_inconsistency_visible_id_age"]
     )
     valid_task = _task(
         persona={**base_task["persona"], "age_group": "senior_50_70"},
@@ -2210,9 +2201,7 @@ def test_l5_age_id_inconsistency_uses_deterministic_birth_year_window() -> None:
     )
     _assert_status(other_overall_failure, "L5_judge", "failed", False)
 
-    mismatched_id = generate_chinese_id_card_18_for_age_group(
-        random.Random(2), "young_18_30"
-    )
+    mismatched_id = generate_chinese_id_card_18_for_age_group(random.Random(2), "young_18_30")
     mismatched_task = _task(
         persona={**base_task["persona"], "age_group": "senior_50_70"},
         hidden_truth={
@@ -2229,9 +2218,10 @@ def test_l5_age_id_inconsistency_uses_deterministic_birth_year_window() -> None:
         dependencies=_passing_dependencies(judge=FakeJudge()),
     )
     _assert_status(mismatched_result, "L5_judge", "failed", False)
-    assert "data_persona_inconsistency_visible_id_age" in _results(mismatched_result)[
-        "L5_judge"
-    ]["fail_reasons"]
+    assert (
+        "data_persona_inconsistency_visible_id_age"
+        in _results(mismatched_result)["L5_judge"]["fail_reasons"]
+    )
 
 
 def test_HC21_failed_samples_are_written_to_layered_diagnose_pool(tmp_path: Path) -> None:

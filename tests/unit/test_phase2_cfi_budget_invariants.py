@@ -133,9 +133,7 @@ def _base_task_dict(
             },
             "case_context": case_context,
             "latent": (
-                {"remaining_principal": 500000}
-                if task_type == "loan_repayment_query"
-                else {}
+                {"remaining_principal": 500000} if task_type == "loan_repayment_query" else {}
             ),
         },
         "db_init_state": {

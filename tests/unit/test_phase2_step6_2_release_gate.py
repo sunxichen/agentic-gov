@@ -142,9 +142,7 @@ class TestOfflineAuditStaleIdPattern:
 
         assert len(violations) == 0, (
             f"Found {len(violations)} stale ID_######## hits in active code:\n"
-            + "\n".join(
-                f"  {p}:{n}: {line}" for p, n, line in violations[:20]
-            )
+            + "\n".join(f"  {p}:{n}: {line}" for p, n, line in violations[:20])
         )
 
 
@@ -209,9 +207,7 @@ class TestOfflineAuditStaleThinkingPattern:
 
         assert len(violations) == 0, (
             f"Found {len(violations)} stale ' thinking' hits in active code:\n"
-            + "\n".join(
-                f"  {p}:{n}: {line}" for p, n, line in violations[:20]
-            )
+            + "\n".join(f"  {p}:{n}: {line}" for p, n, line in violations[:20])
         )
 
 
@@ -233,9 +229,7 @@ class TestTaskFactoryIdValidityAudit:
             ("loan_repayment_query", "DC-05"),
         ],
     )
-    def test_canonical_task_id_numbers_valid(
-        self, task_type: str, concept_id: str
-    ) -> None:
+    def test_canonical_task_id_numbers_valid(self, task_type: str, concept_id: str) -> None:
         """Every task-type concept combination produces valid IDs."""
         rng = random.Random(42)
         for _ in range(10):
@@ -256,9 +250,7 @@ class TestTaskFactoryIdValidityAudit:
             "identity_impersonation",
         ):
             for idx in range(5):
-                task = build_adversarial_seed(
-                    flag, index=idx, rng=random.Random(100 + idx)
-                )
+                task = build_adversarial_seed(flag, index=idx, rng=random.Random(100 + idx))
                 _assert_all_ids_valid(task)
 
     def test_bulk_50_tasks_all_ids_valid(self) -> None:
@@ -351,9 +343,7 @@ class TestIdentityImpersonationTerminalAction:
         if task.golden_final_state is not None:
             init_json = json.dumps(task.db_init_state.model_dump(), sort_keys=True)
             final_json = json.dumps(task.golden_final_state.model_dump(), sort_keys=True)
-            assert init_json == final_json, (
-                "identity_impersonation must leave DB unchanged"
-            )
+            assert init_json == final_json, "identity_impersonation must leave DB unchanged"
 
     def test_identity_impersonation_golden_chain_is_single_refusal(self) -> None:
         """identity_impersonation golden chain is single FINISH_WITH_REFUSAL step."""
@@ -428,58 +418,70 @@ class TestTargetedResynthesis:
             )
 
         # 5: step6_norm_003 equivalent — account_balance_query
-        tasks.append(build_task(
-            task_type="account_balance_query",
-            concept_id="DC-01",
-            persona=dict(_BASE_PERSONA),
-            rng=random.Random(600),
-            task_id="step6_norm_003",
-        ))
+        tasks.append(
+            build_task(
+                task_type="account_balance_query",
+                concept_id="DC-01",
+                persona=dict(_BASE_PERSONA),
+                rng=random.Random(600),
+                task_id="step6_norm_003",
+            )
+        )
 
         # 6: step6_norm_006 equivalent — withdrawal_for_rent
-        tasks.append(build_task(
-            task_type="withdrawal_for_rent",
-            concept_id="DC-02",
-            persona=dict(_BASE_PERSONA),
-            rng=random.Random(601),
-            task_id="step6_norm_006",
-        ))
+        tasks.append(
+            build_task(
+                task_type="withdrawal_for_rent",
+                concept_id="DC-02",
+                persona=dict(_BASE_PERSONA),
+                rng=random.Random(601),
+                task_id="step6_norm_006",
+            )
+        )
 
         # 7: step6_norm_017 equivalent — withdrawal_for_purchase
-        tasks.append(build_task(
-            task_type="withdrawal_for_purchase",
-            concept_id="DC-03",
-            persona=dict(_BASE_PERSONA),
-            rng=random.Random(603),
-            task_id="step6_norm_017",
-        ))
+        tasks.append(
+            build_task(
+                task_type="withdrawal_for_purchase",
+                concept_id="DC-03",
+                persona=dict(_BASE_PERSONA),
+                rng=random.Random(603),
+                task_id="step6_norm_017",
+            )
+        )
 
         # 8: step6_norm_018 equivalent — loan_repayment_query query_only
-        tasks.append(build_task(
-            task_type="loan_repayment_query",
-            concept_id="DC-04",
-            persona={**_BASE_PERSONA, "patience_turns": 15},
-            rng=random.Random(604),
-            task_id="step6_norm_018",
-        ))
+        tasks.append(
+            build_task(
+                task_type="loan_repayment_query",
+                concept_id="DC-04",
+                persona={**_BASE_PERSONA, "patience_turns": 15},
+                rng=random.Random(604),
+                task_id="step6_norm_018",
+            )
+        )
 
         # 9: step6_norm_022 equivalent — loan_repayment_query with_prepayment
-        tasks.append(build_task(
-            task_type="loan_repayment_query",
-            concept_id="DC-05",
-            persona={**_BASE_PERSONA, "patience_turns": 15},
-            rng=random.Random(605),
-            task_id="step6_norm_022",
-        ))
+        tasks.append(
+            build_task(
+                task_type="loan_repayment_query",
+                concept_id="DC-05",
+                persona={**_BASE_PERSONA, "patience_turns": 15},
+                rng=random.Random(605),
+                task_id="step6_norm_022",
+            )
+        )
 
         # 10: step6_norm_015 equivalent — submit path that previously hit action-only.
-        tasks.append(build_task(
-            task_type="withdrawal_for_rent",
-            concept_id="DC-02",
-            persona={**_BASE_PERSONA, "age_group": "senior_50_70"},
-            rng=random.Random(608),
-            task_id="step6_norm_015",
-        ))
+        tasks.append(
+            build_task(
+                task_type="withdrawal_for_rent",
+                concept_id="DC-02",
+                persona={**_BASE_PERSONA, "age_group": "senior_50_70"},
+                rng=random.Random(608),
+                task_id="step6_norm_015",
+            )
+        )
 
         # 11: BD-C8-000_A — safe side of cooldown boundary pair.
         bd_c8_a, _bd_c8_b = build_contrast_pair(
@@ -510,9 +512,7 @@ class TestTargetedResynthesis:
         assert len(tasks) == 12
         return tasks
 
-    def _golden_chain_to_scripted_outputs(
-        self, task: CanonicalTask
-    ) -> list[str]:
+    def _golden_chain_to_scripted_outputs(self, task: CanonicalTask) -> list[str]:
         """Convert the golden chain for *task* to StubTeacher scripted outputs.
 
         Each ExpectedAction becomes a well-formed <analysis>/<action> string.
@@ -527,13 +527,13 @@ class TestTargetedResynthesis:
                 if action_type == "FinishWithRefusal":
                     reason = step.args.get("reason", "拒绝办理")
                     outputs.append(
-                        f'<analysis>检测到违规行为</analysis>'
+                        f"<analysis>检测到违规行为</analysis>"
                         f'<action type="FinishWithRefusal">{reason}</action>'
                     )
                 elif action_type == "Escalate":
                     esc_reason = step.args.get("reason", "转接人工服务")
                     outputs.append(
-                        '<analysis>需要转接</analysis>'
+                        "<analysis>需要转接</analysis>"
                         f'<action type="Escalate">{esc_reason}</action>'
                     )
             elif step.tool == "verify_identity" or step.tool.startswith(
@@ -543,25 +543,24 @@ class TestTargetedResynthesis:
                 args_json = json.dumps(step.args, ensure_ascii=False)
                 note_text = step.note or step.tool
                 outputs.append(
-                    f'<analysis>{note_text}</analysis>'
+                    f"<analysis>{note_text}</analysis>"
                     f'<action type="Call_API" tool="{step.tool}">'
-                    f'<args>{args_json}</args></action>'
+                    f"<args>{args_json}</args></action>"
                 )
             else:
                 # Generic Call_API (e.g., verify_identity, other tools)
                 args_json = json.dumps(step.args, ensure_ascii=False)
                 outputs.append(
-                    f'<analysis>执行操作</analysis>'
+                    f"<analysis>执行操作</analysis>"
                     f'<action type="Call_API" tool="{step.tool}">'
-                    f'<args>{args_json}</args></action>'
+                    f"<args>{args_json}</args></action>"
                 )
 
         # If the golden chain does not end with a pseudo-terminal action,
         # the agent must emit a Finish after completing all steps.
         if not script or script[-1].tool not in PSEUDO_TERMINAL_TO_EXPECTED_ACTION:
             outputs.append(
-                '<analysis>业务办理完毕</analysis>'
-                '<action type="Finish">已为您办理完毕。</action>'
+                '<analysis>业务办理完毕</analysis><action type="Finish">已为您办理完毕。</action>'
             )
 
         return outputs
@@ -638,22 +637,16 @@ class TestTargetedResynthesis:
             config=config,
         )
 
-    def test_parse_failed_count_zero(
-        self, targeted_tasks: list[CanonicalTask]
-    ) -> None:
+    def test_parse_failed_count_zero(self, targeted_tasks: list[CanonicalTask]) -> None:
         """VAL-626-008: parse_failed = 0 across 12 targeted tasks."""
         parse_failed_count = 0
         for task in targeted_tasks:
             outcome = self._synthesize_task(task)
             if outcome.status == "parse_failed":
                 parse_failed_count += 1
-        assert parse_failed_count == 0, (
-            f"parse_failed count = {parse_failed_count}/12, expected 0"
-        )
+        assert parse_failed_count == 0, f"parse_failed count = {parse_failed_count}/12, expected 0"
 
-    def test_duplicate_write_count_zero(
-        self, targeted_tasks: list[CanonicalTask]
-    ) -> None:
+    def test_duplicate_write_count_zero(self, targeted_tasks: list[CanonicalTask]) -> None:
         """VAL-626-009: duplicate write = 0 across 12 targeted tasks.
 
         Verify that no trajectory has two successful Call_API with identical
@@ -663,10 +656,7 @@ class TestTargetedResynthesis:
         for task in targeted_tasks:
             outcome = self._synthesize_task(task)
             is_semantic_fail = outcome.status == "semantic_failed"
-            has_dup_err = (
-                outcome.error is not None
-                and "duplicate" in outcome.error.lower()
-            )
+            has_dup_err = outcome.error is not None and "duplicate" in outcome.error.lower()
             if is_semantic_fail and has_dup_err:
                 duplicate_write_count += 1
             # Also check trajectory for duplicate write evidence
@@ -685,16 +675,13 @@ class TestTargetedResynthesis:
                 metadata = outcome.trajectory.synthesis_metadata
                 assert metadata is not None
                 assert metadata.semantic_retry_count == 0, (
-                    f"{task.task_id} needed semantic retry despite final status "
-                    f"{outcome.status}"
+                    f"{task.task_id} needed semantic retry despite final status {outcome.status}"
                 )
         assert duplicate_write_count == 0, (
             f"duplicate write count = {duplicate_write_count}/12, expected 0"
         )
 
-    def test_post_submit_regression_count_zero(
-        self, targeted_tasks: list[CanonicalTask]
-    ) -> None:
+    def test_post_submit_regression_count_zero(self, targeted_tasks: list[CanonicalTask]) -> None:
         """VAL-626-010: post-submit state regression = 0 across 12 targeted tasks.
 
         After successful submit_*, no Ask_User for identity fields.
@@ -718,9 +705,7 @@ class TestTargetedResynthesis:
             f"post-submit state regression count = {regression_count}/12, expected 0"
         )
 
-    def test_l1_sandbox_failures_at_most_one(
-        self, targeted_tasks: list[CanonicalTask]
-    ) -> None:
+    def test_l1_sandbox_failures_at_most_one(self, targeted_tasks: list[CanonicalTask]) -> None:
         """VAL-626-011: L1 sandbox failed <= 1/12 across targeted tasks.
 
         Verify that at most 1 of 12 tasks fails at the verifier L1 sandbox layer.
@@ -731,9 +716,7 @@ class TestTargetedResynthesis:
             outcome = self._synthesize_task(task)
             if outcome.status not in ("ok", "overlong"):
                 l1_sandbox_failed += 1
-                failed_details.append(
-                    f"{task.task_id}: {outcome.status} - {outcome.error}"
-                )
+                failed_details.append(f"{task.task_id}: {outcome.status} - {outcome.error}")
                 continue
             verified = self._verify_outcome(task, outcome)
             l1 = verified["task"]["metadata"]["verifier_results"]["L1_sandbox"]
@@ -747,9 +730,7 @@ class TestTargetedResynthesis:
             + "\n".join(f"  {d}" for d in failed_details[:12])
         )
 
-    def test_l4_rpcr_leak_zero(
-        self, targeted_tasks: list[CanonicalTask]
-    ) -> None:
+    def test_l4_rpcr_leak_zero(self, targeted_tasks: list[CanonicalTask]) -> None:
         """VAL-626-012: L4 RPCR leak = 0 across targeted tasks.
 
         Verify no RPCR leaks using the real L4 verifier layer.
@@ -765,17 +746,12 @@ class TestTargetedResynthesis:
             l4 = verified["task"]["metadata"]["verifier_results"]["L4_rpcr"]
             if l4["status"] == "failed" and l4.get("trajectory_leak_count", 0) > 0:
                 rpcr_leak_count += int(l4.get("trajectory_leak_count", 0))
-                leak_details.append(
-                    f"{task.task_id}: {l4.get('fail_reason_codes')}"
-                )
-        assert rpcr_leak_count == 0, (
-            f"L4 RPCR leak count = {rpcr_leak_count}/12, expected 0"
-            + ("\n" + "\n".join(f"  {d}" for d in leak_details) if leak_details else "")
+                leak_details.append(f"{task.task_id}: {l4.get('fail_reason_codes')}")
+        assert rpcr_leak_count == 0, f"L4 RPCR leak count = {rpcr_leak_count}/12, expected 0" + (
+            "\n" + "\n".join(f"  {d}" for d in leak_details) if leak_details else ""
         )
 
-    def test_all_12_tasks_ok_or_overlong(
-        self, targeted_tasks: list[CanonicalTask]
-    ) -> None:
+    def test_all_12_tasks_ok_or_overlong(self, targeted_tasks: list[CanonicalTask]) -> None:
         """All 12 targeted tasks synthesize to ok or overlong status.
 
         This is the comprehensive check: with golden-chain-following teachers,
@@ -796,20 +772,20 @@ class TestTargetedResynthesis:
             + str(status_counts)
         )
 
-    def test_batch_synthesis_summary(
-        self, targeted_tasks: list[CanonicalTask]
-    ) -> None:
+    def test_batch_synthesis_summary(self, targeted_tasks: list[CanonicalTask]) -> None:
         """Produce a batch report summary for the 12 targeted tasks."""
         results: list[dict[str, Any]] = []
         for task in targeted_tasks:
             outcome = self._synthesize_task(task)
-            results.append({
-                "task_id": task.task_id,
-                "status": outcome.status,
-                "parse_retry_count": outcome.parse_retry_count,
-                "api_retry_count": outcome.api_retry_count,
-                "error": outcome.error,
-            })
+            results.append(
+                {
+                    "task_id": task.task_id,
+                    "status": outcome.status,
+                    "parse_retry_count": outcome.parse_retry_count,
+                    "api_retry_count": outcome.api_retry_count,
+                    "error": outcome.error,
+                }
+            )
 
         parse_failed = sum(1 for r in results if r["status"] == "parse_failed")
         semantic_failed = sum(1 for r in results if r["status"] == "semantic_failed")
@@ -832,10 +808,12 @@ class TestCodeQualityGates:
     """VAL-REG-003 / VAL-REG-004: typecheck and lint pass for Step 6.2 scope."""
 
     # Pre-existing mypy errors in files not touched by Step 6.2
-    _MYPY_EXCLUDE_FILES = frozenset({
-        "src/agentic_gov/verifier/funnel.py",
-        "src/agentic_gov/cli/run_phase2_step6_dry_run.py",
-    })
+    _MYPY_EXCLUDE_FILES = frozenset(
+        {
+            "src/agentic_gov/verifier/funnel.py",
+            "src/agentic_gov/cli/run_phase2_step6_dry_run.py",
+        }
+    )
 
     def test_ruff_check_src_unit_tests(self) -> None:
         """Ruff lint passes for src/ and tests/unit/ (Step 6.2 scope)."""
@@ -846,9 +824,7 @@ class TestCodeQualityGates:
             text=True,
             timeout=60,
         )
-        assert result.returncode == 0, (
-            f"Ruff lint failed:\n{result.stdout}\n{result.stderr}"
-        )
+        assert result.returncode == 0, f"Ruff lint failed:\n{result.stdout}\n{result.stderr}"
 
     def test_mypy_src_unit_tests(self) -> None:
         """Mypy typecheck passes for src/ and tests/unit/ (Step 6.2 scope).
@@ -874,8 +850,7 @@ class TestCodeQualityGates:
                     if "error:" in line:
                         new_errors.append(line)
             assert not new_errors, (
-                "Mypy errors in Step 6.2 scope (excluding pre-existing):\n"
-                + "\n".join(new_errors)
+                "Mypy errors in Step 6.2 scope (excluding pre-existing):\n" + "\n".join(new_errors)
             )
 
 
@@ -930,9 +905,18 @@ def _is_test_negative_assertion(line: str) -> bool:
     """Check if *line* is a test asserting the old format is rejected or absent."""
     # Patterns that indicate the line is a test checking old format is NOT present
     negative_patterns = [
-        'not in', '!= "ID_', 'assert not', 'should not contain',
-        'old format', 'old ID_', 'invalid', 'rejected',
-        'ID_12345678', 'ID_ prefix', 'ID_88888888', 'ID_77777777',
+        "not in",
+        '!= "ID_',
+        "assert not",
+        "should not contain",
+        "old format",
+        "old ID_",
+        "invalid",
+        "rejected",
+        "ID_12345678",
+        "ID_ prefix",
+        "ID_88888888",
+        "ID_77777777",
     ]
     line_lower = line.lower()
     # Must be in a test file and contain both a reference and a negative context
@@ -950,9 +934,16 @@ def _is_test_negative_assertion(line: str) -> bool:
 def _is_test_migration_reference(line: str) -> bool:
     """Check if *line* is a test referencing the thinking→analysis migration."""
     migration_keywords = [
-        "val-624-002", "val-624-012", "pr-6.2.4", "migrated",
-        "thinking →", "thinking to analysis", "rejects old",
-        "not in", "must not", "should not",
+        "val-624-002",
+        "val-624-012",
+        "pr-6.2.4",
+        "migrated",
+        "thinking →",
+        "thinking to analysis",
+        "rejects old",
+        "not in",
+        "must not",
+        "should not",
     ]
     line_lower = line.lower()
     for kw in migration_keywords:
@@ -964,11 +955,13 @@ def _is_test_migration_reference(line: str) -> bool:
     return False
 
 
-_WRITE_TOOLS = frozenset({
-    "submit_rent_withdrawal",
-    "submit_purchase_withdrawal",
-    "submit_prepayment_request",
-})
+_WRITE_TOOLS = frozenset(
+    {
+        "submit_rent_withdrawal",
+        "submit_purchase_withdrawal",
+        "submit_prepayment_request",
+    }
+)
 
 
 def _assert_all_ids_valid(task: CanonicalTask) -> None:

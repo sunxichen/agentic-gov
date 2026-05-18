@@ -38,11 +38,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # Directories to scan
 _SCAN_DIRS = [
     REPO_ROOT / "tests" / "fixtures",
-    REPO_ROOT / "docs" / "thoughts"
-    / "phase2-step6-synthesis-dry-run" / "run_02" / "tasks",
-    REPO_ROOT / "docs" / "thoughts"
-    / "phase2-step6-synthesis-dry-run" / "run_02"
-    / "followup" / "rebuild_adv_tasks" / "tasks",
+    REPO_ROOT / "docs" / "thoughts" / "phase2-step6-synthesis-dry-run" / "run_02" / "tasks",
+    REPO_ROOT
+    / "docs"
+    / "thoughts"
+    / "phase2-step6-synthesis-dry-run"
+    / "run_02"
+    / "followup"
+    / "rebuild_adv_tasks"
+    / "tasks",
 ]
 
 _FILE_EXTENSIONS = {".json", ".jsonl", ".md"}
@@ -93,9 +97,14 @@ def _process_file(path: Path, *, dry_run: bool, copy_to: Path | None = None) -> 
         try:
             data = json.loads(original)
             migrated = _migrate_json_object(data)
-            new_text = json.dumps(
-                migrated, ensure_ascii=False, indent=2,
-            ) + "\n"
+            new_text = (
+                json.dumps(
+                    migrated,
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n"
+            )
         except json.JSONDecodeError:
             # Not valid JSON; treat as raw text
             new_text = _migrate_raw_text(original)
@@ -109,9 +118,7 @@ def _process_file(path: Path, *, dry_run: bool, copy_to: Path | None = None) -> 
         print(f"  [DRY-RUN] would migrate: {path}")
         old_lines = original.splitlines()
         new_lines = new_text.splitlines()
-        changed = sum(
-            1 for o, n in zip(old_lines, new_lines, strict=False) if o != n
-        )
+        changed = sum(1 for o, n in zip(old_lines, new_lines, strict=False) if o != n)
         delta = len(new_lines) - len(old_lines)
         print(f"             {changed} line(s) changed, {delta} line(s) delta")
     elif copy_to is not None:

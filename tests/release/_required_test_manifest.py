@@ -1,6 +1,6 @@
 """Frozen Step 7 / U16 + U17 required-test manifest (HC-66).
 
-Single source of truth for the meta-test ``test_canonical_required_test_manifest_contains_every_t_hc_name``.
+Single source of truth for the canonical required-test manifest meta-test.
 Each entry maps the contract test ID (T-HC-*) to the canonical pytest
 function name from §6 of the implementation brief. Adding/removing
 entries must be synchronized with the brief.
@@ -89,7 +89,9 @@ REQUIRED_TESTS: dict[str, str] = {
     "T-HC-53b": "test_u16_validation_failures_do_not_publish_undercount",
     "T-HC-54a": "test_stream2_main_vs_supplement_source_manifest_rules",
     "T-HC-54b": "test_stream2_bootstrap_source_always_hard_errors",
-    "T-HC-55": "test_release_gate_blocks_remaining_concept_primary_deficit_after_two_expansion_rounds",
+    "T-HC-55": (
+        "test_release_gate_blocks_remaining_concept_primary_deficit_after_two_expansion_rounds"
+    ),
     "T-HC-56": "test_audit_report_schema_required_and_physical_recovery_checked",
     "T-HC-57": "test_release_override_cannot_mark_v1_0_passed",
     "T-HC-58": "test_l6_manifest_denominator_count_and_hash_immutable",

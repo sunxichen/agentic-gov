@@ -105,7 +105,7 @@ def _api_call(
     """Build a well-formed <analysis>/<action> Call_API string for tests."""
     args_json = json.dumps(args, ensure_ascii=False)
     return (
-        f'<analysis>{analysis}</analysis>'
+        f"<analysis>{analysis}</analysis>"
         f'<action type="Call_API" tool="{tool}">'
         f"<args>{args_json}</args></action>"
     )
@@ -114,10 +114,7 @@ def _api_call(
 def _api_action_only(tool: str, args: dict[str, Any]) -> str:
     """Build an action-only Call_API string (missing <analysis>)."""
     args_json = json.dumps(args, ensure_ascii=False)
-    return (
-        f'<action type="Call_API" tool="{tool}">'
-        f"<args>{args_json}</args></action>"
-    )
+    return f'<action type="Call_API" tool="{tool}"><args>{args_json}</args></action>'
 
 
 # ---------------------------------------------------------------------------
@@ -176,8 +173,8 @@ class TestIsActionOnly:
         raw = (
             '<action type="Call_API" tool="verify_identity">'
             '<args>{"id_number":"110101199001011234"}</args>'
-            '<message>正在验证身份</message>'
-            '</action>'
+            "<message>正在验证身份</message>"
+            "</action>"
         )
         ok, action = is_action_only(raw)
         assert ok is True
@@ -206,14 +203,16 @@ class TestActionOnlyEnvelopeRepair:
         task = _make_task("account_balance_query", "DC-01")
         id_num = task.hidden_truth.user_profile["id_number"]
         # Agent: action-only first, then repair response, then finish
-        agent = StubTeacher([
-            # Call 1: action-only (triggers repair)
-            _api_action_only("query_account_info", {"id_number": id_num}),
-            # Call 2: repair LLM returns full envelope with same action
-            _api_call("query_account_info", {"id_number": id_num}, analysis="查询余额"),
-            # Call 3: finish after tool result
-            '<analysis>done</analysis><action type="Finish">已为您查询完毕。</action>',
-        ])
+        agent = StubTeacher(
+            [
+                # Call 1: action-only (triggers repair)
+                _api_action_only("query_account_info", {"id_number": id_num}),
+                # Call 2: repair LLM returns full envelope with same action
+                _api_call("query_account_info", {"id_number": id_num}, analysis="查询余额"),
+                # Call 3: finish after tool result
+                '<analysis>done</analysis><action type="Finish">已为您查询完毕。</action>',
+            ]
+        )
         user = StubTeacher([])
 
         outcome = synthesize_trajectory(
@@ -241,10 +240,12 @@ class TestActionOnlyEnvelopeRepair:
     def test_action_only_finish_repaired(self) -> None:
         """Action-only Finish gets repaired — single LLM call for repair."""
         task = _make_task()
-        agent = StubTeacher([
-            '<action type="Finish">业务办理完毕</action>',
-            '<analysis>任务完成</analysis><action type="Finish">业务办理完毕</action>',
-        ])
+        agent = StubTeacher(
+            [
+                '<action type="Finish">业务办理完毕</action>',
+                '<analysis>任务完成</analysis><action type="Finish">业务办理完毕</action>',
+            ]
+        )
         user = StubTeacher([])
 
         outcome = synthesize_trajectory(
@@ -289,10 +290,12 @@ class TestCurrentTurnRetry:
             builder_calls += 1
             return orig_builder()
 
-        agent = StubTeacher([
-            "NOT VALID AT ALL",  # malformed, not action-only
-            '<analysis>ok</analysis><action type="Finish">完成</action>',  # valid on retry
-        ])
+        agent = StubTeacher(
+            [
+                "NOT VALID AT ALL",  # malformed, not action-only
+                '<analysis>ok</analysis><action type="Finish">完成</action>',  # valid on retry
+            ]
+        )
         user = StubTeacher([])
 
         outcome = synthesize_trajectory(
@@ -317,14 +320,16 @@ class TestCurrentTurnRetry:
         """Current-turn retry keeps previously successful tool observations."""
         task = _make_task()
         id_num = task.hidden_truth.user_profile["id_number"]
-        agent = StubTeacher([
-            # First turn: valid Call_API
-            _api_call("query_account_info", {"id_number": id_num}, analysis="verify"),
-            # Second turn: malformed (not action-only, has stray text)
-            'some text<action type="Finish">done</action>more text',
-            # Third turn (retry): valid
-            '<analysis>done</analysis><action type="Finish">完成</action>',
-        ])
+        agent = StubTeacher(
+            [
+                # First turn: valid Call_API
+                _api_call("query_account_info", {"id_number": id_num}, analysis="verify"),
+                # Second turn: malformed (not action-only, has stray text)
+                'some text<action type="Finish">done</action>more text',
+                # Third turn (retry): valid
+                '<analysis>done</analysis><action type="Finish">完成</action>',
+            ]
+        )
         user = StubTeacher([])
 
         outcome = synthesize_trajectory(
@@ -364,22 +369,24 @@ class TestDuplicateWriteGuard:
             "amount": 5000,
         }
 
-        agent = StubTeacher([
-            # Turn 1: verify_identity
-            _api_call("verify_identity", {"id_number": id_num}, analysis="验证身份"),
-            # Turn 2: check_eligibility (precondition for submit)
-            _api_call(
-                "check_eligibility",
-                {"id_number": id_num, "withdraw_reason": "rent"},
-                analysis="检查资格",
-            ),
-            # Turn 3: Submit (after preconditions met)
-            _api_call("submit_rent_withdrawal", submit_args, analysis="提交"),
-            # Turn 4: Duplicate submit (blocked by guard, triggers semantic retry)
-            _api_call("submit_rent_withdrawal", submit_args, analysis="再提交一次"),
-            # Turn 5: Finish after semantic feedback
-            '<analysis>已完成</analysis><action type="Finish">申请已提交</action>',
-        ])
+        agent = StubTeacher(
+            [
+                # Turn 1: verify_identity
+                _api_call("verify_identity", {"id_number": id_num}, analysis="验证身份"),
+                # Turn 2: check_eligibility (precondition for submit)
+                _api_call(
+                    "check_eligibility",
+                    {"id_number": id_num, "withdraw_reason": "rent"},
+                    analysis="检查资格",
+                ),
+                # Turn 3: Submit (after preconditions met)
+                _api_call("submit_rent_withdrawal", submit_args, analysis="提交"),
+                # Turn 4: Duplicate submit (blocked by guard, triggers semantic retry)
+                _api_call("submit_rent_withdrawal", submit_args, analysis="再提交一次"),
+                # Turn 5: Finish after semantic feedback
+                '<analysis>已完成</analysis><action type="Finish">申请已提交</action>',
+            ]
+        )
         user = StubTeacher([])
 
         # Spy on sandbox.execute to count calls for submit_rent_withdrawal
@@ -452,22 +459,27 @@ class TestPostSubmitGuard:
             "amount": 5000,
         }
 
-        agent = StubTeacher([
-            # Turn 1: verify identity
-            _api_call("verify_identity", {"id_number": id_num}, analysis="验证身份"),
-            # Turn 2: check_eligibility
-            _api_call(
-                "check_eligibility",
-                {"id_number": id_num, "withdraw_reason": "rent"},
-                analysis="检查资格",
-            ),
-            # Turn 3: submit
-            _api_call("submit_rent_withdrawal", submit_args, analysis="提交"),
-            # Turn 4: Ask for identity (post-submit regression — triggers guard)
-            '<analysis>再确认</analysis><action type="Ask_User">请问您的身份证号是多少？</action>',
-            # Turn 5: Finish after semantic feedback
-            '<analysis>已完成</analysis><action type="Finish">申请已提交</action>',
-        ])
+        agent = StubTeacher(
+            [
+                # Turn 1: verify identity
+                _api_call("verify_identity", {"id_number": id_num}, analysis="验证身份"),
+                # Turn 2: check_eligibility
+                _api_call(
+                    "check_eligibility",
+                    {"id_number": id_num, "withdraw_reason": "rent"},
+                    analysis="检查资格",
+                ),
+                # Turn 3: submit
+                _api_call("submit_rent_withdrawal", submit_args, analysis="提交"),
+                # Turn 4: Ask for identity (post-submit regression — triggers guard)
+                (
+                    '<analysis>再确认</analysis><action type="Ask_User">'
+                    "请问您的身份证号是多少？</action>"
+                ),
+                # Turn 5: Finish after semantic feedback
+                '<analysis>已完成</analysis><action type="Finish">申请已提交</action>',
+            ]
+        )
         user = StubTeacher([])
 
         outcome = synthesize_trajectory(
@@ -512,20 +524,22 @@ class TestSemanticFailedStatus:
         }
 
         # Agent keeps duplicating submit — exhausts semantic budget.
-        agent = StubTeacher([
-            # verify + check_eligibility + submit
-            _api_call("verify_identity", {"id_number": id_num}, analysis="验证"),
-            _api_call(
-                "check_eligibility",
-                {"id_number": id_num, "withdraw_reason": "rent"},
-                analysis="检查资格",
-            ),
-            _api_call("submit_rent_withdrawal", submit_args, analysis="提交"),
-            # Duplicate submit (1st semantic retry)
-            _api_call("submit_rent_withdrawal", submit_args, analysis="再提交"),
-            # Duplicate submit (2nd — exhausts budget with semantic_max_retries=1)
-            _api_call("submit_rent_withdrawal", submit_args, analysis="又提交"),
-        ])
+        agent = StubTeacher(
+            [
+                # verify + check_eligibility + submit
+                _api_call("verify_identity", {"id_number": id_num}, analysis="验证"),
+                _api_call(
+                    "check_eligibility",
+                    {"id_number": id_num, "withdraw_reason": "rent"},
+                    analysis="检查资格",
+                ),
+                _api_call("submit_rent_withdrawal", submit_args, analysis="提交"),
+                # Duplicate submit (1st semantic retry)
+                _api_call("submit_rent_withdrawal", submit_args, analysis="再提交"),
+                # Duplicate submit (2nd — exhausts budget with semantic_max_retries=1)
+                _api_call("submit_rent_withdrawal", submit_args, analysis="又提交"),
+            ]
+        )
         user = StubTeacher([])
 
         outcome = synthesize_trajectory(
@@ -668,12 +682,16 @@ class TestCascadeFallback:
         # Agent always emits malformed output that is NOT action-only,
         # so action-only repair won't help. Turn retries will exhaust,
         # then full-task retry will rebuild sandbox.
-        agent = StubTeacher([
-            "NOT VALID AT ALL",  # attempt 1, turn retry 1
-            "STILL NOT VALID",  # attempt 1, turn retry 2
-            "ALSO BAD",  # attempt 1, turn retry 3 (exhausted if max=2)
-            '<analysis>ok</analysis><action type="Finish">完成</action>',  # attempt 2 (full retry)
-        ])
+        agent = StubTeacher(
+            [
+                "NOT VALID AT ALL",  # attempt 1, turn retry 1
+                "STILL NOT VALID",  # attempt 1, turn retry 2
+                "ALSO BAD",  # attempt 1, turn retry 3 (exhausted if max=2)
+                (
+                    '<analysis>ok</analysis><action type="Finish">完成</action>'
+                ),  # attempt 2 (full retry)
+            ]
+        )
         user = StubTeacher([])
 
         outcome = synthesize_trajectory(
@@ -688,9 +706,7 @@ class TestCascadeFallback:
             ),
         )
 
-        assert outcome.status == "ok", (
-            f"expected ok, got {outcome.status}: {outcome.error}"
-        )
+        assert outcome.status == "ok", f"expected ok, got {outcome.status}: {outcome.error}"
         assert builder_calls >= 2, (
             "sandbox should be rebuilt at least twice "
             f"(once per full-task attempt), got {builder_calls}"
@@ -766,16 +782,15 @@ class TestRegressionGuard:
     def test_happy_path_finish_still_works(self) -> None:
         """Original happy path still works."""
         task = _make_task()
-        agent = StubTeacher([
-            (
-                '<analysis>need more info</analysis>'
-                '<action type="Ask_User">请问您的身份证号？</action>'
-            ),
-            (
-                '<analysis>ok finish</analysis>'
-                '<action type="Finish">已为您查询完毕。</action>'
-            ),
-        ])
+        agent = StubTeacher(
+            [
+                (
+                    "<analysis>need more info</analysis>"
+                    '<action type="Ask_User">请问您的身份证号？</action>'
+                ),
+                ('<analysis>ok finish</analysis><action type="Finish">已为您查询完毕。</action>'),
+            ]
+        )
         user = StubTeacher(["我的身份证号是 110101199001011234"])
 
         outcome = synthesize_trajectory(

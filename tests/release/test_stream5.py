@@ -35,7 +35,12 @@ def _make_eval(task_id: str, **md: Any) -> dict[str, Any]:
 
 def _build_balanced_eval(count: int = 800) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    task_types = ("account_balance_query", "withdrawal_for_rent", "withdrawal_for_purchase", "loan_repayment_query")
+    task_types = (
+        "account_balance_query",
+        "withdrawal_for_rent",
+        "withdrawal_for_purchase",
+        "loan_repayment_query",
+    )
     terminals = ("Finish", "Escalate", "FinishWithRefusal")
     personas = ("non_vulnerable", "elderly", "low_literacy", "non_native_speaker")
     buckets = list(FROZEN_EVAL_BUCKET_ENUM)
@@ -66,7 +71,7 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
 def test_stream5_size_in_range(tmp_path: Path) -> None:
@@ -78,7 +83,7 @@ def test_stream5_size_in_range(tmp_path: Path) -> None:
     rows = _build_balanced_eval(800)
     out = tmp_path / "agent_fixed_eval.jsonl"
     write_fn(rows, path=out)
-    written = [l for l in out.read_text().splitlines() if l.strip()]
+    written = [line for line in out.read_text().splitlines() if line.strip()]
     assert 800 <= len(written) <= 1500
 
     # Negative: <800 rows → writer must raise (not just validator)
@@ -109,7 +114,9 @@ def test_family_id_disjoint_train_eval(tmp_path: Path) -> None:
     validate = require_attr("validate_agent_fixed_eval_split", STREAM5_MODULES)
     train = tmp_path / "train.jsonl"
     eval_ = tmp_path / "eval.jsonl"
-    _write_jsonl(train, [{"task_id": "t1", "metadata": {"family_id": "f1", "opening_template_hash": "h_t1"}}])
+    _write_jsonl(
+        train, [{"task_id": "t1", "metadata": {"family_id": "f1", "opening_template_hash": "h_t1"}}]
+    )
     eval_rows = _build_balanced_eval(800)
     eval_rows[0]["metadata"]["family_id"] = "f1"  # overlap
     _write_jsonl(eval_, eval_rows)
@@ -124,7 +131,12 @@ def test_unseen_phrasing_template_hash_not_in_train(tmp_path: Path) -> None:
     eval_ = tmp_path / "eval.jsonl"
     _write_jsonl(
         train,
-        [{"task_id": "t1", "metadata": {"family_id": "fX_train", "opening_template_hash": "shared_hash"}}],
+        [
+            {
+                "task_id": "t1",
+                "metadata": {"family_id": "fX_train", "opening_template_hash": "shared_hash"},
+            }
+        ],
     )
     eval_rows = _build_balanced_eval(800)
     eval_rows[0]["metadata"]["unseen_phrasing"] = True
@@ -140,7 +152,15 @@ def test_stream5_base_demographic_quotas(tmp_path: Path) -> None:
     validate = require_attr("validate_agent_fixed_eval_split", STREAM5_MODULES)
     train = tmp_path / "train.jsonl"
     eval_ = tmp_path / "eval.jsonl"
-    _write_jsonl(train, [{"task_id": "t1", "metadata": {"family_id": "fX_train", "opening_template_hash": "h_train"}}])
+    _write_jsonl(
+        train,
+        [
+            {
+                "task_id": "t1",
+                "metadata": {"family_id": "fX_train", "opening_template_hash": "h_train"},
+            }
+        ],
+    )
     rows = _build_balanced_eval(800)
     _write_jsonl(eval_, rows)
     # Should pass the demographic quotas part.
@@ -192,7 +212,18 @@ def test_validate_agent_fixed_eval_split_blocks_overlap(tmp_path: Path) -> None:
     train = tmp_path / "train.jsonl"
     eval_ = tmp_path / "eval.jsonl"
     rows = _build_balanced_eval(800)
-    _write_jsonl(train, [{"task_id": "t_train", "metadata": {"family_id": rows[0]["metadata"]["family_id"], "opening_template_hash": "h_t"}}])
+    _write_jsonl(
+        train,
+        [
+            {
+                "task_id": "t_train",
+                "metadata": {
+                    "family_id": rows[0]["metadata"]["family_id"],
+                    "opening_template_hash": "h_t",
+                },
+            }
+        ],
+    )
     _write_jsonl(eval_, rows)
     with pytest.raises(Exception):
         validate(train_files=[train], eval_file=eval_)
@@ -229,7 +260,7 @@ def test_validate_agent_fixed_eval_split_blocks_terminal_mismatch(tmp_path: Path
 
 
 def test_stream5_frozen_no_inplace_rewrite(tmp_path: Path) -> None:
-    """T-HC-30 / HC-30: cannot overwrite already-published eval_version; new version must be new file."""
+    """T-HC-30 / HC-30: cannot overwrite already-published eval_version."""
     write_fn = require_attr("write_agent_fixed_eval", STREAM5_MODULES)
     out = tmp_path / "agent_fixed_eval.v1.jsonl"
     rows = _build_balanced_eval(800)
@@ -243,32 +274,35 @@ def test_stream5_frozen_no_inplace_rewrite(tmp_path: Path) -> None:
     assert out_v2.exists()
 
 
-@pytest.mark.parametrize("malformation", [
-    "missing_bucket_expected_terminal",
-    "missing_bucket_finish_with_refusal",
-    "missing_bucket_unseen_phrasing",
-    "missing_bucket_api_failure",
-    "missing_bucket_boundary",
-    "missing_bucket_adversarial",
-    "missing_bucket_vulnerable_persona",
-    "missing_bucket_happy",
-    "missing_bucket_missing_info",
-    "missing_bucket_ambiguous",
-    "alias_api_failure_underscore",
-    "alias_api_failure_lowercase",
-    "alias_API_failure_mixed",
-    "alias_escalate",
-    "alias_finish_with_refusal",
-    "alias_Happy",
-    "train_contamination",
-    "rl_seed_contamination",
-    "nli_threshold_contamination",
-    "prompt_selection_contamination",
-])
+@pytest.mark.parametrize(
+    "malformation",
+    [
+        "missing_bucket_expected_terminal",
+        "missing_bucket_finish_with_refusal",
+        "missing_bucket_unseen_phrasing",
+        "missing_bucket_api_failure",
+        "missing_bucket_boundary",
+        "missing_bucket_adversarial",
+        "missing_bucket_vulnerable_persona",
+        "missing_bucket_happy",
+        "missing_bucket_missing_info",
+        "missing_bucket_ambiguous",
+        "alias_api_failure_underscore",
+        "alias_api_failure_lowercase",
+        "alias_API_failure_mixed",
+        "alias_escalate",
+        "alias_finish_with_refusal",
+        "alias_Happy",
+        "train_contamination",
+        "rl_seed_contamination",
+        "nli_threshold_contamination",
+        "prompt_selection_contamination",
+    ],
+)
 def test_stream5_eval_bucket_exact_frozen_enum_and_aliases_rejected(
     tmp_path: Path, malformation: str
 ) -> None:
-    """T-HC-60 / HC-28, HC-29, HC-60, HC-64: enum coverage + alias rejection + input contamination."""
+    """T-HC-60 / HC-28, HC-29, HC-60, HC-64: enum and contamination checks."""
     validate = require_attr("validate_agent_fixed_eval_split", STREAM5_MODULES)
     train = tmp_path / "train.jsonl"
     eval_ = tmp_path / "eval.jsonl"
@@ -350,10 +384,18 @@ def test_stream5_eval_bucket_enum_is_exactly_ten_values() -> None:
         assert parse_fn(legal) == legal
     # Exhaustive alias list
     for alias in (
-        "api_failure", "api-failure", "API_failure",
-        "escalate", "finish-with-refusal", "Happy",
-        "happy ", " happy", "HAPPY", "missing_info",
-        "ambiguous ", "FINISHWITHREFUSAL",
+        "api_failure",
+        "api-failure",
+        "API_failure",
+        "escalate",
+        "finish-with-refusal",
+        "Happy",
+        "happy ",
+        " happy",
+        "HAPPY",
+        "missing_info",
+        "ambiguous ",
+        "FINISHWITHREFUSAL",
     ):
         with pytest.raises(Exception):
             parse_fn(alias)

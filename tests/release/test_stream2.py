@@ -30,13 +30,16 @@ def _make_traj(tid: str, **md: Any) -> dict[str, Any]:
         "source_manifest_id": md.pop("source_manifest_id", "stream1::v0.9"),
         "source_trajectory_id": tid,
         "source_verifier_stage": md.pop("source_verifier_stage", "frozen"),
-        "exit_metrics": md.pop("exit_metrics", {
-            "rpcr_pct": 1.0,
-            "persona_consistency": 0.95,
-            "release_timing": 0.92,
-            "early_termination": 0.02,
-            "irrelevant_talk": 0.02,
-        }),
+        "exit_metrics": md.pop(
+            "exit_metrics",
+            {
+                "rpcr_pct": 1.0,
+                "persona_consistency": 0.95,
+                "release_timing": 0.92,
+                "early_termination": 0.02,
+                "irrelevant_talk": 0.02,
+            },
+        ),
         "metadata": {
             "verifier_results": {
                 "L0_format": {"passed": True, "fail_reasons": []},
@@ -57,7 +60,10 @@ def test_stream2_main_only_consumes_frozen_accepted_trajectories(tmp_path: Path)
     bootstrap_traj["metadata"]["verifier_results"]["L2_nli"]["stage"] = "bootstrap"
 
     leak_traj = _make_traj("traj_rpcr_leak_001")
-    leak_traj["metadata"]["verifier_results"]["L4_rpcr"] = {"passed": False, "fail_reasons": ["leak"]}
+    leak_traj["metadata"]["verifier_results"]["L4_rpcr"] = {
+        "passed": False,
+        "fail_reasons": ["leak"],
+    }
 
     with pytest.raises(Exception) as exc:
         _build_simulator(tmp_path, candidates=[bootstrap_traj])
@@ -65,11 +71,15 @@ def test_stream2_main_only_consumes_frozen_accepted_trajectories(tmp_path: Path)
 
     with pytest.raises(Exception) as exc2:
         _build_simulator(tmp_path / "leak", candidates=[leak_traj])
-    assert "L4" in str(exc2.value) or "rpcr" in str(exc2.value).lower() or "traj_rpcr_leak_001" in str(exc2.value)
+    assert (
+        "L4" in str(exc2.value)
+        or "rpcr" in str(exc2.value).lower()
+        or "traj_rpcr_leak_001" in str(exc2.value)
+    )
 
 
 def test_stream2_exit_criteria_filtering(tmp_path: Path) -> None:
-    """T-HC-10 / HC-10: exit-criteria failures must drop, not enter main or auto-route to supplement."""
+    """T-HC-10 / HC-10: exit-criteria failures must drop from release outputs."""
     bad_rpcr = _make_traj(
         "traj_rpcr_low",
         exit_metrics={
@@ -114,10 +124,30 @@ def test_stream2_exit_criteria_filtering(tmp_path: Path) -> None:
 def test_stream2_supplement_files_split(tmp_path: Path) -> None:
     """T-HC-11a / HC-11: 4 supplement files exist + main, mutually exclusive by task_id."""
     main = _make_traj("traj_main_001")
-    sup_a = _make_traj("traj_sup_A", source_type="diagnose_pool", source_manifest_id="diagnose::A::v1", source="supplement_A")
-    sup_b = _make_traj("traj_sup_B", source_type="diagnose_pool", source_manifest_id="diagnose::B::v1", source="supplement_B")
-    sup_c = _make_traj("traj_sup_C", source_type="targeted_synthesis", source_manifest_id="targeted::C::v1", source="supplement_C")
-    sup_d = _make_traj("traj_sup_D", source_type="targeted_synthesis", source_manifest_id="targeted::D::v1", source="supplement_D")
+    sup_a = _make_traj(
+        "traj_sup_A",
+        source_type="diagnose_pool",
+        source_manifest_id="diagnose::A::v1",
+        source="supplement_A",
+    )
+    sup_b = _make_traj(
+        "traj_sup_B",
+        source_type="diagnose_pool",
+        source_manifest_id="diagnose::B::v1",
+        source="supplement_B",
+    )
+    sup_c = _make_traj(
+        "traj_sup_C",
+        source_type="targeted_synthesis",
+        source_manifest_id="targeted::C::v1",
+        source="supplement_C",
+    )
+    sup_d = _make_traj(
+        "traj_sup_D",
+        source_type="targeted_synthesis",
+        source_manifest_id="targeted::D::v1",
+        source="supplement_D",
+    )
     _build_simulator(tmp_path, candidates=[main, sup_a, sup_b, sup_c, sup_d])
     for sup in ("A", "B", "C", "D"):
         assert (tmp_path / f"simulator_sft_supplement_{sup}.jsonl").exists()
@@ -128,13 +158,19 @@ def test_stream2_supplement_files_split(tmp_path: Path) -> None:
     for name in ("main", "supplement_A", "supplement_B", "supplement_C", "supplement_D"):
         fname = f"simulator_sft_{name}.jsonl"
         rows = _load_jsonl(tmp_path / fname)
-        ids = {r.get("trajectory_id") or r.get("task_id") for r in rows}
+        ids = {
+            task_id
+            for r in rows
+            if isinstance(task_id := (r.get("trajectory_id") or r.get("task_id")), str)
+        }
         all_ids_by_file[name] = ids
     file_names = list(all_ids_by_file)
     for i in range(len(file_names)):
         for j in range(i + 1, len(file_names)):
             overlap = all_ids_by_file[file_names[i]] & all_ids_by_file[file_names[j]]
-            assert not overlap, f"task_id overlap between {file_names[i]} and {file_names[j]}: {overlap}"
+            assert not overlap, (
+                f"task_id overlap between {file_names[i]} and {file_names[j]}: {overlap}"
+            )
 
 
 def test_topic_drift_chitchat_routed_to_supplement_d(tmp_path: Path) -> None:
@@ -162,21 +198,26 @@ def test_topic_drift_chitchat_routed_to_supplement_d(tmp_path: Path) -> None:
         for key in ("coverage", "stream1_deficit", "expansion"):
             section = report_dict.get(key, {})
             if isinstance(section, dict):
-                for item in section.get("deficits", []) if isinstance(section.get("deficits"), list) else []:
+                for item in (
+                    section.get("deficits", []) if isinstance(section.get("deficits"), list) else []
+                ):
                     if isinstance(item, dict):
                         assert item.get("topic_drift") not in ("chitchat", "vent"), (
                             "chitchat/vent must not appear as Stream① deficit requiring ≥50"
                         )
 
 
-@pytest.mark.parametrize("source_case", [
-    "positive_stream1_main",
-    "positive_manifest_supplement_a",
-    "positive_manifest_supplement_c",
-    "missing_manifest",
-    "unknown_manifest",
-    "bootstrap_manifest",
-])
+@pytest.mark.parametrize(
+    "source_case",
+    [
+        "positive_stream1_main",
+        "positive_manifest_supplement_a",
+        "positive_manifest_supplement_c",
+        "missing_manifest",
+        "unknown_manifest",
+        "bootstrap_manifest",
+    ],
+)
 def test_stream2_source_back_reference(tmp_path: Path, source_case: str) -> None:
     """T-HC-12 / HC-12, HC-54: parametrize positive/negative source cases.
 
@@ -184,7 +225,13 @@ def test_stream2_source_back_reference(tmp_path: Path, source_case: str) -> None
     and exists in the manifest_index. Two positive supplement cases cover
     diagnose_pool (supplement_A) and targeted_synthesis (supplement_C).
     """
-    known_manifests = {"stream1::v0.9", "diagnose::A::v1", "diagnose::B::v1", "targeted::C::v1", "targeted::D::v1"}
+    known_manifests = {
+        "stream1::v0.9",
+        "diagnose::A::v1",
+        "diagnose::B::v1",
+        "targeted::C::v1",
+        "targeted::D::v1",
+    }
 
     if source_case == "positive_stream1_main":
         main = _make_traj("traj_main_ok")
@@ -202,10 +249,12 @@ def test_stream2_source_back_reference(tmp_path: Path, source_case: str) -> None
         for r in main_rows:
             src_tid = r.get("source_trajectory_id")
             assert src_tid is not None, (
-                "main Stream② rows must carry explicit source_trajectory_id, not rely on trajectory_id fallback"
+                "main Stream② rows must carry explicit source_trajectory_id, "
+                "not rely on trajectory_id fallback"
             )
             assert src_tid in stream1_index, (
-                f"main Stream② source_trajectory_id {src_tid!r} must back-reference the provided Stream① index"
+                f"main Stream② source_trajectory_id {src_tid!r} must back-reference "
+                "the provided Stream① index"
             )
             assert r.get("source_manifest_id") == "stream1::v0.9"
             assert r.get("source_type") == "stream1"
@@ -237,7 +286,8 @@ def test_stream2_source_back_reference(tmp_path: Path, source_case: str) -> None
         for r in sup_rows:
             src_tid = r.get("source_trajectory_id")
             assert src_tid is not None, (
-                "source_trajectory_id must be explicitly set, not inferred from trajectory_id (HC-54)"
+                "source_trajectory_id must be explicitly set, not inferred from "
+                "trajectory_id (HC-54)"
             )
             src_mid = r.get("source_manifest_id", "")
             if src_mid in manifest_index:
@@ -270,7 +320,8 @@ def test_stream2_source_back_reference(tmp_path: Path, source_case: str) -> None
         for r in sup_rows:
             src_tid = r.get("source_trajectory_id")
             assert src_tid is not None, (
-                "source_trajectory_id must be explicitly set for targeted_synthesis supplement_C (HC-54)"
+                "source_trajectory_id must be explicitly set for targeted_synthesis "
+                "supplement_C (HC-54)"
             )
             src_mid = r.get("source_manifest_id", "")
             if src_mid in manifest_index:
@@ -318,7 +369,9 @@ def test_stream2_source_back_reference(tmp_path: Path, source_case: str) -> None
             )
 
 
-def test_stream2_supplement_no_stub_generation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stream2_supplement_no_stub_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """T-HC-13 / HC-13, HC-45: stub-generated supplement must be rejected.
 
     Tests both: (1) metadata provenance string, (2) real stub generator object.
@@ -349,7 +402,9 @@ def test_stream2_supplement_no_stub_generation(tmp_path: Path, monkeypatch: pyte
     # Case 2: actual stub generator object injected as supplement source
     class _StubGenerator:
         """A generator that is clearly not a real Task Factory / U13 entry."""
+
         name = "stub"
+
         def generate(self, *a: Any, **k: Any) -> Any:
             return [{"task_id": "stub_output"}]
 
@@ -395,6 +450,7 @@ def test_stream2_main_vs_supplement_source_manifest_rules(tmp_path: Path) -> Non
     # Attempt to re-route a main-failed sample into supplement_A by
     # setting metadata-level source fields that the implementation reads.
     import copy
+
     sneaky = copy.deepcopy(main_failed)
     sneaky["metadata"]["source"] = "supplement_A"
     sneaky["metadata"]["source_type"] = "diagnose_pool"
@@ -413,14 +469,19 @@ def test_stream2_main_vs_supplement_source_manifest_rules(tmp_path: Path) -> Non
             manifest_index={"diagnose::A::v1": {"traj_valid_sup", "traj_main_failed"}},
         )
     msg = str(exc.value).lower()
-    assert "reroute" in msg or "supplement" in msg or "main" in msg or "drop" in msg or "auto" in msg
+    assert (
+        "reroute" in msg or "supplement" in msg or "main" in msg or "drop" in msg or "auto" in msg
+    )
 
 
-@pytest.mark.parametrize("violation", [
-    "bootstrap_source_main",
-    "bootstrap_source_supplement",
-    "missing_manifest_id",
-])
+@pytest.mark.parametrize(
+    "violation",
+    [
+        "bootstrap_source_main",
+        "bootstrap_source_supplement",
+        "missing_manifest_id",
+    ],
+)
 def test_stream2_bootstrap_source_always_hard_errors(tmp_path: Path, violation: str) -> None:
     """T-HC-54b / HC-9, HC-54, HC-57: bootstrap source / missing manifest must raise."""
     if violation == "bootstrap_source_main":

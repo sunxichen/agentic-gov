@@ -134,9 +134,7 @@ def _repair(draft: CanonicalTask, rng: Any) -> CanonicalTask:
         new_rows: list[dict[str, Any]] = []
         for row in rows:
             row_id = (
-                str(row.get("id_number"))
-                if isinstance(row, dict) and "id_number" in row
-                else None
+                str(row.get("id_number")) if isinstance(row, dict) and "id_number" in row else None
             )
             if row_id in replacements:
                 new_row = dict(row)

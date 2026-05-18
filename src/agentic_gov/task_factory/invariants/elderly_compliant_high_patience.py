@@ -29,10 +29,7 @@ def _applies_to(draft: CanonicalTask) -> bool:
 
 
 def _check(draft: CanonicalTask) -> Violation | None:
-    if (
-        draft.persona.cooperation_level == "compliant"
-        and draft.persona.patience_turns >= 8
-    ):
+    if draft.persona.cooperation_level == "compliant" and draft.persona.patience_turns >= 8:
         return Violation(
             name="elderly_compliant_high_patience",
             severity=Severity.SOFT,

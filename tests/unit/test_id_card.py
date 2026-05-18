@@ -25,6 +25,7 @@ from agentic_gov.task_factory.id_card import (
 
 # ── generate_chinese_id_card_18 ────────────────────────────────────────
 
+
 class TestGenerateChineseIdCard18:
     """VAL-622-001: generate_chinese_id_card_18 produces valid 18-digit IDs."""
 
@@ -60,6 +61,7 @@ class TestGenerateChineseIdCard18:
 
 # ── is_valid_chinese_id_card ───────────────────────────────────────────
 
+
 class TestIsValidChineseIdCard:
     """VAL-622-002: is_valid_chinese_id_card rejects invalid IDs."""
 
@@ -79,9 +81,7 @@ class TestIsValidChineseIdCard:
         ],
     )
     def test_invalid_inputs_rejected(self, invalid_id: str, reason: str) -> None:
-        assert not is_valid_chinese_id_card(invalid_id), (
-            f"should reject {reason}: {invalid_id!r}"
-        )
+        assert not is_valid_chinese_id_card(invalid_id), f"should reject {reason}: {invalid_id!r}"
 
     def test_wrong_checksum_rejected(self) -> None:
         """Tamper with the last digit of a valid ID → invalid."""
@@ -108,6 +108,7 @@ class TestIsValidChineseIdCard:
         """Manually computed known-valid ID for 110101 + 19900101 + 123 + checksum."""
         # 11010119900101123 + checksum
         from agentic_gov.task_factory.id_card import _compute_check_char
+
         prefix = "11010119900101123"
         check = _compute_check_char(prefix)
         full = prefix + check
@@ -115,6 +116,7 @@ class TestIsValidChineseIdCard:
 
 
 # ── generate_other_chinese_id_card_18 ──────────────────────────────────
+
 
 class TestGenerateOtherChineseIdCard18:
     """generate_other produces a distinct valid ID from exclude."""
@@ -135,6 +137,7 @@ class TestGenerateOtherChineseIdCard18:
 
 
 # ── VAL-622-003: sample_user_profile produces 18-digit IDs ────────────
+
 
 class TestSampleUserProfile18DigitIds:
     """sample_user_profile() now produces 18-digit valid Chinese IDs."""
@@ -162,6 +165,7 @@ class TestSampleUserProfile18DigitIds:
 
 
 # ── VAL-622-004: All DB fields use 18-digit IDs ───────────────────────
+
 
 class TestDbFields18DigitIds:
     """All DB id fields across all tables use valid 18-digit IDs."""
@@ -201,12 +205,12 @@ class TestDbFields18DigitIds:
             # purchase_contracts.buyer_id_number
             for row in db["tables"].get("purchase_contracts", []):
                 assert is_valid_chinese_id_card(row["buyer_id_number"]), (
-                    f"purchase_contracts.buyer_id_number invalid: "
-                    f"{row['buyer_id_number']!r}"
+                    f"purchase_contracts.buyer_id_number invalid: {row['buyer_id_number']!r}"
                 )
 
 
 # ── VAL-622-007: User prompt v1.1 does NOT contain old ID rule ─────────
+
 
 class TestUserPromptV11NoOldIdRule:
     """Rendered user v1.1 prompt must not contain old ID_12345678 rule."""
@@ -225,12 +229,8 @@ class TestUserPromptV11NoOldIdRule:
         )
         # Create empty turns list
         turns: list[Any] = []
-        rendered = render_user_prompt(
-            task=task, turns=turns, template_version="v1.1"
-        )
-        assert "ID_12345678" not in rendered, (
-            "user v1.1 should not contain old ID_12345678 rule"
-        )
+        rendered = render_user_prompt(task=task, turns=turns, template_version="v1.1")
+        assert "ID_12345678" not in rendered, "user v1.1 should not contain old ID_12345678 rule"
         assert "不要改成 18 位身份证号" not in rendered, (
             "user v1.1 should not contain old 'do not convert to 18-digit' rule"
         )

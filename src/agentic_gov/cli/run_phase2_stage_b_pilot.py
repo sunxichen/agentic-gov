@@ -1186,8 +1186,7 @@ def _final_analysis(
             "planned_usage_counts": coverage.get("planned_usage_counts", {}),
             "holdout_eval_eligible_count": eval_eligible_count,
             "holdout_rule": (
-                "pre_synthesis_stratified_reservation; "
-                "never auto-used for tuning/training"
+                "pre_synthesis_stratified_reservation; never auto-used for tuning/training"
             ),
         },
         "failure_by_axis": {axis: dict(counter) for axis, counter in fail_by_axis.items()},

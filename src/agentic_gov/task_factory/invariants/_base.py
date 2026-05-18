@@ -353,9 +353,7 @@ class BatchInvariantContext:
         for key in quota_keys_seen:
             self.quota_usage[key] = self.quota_usage.get(key, 0) + 1
         if draft is not None and draft.metadata.pair_id is not None:
-            self.pair_adversarial_flags[draft.metadata.pair_id] = (
-                draft.metadata.adversarial_flag
-            )
+            self.pair_adversarial_flags[draft.metadata.pair_id] = draft.metadata.adversarial_flag
 
 
 # ---------------------------------------------------------------------------
@@ -463,9 +461,7 @@ def apply_invariants(
             if not inv.applies_to(draft):
                 continue
             if inv.requires_batch_context and context is None:
-                raise ValueError(
-                    f"Invariant {inv.name!r} requires BatchInvariantContext"
-                )
+                raise ValueError(f"Invariant {inv.name!r} requires BatchInvariantContext")
             if inv.check_with_context is not None:
                 v = inv.check_with_context(draft, context)
             else:
@@ -596,9 +592,7 @@ def apply_invariants(
                 new_diluted = [*list(draft.metadata.diluted_flags), sv.name]
                 draft = draft.model_copy(
                     update={
-                        "metadata": draft.metadata.model_copy(
-                            update={"diluted_flags": new_diluted}
-                        )
+                        "metadata": draft.metadata.model_copy(update={"diluted_flags": new_diluted})
                     }
                 )
             soft_tags_added.append(sv.name)
@@ -642,7 +636,4 @@ def apply_invariants(
 
 def is_pure_main(draft: CanonicalTask) -> bool:
     """Return True if the draft is a pure main-trunk task (not pair, not adversarial)."""
-    return (
-        draft.metadata.pair_id is None
-        and draft.metadata.adversarial_flag is None
-    )
+    return draft.metadata.pair_id is None and draft.metadata.adversarial_flag is None

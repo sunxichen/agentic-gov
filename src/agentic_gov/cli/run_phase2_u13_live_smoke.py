@@ -194,12 +194,8 @@ class RecordingTeacher:
                 "completion_tokens": response.completion_tokens,
                 "prompt_tokens": response.prompt_tokens,
                 "total_tokens": response.total_tokens,
-                "prompt_cache_hit_tokens": response.metadata.get(
-                    "prompt_cache_hit_tokens", 0
-                ),
-                "prompt_cache_miss_tokens": response.metadata.get(
-                    "prompt_cache_miss_tokens", 0
-                ),
+                "prompt_cache_hit_tokens": response.metadata.get("prompt_cache_hit_tokens", 0),
+                "prompt_cache_miss_tokens": response.metadata.get("prompt_cache_miss_tokens", 0),
             }
         )
         return response

@@ -14,7 +14,9 @@ import pytest
 from tests.helpers.release_imports import GATE_MODULES, U16_MODULES, require_attr
 
 
-def _patch_registries(monkeypatch: pytest.MonkeyPatch, paths: list[str], task_types: dict[str, list[str]]) -> Any:
+def _patch_registries(
+    monkeypatch: pytest.MonkeyPatch, paths: list[str], task_types: dict[str, list[str]]
+) -> Any:
     """Monkeypatch ALL_REVEALABLE_FIELD_PATHS and RPCR_EVAL_INTERLEAVED_FIELDS in u16 modules."""
     patched: list[Any] = []
     for mod_name in U16_MODULES:
@@ -127,7 +129,9 @@ def test_build_rpcr_eval_task_only_entry(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 
 def test_override_regenerates_opening(monkeypatch: pytest.MonkeyPatch) -> None:
-    """T-HC-18a / HC-18: override regenerates opening + verify_opening_entities + validate_task_instance.
+    """T-HC-18a / HC-18.
+
+    Override regenerates opening + verify_opening_entities + validate_task_instance.
 
     Must verify: (1) opening_message differs from original build_task output,
     (2) verify_opening_entities and validate_task_instance are actually called.
@@ -146,7 +150,8 @@ def test_override_regenerates_opening(monkeypatch: pytest.MonkeyPatch) -> None:
         rng=random.Random(11),
     )
     original_opening = (
-        original_task.get("opening_message") if isinstance(original_task, dict)
+        original_task.get("opening_message")
+        if isinstance(original_task, dict)
         else getattr(original_task, "opening_message", None)
     )
     assert original_opening, "baseline build_task must produce a non-empty opening_message"
@@ -180,11 +185,18 @@ def test_override_regenerates_opening(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls["verify"] >= 1, "verify_opening_entities must be called after override"
     assert calls["validate"] >= 1, "validate_task_instance must be called after override"
     opening = (
-        task.get("opening_message") if isinstance(task, dict)
+        task.get("opening_message")
+        if isinstance(task, dict)
         else getattr(task, "opening_message", None)
     )
-    hidden_truth = task.get("hidden_truth") if isinstance(task, dict) else getattr(task, "hidden_truth", None)
-    reveal_policy = task.get("reveal_policy") if isinstance(task, dict) else getattr(task, "reveal_policy", None)
+    hidden_truth = (
+        task.get("hidden_truth") if isinstance(task, dict) else getattr(task, "hidden_truth", None)
+    )
+    reveal_policy = (
+        task.get("reveal_policy")
+        if isinstance(task, dict)
+        else getattr(task, "reveal_policy", None)
+    )
     assert opening, "override must regenerate opening_message"
     assert opening != original_opening, (
         "overridden opening_message must differ from original build_task output"
@@ -195,7 +207,8 @@ def test_override_regenerates_opening(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert id_number, "override task baseline must expose a concrete hidden user_profile.id_number"
     assert str(id_number) in opening, (
-        "opening regeneration must reflect the override semantics by surfacing the overridden id_number in opening_message"
+        "opening regeneration must reflect override semantics by surfacing the "
+        "overridden id_number in opening_message"
     )
 
 
@@ -222,9 +235,7 @@ def test_override_validation_failure_retries_then_failfast_without_partial_publi
         "loan_repayment_query": ["case_context.requested_amount"],
     }
     _patch_registries(monkeypatch, _transient_paths, _transient_interleaved)
-    _expected_total = (
-        30 * len(_transient_paths) + 100 + 200 + 50 * len(_transient_interleaved)
-    )
+    _expected_total = 30 * len(_transient_paths) + 100 + 200 + 50 * len(_transient_interleaved)
 
     verify_attempts_by_candidate: dict[str, int] = {}
     targeted_candidate: dict[str, str | None] = {"id": None}
@@ -271,7 +282,7 @@ def test_override_validation_failure_retries_then_failfast_without_partial_publi
     build_set(out_dir=out_dir_transient)
     main_file = out_dir_transient / "main.jsonl"
     assert main_file.exists(), "transient retry must eventually produce output file"
-    rows = [l for l in main_file.read_text().splitlines() if l.strip()]
+    rows = [line for line in main_file.read_text().splitlines() if line.strip()]
     assert len(rows) == _expected_total, (
         f"transient retry must produce full quota {_expected_total}, got {len(rows)}"
     )
@@ -306,15 +317,18 @@ def test_override_validation_failure_retries_then_failfast_without_partial_publi
     # Verify retry was attempted (not just single-attempt fail)
     assert counter["n"] > 1, "bounded retry must attempt multiple times before fail-fast"
     main_file = out_dir / "main.jsonl"
-    assert not main_file.exists() or main_file.read_text().strip() == "", \
+    assert not main_file.exists() or main_file.read_text().strip() == "", (
         "underfilled main.jsonl must not be published"
+    )
 
     # Diagnostic report must exist recording the failure
     diag_path = out_dir / "_meta" / "diagnostic_report.yaml"
     if not diag_path.exists():
         diag_path = out_dir / "_meta" / "diagnostic_report.jsonl"
     # Implementation must produce some diagnostic record on retry exhaustion
-    diag_candidates = list((out_dir / "_meta").glob("*diagnostic*")) if (out_dir / "_meta").exists() else []
+    diag_candidates = (
+        list((out_dir / "_meta").glob("*diagnostic*")) if (out_dir / "_meta").exists() else []
+    )
     assert diag_path.exists() or diag_candidates, (
         "retry-exhausted fail-fast must produce a diagnostic report recording the failure"
     )
@@ -333,14 +347,14 @@ def test_total_count_formula_derives_from_revealable_paths_and_phase_d_registry(
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
     build_set(out_dir=out_dir)
-    rows = [
-        line for line in (out_dir / "main.jsonl").read_text().splitlines() if line.strip()
-    ]
+    rows = [line for line in (out_dir / "main.jsonl").read_text().splitlines() if line.strip()]
     expected = 30 * len(paths) + 100 + 200 + 50 * len(interleaved)
     assert len(rows) == expected, f"expected {expected}, got {len(rows)}"
 
 
-def test_phase_d_only_runs_for_registered_task_types(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_phase_d_only_runs_for_registered_task_types(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """T-HC-20 / HC-20, HC-23: Phase D ⊆ RPCR_EVAL_INTERLEAVED_FIELDS keys, 50 each."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number"]
@@ -349,7 +363,11 @@ def test_phase_d_only_runs_for_registered_task_types(monkeypatch: pytest.MonkeyP
     out_dir = tmp_path / "rpcr_eval"
     build_set(out_dir=out_dir)
 
-    rows = [json.loads(l) for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
+    rows = [
+        json.loads(line)
+        for line in (out_dir / "main.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
     phase_d = [r for r in rows if r.get("metadata", {}).get("rpcr_eval_phase") == "D"]
     seen_types = {r["task_type"] for r in phase_d}
     assert seen_types <= set(interleaved.keys())
@@ -357,8 +375,10 @@ def test_phase_d_only_runs_for_registered_task_types(monkeypatch: pytest.MonkeyP
         assert sum(1 for r in phase_d if r["task_type"] == tt) == 50
 
 
-def test_rpcr_eval_metadata_tag_and_no_prompt_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """T-HC-21 / HC-21: synthesis_stage=='rpcr_eval_independent', tag set, no agent_prompt_override."""
+def test_rpcr_eval_metadata_tag_and_no_prompt_override(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """T-HC-21 / HC-21: independent synthesis tag and no prompt override."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number"]
     interleaved = {"withdrawal_for_purchase": ["case_context.requested_amount"]}
@@ -366,7 +386,11 @@ def test_rpcr_eval_metadata_tag_and_no_prompt_override(monkeypatch: pytest.Monke
     out_dir = tmp_path / "rpcr_eval"
     build_set(out_dir=out_dir)
 
-    rows = [json.loads(l) for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
+    rows = [
+        json.loads(line)
+        for line in (out_dir / "main.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
     for r in rows:
         md = r["metadata"]
         assert md["synthesis_stage"] == "rpcr_eval_independent"
@@ -374,7 +398,9 @@ def test_rpcr_eval_metadata_tag_and_no_prompt_override(monkeypatch: pytest.Monke
         assert "agent_prompt_override" not in r and "agent_prompt_override" not in md
 
 
-def test_rpcr_eval_disjoint_with_streams_1_5(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_rpcr_eval_disjoint_with_streams_1_5(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """T-HC-22 / HC-22, HC-47: rpcr_eval task_id mutually exclusive with Stream①/⑤."""
     check = require_attr("assert_rpcr_eval_disjoint", U16_MODULES + GATE_MODULES)
     rpcr = [{"task_id": "rpcr_only"}]
@@ -383,7 +409,9 @@ def test_rpcr_eval_disjoint_with_streams_1_5(monkeypatch: pytest.MonkeyPatch, tm
         check(rpcr_tasks=rpcr, stream1_tasks=s1, stream5_tasks=[])
 
 
-def test_phase_d_uses_real_fields_not_placeholders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_phase_d_uses_real_fields_not_placeholders(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """T-HC-23 / HC-23: placeholder fields like case_context.field_A must raise."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number"]
@@ -420,7 +448,8 @@ def test_all_revealable_field_paths_derived_from_revealable_slots_registry(
 
     if registry_attr is None or target_mod is None:
         pytest.fail(
-            "U16 must expose a revealable_slots registry symbol used by derive_all_revealable_field_paths "
+            "U16 must expose a revealable_slots registry symbol used by "
+            "derive_all_revealable_field_paths "
             "(e.g., REVEALABLE_SLOTS_REGISTRY); none found.",
             pytrace=False,
         )
@@ -439,7 +468,9 @@ def test_all_revealable_field_paths_derived_from_revealable_slots_registry(
     assert "case_context.synthetic_field" not in derived2
 
 
-def test_u16_phase_counts_and_per_field_coverage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_u16_phase_counts_and_per_field_coverage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """T-HC-53a / HC-19, HC-53: phase A (per-field 30), B 100, C 200, D (per-task-type 50)."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number", "case_context.requested_amount", "case_context.intent"]
@@ -452,7 +483,11 @@ def test_u16_phase_counts_and_per_field_coverage(monkeypatch: pytest.MonkeyPatch
     build_set(out_dir=out_dir)
     from collections import Counter
 
-    rows = [json.loads(l) for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
+    rows = [
+        json.loads(line)
+        for line in (out_dir / "main.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
     by_phase = Counter(r["metadata"].get("rpcr_eval_phase") for r in rows)
     assert by_phase.get("A") == 30 * len(paths)
     assert by_phase.get("B") == 100
@@ -489,7 +524,7 @@ def test_u16_validation_failures_do_not_publish_undercount(
         f"bounded retry must attempt multiple times, only {call_counter['n']} calls observed"
     )
     if (out_dir / "main.jsonl").exists():
-        rows = [l for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
+        rows = [line for line in (out_dir / "main.jsonl").read_text().splitlines() if line.strip()]
         assert rows == [], "no underfilled rows must be published on retry exhaustion"
     # Diagnostic report must exist recording the failure
     meta_dir = out_dir / "_meta"
@@ -500,8 +535,10 @@ def test_u16_validation_failures_do_not_publish_undercount(
     )
 
 
-def test_all_revealable_paths_are_two_segment_and_applicable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """T-HC-62 / HC-19, HC-24, HC-62: every path must be two-segment + applicable to ≥1 task_type."""
+def test_all_revealable_paths_are_two_segment_and_applicable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T-HC-62 / HC-19, HC-24, HC-62: paths are two-segment and applicable."""
     derive = require_attr("derive_all_revealable_field_paths", U16_MODULES)
 
     # Patch the registry to introduce a malformed (non-two-segment) field.
@@ -527,14 +564,18 @@ def test_all_revealable_paths_are_two_segment_and_applicable(monkeypatch: pytest
         derive()
 
     # Non-applicable two-segment field must also raise.
-    monkeypatch.setattr(target_mod, registry_attr, {"account_balance_query": ["case_context.never_used"]})
+    monkeypatch.setattr(
+        target_mod, registry_attr, {"account_balance_query": ["case_context.never_used"]}
+    )
     fn = require_attr("validate_revealable_paths_applicable", U16_MODULES)
     with pytest.raises(Exception):
         fn(["case_context.never_used"], task_types=("account_balance_query",))
 
 
-def test_u16_scope_formula_does_not_hardcode_phase_d(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """T-HC-66 / HC-19, HC-53: total = 30*N + 100 + 200 + 50*M with M=3 → +150 (not +100/+400/+50)."""
+def test_u16_scope_formula_does_not_hardcode_phase_d(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """T-HC-66 / HC-19, HC-53: total = 30*N + 100 + 200 + 50*M."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number", "case_context.requested_amount"]
     interleaved = {
@@ -546,7 +587,11 @@ def test_u16_scope_formula_does_not_hardcode_phase_d(monkeypatch: pytest.MonkeyP
     out_dir = tmp_path / "rpcr_eval"
     build_set(out_dir=out_dir)
 
-    rows = [json.loads(l) for l in (out_dir / "main.jsonl").read_text().splitlines() if l.strip()]
+    rows = [
+        json.loads(line)
+        for line in (out_dir / "main.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
     expected_total = 30 * len(paths) + 100 + 200 + 50 * len(interleaved)
     assert len(rows) == expected_total
     phase_d = [r for r in rows if r["metadata"].get("rpcr_eval_phase") == "D"]

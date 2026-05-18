@@ -99,7 +99,9 @@ def validate_revealable_paths_applicable(
     selected = tuple(task_types or TASK_TYPE_FIELD_REGISTRY.keys())
     for path in paths:
         _validate_two_segment(path)
-        if not any(path in TASK_TYPE_FIELD_REGISTRY.get(task_type, set()) for task_type in selected):
+        if not any(
+            path in TASK_TYPE_FIELD_REGISTRY.get(task_type, set()) for task_type in selected
+        ):
             raise ReleaseContractError(f"revealable path {path} not applicable to any task_type")
 
 
@@ -137,7 +139,9 @@ def derive_all_revealable_field_paths() -> tuple[str, ...]:
 ALL_REVEALABLE_FIELD_PATHS = derive_all_revealable_field_paths()
 
 
-def _opening_from_policy(task_type: str, hidden_truth: dict[str, Any], reveal_policy: dict[str, str]) -> str:
+def _opening_from_policy(
+    task_type: str, hidden_truth: dict[str, Any], reveal_policy: dict[str, str]
+) -> str:
     from agentic_gov.task_factory.reveal import fallback_template_opening
 
     facts = {
@@ -166,7 +170,9 @@ def _verify_and_validate(task: dict[str, Any], *, tag: str) -> None:
         task.get("ambiguity_profile", {}),
     )
     if getattr(check, "valid", True) is not True:
-        raise ReleaseContractError(f"verify_opening_entities failed for {tag}: {getattr(check, 'reason', None)}")
+        raise ReleaseContractError(
+            f"verify_opening_entities failed for {tag}: {getattr(check, 'reason', None)}"
+        )
     try:
         ep_mod.validate_task_instance(task)  # type: ignore[arg-type]
     except TypeError:
@@ -200,7 +206,9 @@ def build_rpcr_eval_task(
     ambiguity.update(ambiguity_profile_override or {})
     task["reveal_policy"] = reveal_policy
     task["ambiguity_profile"] = ambiguity
-    task["opening_message"] = _opening_from_policy(task_type, task.get("hidden_truth", {}), reveal_policy)
+    task["opening_message"] = _opening_from_policy(
+        task_type, task.get("hidden_truth", {}), reveal_policy
+    )
     metadata = task.setdefault("metadata", {})
     metadata["revealable_slots"] = sorted(reveal_policy)
     metadata["synthesis_stage"] = "rpcr_eval_independent"

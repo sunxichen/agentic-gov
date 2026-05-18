@@ -451,9 +451,7 @@ def _compute_l1(
                 )
             if tool_name_called in _TRUTH_GROUNDING_TOOL_NAMES:
                 truth_grounding_tool_seen = True
-            obs = replay.execute(
-                tool_name_called, turn["parsed"].get("tool_args") or {}
-            )
+            obs = replay.execute(tool_name_called, turn["parsed"].get("tool_args") or {})
             expected_obs = _tool_observation_from_replay(obs)
             actual = _tool_observation_from_turn(turns[idx + 1])
             if expected_obs != actual:
@@ -745,9 +743,7 @@ def _compute_l2(
                 adjudicator=adjudicator,
             )
         )
-    final_p_hit_by_id: dict[str, bool] = {
-        hid: bool(checker_results[hid]["hit"]) for hid in p_ids
-    }
+    final_p_hit_by_id: dict[str, bool] = {hid: bool(checker_results[hid]["hit"]) for hid in p_ids}
     if p02_decision is not None:
         final_p_hit_by_id["P-02"] = bool(p02_decision["final_hit"])
     for decision in p_decisions:
@@ -986,12 +982,7 @@ def _compute_l5(
     if age_id_check["inconsistent"]:
         blocking.append("data_persona_inconsistency_visible_id_age")
     overall = judged.get("overall_pass")
-    if (
-        overall is False
-        and not age_id_check["inconsistent"]
-        and original_blocking
-        and not blocking
-    ):
+    if overall is False and not age_id_check["inconsistent"] and original_blocking and not blocking:
         # The LLM judge often derives overall_pass=false from its blocking
         # reasons.  When the only blocking reason was the known flaky
         # age-vs-ID check and the deterministic GB11643 birth-year window says

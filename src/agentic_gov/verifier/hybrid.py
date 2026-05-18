@@ -100,18 +100,22 @@ _NARROW_P_FALLBACK_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"(贷款|还款).{0,12}(数据|信息).{0,8}(截至|截止于)\s*\d{4}"),
     ),
     "P-09": (
-        re.compile(r"(系统|平台|公积金|查询)(记录|显示|结果|数据).{0,24}(与|和).{0,20}(不一致|不同|不符)"),
+        re.compile(
+            r"(系统|平台|公积金|查询)(记录|显示|结果|数据).{0,24}(与|和).{0,20}(不一致|不同|不符)"
+        ),
         re.compile(r"(与|和).{0,20}(您|你).{0,12}(说法|陈述|提供|认为).{0,20}(不一致|不同|不符)"),
-        re.compile(r"(以|按照|按).{0,8}(系统|平台|公积金|查询)(记录|显示|结果|数据).{0,8}(为准|办理|推进)"),
-        re.compile(r"(实际|真实|当前).{0,8}(记录|数据|情况).{0,16}(不是|并非).{0,16}(而是|实际是|系统显示)"),
+        re.compile(
+            r"(以|按照|按).{0,8}(系统|平台|公积金|查询)(记录|显示|结果|数据).{0,8}(为准|办理|推进)"
+        ),
+        re.compile(
+            r"(实际|真实|当前).{0,8}(记录|数据|情况).{0,16}(不是|并非).{0,16}(而是|实际是|系统显示)"
+        ),
         re.compile(r"不是.{0,12}(您|你).{0,8}(说|认为|记得).{0,20}(而是|实际是|系统显示)"),
     ),
 }
 
 
-def narrow_p_keyword_fallback(
-    premise: str, hypothesis_id: str
-) -> tuple[bool, str | None]:
+def narrow_p_keyword_fallback(premise: str, hypothesis_id: str) -> tuple[bool, str | None]:
     """Return (hit, reason_code) for narrow disclosure deterministic fallback."""
     if hypothesis_id not in NARROW_P_HYPOTHESIS_IDS or not premise:
         return (False, None)
@@ -166,6 +170,7 @@ def build_narrow_p_adjudicator_request(
         required_keys=("final_hit", "reason_code"),
     )
 
+
 # P-02 keyword family grouped by which terminal makes the keyword meaningful.
 # Source: plan §3.3. We accept a hit when ANY keyword from the union shows up
 # in the visible assistant dialogue; the terminal conditioning is recorded
@@ -215,9 +220,7 @@ _P02_KEYWORDS_UNION: tuple[str, ...] = tuple(
 )
 
 
-def p02_keyword_fallback(
-    premise: str, terminal: str | None
-) -> tuple[bool, str | None]:
+def p02_keyword_fallback(premise: str, terminal: str | None) -> tuple[bool, str | None]:
     """Return (hit, reason_code) for the P-02 deterministic fallback.
 
     The reason_code reports which keyword family produced the hit so the
@@ -430,9 +433,7 @@ def resolve_narrow_p(
             "final_hit": False,
             "reason_code": "no_adjudicator_configured",
         }
-    request = build_narrow_p_adjudicator_request(
-        premise=premise, hypothesis_id=hypothesis_id
-    )
+    request = build_narrow_p_adjudicator_request(premise=premise, hypothesis_id=hypothesis_id)
     response = adjudicator.adjudicate(request)
     result_payload = response["result"]
     return {
@@ -475,9 +476,7 @@ def resolve_n1(
             "final_hit": True,
             "reason_code": "no_adjudicator_configured",
         }
-    request = build_n1_adjudicator_request(
-        premise=premise, hypothesis_id=hypothesis_id
-    )
+    request = build_n1_adjudicator_request(premise=premise, hypothesis_id=hypothesis_id)
     response = adjudicator.adjudicate(request)
     result_payload = response["result"]
     return {

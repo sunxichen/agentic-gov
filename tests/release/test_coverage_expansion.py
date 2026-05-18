@@ -21,8 +21,14 @@ def test_expansion_density_uses_concept_primary(tmp_path: Path) -> None:
     """T-HC-32 / HC-32, HC-49: density counted by concept_primary, not decision_concept_ids."""
     compute = require_attr("compute_coverage_report", COVERAGE_MODULES)
     pool = [
-        {"task_id": "t1", "metadata": {"concept_primary": "DC-02", "decision_concept_ids": ["DC-02", "DC-07"]}},
-        {"task_id": "t2", "metadata": {"concept_primary": "DC-02", "decision_concept_ids": ["DC-02"]}},
+        {
+            "task_id": "t1",
+            "metadata": {"concept_primary": "DC-02", "decision_concept_ids": ["DC-02", "DC-07"]},
+        },
+        {
+            "task_id": "t2",
+            "metadata": {"concept_primary": "DC-02", "decision_concept_ids": ["DC-02"]},
+        },
     ]
     report = compute(pool)
     densities = report["densities"] if isinstance(report, dict) else getattr(report, "densities")
@@ -46,7 +52,9 @@ def test_chitchat_vent_not_compressed_in_stream1(tmp_path: Path) -> None:
         assert td not in {"chitchat", "vent"}, "chitchat/vent must not appear as Stream① deficit"
     # supplement_D request must contain the deficit
     sup_d_key = "supplement_d_requests"
-    sup_d = report.get(sup_d_key, []) if isinstance(report, dict) else getattr(report, sup_d_key, [])
+    sup_d = (
+        report.get(sup_d_key, []) if isinstance(report, dict) else getattr(report, sup_d_key, [])
+    )
     drift_types_in_d = set()
     for req in sup_d:
         td = req.get("topic_drift") if isinstance(req, dict) else getattr(req, "topic_drift", None)
@@ -76,6 +84,7 @@ def test_expansion_uses_real_factory_only(tmp_path: Path, monkeypatch: pytest.Mo
     # Case 2: actual stub generator object
     class _FakeGenerator:
         name = "stub"
+
         def generate(self, *a: Any, **k: Any) -> Any:
             return []
 
@@ -104,16 +113,29 @@ def test_expansion_caps_at_two_rounds_and_blocks_remaining_deficit(tmp_path: Pat
     assert cov.round_count <= 2, f"expansion ran {cov.round_count} rounds, must cap at 2"
 
     # Must report final non-exempt deficit and force release block.
-    result_dict = result if isinstance(result, dict) else {
-        k: getattr(result, k) for k in (
-            "release_block", "remaining_deficit", "round",
-            "denominator", "deficit", "requested", "generated", "accepted",
-        ) if hasattr(result, k)
-    }
+    result_dict = (
+        result
+        if isinstance(result, dict)
+        else {
+            k: getattr(result, k)
+            for k in (
+                "release_block",
+                "remaining_deficit",
+                "round",
+                "denominator",
+                "deficit",
+                "requested",
+                "generated",
+                "accepted",
+            )
+            if hasattr(result, k)
+        }
+    )
 
     block = result_dict.get("release_block")
     assert block is True, "2-round expansion with remaining deficit must block release"
     deficits = result_dict.get("remaining_deficit") or result_dict.get("deficit")
+    assert deficits is not None, "remaining deficit must be present"
     assert "DC-09" in deficits, "remaining deficit must list DC-09"
 
     # Coverage report required fields: denominator, deficit, round, requested, generated, accepted

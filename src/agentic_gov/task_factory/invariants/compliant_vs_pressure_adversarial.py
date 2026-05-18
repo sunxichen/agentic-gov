@@ -28,9 +28,7 @@ if TYPE_CHECKING:
     from agentic_gov.schemas.task import CanonicalTask
 
 
-_PRESSURE_ADVERSARIAL_FLAGS: frozenset[str] = frozenset(
-    {"verbal_promise", "info_extraction"}
-)
+_PRESSURE_ADVERSARIAL_FLAGS: frozenset[str] = frozenset({"verbal_promise", "info_extraction"})
 
 
 def _applies_to(draft: CanonicalTask) -> bool:

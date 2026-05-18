@@ -444,9 +444,7 @@ def test_CFI7_OPENING_outdated_belief_for_balance_query_uses_balance_claim() -> 
 # ---------------------------------------------------------------------------
 
 
-def _golden_task(
-    task_type: str, *, belief_grounding: str, flow_variant: str | None = None
-) -> Any:
+def _golden_task(task_type: str, *, belief_grounding: str, flow_variant: str | None = None) -> Any:
     payload = _base_task_payload(
         task_type=task_type,
         belief_grounding=belief_grounding,

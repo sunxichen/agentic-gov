@@ -213,9 +213,7 @@ def _repair(draft: CanonicalTask, rng: Any) -> CanonicalTask:
     new_claims = dict(draft.metadata.opening_claims)
     new_claims["intent_label"] = target_intent
     new_opening = (
-        "我想咨询一下公积金贷款还款情况。"
-        if target_intent == "query"
-        else "我要办理提前还款。"
+        "我想咨询一下公积金贷款还款情况。" if target_intent == "query" else "我要办理提前还款。"
     )
     return draft.model_copy(
         update={

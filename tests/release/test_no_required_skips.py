@@ -130,6 +130,5 @@ def test_canonical_required_test_manifest_contains_every_t_hc_name() -> None:
     if missing:
         raise AssertionError(
             "Canonical required-test manifest items are not collected by "
-            "`pytest tests/release tests/u16 --collect-only`:\n  "
-            + "\n  ".join(missing)
+            "`pytest tests/release tests/u16 --collect-only`:\n  " + "\n  ".join(missing)
         )

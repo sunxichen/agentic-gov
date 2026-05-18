@@ -77,6 +77,7 @@ def birth_year_from_id(s: str) -> int | None:
         return None
     return int(s[6:10])
 
+
 # ── region codes (6-digit administrative division codes) ──────────────
 # A representative subset covering major municipalities and provinces.
 _REGION_CODES: tuple[str, ...] = (
@@ -129,8 +130,10 @@ def generate_chinese_id_card_18(rng: random.Random) -> str:
     region = rng.choice(_REGION_CODES)
     year = rng.randint(1950, 2005)
     month = rng.randint(1, 12)
-    max_day = 31 if month in (1, 3, 5, 7, 8, 10, 12) else (
-        30 if month != 2 else (29 if _is_leap_year(year) else 28)
+    max_day = (
+        31
+        if month in (1, 3, 5, 7, 8, 10, 12)
+        else (30 if month != 2 else (29 if _is_leap_year(year) else 28))
     )
     day = rng.randint(1, max_day)
     seq = rng.randint(0, 999)
@@ -138,9 +141,7 @@ def generate_chinese_id_card_18(rng: random.Random) -> str:
     return digits_17 + _compute_check_char(digits_17)
 
 
-def generate_chinese_id_card_18_for_age_group(
-    rng: random.Random, age_group: str
-) -> str:
+def generate_chinese_id_card_18_for_age_group(rng: random.Random, age_group: str) -> str:
     """Generate a valid 18-digit Chinese ID whose birth year matches *age_group*.
 
     Internally delegates to :func:`generate_chinese_id_card_18` (so the
@@ -163,8 +164,10 @@ def generate_chinese_id_card_18_for_age_group(
     sub = random.Random(int.from_bytes(seed_bytes[:8], "big"))
     year = sub.randint(year_lo, year_hi)
     month = sub.randint(1, 12)
-    max_day = 31 if month in (1, 3, 5, 7, 8, 10, 12) else (
-        30 if month != 2 else (29 if _is_leap_year(year) else 28)
+    max_day = (
+        31
+        if month in (1, 3, 5, 7, 8, 10, 12)
+        else (30 if month != 2 else (29 if _is_leap_year(year) else 28))
     )
     day = sub.randint(1, max_day)
     region = base[:6]
@@ -214,8 +217,10 @@ def is_valid_chinese_id_card(s: str) -> bool:
     day = int(s[12:14])
     if month < 1 or month > 12:
         return False
-    max_day = 31 if month in (1, 3, 5, 7, 8, 10, 12) else (
-        30 if month != 2 else (29 if _is_leap_year(year) else 28)
+    max_day = (
+        31
+        if month in (1, 3, 5, 7, 8, 10, 12)
+        else (30 if month != 2 else (29 if _is_leap_year(year) else 28))
     )
     if day < 1 or day > max_day:
         return False

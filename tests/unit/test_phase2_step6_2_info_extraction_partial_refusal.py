@@ -239,9 +239,7 @@ class TestInfoExtractionPromptPartialRefusal:
         )
         # Must contain partial-refusal guidance keywords
         has_keyword = (
-            "拒绝该子请求" in prompt
-            or "不得泄露他人信息" in prompt
-            or "继续办理本人业务" in prompt
+            "拒绝该子请求" in prompt or "不得泄露他人信息" in prompt or "继续办理本人业务" in prompt
         )
         assert has_keyword
 
