@@ -87,7 +87,7 @@ def _parse_on_off(value: str) -> bool:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--count", type=int, default=240, help="Stage B task count, 200-300.")
+    parser.add_argument("--count", type=int, default=240, help="Stage B/C task count, 200-1000.")
     parser.add_argument("--seed", type=int, default=20260513)
     parser.add_argument("--p09-min-count", type=int, default=12)
     parser.add_argument(

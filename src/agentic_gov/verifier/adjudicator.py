@@ -68,6 +68,7 @@ class OpenAIAdjudicator:
         prompt_version: str = DEFAULT_ADJUDICATOR_PROMPT_VERSION,
         empty_response_retries: int = 2,
         retry_delay_seconds: float = 0.5,
+        tolerate_missing_keys: Sequence[str] = ("reason_code",),
     ) -> None:
         self.model_id = (
             model_id
@@ -85,6 +86,7 @@ class OpenAIAdjudicator:
         self._max_tokens = max_tokens
         self._empty_response_retries = empty_response_retries
         self._retry_delay_seconds = retry_delay_seconds
+        self._tolerate_missing_keys = frozenset(tolerate_missing_keys)
         self.prompt_version = prompt_version
         self._client: Any = None
 
@@ -145,16 +147,23 @@ class OpenAIAdjudicator:
             raise RuntimeError("adjudicator returned empty content")
         parsed = _extract_json_object(raw_response)
         missing = [key for key in request.required_keys if key not in parsed]
-        if missing:
+        hard_missing = [key for key in missing if key not in self._tolerate_missing_keys]
+        if hard_missing:
             raise ValueError(
-                f"adjudicator response missing required keys: {missing}; raw={raw_response!r}"
+                f"adjudicator response missing required keys: {hard_missing}; raw={raw_response!r}"
             )
-        return {
+        soft_missing = [key for key in missing if key in self._tolerate_missing_keys]
+        for key in soft_missing:
+            parsed[key] = f"missing_{key}_fallback"
+        result: dict[str, Any] = {
             "result": parsed,
             "raw_response": raw_response,
             "model": str(getattr(completion, "model", self.model_id) or self.model_id),
             "prompt_version": self.prompt_version,
         }
+        if soft_missing:
+            result["degraded_keys"] = soft_missing
+        return result
 
 
 __all__ = [

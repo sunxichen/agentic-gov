@@ -108,8 +108,39 @@ def test_enable_thinking_can_be_opted_in() -> None:
     assert completions.kwargs["extra_body"] == {"enable_thinking": True}
 
 
-def test_missing_required_key_raises() -> None:
+def test_missing_reason_code_is_tolerated_by_default() -> None:
+    """reason_code is non-load-bearing (callers default-fill it). A transient
+    flash response that drops only reason_code should degrade gracefully rather
+    than blocking the whole verifier run (Stage C 800 run_01 hit this once)."""
     adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.deepseek.com")
+    completions = _FakeCompletions('{"final_hit": false}')  # missing reason_code
+    _install(adj, completions)
+
+    response = adj.adjudicate(_basic_request())
+
+    assert response["result"]["final_hit"] is False
+    assert response["result"]["reason_code"] == "missing_reason_code_fallback"
+    assert response["degraded_keys"] == ["reason_code"]
+
+
+def test_missing_hard_required_key_still_raises() -> None:
+    """final_hit is load-bearing (callers read it directly), so its absence
+    must remain a hard ValueError even with default tolerance."""
+    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.deepseek.com")
+    completions = _FakeCompletions('{"reason_code": "x"}')  # missing final_hit
+    _install(adj, completions)
+
+    with pytest.raises(ValueError, match="missing required keys"):
+        adj.adjudicate(_basic_request())
+
+
+def test_tolerate_missing_keys_override_disables_default() -> None:
+    """Callers can opt out of tolerance to restore strict behavior."""
+    adj = OpenAIAdjudicator(
+        api_key="sk-test",
+        base_url="https://api.deepseek.com",
+        tolerate_missing_keys=(),
+    )
     completions = _FakeCompletions('{"final_hit": false}')  # missing reason_code
     _install(adj, completions)
 

@@ -157,8 +157,8 @@ def select_stage_b_tasks(
 ) -> tuple[list[CanonicalTask], dict[str, Any]]:
     """Select an analysis-oriented Stage B subset from a candidate seed pool."""
 
-    if not 200 <= config.count <= 300:
-        raise ValueError("Stage B count must be in [200, 300]")
+    if not 200 <= config.count <= 1000:
+        raise ValueError("Stage B/C count must be in [200, 1000]")
     if config.p09_min_count < 1:
         raise ValueError("p09_min_count must be >= 1")
     if len(candidates) < config.count:
