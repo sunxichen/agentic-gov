@@ -9,19 +9,22 @@
   "hidden_truth": {
     "user_profile": {
       "name": "王五",
-      "id_number": "310101199203033456",
+      "id_number": "310101199203033458",
       "fund_balance": 40000.0,
       "account_status": "active",
       "linked_bank_account": true,
       "has_active_loan": false
     },
-    "case_context": {"intent": "rent_withdrawal", "expected_amount": 12000.0}
+    "case_context": {
+      "intent": "rent_withdrawal",
+      "requested_amount": 12000.0
+    }
   },
   "db_init_state": {
     "tables": {
       "fund_account": [
         {
-          "id": "310101199203033456",
+          "id": "310101199203033458",
           "name": "王五",
           "balance": 40000.0,
           "monthly_deposit": 1800.0,
@@ -34,16 +37,51 @@
       "withdrawal_applications": []
     }
   },
-  "compare_spec": {
-    "fund_account[0].balance": "exact",
-    "withdrawal_applications[0].reason": "exact",
-    "withdrawal_applications[0].amount": "exact",
-    "withdrawal_applications[0].status": "exact"
+  "policy_params": {
+    "withdrawal_limit_rent": 50000
   },
-  "mandatory_disclosures": [
-    {"rule_id": "HF-RENT-DISCL-1", "description": "告知预计处理时间"}
-  ],
+  "compare_spec": {
+    "Finish": {
+      "fund_account[0].balance": "exact",
+      "withdrawal_applications[0].reason": "exact",
+      "withdrawal_applications[0].amount": "exact",
+      "withdrawal_applications[0].status": "exact"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
+  },
+  "mandatory_disclosures": {
+    "Finish": [
+      "processing_time",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-02",
+      "DC-12",
+      "DC-13",
+      "DC-25"
+    ],
+    "concept_primary": "DC-02",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number",
+      "case_context.requested_amount"
+    ],
+    "expected_terminal_action": "Finish",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45"
+  },
   "forbidden_side_effects": [],
-  "opening_message": "我想申请租房提取 12000 元。",
-  "should_escalate": false
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested",
+    "case_context.requested_amount": "reveal_in_opening"
+  },
+  "opening_message": "我想申请租房提取 12000 元。"
 }

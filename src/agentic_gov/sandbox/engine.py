@@ -65,6 +65,7 @@ class Sandbox:
         policy_card: PolicyCard,
         api_specs: dict[str, ApiSpec],
         tool_handlers: dict[str, Handler],
+        policy_params: dict[str, Any] | None = None,
         sandbox_overrides: dict[str, Any] | None = None,
     ) -> None:
         missing_handlers = [name for name in api_specs if name not in tool_handlers]
@@ -76,7 +77,11 @@ class Sandbox:
         self.tool_handlers = dict(tool_handlers)
         self._validate_flag_scopes()
         self._id_gen = IdGenerator(seed=task_id)
-        self.db = Database(db_init_state, id_generator=self._id_gen)
+        init_state = db_init_state.model_copy(deep=True)
+        init_state.tables["runtime_policy"] = [
+            {"name": name, "value": value} for name, value in (policy_params or {}).items()
+        ]
+        self.db = Database(init_state, id_generator=self._id_gen)
         self.runtime_flags = RuntimeFlags()
         self._tool_call_log: list[ToolCallRecord] = []
         self._terminated = False

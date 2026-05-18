@@ -40,7 +40,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Static metadata for a sandbox tool.\n\nThe engine reads this object (not the handler) to enforce generic\npreconditions, parameter completeness, and postcondition flag setting.",
+  "description": "Static metadata for a sandbox tool.\n\nThe engine reads this object (not the handler) to enforce generic\npreconditions, parameter completeness, and postcondition flag setting.\n\nSubject binding (v1.5)\n----------------------\n`precondition_subject_refs[flag] = (\"args.id_number\", ...)` declares\nthat the named precondition flag must have been set for that exact\nsubject tuple (assembled from the current `args`) before the handler\nis allowed to run.\n\n`postcondition_subject_refs[flag] = (\"args.id_number\", ...)` (or any\nmix of `args.*` / `result.*`) declares that when the handler returns\n`status=\"ok\"` the engine will set the flag for that subject tuple.\n\nFlags absent from either map are treated as **global** flags (no\nsubject binding). A given flag name must be consistently scoped or\nglobal across all specs that reference it; the engine enforces this\nat spec-registration time.",
   "properties": {
     "tool_name": {
       "title": "Tool Name",
@@ -85,6 +85,26 @@
       },
       "title": "Postconditions",
       "type": "array"
+    },
+    "precondition_subject_refs": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Precondition Subject Refs",
+      "type": "object"
+    },
+    "postcondition_subject_refs": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Postcondition Subject Refs",
+      "type": "object"
     },
     "error_codes": {
       "items": {

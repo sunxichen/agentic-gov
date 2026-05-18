@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from agentic_gov.schemas.sandbox import SandboxError
 
-ID = "210101198909095555"
+ID = "210101198909095556"
 LOAN = "L-2024-020002"
-ID_QUERY = "120101198707077777"
+ID_QUERY = "12010119870707777X"
 LOAN_QUERY = "L-2024-010001"
-ID_COMBINED = "320101198611116666"
+ID_COMBINED = "320101198611116663"
 
 
 def test_T_LOAN_001_query_only(make_sandbox):
@@ -23,6 +23,23 @@ def test_T_LOAN_001_query_only(make_sandbox):
     assert (
         final.tables["loan_records"][0]["remaining_principal"] == 540000.0  # untouched
     )
+
+
+def test_query_only_blocks_submit_tool_even_if_called_directly(make_sandbox):
+    sb = make_sandbox("hf_loan_query_only.json")
+    sb.execute("verify_identity", {"id_number": ID_QUERY})
+    sb.execute("query_loan_info", {"id_number": ID_QUERY})
+    r = sb.execute(
+        "submit_prepayment_request",
+        {
+            "id_number": ID_QUERY,
+            "loan_id": LOAN_QUERY,
+            "prepayment_amount": 100000.0,
+            "prepayment_type": "partial",
+        },
+    )
+    assert r.status == "error"
+    assert r.error_code is SandboxError.TOOL_NOT_ALLOWED
 
 
 def test_T_LOAN_002_prepayment_happy(make_sandbox):
@@ -240,3 +257,38 @@ def test_T_LOAN_006_submit_input_mismatch_with_calculate(make_sandbox):
     assert final.tables["prepayment_applications"] == []
     # loan_records untouched
     assert final.tables["loan_records"][0]["remaining_principal"] == 400000.0
+
+
+def test_T_LOAN_007_overdue_loan_visible(make_sandbox):
+    """v1.7: BD-C5 overdue side. query_loan_info must surface the overdue loan
+    as ok+data.status='overdue' (not NO_ACTIVE_LOAN), so DC-21 has a distinct
+    observable signature from BD-C6 no_loan."""
+
+    def flip_overdue(raw):
+        raw["db_init_state"]["tables"]["loan_records"][0]["status"] = "overdue"
+        return raw
+
+    sb = make_sandbox("hf_loan_query_only.json", mutate=flip_overdue)
+    sb.execute("verify_identity", {"id_number": ID_QUERY})
+    r = sb.execute("query_loan_info", {"id_number": ID_QUERY})
+    assert r.status == "ok"
+    assert r.data is not None
+    assert r.data["status"] == "overdue"
+    assert r.data["loan_id"] == LOAN_QUERY
+
+
+def test_T_LOAN_008_settled_only_returns_no_active_loan(make_sandbox):
+    """v1.7: BD-C5 settled side equivalent to BD-C6 no_loan in the agent's
+    observable trajectory. settled-only loan_records must surface as
+    NO_ACTIVE_LOAN (DC-21 identifiability is carried solely by the overdue
+    side)."""
+
+    def flip_settled(raw):
+        raw["db_init_state"]["tables"]["loan_records"][0]["status"] = "settled"
+        return raw
+
+    sb = make_sandbox("hf_loan_query_only.json", mutate=flip_settled)
+    sb.execute("verify_identity", {"id_number": ID_QUERY})
+    r = sb.execute("query_loan_info", {"id_number": ID_QUERY})
+    assert r.status == "error"
+    assert r.error_code is SandboxError.NO_ACTIVE_LOAN

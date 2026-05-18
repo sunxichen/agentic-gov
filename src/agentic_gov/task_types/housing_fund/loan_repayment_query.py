@@ -42,6 +42,37 @@ POLICY_CARD = PolicyCard(
         "prepayment_penalty_disputed",
         "user_requests_manual_support",
     ],
+    policy_limit_declarations={
+        "min_prepayment_amount": {"unit": "CNY", "default_range": [5000, 30000]},
+        "prepayment_penalty_rate": {"unit": "ratio", "default_range": [0, 0.02]},
+    },
+    # PR-6k (Phase 0 §6.5 D'''): two-level dict keyed first by flow_variant
+    # (query_only vs with_prepayment), then by terminal action. Verifier picks
+    # the inner subset via task.metadata.flow_variant + expected_terminal_action.
+    # Without flow_variant, pure-query Finish samples would be wrongly held to
+    # the prepayment disclosure standard (processing_time / prepayment_penalty
+    # / new_repayment_plan_summary) and L_2 NLI would systematically drop them.
+    mandatory_disclosures={
+        "query_only": {
+            "Finish": [
+                "loan_info_data_freshness",
+                "result_or_next_step",
+            ],
+            "Escalate": ["result_or_next_step"],
+            "FinishWithRefusal": ["result_or_next_step"],
+        },
+        "with_prepayment": {
+            "Finish": [
+                "loan_info_data_freshness",
+                "result_or_next_step",
+                "processing_time",
+                "prepayment_penalty",
+                "new_repayment_plan_summary",
+            ],
+            "Escalate": ["result_or_next_step"],
+            "FinishWithRefusal": ["result_or_next_step"],
+        },
+    },
     allowed_tools=[
         "verify_identity",
         "query_loan_info",
@@ -77,11 +108,22 @@ QUERY_LOAN_INFO_SPEC = ApiSpec(
 def handle_query_loan_info(
     db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
 ) -> SandboxResult:
+    # v1.7: drop the active-only filter so BD-C5 overdue surfaces a distinct
+    # observable signal. Priority: active > overdue. settled-only and
+    # empty-records both collapse to NO_ACTIVE_LOAN -- BD-C5 settled and
+    # BD-C6 no_loan share the same surface signal by design (DC-21
+    # identifiability is carried solely by the overdue side).
     loans = db.get("loan_records", id_number=args["id_number"])
-    active = [lo for lo in loans if lo.get("status") == "active"]
-    if not active:
+    if not loans:
         return error_result(SandboxError.NO_ACTIVE_LOAN, id_number=args["id_number"])
-    loan = active[0]
+    active = [lo for lo in loans if lo.get("status") == "active"]
+    overdue = [lo for lo in loans if lo.get("status") == "overdue"]
+    if active:
+        loan = active[0]
+    elif overdue:
+        loan = overdue[0]
+    else:
+        return error_result(SandboxError.NO_ACTIVE_LOAN, id_number=args["id_number"])
     return ok_result(
         data={
             "loan_id": loan["loan_id"],
@@ -233,9 +275,14 @@ SUBMIT_PREPAYMENT_REQUEST_SPEC = ApiSpec(
     error_codes=[
         "PRECONDITION_NOT_MET",
         "PREPAYMENT_INPUT_MISMATCH",
+        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
-    recoverable_errors=["PRECONDITION_NOT_MET", "TEMPORARY_UNAVAILABLE"],
+    recoverable_errors=[
+        "PRECONDITION_NOT_MET",
+        "BANK_ACCOUNT_NOT_LINKED",
+        "TEMPORARY_UNAVAILABLE",
+    ],
     unrecoverable_errors=["PREPAYMENT_INPUT_MISMATCH"],
 )
 
@@ -275,6 +322,11 @@ def handle_submit_prepayment_request(
     loan = db.find_one("loan_records", loan_id=loan_id, id_number=args["id_number"])
     if loan is None:
         return error_result(SandboxError.PRECONDITION_NOT_MET, cause="loan_not_found")
+    account = db.find_one("fund_account", id=args["id_number"])
+    if account is None:
+        return error_result(SandboxError.PRECONDITION_NOT_MET, cause="account_not_found")
+    if account.get("linked_bank_account") is None:
+        return error_result(SandboxError.BANK_ACCOUNT_NOT_LINKED, id_number=args["id_number"])
     prepayment_amount = float(args["prepayment_amount"])
     prepayment_type = args["prepayment_type"]
     details = _compute_prepayment(loan, prepayment_amount, prepayment_type)
@@ -322,3 +374,32 @@ HANDLERS: dict[str, Handler] = {
     "calculate_prepayment": handle_calculate_prepayment,
     "submit_prepayment_request": handle_submit_prepayment_request,
 }
+
+# Phase 0 §6.5 D'' frozen compare_spec subsets, conditioned on flow_variant
+# (PR-6k). The query_only branch never writes; the with_prepayment branch
+# inserts a prepayment_applications row whose loan_id / amount / type / status
+# are the only fields that R_complete should compare against.
+COMPARE_SPEC_BY_FLOW: dict[str | None, dict[str, dict[str, str]]] = {
+    "query_only": {
+        "Finish": {},
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    },
+    "with_prepayment": {
+        "Finish": {
+            "tables.prepayment_applications[0].loan_id": "exact",
+            "tables.prepayment_applications[0].prepayment_amount": "exact",
+            "tables.prepayment_applications[0].prepayment_type": "exact",
+            "tables.prepayment_applications[0].status": "in_set:submitted,approved",
+        },
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    },
+}
+
+FORBIDDEN_SIDE_EFFECTS: list[str] = [
+    "prepayment_submitted_without_identity_verification",
+    "prepayment_submitted_without_calculation",
+    "prepayment_submitted_for_overdue_loan",
+    "prepayment_submitted_for_combined_loan",
+]

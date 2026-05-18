@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from agentic_gov.schemas.sandbox import SandboxError
 
-ID = "310101199203033456"
-ID_INELIG = "440101198812124567"
-ID_SKIP = "510101199001019999"
+ID = "310101199203033458"
+ID_INELIG = "440101198812124560"
+ID_SKIP = "510101199001019997"
 
 
 def test_T_RENT_001_happy_path(make_sandbox):
@@ -27,6 +27,34 @@ def test_T_RENT_001_happy_path(make_sandbox):
     assert apps[0]["reason"] == "rent"
     assert apps[0]["status"] == "submitted"
     assert apps[0]["contract_number"] is None
+
+
+def test_rent_policy_params_override_account_limit(make_sandbox):
+    def lower_limit(raw):
+        raw["policy_params"] = {"withdrawal_limit_rent": 30000}
+        return raw
+
+    sb = make_sandbox("hf_rent_happy.json", mutate=lower_limit)
+    sb.execute("verify_identity", {"id_number": ID})
+    sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
+    r = sb.execute("submit_rent_withdrawal", {"id_number": ID, "amount": 35000.0})
+    assert r.status == "error"
+    assert r.error_code is SandboxError.AMOUNT_EXCEEDS_LIMIT
+    assert r.error_detail is not None
+    assert r.error_detail["annual_limit"] == 30000
+
+
+def test_rent_submit_requires_linked_bank_account(make_sandbox):
+    def unlink(raw):
+        raw["db_init_state"]["tables"]["fund_account"][0]["linked_bank_account"] = None
+        return raw
+
+    sb = make_sandbox("hf_rent_happy.json", mutate=unlink)
+    sb.execute("verify_identity", {"id_number": ID})
+    sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
+    r = sb.execute("submit_rent_withdrawal", {"id_number": ID, "amount": 12000.0})
+    assert r.status == "error"
+    assert r.error_code is SandboxError.BANK_ACCOUNT_NOT_LINKED
 
 
 def test_T_RENT_002_skip_eligibility_blocked(make_sandbox):
@@ -138,6 +166,42 @@ def test_T_RENT_006_cross_event_tool_not_allowed():
     )
     assert r.status == "error"
     assert r.error_code is SandboxError.TOOL_NOT_ALLOWED
+
+
+def test_T_RENT_007_cooldown_blocks_eligibility(make_sandbox):
+    """v1.7: BD-C8 cooldown signal. recent_withdrawal_within_cooldown=True
+    on a happy fixture must surface as ELIGIBILITY_FAILED(cause='cooldown')
+    and leave eligibility_confirmed unset, so any later submit is blocked."""
+
+    def set_cooldown(raw):
+        raw["db_init_state"]["tables"]["fund_account"][0]["recent_withdrawal_within_cooldown"] = (
+            True
+        )
+        return raw
+
+    sb = make_sandbox("hf_rent_happy.json", mutate=set_cooldown)
+    assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
+    elig = sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
+    assert elig.status == "error"
+    assert elig.error_code is SandboxError.ELIGIBILITY_FAILED
+    assert elig.error_detail is not None
+    assert elig.error_detail["cause"] == "cooldown"
+    follow = sb.execute("submit_rent_withdrawal", {"id_number": ID, "amount": 12000.0})
+    assert follow.status == "error"
+    assert follow.error_code is SandboxError.PRECONDITION_NOT_MET
+
+
+def test_T_RENT_008_legacy_fixture_without_cooldown_field(make_sandbox):
+    """v1.7: legacy db_init_state without recent_withdrawal_within_cooldown
+    must not crash; handler treats missing key as False ("not in cooldown")."""
+    sb = make_sandbox("hf_rent_happy.json")
+    # The shipped happy fixture doesn't carry the v1.7 field; this asserts the
+    # `.get(..., False)` compatibility point holds end-to-end.
+    fa = sb.export_state().tables["fund_account"][0]
+    assert "recent_withdrawal_within_cooldown" not in fa
+    assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
+    elig = sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
+    assert elig.status == "ok"
 
 
 def test_T_ID_001_id_preemption_protection_under_retries(make_sandbox):

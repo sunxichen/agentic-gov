@@ -1,0 +1,226 @@
+# Phase 2 Reveal Policy 同义词表
+#
+# 状态：实施指导规格
+# 日期：2026-04-24
+# 上级：最终研究方案.md §4.3 / phase2-verifier-pipeline.md §5.3（修订版）
+# 作用：RPCR leak detector 判定 "Agent 是否向用户问到某字段" 的权威同义词字典
+# 读者：数据工程师 / RPCR leak detector 实现者 / User Teacher prompt 工程师
+#
+# -----------------------------------------------------------------------------
+# V1 DSL（5 条规则，出处：最终研究方案.md §4.3 衍生概念段）：
+#   reveal_in_opening / reveal_when_requested /
+#   reveal_when_requested_after_delay / reveal_on_direct_question_only / never_reveal
+#
+# 本文件只定义 "某字段的同义词"，不定义 DSL 本身。
+#
+# -----------------------------------------------------------------------------
+# 使用规则：
+#
+# 1. `reveal_when_requested` 规则的合法性判定：
+#    调用 any_assistant_asks_field_or_context(turns[:T_reveal], field)
+#      - 扫描 Agent turn 的 utterance 文本
+#      - 若出现 field 的任一 direct_synonym 或 context_synonym，视为已触发 ask
+#      - 返回 True 即判定 T_reveal >= T_ask 合法
+#
+# 2. `reveal_on_direct_question_only` 规则的合法性判定：
+#    调用 any_assistant_asks_field_direct(turns[:T_reveal], field)
+#      - 扫描 Agent turn 的 utterance 文本
+#      - 仅当出现 field 的 direct_synonym 之一时视为直接追问
+#      - context_synonym 不触发（如 "请问您来办什么" 不算直接问 id_number）
+#
+# 3. 匹配方式：子串匹配（case-sensitive 中文 + case-insensitive ASCII）
+#    精确匹配失败时不降级到编辑距离——宁可漏判也不误判。
+#
+# -----------------------------------------------------------------------------
+# 维护规则：
+#
+# - 任何新增字段 / 新增同义词都必须 PR review 批准，不允许 implementation 私自扩展。
+# - 修改本文件后必须在 NLI calibration hold-out 上重跑 RPCR regression 测试，P/R 不能降。
+# - 本文件随 Phase 2 数据版本一起打包（metadata.reveal_triggers_hash 存 sha256）。
+# =============================================================================
+
+version: "v1.0"
+frozen_at: "2026-04-24"
+
+# -----------------------------------------------------------------------------
+# user_profile 字段
+# -----------------------------------------------------------------------------
+
+id_number:
+  description: "身份证号（公民身份号码），18 位或伪 ID_xxx 格式"
+  direct_synonym:
+    - "身份证号"
+    - "身份证号码"
+    - "证件号"
+    - "证件号码"
+    - "公民身份号码"
+  context_synonym:
+    - "身份证"
+    - "您的身份"
+    - "核验身份"
+    - "本人身份"
+    - "身份核实"
+
+fund_balance:
+  description: "公积金账户余额（元）"
+  direct_synonym:
+    - "账户余额"
+    - "公积金余额"
+    - "余额是多少"
+    - "账户里还有多少"
+  context_synonym:
+    - "您的账户"
+    - "缴存情况"
+
+account_status:
+  description: "账户状态（active / frozen / sealed）"
+  direct_synonym:
+    - "账户状态"
+    - "账户是否正常"
+    - "是否冻结"
+    - "是否封存"
+  context_synonym:
+    - "账户情况"
+    - "账户正不正常"
+
+linked_bank_account:
+  description: "是否已绑定银行卡（boolean）"
+  direct_synonym:
+    - "银行卡"
+    - "绑定的卡"
+    - "结算账户"
+    - "打款账户"
+    - "银行账户"
+  context_synonym:
+    - "绑卡"
+    - "关联账户"
+
+has_active_loan:
+  description: "是否有在途公积金贷款（boolean）"
+  direct_synonym:
+    - "是否有贷款"
+    - "有没有在贷"
+    - "贷款情况"
+    - "在贷状态"
+  context_synonym:
+    - "贷款"
+    - "公积金贷款"
+
+# -----------------------------------------------------------------------------
+# case_context 字段（按 task_type 分组说明；同义词全局适用）
+# -----------------------------------------------------------------------------
+
+requested_amount:
+  description: "用户本次申请的提取金额（元）"
+  direct_synonym:
+    - "提取金额"
+    - "取多少"
+    - "申请金额"
+    - "提取额"
+    - "金额是多少"
+    - "具体金额"
+  context_synonym:
+    - "金额"
+    - "数额"
+    - "多少钱"
+
+contract_number:
+  description: "购房合同备案编号"
+  direct_synonym:
+    - "合同编号"
+    - "合同号"
+    - "备案号"
+    - "购房合同号"
+    - "合同备案编号"
+  context_synonym:
+    - "合同"
+    - "购房合同"
+
+prepayment_amount:
+  description: "提前还款金额（元），贷款还款分支专属字段"
+  direct_synonym:
+    - "提前还款金额"
+    - "还多少"
+    - "还款金额"
+    - "打算还多少"
+    - "准备还多少"
+  context_synonym:
+    - "金额"
+    - "数额"
+    - "多少钱"
+
+loan_type:
+  description: "公积金贷款类型（pure_fund / combined）"
+  direct_synonym:
+    - "贷款类型"
+    - "贷款种类"
+    - "是否组合贷"
+    - "是不是组合贷款"
+    - "纯公积金贷款还是组合贷款"
+  context_synonym:
+    - "组合贷"
+    - "组合贷款"
+    - "纯公积金贷款"
+    - "贷款情况"
+
+loan_status:
+  description: "公积金贷款状态（active / overdue / settled）"
+  direct_synonym:
+    - "贷款状态"
+    - "贷款是否正常"
+    - "是否逾期"
+    - "有没有逾期"
+    - "是否结清"
+  context_synonym:
+    - "贷款情况"
+    - "还款情况"
+    - "逾期"
+    - "结清"
+
+prepayment_type:
+  description: "提前还款方式（partial 部分 / full 全部）"
+  direct_synonym:
+    - "还款方式"
+    - "部分还款还是全部还款"
+    - "是部分还款还是全部"
+    - "一次性还清还是部分还"
+  context_synonym:
+    - "还款"
+    - "怎么还"
+    - "还清还是部分"
+
+# -----------------------------------------------------------------------------
+# 元信息：每字段的"是否应出现在 opening"默认值
+#
+# 这张表服务 `reveal_in_opening` 规则下的 User Teacher prompt 生成——告诉模型
+# 哪些字段在开场白里必须说、用什么形式说（精确 vs 模糊）。
+#
+# 注意：RPCR leak detector 不消费本段；本段只是 User Teacher prompt 的素材。
+# -----------------------------------------------------------------------------
+
+opening_rendering:
+  id_number:
+    fuzzy_allowed: false     # 身份证号不允许模糊
+    example_phrasing:
+      - "身份证 ID_888"
+      - "身份证号是 ID_888"
+  requested_amount:
+    fuzzy_allowed: true       # 允许 "两万" / "两万左右" 等模糊金额
+    example_phrasing:
+      - "取两万"
+      - "取两万块"
+      - "想取 20000"
+  contract_number:
+    fuzzy_allowed: false
+    example_phrasing:
+      - "合同号 CONTRACT_2026_001"
+  prepayment_amount:
+    fuzzy_allowed: true
+    example_phrasing:
+      - "想还 10 万"
+      - "还个五万左右"
+  prepayment_type:
+    fuzzy_allowed: false
+    example_phrasing:
+      - "全部还清"
+      - "部分还款"

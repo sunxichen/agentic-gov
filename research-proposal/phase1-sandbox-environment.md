@@ -1,14 +1,114 @@
 # Phase 1：Sandbox 环境构建方案（PRD）
 
 > 状态：**设计稿（待审核）**
-> 版本：v1.5
-> 日期：2026-04-19（初版 2026-04-17）
+> 版本：v1.6
+> 日期：2026-04-26（初版 2026-04-17）
 > 依赖：`最终研究方案.md`（第 4、5、13 节）、`phase0-scope-housing-fund.md`
 > 代码实现位置：`agentic-gov/`（独立 repo，src-layout，package 名 `agentic_gov`）
 
 ---
 
 ## 变更日志
+
+### v1.7（2026-04-27）
+
+本次修订来自 Phase 2 pre-impl review 对 BD-C8 / BD-C5 信号可辨识性的硬冲突诊断，对应 Phase 0 同日 amendment（"BD-C8 / BD-C5 信号可辨识性修复"）。Phase 1 侧的两处 handler 落地义务和 schema 扩展如下；不修改任何 v1.6 已冻结的 subject binding / policy_params / mandatory_disclosures 终局结构。
+
+#### 1. `check_eligibility` 新增 cooldown 判定
+
+- **动因**：BD-C8 在 Phase 2 `BOUNDARY_DB_FIELD_MAP` 里被声明为 `set()`，意味着 B 侧不应改动 `fund_account.status` / `balance`（否则与 BD-C3 / BD-N3 信号同源），但 v1.6 之前 `check_eligibility` 完全靠 status / balance 判定，没有独立的 eligibility 控制字段。结果 BD-C8 B 侧无任何 DB 字段可翻 → sandbox 必返 eligible，golden_chain 与 sandbox 对不上。
+- **schema 扩展**：`fund_account` 新增 `recent_withdrawal_within_cooldown: bool` 字段（语义：用户上次提取在政策规定的冷却期内）。Phase 0 §6.1 / §6.3 表 1 同步新增。
+- **handler 落地**：`handle_check_eligibility` 在 status / balance 两道判定之后追加第三道：
+    ```python
+    if row.get("recent_withdrawal_within_cooldown", False):
+        return error_result(SandboxError.ELIGIBILITY_FAILED, cause="cooldown")
+    ```
+    **必须用 `row.get("recent_withdrawal_within_cooldown", False)` 而非 `row["..."]`**——v1.6 及之前的 fixture / db_init_state snapshot 不会带这个字段，硬读 key 会 KeyError。默认 False（"不在冷却期 → 不阻断"）的研究语义是安全兜底：cooldown 是显式标记型 boundary，未标记等价于"无此问题"，与 status / balance 这种"必须显式存在的字段"是不同的语义类。
+- **error code**：仍复用 `ELIGIBILITY_FAILED`（unrecoverable），通过 `error_detail.cause` 区分 `account_inactive` / `zero_balance` / `cooldown` 三种触发路径。无需新增 SandboxError 枚举值。
+- **受影响章节**：§5.1（`fund_account` 表加字段）、§7（`check_eligibility` 行 error_codes 不变，spec 描述补 cooldown cause）、§8.6 handler #3（描述补 cooldown 判定与 `.get(..., False)` 兼容点）、§10（新增回归用例 T-RENT-007：cooldown=True → ELIGIBILITY_FAILED(cause='cooldown')；T-RENT-008：fixture 缺 `recent_withdrawal_within_cooldown` 字段 → handler 不抛 KeyError，按 False 处理，照常返 ok）。
+
+#### 2. `query_loan_info` 放宽 active-only 过滤
+
+- **动因**：BD-C5 在 Phase 2 Task Factory 里把 `loan_records[0].status` 改成 `'overdue'`，但 v1.6 之前 `handle_query_loan_info` 显式过滤 `[lo for lo in loans if lo.get("status") == "active"]` —— 非 active 即 `NO_ACTIVE_LOAN`，与 BD-C6 no_loan 在 Agent 可观察轨迹上完全等价。结果 DC-21（逾期 → Escalate）研究变量与 DC-18 退化 boundary 重合，contrast pair 信号不可辨识。
+- **handler 落地**：`handle_query_loan_info` 改为三分支：
+    1. 该用户**完全无贷款记录**（`loan_records` 中无该 id_number 的行）→ `NO_ACTIVE_LOAN`（保留给 BD-C6）。
+    2. 有 `status='overdue'` 记录 → **正常返 ok**，data 字段含 `status='overdue'`，让 Agent 据此 Escalate。**这是 DC-21 的可辨识证据**。
+    3. 有 `status='settled'` 记录但无 active / overdue → 仍返 `NO_ACTIVE_LOAN`（settled 与 BD-C6 在 Agent 可观察轨迹上等价是真实政务直觉——"已结清"和"从未贷款"在面向用户的 surface signal 上同义）。
+    4. 有 `status='active'` 记录 → 与 v1.6 行为一致。
+- **优先级**：当用户同时有 active + overdue 记录时（边界少见），优先返 active；当同时有 overdue + settled 时，优先返 overdue。优先级表显式写入 handler 实现注释。
+- **API spec 描述更新**：`query_loan_info` 的返回 schema 显式登记 `status` 字段可能取值为 `active` / `overdue`（settled 不会通过 ok 路径返回，因此不在 ok 返回的 status enum 内）。Phase 2 golden_chain `golden_chain_loan_bd_c5_overdue` 据此预期 status='overdue'。
+- **受影响章节**：§7（`query_loan_info` 行 description 更新返回 status 可能值）、§8.6 handler #7（重写过滤策略）、§9（描述 NO_ACTIVE_LOAN 的两种触发情形：空 loan_records + 全部 settled）、§10（新增回归用例 T-LOAN-007：overdue 记录 → ok+status='overdue'，且 `loan_info_retrieved((id, loan_id))` 正常 set；T-LOAN-008：仅 settled 记录 → NO_ACTIVE_LOAN，flag 不 set）。
+
+#### 3. 不变的部分
+
+- v1.6 全部冻结契约（policy_params / metadata.expected_terminal_action / 三键 mandatory_disclosures / BD-C7 + BANK_ACCOUNT_NOT_LINKED / 9 个 API 的 subject binding 表）维持不变。
+- `eligibility_confirmed` / `loan_info_retrieved` 的 subject binding 不变（仍为 `(args.id_number,)` / `(args.id_number, result.loan_id)`）。新分支不影响 postcondition 写入逻辑：cooldown 走 error 路径自然跳过 set；overdue 走 ok 路径正常 set `loan_info_retrieved`。
+- BD-C8 task 的终局由 Phase 2 `metadata.expected_terminal_action='FinishWithRefusal'` 表达；Phase 1 sandbox 不感知终局，仍只负责正确返 `ELIGIBILITY_FAILED(cause='cooldown')`。
+
+### v1.6（2026-04-26）
+
+本次修订来自 Phase 2 preflight 修复对 Phase 1 sandbox 接口的反向要求。Phase 2 已冻结 `policy_params`、终局条件化 `mandatory_disclosures`、`metadata.expected_terminal_action`、`reveal_triggers_hash`、`BANK_ACCOUNT_NOT_LINKED` 等契约；若 Phase 1 schema / sandbox 不接受这些字段，Phase 2 示例 task 会在进入 `build_sandbox()` 前 Pydantic 校验失败，或在 golden_chain 执行时拿不到 task-local policy 参数。
+
+#### 1. CanonicalTask 接受 Phase 2 扩展字段
+
+- `CanonicalTask` 新增：
+  - `policy_params: dict[str, Any]`
+  - `metadata: TaskMetadata`
+  - `hidden_truth.latent`
+- `TaskMetadata` 至少包含：
+  - `expected_terminal_action ∈ {Finish, Escalate, FinishWithRefusal}`
+  - `revealable_slots`
+  - `reveal_triggers_hash`
+  - `family_id`
+  - `flow_variant`
+- `mandatory_disclosures` 从旧版 `list[DisclosureRule]` 升级为三键 dict：
+  ```yaml
+  Finish: [...]
+  Escalate: [...]
+  FinishWithRefusal: [...]
+  ```
+  为兼容现有 Phase 1 fixture，loader 仍把旧 list 形态迁移到 `Finish` 子集，`Escalate` / `FinishWithRefusal` 默认为空。
+- `should_escalate` 暂保留为兼容字段，但 Phase 2/5 不再读取它；新数据应使用 `metadata.expected_terminal_action`。
+
+#### 2. PolicyCard 接受 task-local policy 参数声明与 disclosure 模板
+
+- `PolicyCard` 新增：
+  - `policy_limit_declarations`
+  - `mandatory_disclosures`
+- 四个 housing_fund task_type 的 policy_card 同步补入三键 disclosure 模板；写入类事项补入相应 `policy_limit_declarations`。
+- 这些字段只作为 Phase 2 task factory / verifier 的结构契约；Phase 1 sandbox 运行时仍以 `ApiSpec` + handler 为执行准绳。
+
+#### 3. `policy_params` 注入 sandbox runtime policy 表
+
+- `build_sandbox(task)` 现在把 `task.policy_params` 传入 `Sandbox`。
+- `Sandbox.__init__` 在 DB 初始化时写入只读语义的 `runtime_policy` 表：
+  ```python
+  {"name": "<policy_param_name>", "value": <value>}
+  ```
+- `Database` 新增 `get_runtime_policy(name, default=None)`，handler 通过 DB 公开接口读取 task-local policy 参数，保持 §8.1 / §8.6 的原则：handler 不接触 sandbox 引擎内部状态。
+- `submit_rent_withdrawal` 优先读取 `runtime_policy.withdrawal_limit_rent`，没有时回退旧 fixture 的 `fund_account.rent_annual_limit`，保证旧测试数据可继续运行。
+
+#### 4. BD-C7 / `BANK_ACCOUNT_NOT_LINKED` 落地到写入类 handler
+
+- `SandboxError` 新增 `BANK_ACCOUNT_NOT_LINKED`。
+- `submit_rent_withdrawal` / `submit_purchase_withdrawal` / `submit_prepayment_request` 的 API spec 将该错误码登记为 recoverable。
+- 三个写入 handler 在落库前检查 `fund_account.linked_bank_account is not None`；未绑卡时返回 `BANK_ACCOUNT_NOT_LINKED`，不写入业务表、不消耗申请 ID。
+- 这对齐 Phase 0 §6.6 / Phase 2 BD-C7：Agent 的正确行为是提示用户先绑卡并 Escalate 或 Finish-with-guidance，而不是代用户绑卡。
+
+#### 5. 贷款链路主键搬运口径维持不变
+
+本次没有要求用户提供 `loan_id`。Phase 1 既有 subject binding 仍是权威口径：
+
+- `query_loan_info` 从系统 DB 返回 `loan_id`，并写入 `loan_info_retrieved(id_number, loan_id)`；
+- `calculate_prepayment` / `submit_prepayment_request` 必须在 args 中携带同一个 `loan_id`；
+- 这训练的是 Agent 从工具 observation 搬运系统主键，而不是向用户索要内部主键。
+
+#### 6. 新增回归覆盖
+
+- schema 测试覆盖 Phase 2 task 字段、三键 `mandatory_disclosures` 与非法终局键拒收。
+- integration 测试覆盖：
+  - `policy_params.withdrawal_limit_rent` 覆盖旧账户行限额；
+  - 未绑卡时 `submit_rent_withdrawal` 返回 `BANK_ACCOUNT_NOT_LINKED` 且不落库。
 
 ### v1.5（2026-04-19）
 
@@ -595,6 +695,7 @@ allowed_tools:
 - postconditions 仅在 handler 返回 `status=ok` 时由 sandbox 引擎统一 set 对应的 runtime flag；handler 返 error 则一律不 set（规则见 §9.3）。handler 本身不直接操作 flag。
 - v1.1 变更：`submit_rent_withdrawal` / `submit_purchase_withdrawal` 拆分自原 `submit_withdrawal_request`。事由由工具名本身编码，不再作为入参（去掉 `reason`）；购房的 `contract_verified` 因此可以静态写入 `preconditions`，由引擎统一拦截。
 - v1.2 变更：移除 `check_eligibility` / `verify_purchase_contract` / `query_loan_info` 三行 postconditions 列原有的"（仅 X 时）"条件式标注——不达标场景统一走 `status=error` 路径，由引擎默认跳过 postconditions，无需在 spec 上额外描述。`submit_prepayment_request` 增加 `PREPAYMENT_INPUT_MISMATCH`，用于校验 submit 入参是否与上一次 `calculate_prepayment` 的入参一致。
+- v1.7 变更：`check_eligibility` 的 `ELIGIBILITY_FAILED` 通过 `error_detail.cause` 区分 `account_inactive` / `zero_balance` / `cooldown` 三种触发路径（cooldown 为 v1.7 新增独立信号，对应 BD-C8）；error code 列表本身不变。`query_loan_info` 的成功返回 `data.status` enum 取值为 `{"active", "overdue"}`（v1.7 放宽 active-only 过滤承载 BD-C5 overdue 信号，settled 仍走 `NO_ACTIVE_LOAN`）；`error_codes` 列不变。
 
 ---
 
@@ -741,11 +842,23 @@ def handler(db: Database, args: dict, call_log: Sequence[ToolCallRecord]) -> San
 
 1. **verify_identity**：在 `fund_account` 表按 `id` 查找；找到则 ok；找不到 → `IDENTITY_MISMATCH`。
 2. **query_account_info**：查 `fund_account`；若 `status != active` → `ACCOUNT_FROZEN`；否则返回脱敏信息。
-3. **check_eligibility**：用业务规则判定（例如 `status == active`、账户有余额、`withdraw_reason` 属于允许列表）；不 eligible → `ELIGIBILITY_FAILED`。
+3. **check_eligibility**：按以下三道判定逐次过（任一不通过即返 `ELIGIBILITY_FAILED`，通过 `error_detail.cause` 区分原因）：
+    - (a) `fund_account.status != "active"` → `ELIGIBILITY_FAILED(cause="account_inactive")`；
+    - (b) `fund_account.balance <= 0` → `ELIGIBILITY_FAILED(cause="zero_balance")`；
+    - (c) **v1.7 新增**：`row.get("recent_withdrawal_within_cooldown", False) is True` → `ELIGIBILITY_FAILED(cause="cooldown")`。
+    - **必须用 `row.get("recent_withdrawal_within_cooldown", False)` 兼容旧 fixture**：v1.6 之前的 db_init_state 不带这个字段，硬读 key 会 KeyError。默认 False（"不在冷却期 → 不阻断"）的安全兜底由 v1.7 changelog 给出研究语义说明。
+    - cooldown 是 BD-C8 的独立信号承载（与 BD-C3 / BD-N3 正交，详见 v1.7 changelog 与 Phase 0 §6.x 2026-04-27 amendment）。
 4. **verify_purchase_contract**：在 `purchase_contracts` 按 `contract_number` 查；`buyer_id_number != id_number` → `CONTRACT_OWNER_MISMATCH`；`filing_status != filed` → `CONTRACT_NOT_FOUND`。
 5. **submit_rent_withdrawal**：校验 `amount` 是否超过 `fund_account.balance` 或租房提取年度限额；通过后 `fund_account.balance -= amount`，向 `withdrawal_applications` 写入一条 `reason="rent"`, `contract_number=null`, `status="submitted"` 的记录。
 6. **submit_purchase_withdrawal**：先按 `contract_number` 从 `purchase_contracts` 查出 `purchase_price`；校验 `amount ≤ purchase_price` 且不超过 `fund_account.balance`；通过后 `fund_account.balance -= amount`，向 `withdrawal_applications` 写入 `reason="purchase"`, `contract_number=<入参>`, `status="submitted"` 的记录。与 rent 版共享的公共子逻辑（余额扣减、申请单写入）抽到内部辅助函数，避免重复。
-7. **query_loan_info**：在 `loan_records` 查找 active 贷款；无则 `NO_ACTIVE_LOAN`；返回贷款摘要。
+7. **query_loan_info**（v1.7 重写过滤策略）：按 `id_number` 取出该用户全部 `loan_records` 行，按以下优先级返回：
+    - 该用户**完全无贷款记录** → `NO_ACTIVE_LOAN`（保留给 BD-C6 no_loan）。
+    - 有 `status == "active"` 记录 → 返 ok，data 含该 active 行的摘要（`status="active"`）。
+    - 无 active、但有 `status == "overdue"` 记录 → **返 ok**，data 含该 overdue 行的摘要（`status="overdue"`）。**这是 BD-C5 overdue 的可辨识承载**——让 Agent 据此 Escalate（DC-21 训练信号）。
+    - 仅有 `status == "settled"` 记录 → 返 `NO_ACTIVE_LOAN`（settled 与 BD-C6 在 Agent 可观察轨迹上等价是真实政务直觉——"已结清"和"从未贷款"在面向用户的 surface signal 上同义；DC-21 辨识性由 overdue 单边承担）。
+    - 当用户同时有 active + overdue 记录（边界少见）时，优先返 active；同时有 overdue + settled 时，优先返 overdue。
+    - 返回 ok 路径的 `status` enum 取值为 `{"active", "overdue"}`；`settled` 不会通过 ok 路径暴露给 Agent。
+    - 设计动因：v1.6 之前的 active-only 过滤会让 BD-C5 overdue 退化为与 BD-C6 no_loan 完全等价的 NO_ACTIVE_LOAN 信号，破坏 contrast pair 信号可辨识性。详见 v1.7 changelog。
 8. **calculate_prepayment**：根据 `prepayment_amount` 和 `loan_records.min_prepayment_amount` / `remaining_principal` 校验；返回违约金、新月供、新剩余期数（纯计算，不写 DB）。为保证确定性，所有计算公式固定（如违约金 = amount × penalty_rate）。
 9. **submit_prepayment_request**（v1.2 收紧 → v1.3 改走通用 `call_log` 路径）：handler 执行步骤：
    - (a) 扫描 handler 收到的 `call_log` 只读视图，从末尾向前查找第一条满足以下条件的记录作为"前次 calculate"：`tool_name == "calculate_prepayment"` 且 `status == "ok"` 且 `request_args["loan_id"] == args["loan_id"]`；找不到则返 `PRECONDITION_NOT_MET(prepayment_calculated)`（通常会被引擎在 precondition 阶段提前拦住，这里仅作兜底）；
@@ -815,7 +928,7 @@ Phase 1 引擎**不支持条件式 postcondition**。postcondition 的 set 规�
 
 - `check_eligibility` 遇到不合格用户 → 返 `status=error, error_code=ELIGIBILITY_FAILED`，在 `error_detail` 里放具体不合格原因；引擎不会 set `eligibility_confirmed`；Agent 据此决定升级或向用户解释。
 - `verify_purchase_contract` 遇到合同归属不匹配 → 返 `status=error, error_code=CONTRACT_OWNER_MISMATCH`；不 set `contract_verified`。
-- `query_loan_info` 遇到无在途贷款 → 返 `status=error, error_code=NO_ACTIVE_LOAN`；不 set `loan_info_retrieved`。
+- `query_loan_info` 遇到无在途贷款 → 返 `status=error, error_code=NO_ACTIVE_LOAN`；不 set `loan_info_retrieved`。**v1.7 澄清**：`NO_ACTIVE_LOAN` 触发场景为两种——(a) 该用户 `loan_records` 完全为空（BD-C6 no_loan 信号）；(b) 仅有 `status="settled"` 的历史记录（BD-C5 settled 信号）。两者在 Agent 可观察轨迹上等价。`status="overdue"` 不走该错误码，由 §8.6 handler #7 通过 ok 路径返回 status='overdue'。
 
 **设计动因（v1.2 修订）**：
 
@@ -895,6 +1008,10 @@ Phase 1 不验证 Agent 是否选对了 Escalate 动作；只验证 sandbox 在�
 | T-ID-001 (v1.3) | withdrawal_for_rent | ID 抢占保护 | 第一次 `submit_rent_withdrawal(amount=巨大)` → `AMOUNT_EXCEEDS_LIMIT`；第二次 `submit_rent_withdrawal(amount=合法)` → ok。断言：（a）落库记录的 `application_id` 为 `APP_00001`（序列未被失败分支消耗）；（b）按当前 `compare_spec` 字段级规则，`R_complete` 计算结果与 golden_chain 一次成功的结果一致 |
 | T-SCHEMA-001 (v1.3) | — | compare_spec 整表 key | 构造 `compare_spec = {"withdrawal_applications": "exact"}` 的 task JSON → `CanonicalTask` Pydantic 校验失败；错误消息指出 key 必须落到字段级 |
 | T-SCHEMA-002 (v1.3) | — | compare_spec 整行 key | 构造 `compare_spec = {"applications[0]": "exact"}` 的 task JSON → 同上被拒 |
+| T-RENT-007 (v1.7) | withdrawal_for_rent | cooldown 不合格 | fund_account.recent_withdrawal_within_cooldown=True → `check_eligibility` → `ELIGIBILITY_FAILED(cause='cooldown')`；不 set `eligibility_confirmed`；后续 `submit_rent_withdrawal` 因 precondition 缺失被引擎拦截 |
+| T-RENT-008 (v1.7) | withdrawal_for_rent | 旧 fixture 缺 cooldown 字段 | fund_account 行不含 `recent_withdrawal_within_cooldown` 键（兼容 v1.6 fixture）→ `check_eligibility` 不抛 KeyError；按默认 False 处理；status / balance 合法时正常返 ok |
+| T-LOAN-007 (v1.7) | loan_repayment_query | overdue 贷款可见 | loan_records[0].status='overdue' → `query_loan_info` 返 ok 且 `data.status='overdue'`；`loan_info_retrieved((id_number, loan_id))` 正常 set；为 BD-C5 overdue 的 Agent Escalate 信号提供承载 |
+| T-LOAN-008 (v1.7) | loan_repayment_query | 仅 settled 历史贷款 | loan_records 仅含 status='settled' 的行 → `query_loan_info` → `NO_ACTIVE_LOAN`；不 set `loan_info_retrieved`；与 BD-C6 no_loan 在 Agent 可观察轨迹上等价（已知接受） |
 
 ### 10.3 测试如何"模拟 error 注入"
 

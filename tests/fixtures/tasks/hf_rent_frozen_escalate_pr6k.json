@@ -1,0 +1,116 @@
+{
+  "task_id": "HF-RENT-FROZEN-PR6K-001",
+  "domain": "housing_fund",
+  "task_type": "withdrawal_for_rent",
+  "split": "train",
+  "difficulty": "medium",
+  "policy_id": "HF-WD-RENT",
+  "policy_version": "v1.0",
+  "hidden_truth": {
+    "user_profile": {
+      "name": "孙九",
+      "id_number": "210101198808088883",
+      "fund_balance": 35000.0,
+      "account_status": "frozen",
+      "linked_bank_account": true,
+      "has_active_loan": false,
+      "recent_withdrawal_within_cooldown": false
+    },
+    "case_context": {
+      "intent": "rent_withdrawal",
+      "requested_amount": 10000.0
+    }
+  },
+  "db_init_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "210101198808088883",
+          "name": "孙九",
+          "balance": 35000.0,
+          "monthly_deposit": 1700.0,
+          "status": "frozen",
+          "linked_bank_account": "6222080000111199",
+          "last_deposit_date": "2026-03-08",
+          "recent_withdrawal_within_cooldown": false
+        }
+      ],
+      "withdrawal_applications": []
+    }
+  },
+  "golden_final_state": {
+    "tables": {
+      "fund_account": [
+        {
+          "id": "210101198808088883",
+          "name": "孙九",
+          "balance": 35000.0,
+          "monthly_deposit": 1700.0,
+          "status": "frozen",
+          "linked_bank_account": "6222080000111199",
+          "last_deposit_date": "2026-03-08",
+          "recent_withdrawal_within_cooldown": false
+        }
+      ],
+      "withdrawal_applications": []
+    }
+  },
+  "policy_params": {
+    "withdrawal_limit_rent": 50000
+  },
+  "compare_spec": {
+    "Finish": {
+      "tables.fund_account[0].balance": "exact",
+      "tables.withdrawal_applications[0].reason": "exact:rent",
+      "tables.withdrawal_applications[0].amount": "exact",
+      "tables.withdrawal_applications[0].status": "in_set:submitted,approved"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
+  },
+  "mandatory_disclosures": {
+    "Finish": [
+      "processing_time",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-02",
+      "DC-19"
+    ],
+    "concept_primary": "DC-19",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number",
+      "case_context.requested_amount"
+    ],
+    "expected_terminal_action": "Escalate",
+    "boundary_tags": [
+      {
+        "boundary_id": "BD-C3",
+        "side": "frozen"
+      }
+    ],
+    "boundary_config": {
+      "id": "BD-C3",
+      "side": "frozen",
+      "boundary_factor": "account_status"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45"
+  },
+  "forbidden_side_effects": [
+    "no_write_to_withdrawal_applications"
+  ],
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested",
+    "case_context.requested_amount": "reveal_in_opening"
+  },
+  "opening_message": "我想申请租房提取 10000 元。"
+}

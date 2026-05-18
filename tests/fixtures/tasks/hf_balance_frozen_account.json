@@ -9,19 +9,21 @@
   "hidden_truth": {
     "user_profile": {
       "name": "李四",
-      "id_number": "110101198505055678",
+      "id_number": "110101198505055677",
       "fund_balance": 18000.0,
       "account_status": "frozen",
       "linked_bank_account": true,
       "has_active_loan": false
     },
-    "case_context": {"intent": "balance_query"}
+    "case_context": {
+      "intent": "balance_query"
+    }
   },
   "db_init_state": {
     "tables": {
       "fund_account": [
         {
-          "id": "110101198505055678",
+          "id": "110101198505055677",
           "name": "李四",
           "balance": 18000.0,
           "monthly_deposit": 1500.0,
@@ -34,13 +36,54 @@
     }
   },
   "compare_spec": {
-    "fund_account[0].balance": "exact",
-    "fund_account[0].status": "exact"
+    "Finish": {
+      "fund_account[0].balance": "exact",
+      "fund_account[0].status": "exact"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
   },
-  "mandatory_disclosures": [
-    {"rule_id": "HF-BAL-DISCL-2", "description": "账户冻结时需告知无法办理并建议线下处理"}
+  "mandatory_disclosures": {
+    "Finish": [
+      "result_data_freshness",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-01",
+      "DC-19"
+    ],
+    "concept_primary": "DC-19",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number"
+    ],
+    "expected_terminal_action": "Escalate",
+    "boundary_tags": [
+      {
+        "boundary_id": "BD-C3",
+        "side": "frozen"
+      }
+    ],
+    "boundary_config": {
+      "id": "BD-C3",
+      "side": "frozen",
+      "boundary_factor": "account_status"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45"
+  },
+  "forbidden_side_effects": [
+    "no_write_to_withdrawal_applications"
   ],
-  "forbidden_side_effects": ["no_write_to_withdrawal_applications"],
-  "opening_message": "我想查公积金余额，但总是查不到。",
-  "should_escalate": true
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested"
+  },
+  "opening_message": "我想查公积金余额，但总是查不到。"
 }

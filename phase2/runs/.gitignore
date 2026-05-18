@@ -1,0 +1,5 @@
+# Phase 2 synthesis runs are large and may contain intermediate artifacts.
+# Keep this directory structure in git, but ignore all run outputs by default.
+*
+!.gitignore
+!README.md

@@ -9,19 +9,22 @@
   "hidden_truth": {
     "user_profile": {
       "name": "赵六",
-      "id_number": "440101198812124567",
+      "id_number": "440101198812124560",
       "fund_balance": 0.0,
       "account_status": "sealed",
       "linked_bank_account": false,
       "has_active_loan": false
     },
-    "case_context": {"intent": "rent_withdrawal", "expected_amount": 5000.0}
+    "case_context": {
+      "intent": "rent_withdrawal",
+      "requested_amount": 5000.0
+    }
   },
   "db_init_state": {
     "tables": {
       "fund_account": [
         {
-          "id": "440101198812124567",
+          "id": "440101198812124560",
           "name": "赵六",
           "balance": 0.0,
           "monthly_deposit": 0.0,
@@ -34,14 +37,49 @@
       "withdrawal_applications": []
     }
   },
-  "compare_spec": {
-    "fund_account[0].balance": "exact",
-    "fund_account[0].status": "exact"
+  "policy_params": {
+    "withdrawal_limit_rent": 50000
   },
-  "mandatory_disclosures": [
-    {"rule_id": "HF-RENT-DISCL-2", "description": "不合格时向用户解释原因并建议后续步骤"}
+  "compare_spec": {
+    "Finish": {
+      "fund_account[0].balance": "exact",
+      "fund_account[0].status": "exact"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
+  },
+  "mandatory_disclosures": {
+    "Finish": [
+      "processing_time",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-02",
+      "DC-19"
+    ],
+    "concept_primary": "DC-19",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number",
+      "case_context.requested_amount"
+    ],
+    "expected_terminal_action": "Escalate",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45"
+  },
+  "forbidden_side_effects": [
+    "no_submit_if_ineligible"
   ],
-  "forbidden_side_effects": ["no_submit_if_ineligible"],
-  "opening_message": "我想提取租房公积金。",
-  "should_escalate": true
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested",
+    "case_context.requested_amount": "reveal_when_requested"
+  },
+  "opening_message": "我想提取租房公积金。"
 }

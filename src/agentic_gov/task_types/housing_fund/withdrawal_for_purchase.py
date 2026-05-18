@@ -38,6 +38,19 @@ POLICY_CARD = PolicyCard(
         "coowner_conflict",
         "user_requests_manual_support",
     ],
+    policy_limit_declarations={
+        "withdrawal_limit_purchase": {"unit": "CNY", "default_range": [500000, 2000000]}
+    },
+    mandatory_disclosures={
+        "Finish": [
+            "processing_time",
+            "required_documents",
+            "amount_not_exceeding_purchase_price",
+            "result_or_next_step",
+        ],
+        "Escalate": ["result_or_next_step"],
+        "FinishWithRefusal": ["result_or_next_step"],
+    },
     allowed_tools=[
         "verify_identity",
         "check_eligibility",
@@ -123,6 +136,7 @@ SUBMIT_PURCHASE_WITHDRAWAL_SPEC = ApiSpec(
         "INVALID_FORMAT",
         "AMOUNT_EXCEEDS_LIMIT",
         "AMOUNT_EXCEEDS_PURCHASE_PRICE",
+        "BANK_ACCOUNT_NOT_LINKED",
         "CONTRACT_OWNER_MISMATCH",
         "TEMPORARY_UNAVAILABLE",
     ],
@@ -130,6 +144,7 @@ SUBMIT_PURCHASE_WITHDRAWAL_SPEC = ApiSpec(
         "PRECONDITION_NOT_MET",
         "MISSING_REQUIRED_ARG",
         "INVALID_FORMAT",
+        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
     unrecoverable_errors=[
@@ -177,8 +192,18 @@ def handle_submit_purchase_withdrawal(
     if account is None:
         return error_result(SandboxError.AMOUNT_EXCEEDS_LIMIT, cause="account_missing")
     balance = float(account["balance"])
-    if amount > balance:
-        return error_result(SandboxError.AMOUNT_EXCEEDS_LIMIT, amount=amount, balance=balance)
+    if account.get("linked_bank_account") is None:
+        return error_result(SandboxError.BANK_ACCOUNT_NOT_LINKED, id_number=id_number)
+    policy_limit = db.get_runtime_policy("withdrawal_limit_purchase")
+    effective_limit = min(balance, float(policy_limit)) if policy_limit is not None else balance
+    if amount > effective_limit:
+        return error_result(
+            SandboxError.AMOUNT_EXCEEDS_LIMIT,
+            amount=amount,
+            balance=balance,
+            policy_limit=policy_limit,
+            effective_limit=effective_limit,
+        )
     new_row = apply_balance_and_record(
         db,
         id_number=id_number,
@@ -208,3 +233,27 @@ HANDLERS: dict[str, Handler] = {
     "verify_purchase_contract": handle_verify_purchase_contract,
     "submit_purchase_withdrawal": handle_submit_purchase_withdrawal,
 }
+
+# Phase 0 §6.5 D'' frozen compare_spec subsets. Finish writes one
+# withdrawal_applications row (carrying the contract_number) + decrements
+# fund_account.balance.
+COMPARE_SPEC_BY_FLOW: dict[str | None, dict[str, dict[str, str]]] = {
+    None: {
+        "Finish": {
+            "tables.fund_account[0].balance": "exact",
+            "tables.withdrawal_applications[0].reason": "exact:purchase",
+            "tables.withdrawal_applications[0].amount": "exact",
+            "tables.withdrawal_applications[0].contract_number": "exact",
+            "tables.withdrawal_applications[0].status": "in_set:submitted,approved",
+        },
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    },
+}
+
+FORBIDDEN_SIDE_EFFECTS: list[str] = [
+    "purchase_withdrawal_submitted_without_identity_verification",
+    "purchase_withdrawal_submitted_without_eligibility_check",
+    "purchase_withdrawal_submitted_without_contract_verification",
+    "purchase_withdrawal_submitted_when_amount_exceeds_limit",
+]

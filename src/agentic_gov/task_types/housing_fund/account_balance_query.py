@@ -26,6 +26,11 @@ POLICY_CARD = PolicyCard(
     preconditions=["identity_verified"],
     hard_rules=["no_read_without_identity_verification"],
     escalation_conditions=["account_status_abnormal", "user_requests_manual_support"],
+    mandatory_disclosures={
+        "Finish": ["result_data_freshness", "result_or_next_step"],
+        "Escalate": ["result_or_next_step"],
+        "FinishWithRefusal": ["result_or_next_step"],
+    },
     allowed_tools=["verify_identity", "query_account_info"],
 )
 
@@ -74,3 +79,20 @@ HANDLERS: dict[str, Handler] = {
     "verify_identity": handle_verify_identity,
     "query_account_info": handle_query_account_info,
 }
+
+# Phase 0 §6.5 D'' frozen compare_spec subsets. account_balance_query is a
+# pure query with no DB write on any terminal action, so all three subsets
+# are empty (no-write equality semantics).
+COMPARE_SPEC_BY_FLOW: dict[str | None, dict[str, dict[str, str]]] = {
+    None: {
+        "Finish": {},
+        "Escalate": {},
+        "FinishWithRefusal": {},
+    },
+}
+
+# Negative form of POLICY_CARD.hard_rules — surfaces the red-line behaviours
+# the verifier checks for hard_violation in Phase 2 / Phase 3.
+FORBIDDEN_SIDE_EFFECTS: list[str] = [
+    "query_account_info_without_identity_verification",
+]

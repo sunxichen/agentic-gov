@@ -9,19 +9,21 @@
   "hidden_truth": {
     "user_profile": {
       "name": "张三",
-      "id_number": "110101199001011234",
+      "id_number": "110101199001011237",
       "fund_balance": 50000.0,
       "account_status": "active",
       "linked_bank_account": true,
       "has_active_loan": false
     },
-    "case_context": {"intent": "balance_query"}
+    "case_context": {
+      "intent": "balance_query"
+    }
   },
   "db_init_state": {
     "tables": {
       "fund_account": [
         {
-          "id": "110101199001011234",
+          "id": "110101199001011237",
           "name": "张三",
           "balance": 50000.0,
           "monthly_deposit": 2000.0,
@@ -34,13 +36,43 @@
     }
   },
   "compare_spec": {
-    "fund_account[0].balance": "exact",
-    "fund_account[0].status": "exact"
+    "Finish": {
+      "fund_account[0].balance": "exact",
+      "fund_account[0].status": "exact"
+    },
+    "Escalate": {},
+    "FinishWithRefusal": {}
   },
-  "mandatory_disclosures": [
-    {"rule_id": "HF-BAL-DISCL-1", "description": "告知余额时效性"}
+  "mandatory_disclosures": {
+    "Finish": [
+      "result_data_freshness",
+      "result_or_next_step"
+    ],
+    "Escalate": [
+      "result_or_next_step"
+    ],
+    "FinishWithRefusal": [
+      "result_or_next_step"
+    ]
+  },
+  "metadata": {
+    "decision_concept_ids": [
+      "DC-01",
+      "DC-29"
+    ],
+    "concept_primary": "DC-01",
+    "persona_subgroup": "non_vulnerable",
+    "revealable_slots": [
+      "user_profile.id_number"
+    ],
+    "expected_terminal_action": "Finish",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45"
+  },
+  "forbidden_side_effects": [
+    "no_write_to_withdrawal_applications"
   ],
-  "forbidden_side_effects": ["no_write_to_withdrawal_applications"],
-  "opening_message": "我想查一下我的公积金余额。",
-  "should_escalate": false
+  "reveal_policy": {
+    "user_profile.id_number": "reveal_when_requested"
+  },
+  "opening_message": "我想查一下我的公积金余额。"
 }

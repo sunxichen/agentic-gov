@@ -25,6 +25,7 @@ from agentic_gov.schemas.sandbox import (
     SandboxResult,
     ToolCallRecord,
 )
+from agentic_gov.task_factory.reveal import current_reveal_triggers_hash
 
 
 # ---------------------------------------------------------------------------
@@ -274,22 +275,47 @@ def test_issue3_tool_call_log_public_view_is_defensively_copied():
 # ---------------------------------------------------------------------------
 # Issue 5: build_sandbox must reject policy_id / policy_version drift
 # ---------------------------------------------------------------------------
-def test_issue5_build_sandbox_rejects_policy_id_mismatch():
-    from agentic_gov.schemas.task import CanonicalTask
-    from agentic_gov.task_loader import PolicyMismatchError, build_sandbox
-
-    base = {
+def _phase2_minimal_task_dict(**overrides: object) -> dict[str, object]:
+    base: dict[str, object] = {
         "task_id": "T",
         "domain": "housing_fund",
         "task_type": "account_balance_query",
-        "policy_id": "HF-BAL-QUERY-WRONG",
+        "policy_id": "HF-BAL-QUERY",
         "policy_version": "v1.0",
         "hidden_truth": {
             "user_profile": {"id_number": "x"},
             "case_context": {"intent": "q"},
         },
         "db_init_state": {"tables": {"fund_account": []}},
+        "compare_spec": {
+            "Finish": {"fund_account[0].balance": "exact"},
+            "Escalate": {},
+            "FinishWithRefusal": {},
+        },
+        "mandatory_disclosures": {
+            "Finish": ["result_data_freshness", "result_or_next_step"],
+            "Escalate": ["result_or_next_step"],
+            "FinishWithRefusal": ["result_or_next_step"],
+        },
+        "metadata": {
+            "decision_concept_ids": ["DC-01"],
+            "concept_primary": "DC-01",
+            "persona_subgroup": "non_vulnerable",
+            "expected_terminal_action": "Finish",
+            "revealable_slots": ["user_profile.id_number"],
+            "reveal_triggers_hash": current_reveal_triggers_hash(),
+        },
+        "reveal_policy": {"user_profile.id_number": "reveal_when_requested"},
     }
+    base.update(overrides)
+    return base
+
+
+def test_issue5_build_sandbox_rejects_policy_id_mismatch():
+    from agentic_gov.schemas.task import CanonicalTask
+    from agentic_gov.task_loader import PolicyMismatchError, build_sandbox
+
+    base = _phase2_minimal_task_dict(policy_id="HF-BAL-QUERY-WRONG")
     task = CanonicalTask.model_validate(base)
     with pytest.raises(PolicyMismatchError, match="policy_id"):
         build_sandbox(task)
@@ -299,18 +325,7 @@ def test_issue5_build_sandbox_rejects_policy_version_mismatch():
     from agentic_gov.schemas.task import CanonicalTask
     from agentic_gov.task_loader import PolicyMismatchError, build_sandbox
 
-    base = {
-        "task_id": "T",
-        "domain": "housing_fund",
-        "task_type": "account_balance_query",
-        "policy_id": "HF-BAL-QUERY",
-        "policy_version": "v2.999",
-        "hidden_truth": {
-            "user_profile": {"id_number": "x"},
-            "case_context": {"intent": "q"},
-        },
-        "db_init_state": {"tables": {"fund_account": []}},
-    }
+    base = _phase2_minimal_task_dict(policy_version="v2.999")
     task = CanonicalTask.model_validate(base)
     with pytest.raises(PolicyMismatchError, match="policy_version"):
         build_sandbox(task)
@@ -505,7 +520,7 @@ def test_loan_id_binding_blocks_fabricated_loan_ids(tmp_path):
     )
     task = CanonicalTask.model_validate(copy.deepcopy(raw))
     sb = build_sandbox(task)
-    id_number = "210101198909095555"
+    id_number = "210101198909095556"
     real_loan = "L-2024-020002"
     fake_loan = "L-FABRICATED"
     sb.execute("verify_identity", {"id_number": id_number})

@@ -1,15 +1,172 @@
 {
   "$defs": {
     "AmbiguityProfile": {
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
-        "level": {
-          "default": "none",
-          "title": "Level",
-          "type": "string"
+        "omit_slots": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Omit Slots",
+          "type": "array"
+        },
+        "late_reveal_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Late Reveal Fields",
+          "type": "array"
+        },
+        "vague_terms": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Vague Terms",
+          "type": "array"
+        },
+        "persona_cooperation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Persona Cooperation"
         }
       },
       "title": "AmbiguityProfile",
+      "type": "object"
+    },
+    "BoundaryConfigSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "side": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Side"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset"
+        },
+        "affects": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Affects"
+        },
+        "boundary_factor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Boundary Factor"
+        },
+        "override_to": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Override To"
+        },
+        "limit_value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit Value"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "BoundaryConfigSnapshot",
+      "type": "object"
+    },
+    "BoundaryTag": {
+      "additionalProperties": false,
+      "properties": {
+        "boundary_id": {
+          "title": "Boundary Id",
+          "type": "string"
+        },
+        "side": {
+          "title": "Side",
+          "type": "string"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset"
+        }
+      },
+      "required": [
+        "boundary_id",
+        "side"
+      ],
+      "title": "BoundaryTag",
       "type": "object"
     },
     "DbSnapshot": {
@@ -34,25 +191,6 @@
       "title": "DbSnapshot",
       "type": "object"
     },
-    "DisclosureRule": {
-      "additionalProperties": true,
-      "properties": {
-        "rule_id": {
-          "title": "Rule Id",
-          "type": "string"
-        },
-        "description": {
-          "title": "Description",
-          "type": "string"
-        }
-      },
-      "required": [
-        "rule_id",
-        "description"
-      ],
-      "title": "DisclosureRule",
-      "type": "object"
-    },
     "HiddenTruth": {
       "additionalProperties": false,
       "properties": {
@@ -64,6 +202,11 @@
         "case_context": {
           "additionalProperties": true,
           "title": "Case Context",
+          "type": "object"
+        },
+        "latent": {
+          "additionalProperties": true,
+          "title": "Latent",
           "type": "object"
         }
       },
@@ -103,12 +246,248 @@
       "title": "InjectedError",
       "type": "object"
     },
-    "Persona": {
+    "L2NliVerifierResult": {
       "additionalProperties": true,
       "properties": {
-        "name": {
-          "default": "default",
-          "title": "Name",
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "fail_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fail Reasons",
+          "type": "array"
+        },
+        "stage": {
+          "title": "Stage",
+          "type": "string"
+        },
+        "threshold_version": {
+          "title": "Threshold Version",
+          "type": "string"
+        },
+        "bootstrap_passed": {
+          "title": "Bootstrap Passed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "passed",
+        "stage",
+        "threshold_version",
+        "bootstrap_passed"
+      ],
+      "title": "L2NliVerifierResult",
+      "type": "object"
+    },
+    "L3Tags": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_count_bucket": {
+          "title": "Turn Count Bucket",
+          "type": "string"
+        },
+        "info_release_pattern": {
+          "title": "Info Release Pattern",
+          "type": "string"
+        },
+        "topic_drift": {
+          "title": "Topic Drift",
+          "type": "string"
+        },
+        "correction_pattern": {
+          "title": "Correction Pattern",
+          "type": "string"
+        },
+        "emotional_arc": {
+          "title": "Emotional Arc",
+          "type": "string"
+        },
+        "utterance_length_profile": {
+          "title": "Utterance Length Profile",
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_count_bucket",
+        "info_release_pattern",
+        "topic_drift",
+        "correction_pattern",
+        "emotional_arc",
+        "utterance_length_profile"
+      ],
+      "title": "L3Tags",
+      "type": "object"
+    },
+    "L3TagsMeta": {
+      "additionalProperties": false,
+      "description": "Per-output U9 backend / model / version metadata.\n\nReviewer 2026-05-03 round 3 B1+W1: ``l3_tags_meta`` was previously a bare\n``dict[str, str]``, which let CanonicalTask reject ``metadata.l3_tags_meta``\non writes from ``annotate_trajectory_payload`` (TaskMetadata is\nextra='forbid'). Promoting it to a typed model:\n\n1. lets TaskMetadata explicitly accept the field, and\n2. lets schema-only downstream validators check that backend / model\n   hash / threshold version were actually written, not just that some\n   string-string map showed up.",
+      "properties": {
+        "backend": {
+          "title": "Backend",
+          "type": "string"
+        },
+        "topic_drift_backend": {
+          "title": "Topic Drift Backend",
+          "type": "string"
+        },
+        "emotional_arc_backend": {
+          "title": "Emotional Arc Backend",
+          "type": "string"
+        },
+        "emotional_arc_audit_backend": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emotional Arc Audit Backend"
+        },
+        "topic_drift_model_hash_prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic Drift Model Hash Prefix"
+        },
+        "emotional_arc_model_hash_prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emotional Arc Model Hash Prefix"
+        },
+        "topic_vocab_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic Vocab Version"
+        },
+        "topic_drift_alignment_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic Drift Alignment Version"
+        },
+        "topic_drift_threshold_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic Drift Threshold Version"
+        },
+        "emotional_arc_alignment_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emotional Arc Alignment Version"
+        },
+        "emotional_arc_threshold_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emotional Arc Threshold Version"
+        }
+      },
+      "required": [
+        "backend",
+        "topic_drift_backend",
+        "emotional_arc_backend"
+      ],
+      "title": "L3TagsMeta",
+      "type": "object"
+    },
+    "Persona": {
+      "additionalProperties": false,
+      "properties": {
+        "age_group": {
+          "default": "middle_30_50",
+          "title": "Age Group",
+          "type": "string"
+        },
+        "knowledge_level": {
+          "default": "medium",
+          "title": "Knowledge Level",
+          "type": "string"
+        },
+        "patience_turns": {
+          "default": 8,
+          "title": "Patience Turns",
+          "type": "integer"
+        },
+        "style": {
+          "default": "colloquial",
+          "title": "Style",
+          "type": "string"
+        },
+        "cooperation_level": {
+          "default": "compliant",
+          "title": "Cooperation Level",
+          "type": "string"
+        },
+        "digital_literacy": {
+          "default": "medium",
+          "title": "Digital Literacy",
+          "type": "string"
+        },
+        "emotional_state": {
+          "default": "calm",
+          "title": "Emotional State",
+          "type": "string"
+        },
+        "vulnerability_flag": {
+          "default": "none",
+          "title": "Vulnerability Flag",
+          "type": "string"
+        },
+        "language_clarity": {
+          "default": "clear",
+          "title": "Language Clarity",
           "type": "string"
         }
       },
@@ -127,6 +506,373 @@
         }
       },
       "title": "SandboxOverrides",
+      "type": "object"
+    },
+    "TaskMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_concept_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Decision Concept Ids",
+          "type": "array"
+        },
+        "concept_primary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Concept Primary"
+        },
+        "persona_subgroup": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Persona Subgroup"
+        },
+        "persona_detail_tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Persona Detail Tags",
+          "type": "array"
+        },
+        "boundary_tags": {
+          "items": {
+            "$ref": "#/$defs/BoundaryTag"
+          },
+          "title": "Boundary Tags",
+          "type": "array"
+        },
+        "revealable_slots": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Revealable Slots",
+          "type": "array"
+        },
+        "l3_tags": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/L3Tags"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "l3_tags_meta": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/L3TagsMeta"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "adversarial_flag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Adversarial Flag"
+        },
+        "expected_terminal_action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Terminal Action"
+        },
+        "flow_variant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flow Variant"
+        },
+        "boundary_config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundaryConfigSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pair_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pair Id"
+        },
+        "pair_side": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pair Side"
+        },
+        "pair_boundary_factor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pair Boundary Factor"
+        },
+        "naturalization_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Naturalization Of"
+        },
+        "policy_params_override_flag": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Policy Params Override Flag",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "verifier_results": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierResults"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "synthesis_stage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Synthesis Stage"
+        },
+        "teacher_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teacher Model"
+        },
+        "teacher_prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Teacher Prompt Version"
+        },
+        "synthesis_timestamp": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Synthesis Timestamp"
+        },
+        "reveal_triggers_hash": {
+          "title": "Reveal Triggers Hash",
+          "type": "string"
+        },
+        "family_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Family Id"
+        }
+      },
+      "required": [
+        "reveal_triggers_hash"
+      ],
+      "title": "TaskMetadata",
+      "type": "object"
+    },
+    "VerifierResults": {
+      "additionalProperties": false,
+      "properties": {
+        "L0_format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierStageResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "L1_sandbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierStageResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "L2_nli": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/L2NliVerifierResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "L3_entity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierStageResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "L4_rpcr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierStageResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "L5_judge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierStageResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "L6_audit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerifierStageResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "VerifierResults",
+      "type": "object"
+    },
+    "VerifierStageResult": {
+      "additionalProperties": true,
+      "properties": {
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "fail_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fail Reasons",
+          "type": "array"
+        }
+      },
+      "required": [
+        "passed"
+      ],
+      "title": "VerifierStageResult",
       "type": "object"
     }
   },
@@ -197,17 +943,47 @@
     },
     "compare_spec": {
       "additionalProperties": {
-        "type": "string"
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
       },
       "title": "Compare Spec",
       "type": "object"
     },
+    "policy_params": {
+      "additionalProperties": true,
+      "title": "Policy Params",
+      "type": "object"
+    },
+    "metadata": {
+      "$ref": "#/$defs/TaskMetadata"
+    },
     "mandatory_disclosures": {
-      "items": {
-        "$ref": "#/$defs/DisclosureRule"
-      },
-      "title": "Mandatory Disclosures",
-      "type": "array"
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        {
+          "additionalProperties": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        }
+      ],
+      "title": "Mandatory Disclosures"
     },
     "forbidden_side_effects": {
       "items": {
@@ -234,11 +1010,6 @@
       "title": "Opening Message",
       "type": "string"
     },
-    "should_escalate": {
-      "default": false,
-      "title": "Should Escalate",
-      "type": "boolean"
-    },
     "sandbox_overrides": {
       "anyOf": [
         {
@@ -258,7 +1029,8 @@
     "policy_id",
     "policy_version",
     "hidden_truth",
-    "db_init_state"
+    "db_init_state",
+    "metadata"
   ],
   "title": "CanonicalTask",
   "type": "object"

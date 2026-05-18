@@ -26,6 +26,7 @@ from agentic_gov.task_types import (
     TaskTypeRegistry,
     housing_fund,  # noqa: F401
 )
+from agentic_gov.task_types.runtime_bundle import effective_bundle_for_task
 
 
 class PolicyMismatchError(ValueError):
@@ -40,6 +41,7 @@ def load_task(path: str | Path) -> CanonicalTask:
 def build_sandbox(task: CanonicalTask) -> Sandbox:
     bundle = TaskTypeRegistry.get(task.task_type)
     _assert_policy_match(task, bundle.policy_card.policy_id, bundle.policy_card.policy_version)
+    runtime_bundle = effective_bundle_for_task(task, bundle=bundle)
     overrides: dict[str, Any] | None = None
     if task.sandbox_overrides is not None:
         overrides = {
@@ -48,9 +50,10 @@ def build_sandbox(task: CanonicalTask) -> Sandbox:
     return Sandbox(
         task_id=task.task_id,
         db_init_state=task.db_init_state,
-        policy_card=bundle.policy_card,
-        api_specs=bundle.api_specs,
-        tool_handlers=bundle.tool_handlers,
+        policy_card=runtime_bundle.policy_card,
+        api_specs=runtime_bundle.api_specs,
+        tool_handlers=runtime_bundle.tool_handlers,
+        policy_params=task.policy_params,
         sandbox_overrides=overrides,
     )
 

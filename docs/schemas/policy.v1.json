@@ -41,6 +41,37 @@
       "title": "Escalation Conditions",
       "type": "array"
     },
+    "policy_limit_declarations": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Policy Limit Declarations",
+      "type": "object"
+    },
+    "mandatory_disclosures": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "title": "Mandatory Disclosures",
+      "type": "object"
+    },
     "allowed_tools": {
       "items": {
         "type": "string"
