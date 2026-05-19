@@ -147,6 +147,15 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--dry-run", action="store_true",
                         help="Generate seeds and stop before synthesis.")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help=(
+            "Continue an existing batch_dir: reuse tasks/*.json on disk, skip "
+            "synthesis for tasks already in progress.jsonl with status=ok, "
+            "re-run gate/L3/halt on the full set. Mirrors Stage B/C semantics."
+        ),
+    )
     parser.add_argument("--seed", type=int, default=20260519)
 
     # Synthesis runtime.
@@ -231,9 +240,17 @@ async def _run_batch(args: argparse.Namespace) -> int:
         ctx.baseline.source_run_dir,
     )
 
-    seeds = await _generate_seeds(ctx)
-    _write_seeds(seeds, ctx.batch_dir / "tasks")
-    logger.info("wrote %d task seeds to %s", len(seeds), ctx.batch_dir / "tasks")
+    if args.resume:
+        seeds = _load_seeds_from_disk(ctx.batch_dir / "tasks")
+        logger.info(
+            "resume: loaded %d existing task seeds from %s",
+            len(seeds),
+            ctx.batch_dir / "tasks",
+        )
+    else:
+        seeds = await _generate_seeds(ctx)
+        _write_seeds(seeds, ctx.batch_dir / "tasks")
+        logger.info("wrote %d task seeds to %s", len(seeds), ctx.batch_dir / "tasks")
 
     if args.dry_run:
         logger.info("dry-run: stopping before synthesis")
@@ -253,7 +270,7 @@ async def _run_batch(args: argparse.Namespace) -> int:
         tasks=seeds,
         out_dir=ctx.batch_dir,
         runtime=teacher_runtime,
-        resume=False,
+        resume=bool(args.resume),
         progress_event=f"{ctx.config.phase}_synthesis_started",
         log_prefix=f"[stage-d/{ctx.config.phase}]",
     )
@@ -311,7 +328,9 @@ def _prepare_context(args: argparse.Namespace) -> BatchContext:
             f"config phase {config.phase!r} does not match --phase {args.phase!r}"
         )
     baseline = load_baseline_metrics(args.baseline_run_dir)
-    batch_dir = _ensure_batch_dir(args.run_dir, config.phase, args.batch_index)
+    batch_dir = _ensure_batch_dir(
+        args.run_dir, config.phase, args.batch_index, resume=bool(args.resume)
+    )
     rng = random.Random(args.seed + args.batch_index)
     return BatchContext(
         args=args,
@@ -322,16 +341,52 @@ def _prepare_context(args: argparse.Namespace) -> BatchContext:
     )
 
 
-def _ensure_batch_dir(run_dir: Path, phase: str, batch_index: int) -> Path:
+def _ensure_batch_dir(
+    run_dir: Path, phase: str, batch_index: int, *, resume: bool
+) -> Path:
+    """Return the batch_dir path with overwrite protection.
+
+    Without ``resume``: refuse a non-empty batch_dir to prevent accidental
+    overwrite.
+    With ``resume``: require the batch_dir AND its ``tasks/`` subdir to exist
+    with at least one task seed already on disk; otherwise the resume target
+    is unknown and we should fail loudly rather than silently bootstrap an
+    empty batch.
+    """
+
     run_dir = Path(run_dir)
     batch_dir = run_dir / phase / f"batch_{batch_index:02d}"
+    if resume:
+        tasks_dir = batch_dir / "tasks"
+        if not tasks_dir.is_dir() or not any(tasks_dir.glob("*.json")):
+            raise ValueError(
+                f"--resume requires existing seeds at {tasks_dir}; "
+                "nothing to resume. Drop --resume to start fresh."
+            )
+        return batch_dir
     if batch_dir.exists() and any(batch_dir.iterdir()):
         raise ValueError(
             f"batch_dir {batch_dir} already exists and is non-empty; "
-            "refusing to overwrite. Choose a new --batch-index."
+            "refusing to overwrite. Choose a new --batch-index or pass --resume."
         )
     batch_dir.mkdir(parents=True, exist_ok=True)
     return batch_dir
+
+
+def _load_seeds_from_disk(tasks_dir: Path) -> list[CanonicalTask]:
+    """Re-hydrate CanonicalTask seeds written by an earlier batch invocation.
+    Order is sorted by file name so resumed iterations cover tasks in the
+    same order; batch_runner's resume logic only cares about task_id
+    membership, so the order is for log stability."""
+
+    seeds: list[CanonicalTask] = []
+    for path in sorted(Path(tasks_dir).glob("*.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"corrupt task seed {path}: {exc}") from exc
+        seeds.append(CanonicalTask.model_validate(payload))
+    return seeds
 
 
 # -----------------------------------------------------------------------------
