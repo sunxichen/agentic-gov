@@ -15,8 +15,6 @@ import json
 import os
 import random
 import sys
-import time
-import traceback
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from pathlib import Path
@@ -26,15 +24,7 @@ import yaml
 
 import agentic_gov.task_types.housing_fund  # noqa: F401  (registry side-effect)
 from agentic_gov.adversarial_seed_generator import build_adversarial_seed
-from agentic_gov.cli.run_phase2_l3_validation import run_l3_validation
-from agentic_gov.cli.run_phase2_step6_dry_run import _builder_for
-from agentic_gov.cli.run_phase2_step7_minigate import run_step7_mini_gate
-from agentic_gov.cli.run_phase2_u13_live_smoke import (
-    RecordingTeacher,
-    _load_dotenv,
-    _write_jsonl,
-    _write_transcript_md,
-)
+from agentic_gov.cli.run_phase2_u13_live_smoke import _load_dotenv
 from agentic_gov.constants import (
     ADVERSARIAL_FLAGS,
     BELIEF_GROUNDING_TASK_TYPE_DISTRIBUTION,
@@ -59,18 +49,17 @@ from agentic_gov.sampler.stage_b import (
 )
 from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.schemas.trajectory import Trajectory
-from agentic_gov.synthesis import SynthesisConfig, synthesize_trajectory
-from agentic_gov.synthesis.llm_client import OpenAITeacher, TeacherCall, TeacherResponse
+from agentic_gov.synthesis.batch_runner import (
+    TeacherRuntime,
+    VerifierRuntime,
+    load_trajectory_records,
+    run_l3_gate,
+    run_synthesis_batch,
+    run_verifier_gate,
+)
 from agentic_gov.task_factory.entrypoints import build_task
 from agentic_gov.task_factory.expression import OpeningGenerationResult
-from agentic_gov.verifier import (
-    DEFAULT_JUDGE_PROMPT_PATH,
-    FROZEN_CONFIG_PATH,
-    OpenAIAdjudicator,
-    OpenAIJudge,
-    load_frozen_bundle,
-)
-from agentic_gov.verifier.nli import LocalTransformersNliChecker
+from agentic_gov.verifier import DEFAULT_JUDGE_PROMPT_PATH
 
 FLASH_MODEL = "deepseek-v4-flash"
 
@@ -705,28 +694,6 @@ async def _prepare_or_load_plan(
     return tasks, coverage
 
 
-def _completed_task_ids(progress_path: Path, trajectories_dir: Path) -> set[str]:
-    completed: set[str] = set()
-    if not progress_path.exists():
-        return completed
-    with progress_path.open(encoding="utf-8") as fh:
-        for line in fh:
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            task_id = row.get("task_id")
-            if (
-                row.get("synthesis_status") == "ok"
-                and task_id
-                and (trajectories_dir / f"{task_id}.json").exists()
-            ):
-                completed.add(task_id)
-    return completed
-
-
 def _runtime(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "timeout_seconds": args.timeout_seconds
@@ -741,176 +708,31 @@ def _runtime(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def _terminal_action(trajectory: Trajectory | None) -> str | None:
-    if trajectory is None:
-        return None
-    for turn in reversed(trajectory.turns):
-        action = getattr(turn, "action", None)
-        if action is not None:
-            return str(action.action_type)
-    return None
-
-
 def _run_synthesis(args: argparse.Namespace, tasks: list[CanonicalTask]) -> dict[str, Any]:
-    out_dir = args.out_dir
-    trajectories_dir = out_dir / "trajectories"
-    raw_dir = out_dir / "raw"
-    progress_path = out_dir / "progress.jsonl"
-    runtime = _runtime(args)
-    completed = _completed_task_ids(progress_path, trajectories_dir) if args.resume else set()
-    pending = [task for task in tasks if task.task_id not in completed]
+    rt = _runtime(args)
     endpoint = os.environ.get("OPENAI_BASE_URL", "<openai default>")
     print(f"[stage-b] synthesis model={args.model} endpoint={endpoint}")
-    print(
-        "[stage-b] synthesis_config:"
-        f" pending={len(pending)} skipped={len(completed)}"
-        f" timeout={runtime['timeout_seconds']}s"
-        f" agent_max_tokens={runtime['agent_max_tokens']}"
-        f" user_max_tokens={runtime['user_max_tokens']}"
-        f" agent_thinking={'on' if args.agent_thinking else 'off'}"
-        f" user_thinking={'on' if args.user_thinking else 'off'}"
-        f" streaming={'on' if args.streaming else 'off'}"
-    )
-
-    inner_agent = OpenAITeacher(
-        model_id=args.model,
-        timeout=float(runtime["timeout_seconds"]),
-        thinking_enabled=bool(args.agent_thinking),
+    runtime = TeacherRuntime(
+        model=args.model,
+        timeout_seconds=float(rt["timeout_seconds"]),
+        agent_max_tokens=int(rt["agent_max_tokens"]),
+        user_max_tokens=int(rt["user_max_tokens"]),
+        agent_thinking=bool(args.agent_thinking),
+        user_thinking=bool(args.user_thinking),
         reasoning_effort=args.reasoning_effort,
-        use_streaming=bool(args.streaming),
-    )
-    inner_user = OpenAITeacher(
-        model_id=args.model,
-        timeout=float(runtime["timeout_seconds"]),
-        thinking_enabled=bool(args.user_thinking),
-        reasoning_effort=args.reasoning_effort,
-        use_streaming=bool(args.streaming),
-    )
-    config = SynthesisConfig(
+        streaming=bool(args.streaming),
         max_turns=args.max_turns,
         parse_max_retries=args.parse_max_retries,
-        agent_max_tokens=int(runtime["agent_max_tokens"]),
-        user_max_tokens=int(runtime["user_max_tokens"]),
-        agent_thinking_enabled=bool(args.agent_thinking),
-        user_thinking_enabled=bool(args.user_thinking),
     )
-
-    started_at = time.time()
-    new_records: list[dict[str, Any]] = []
-    with progress_path.open("a", encoding="utf-8") as progress_log:
-        progress_log.write(
-            json.dumps(
-                {
-                    "event": "stage_b_synthesis_started",
-                    "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "pending_task_count": len(pending),
-                    "skipped_completed_count": len(completed),
-                    "model": args.model,
-                },
-                ensure_ascii=False,
-            )
-            + "\n"
-        )
-        progress_log.flush()
-
-        for idx, task in enumerate(pending, 1):
-            agent_teacher = RecordingTeacher(inner_agent, "agent")
-            user_teacher = RecordingTeacher(inner_user, "user")
-            seq_counter = {"n": 0}
-            orig_a = agent_teacher.generate
-
-            def _agent_generate(
-                call: TeacherCall,
-                *,
-                _orig: Callable[[TeacherCall], TeacherResponse] = orig_a,
-                _ctr: dict[str, int] = seq_counter,
-                _agent: RecordingTeacher = agent_teacher,
-            ) -> TeacherResponse:
-                resp = _orig(call)
-                _ctr["n"] += 1
-                _agent.calls[-1]["__seq__"] = _ctr["n"]
-                return resp
-
-            orig_u = user_teacher.generate
-
-            def _user_generate(
-                call: TeacherCall,
-                *,
-                _orig: Callable[[TeacherCall], TeacherResponse] = orig_u,
-                _ctr: dict[str, int] = seq_counter,
-                _user: RecordingTeacher = user_teacher,
-            ) -> TeacherResponse:
-                resp = _orig(call)
-                _ctr["n"] += 1
-                _user.calls[-1]["__seq__"] = _ctr["n"]
-                return resp
-
-            agent_teacher.generate = _agent_generate  # type: ignore[method-assign]
-            user_teacher.generate = _user_generate  # type: ignore[method-assign]
-
-            t0 = time.time()
-            try:
-                outcome = synthesize_trajectory(
-                    task=task,
-                    sandbox_builder=_builder_for(task),
-                    agent_teacher=agent_teacher,
-                    user_teacher=user_teacher,
-                    config=config,
-                )
-                err_text = outcome.error
-            except Exception as exc:  # pragma: no cover - live-run safety net
-                outcome = None
-                err_text = f"synthesize_raised: {exc!r}\n{traceback.format_exc()}"
-            elapsed = time.time() - t0
-
-            _write_jsonl(
-                raw_dir / f"{task.task_id}.jsonl", agent_teacher.calls + user_teacher.calls
-            )
-            if outcome is not None:
-                _write_transcript_md(
-                    raw_dir / f"{task.task_id}.md",
-                    task=task,
-                    outcome_status=outcome.status,
-                    parse_retry=outcome.parse_retry_count,
-                    api_retry=outcome.api_retry_count,
-                    elapsed=round(elapsed, 2),
-                    agent_calls=list(agent_teacher.calls),
-                    user_calls=list(user_teacher.calls),
-                )
-            trajectory = outcome.trajectory if outcome is not None else None
-            if trajectory is not None:
-                _write_json(
-                    trajectories_dir / f"{task.task_id}.json",
-                    trajectory.model_dump(mode="json"),
-                )
-            features = task_analysis_features(task)
-            record = {
-                "idx": idx,
-                "task_id": task.task_id,
-                **features,
-                "synthesis_status": outcome.status if outcome is not None else "synth_raised",
-                "synthesis_error": err_text,
-                "parse_retry_count": outcome.parse_retry_count if outcome is not None else 0,
-                "api_retry_count": outcome.api_retry_count if outcome is not None else 0,
-                "actual_terminal_action": _terminal_action(trajectory),
-                "elapsed_seconds": round(elapsed, 2),
-            }
-            new_records.append(record)
-            progress_log.write(json.dumps(record, ensure_ascii=False) + "\n")
-            progress_log.flush()
-            _write_json(
-                out_dir / "synthesis_progress.summary.json", _synthesis_summary(out_dir, tasks)
-            )
-            print(
-                f"[{idx}/{len(pending)}] {task.task_type}/{features['concept_primary']} "
-                f"adv={features['adversarial_flag']} p={features['p_hypothesis_ids']} "
-                f"synth={record['synthesis_status']} term={record['actual_terminal_action']} "
-                f"t={record['elapsed_seconds']}s"
-            )
-    summary = _synthesis_summary(out_dir, tasks)
-    summary["elapsed_seconds_current_invocation"] = round(time.time() - started_at, 2)
-    _write_json(out_dir / "synthesis_report.json", summary)
-    return summary
+    return run_synthesis_batch(
+        tasks=tasks,
+        out_dir=args.out_dir,
+        runtime=runtime,
+        resume=bool(args.resume),
+        progress_event="stage_b_synthesis_started",
+        task_features_fn=task_analysis_features,
+        log_prefix="[stage-b]",
+    )
 
 
 def _latest_progress_rows(progress_path: Path) -> dict[str, dict[str, Any]]:
@@ -931,84 +753,46 @@ def _latest_progress_rows(progress_path: Path) -> dict[str, dict[str, Any]]:
     return rows
 
 
-def _synthesis_summary(out_dir: Path, tasks: list[CanonicalTask]) -> dict[str, Any]:
-    rows = _latest_progress_rows(out_dir / "progress.jsonl")
-    status = Counter(row.get("synthesis_status") for row in rows.values())
-    completed_ok = sum(
-        1
-        for task in tasks
-        if rows.get(task.task_id, {}).get("synthesis_status") == "ok"
-        and (out_dir / "trajectories" / f"{task.task_id}.json").exists()
-    )
-    return {
-        "task_count": len(tasks),
-        "progress_record_count": len(rows),
-        "completed_ok_with_trajectory": completed_ok,
-        "pending_or_failed_count": len(tasks) - completed_ok,
-        "synthesis_status_counts": dict(status),
-    }
-
-
 def _load_task_trajectory_records(
     out_dir: Path, tasks: list[CanonicalTask]
 ) -> list[tuple[CanonicalTask, Trajectory]]:
-    records: list[tuple[CanonicalTask, Trajectory]] = []
-    for task in tasks:
-        traj_path = out_dir / "trajectories" / f"{task.task_id}.json"
-        if not traj_path.exists():
-            continue
-        trajectory = Trajectory.model_validate(_read_json(traj_path))
-        records.append((task, trajectory))
-    return records
+    return load_trajectory_records(out_dir, tasks)
 
 
 def _run_real_verifier(
     args: argparse.Namespace, records: list[tuple[CanonicalTask, Trajectory]]
 ) -> dict[str, Any]:
-    if not records:
-        return {"status": "blocked", "record_count": 0, "runtime_errors": ["no trajectories"]}
-    print(f"[stage-b] running real Step 7 mini-gate on {len(records)} trajectories...")
-    bundle = load_frozen_bundle()
-    nli_checker = LocalTransformersNliChecker(model_id=args.nli_model_id, device=args.nli_device)
-    judge = OpenAIJudge(
-        model_id=args.judge_model,
-        base_url=args.judge_base_url,
-        enable_thinking=False,
-        timeout=args.judge_timeout,
-        prompt_template_path=args.judge_prompt_path,
+    runtime = VerifierRuntime(
+        nli_model_id=args.nli_model_id,
+        nli_device=args.nli_device,
+        judge_model=args.judge_model,
+        judge_base_url=args.judge_base_url,
+        judge_timeout=args.judge_timeout,
+        judge_prompt_path=args.judge_prompt_path,
+        adjudicator_model=args.adjudicator_model,
+        adjudicator_base_url=args.adjudicator_base_url,
+        adjudicator_timeout=args.adjudicator_timeout,
     )
-    adjudicator = OpenAIAdjudicator(
-        model_id=args.adjudicator_model,
-        base_url=args.adjudicator_base_url,
-        enable_thinking=False,
-        timeout=args.adjudicator_timeout,
-    )
-    report = run_step7_mini_gate(
+    report = run_verifier_gate(
         records=records,
-        out_dir=args.out_dir / "step7_minigate",
-        bundle=bundle,
-        nli_checker=nli_checker,
-        judge=judge,
-        adjudicator=adjudicator,
+        out_dir=args.out_dir,
+        runtime=runtime,
+        log_prefix="[stage-b]",
     )
     report["forced_llm_model"] = FLASH_MODEL
-    report["frozen_config_path"] = str(FROZEN_CONFIG_PATH)
     return report
 
 
 def _run_l3(
     args: argparse.Namespace, records: list[tuple[CanonicalTask, Trajectory]]
 ) -> dict[str, Any]:
-    trajectories = [trajectory.model_dump(mode="json") for _, trajectory in records]
-    if not trajectories:
-        return {"status": "blocked", "record_count": 0, "runtime_errors": ["no trajectories"]}
-    print(f"[stage-b] running L3 validation backend={args.backend}...")
-    return run_l3_validation(
-        trajectories=trajectories,
-        out_dir=args.out_dir / "l3_validation",
+    return run_l3_gate(
+        records=records,
+        out_dir=args.out_dir,
         backend=args.backend,
         sample_per_label=args.sample_per_label,
         cache_dir=args.cache_dir,
+        log_prefix="[stage-b]",
     )
 
 
