@@ -1,0 +1,69 @@
+{
+  "_comment": "Template only. convert_stream1_to_llamafactory writes the four raw bucket registrations; split_family augments the live dataset_info.json with split-specific train/val/eval_holdout registrations so LlamaFactory never re-splits internally.",
+  "agent_sft_main": {
+    "file_name": "agent_sft_main.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_contrast_pairs": {
+    "file_name": "agent_sft_contrast_pairs.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_naturalized_pairs": {
+    "file_name": "agent_sft_naturalized_pairs.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_adversarial": {
+    "file_name": "agent_sft_adversarial.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_train": {
+    "file_name": "../splits/train/agent_sft_train.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_val": {
+    "file_name": "../splits/val/agent_sft_val.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_eval_holdout": {
+    "file_name": "../splits/eval_holdout/agent_sft_eval_holdout.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_main_train": {
+    "file_name": "../splits/train/agent_sft_main.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_contrast_pairs_train": {
+    "file_name": "../splits/train/agent_sft_contrast_pairs.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_naturalized_pairs_train": {
+    "file_name": "../splits/train/agent_sft_naturalized_pairs.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  },
+  "agent_sft_adversarial_train": {
+    "file_name": "../splits/train/agent_sft_adversarial.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "messages", "tools": "tools"},
+    "tags": {"role_tag": "role", "content_tag": "content", "user_tag": "user", "assistant_tag": "assistant", "observation_tag": "observation"}
+  }
+}

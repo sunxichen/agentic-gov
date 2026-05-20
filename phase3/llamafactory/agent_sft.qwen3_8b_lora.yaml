@@ -1,0 +1,60 @@
+# Phase 3 — Agent SFT (Qwen3-8B-Instruct + LoRA r128).
+#
+# Per plan §7.2.  Before launching:
+#   1. Run `phase3.data.convert_stream1_to_llamafactory.convert_dir`
+#      so the four bucket JSONLs + dataset_info.json are present.
+#   2. Run `phase3.data.split_family.split_family_level` so the
+#      eval split is materialized.
+#   3. Run `phase3/llamafactory/smoke_test_tokenization.py` — it MUST
+#      pass.  Failure indicates that per-role loss masking is broken or
+#      the <analysis> block is being stripped from history.
+
+### model
+model_name_or_path: Qwen/Qwen3-8B-Instruct
+trust_remote_code: true
+
+### method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 128
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target: q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj
+
+### dataset
+dataset: agent_sft_main_train,agent_sft_contrast_pairs_train,agent_sft_naturalized_pairs_train,agent_sft_adversarial_train
+dataset_dir: phase3/datasets/stream1_v0.1/llamafactory
+template: qwen
+cutoff_len: 8192
+mix_strategy: interleave_under
+interleave_probs: 0.85,0.08,0.02,0.05
+preprocessing_num_workers: 16
+packing: false
+mask_history: false
+
+### eval split (B2 materializes the val + eval_holdout files; the
+### LlamaFactory side just consumes them as a separate registered
+### dataset.  Set val_size=0 so LF does not re-split internally.)
+val_size: 0
+eval_dataset: agent_sft_val
+eval_steps: 200
+evaluation_strategy: steps
+
+### output
+output_dir: phase3/checkpoints/agent_sft/qwen3_8b_lora_r128
+logging_steps: 10
+save_steps: 500
+save_total_limit: 5
+
+### train
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8
+learning_rate: 1.0e-4
+num_train_epochs: 3
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+bf16: true
+gradient_checkpointing: true
+flash_attn: fa2
+ddp_timeout: 180000000
