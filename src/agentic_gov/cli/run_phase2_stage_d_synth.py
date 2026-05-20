@@ -44,8 +44,8 @@ import agentic_gov.task_types.housing_fund  # noqa: F401  (registry side-effect)
 from agentic_gov.adversarial_seed_generator import build_adversarial_seed
 from agentic_gov.cli.run_phase2_stage_b_pilot import _persona_for
 from agentic_gov.cli.run_phase2_u13_live_smoke import _load_dotenv
-from agentic_gov.constants import BOUNDARY_IDS, CONCEPT_TO_TASK_TYPE, DECISION_CONCEPT_DENSITY
-from agentic_gov.contrast_pair_generator import generate_contrast_pairs_for_boundary
+from agentic_gov.constants import CONCEPT_TO_TASK_TYPE, DECISION_CONCEPT_DENSITY
+from agentic_gov.contrast_pair_generator import generate_all_contrast_pairs
 from agentic_gov.entity_preserving.production_rewriter import (
     NaturalizedPairBatchConfig,
     ProductionNaturalizedRewriter,
@@ -217,6 +217,34 @@ class BatchContext:
     batch_dir: Path
     baseline: BaselineMetrics
     rng: random.Random
+
+
+@dataclass(frozen=True)
+class NaturalizedCompletionPlan:
+    target_rows_to_add: int
+    orphan_missing_sides: Mapping[str, frozenset[str]]
+    new_pair_ids: tuple[str, ...]
+
+    @property
+    def source_pair_ids(self) -> tuple[str, ...]:
+        return (*self.orphan_missing_sides.keys(), *self.new_pair_ids)
+
+    @property
+    def expected_rows_to_add(self) -> int:
+        orphan_rows = sum(len(sides) for sides in self.orphan_missing_sides.values())
+        return orphan_rows + len(self.new_pair_ids) * 2
+
+
+@dataclass(frozen=True)
+class PairCompletionPlan:
+    target_rows_to_add: int
+    orphan_missing_sides: Mapping[str, frozenset[str]]
+    new_pair_ids: tuple[str, ...]
+
+    @property
+    def expected_rows_to_add(self) -> int:
+        orphan_rows = sum(len(sides) for sides in self.orphan_missing_sides.values())
+        return orphan_rows + len(self.new_pair_ids) * 2
 
 
 async def _run_batch(args: argparse.Namespace) -> int:
@@ -423,7 +451,7 @@ async def _generate_seeds(ctx: BatchContext) -> list[CanonicalTask]:
     if phase == "p1_high_risk":
         if sum(cats.adversarial.values()) > 0:
             seeds.extend(_generate_adversarial_seeds(ctx, cats.adversarial))
-        if cats.naturalized_pairs > 0:
+        if _p1_should_generate_naturalized(ctx) and cats.naturalized_pairs > 0:
             seeds.extend(await _generate_naturalized_seeds(ctx, cats.naturalized_pairs))
 
     return seeds
@@ -471,33 +499,134 @@ def _generate_main_seeds(
 
 
 def _generate_contrast_seeds(ctx: BatchContext, target_count: int) -> list[CanonicalTask]:
-    """Generate canonical contrast pairs across all boundaries until reaching
-    target_count tasks. Pairs are 2-way (A/B); if target_count is odd we still
-    produce pairs and trim the last side so the caller can request any size."""
+    """Generate the P2 completion slice for canonical contrast rows.
 
-    target_pairs = (target_count + 1) // 2  # round up: one extra side trimmed
-    pairs_per_boundary = max(1, target_pairs // len(BOUNDARY_IDS) + 1)
-    out: list[CanonicalTask] = []
-    boundaries = list(BOUNDARY_IDS)
-    ctx.rng.shuffle(boundaries)
-    for boundary_id in boundaries:
-        try:
-            generated = generate_contrast_pairs_for_boundary(
-                boundary_id, pair_count=pairs_per_boundary, rng=ctx.rng
-            )
-        except Exception as exc:
-            logger.warning("contrast pair failed boundary=%s: %s", boundary_id, exc)
+    Stage C contributes row-level accepted contrast samples and can contain
+    orphan A/B sides. P2 treats its YAML quota as the total row deficit: repair
+    existing orphans first, then add full new canonical pairs from the frozen
+    132-pair pool. The returned list is sliced by batch_index/batch_size.
+    """
+
+    all_pairs = _generate_all_contrast_pair_pool(ctx.args.seed)
+    accepted_sides = _load_accepted_contrast_sides(ctx.baseline.source_run_dir)
+    plan = _plan_pair_completion(
+        pair_ids=[_canonical_pair_id(pair) for pair in all_pairs],
+        accepted_sides_by_pair=accepted_sides,
+        target_rows_to_add=ctx.config.categories.contrast_pairs,
+        label="contrast",
+    )
+    if plan.expected_rows_to_add != ctx.config.categories.contrast_pairs:
+        raise StageDConfigError(
+            "contrast completion plan mismatch: "
+            f"target={ctx.config.categories.contrast_pairs} "
+            f"expected={plan.expected_rows_to_add}"
+        )
+    rows = _rows_from_pair_completion_plan(all_pairs, plan)
+    start = ctx.args.batch_index * ctx.config.batch_size
+    return rows[start : start + target_count]
+
+
+def _generate_all_contrast_pair_pool(
+    seed: int,
+) -> list[tuple[CanonicalTask, CanonicalTask]]:
+    by_boundary = generate_all_contrast_pairs(rng=random.Random(seed))
+    pairs = [pair for boundary_pairs in by_boundary.values() for pair in boundary_pairs]
+    return sorted(pairs, key=_canonical_pair_id)
+
+
+def _load_accepted_contrast_sides(
+    baseline_run_dir: Path,
+) -> dict[str, frozenset[str]]:
+    sides_by_pair: dict[str, set[str]] = {}
+    for row in _load_accepted_from_run(baseline_run_dir):
+        metadata = row.get("metadata")
+        if not isinstance(metadata, dict):
             continue
-        for task_a, task_b in generated:
-            out.append(task_a)
-            if len(out) >= target_count:
-                break
-            out.append(task_b)
-            if len(out) >= target_count:
-                break
-        if len(out) >= target_count:
-            break
-    return out[:target_count]
+        pair_id = metadata.get("pair_id")
+        if not isinstance(pair_id, str) or pair_id.endswith("__nat"):
+            continue
+        if metadata.get("adversarial_flag") is not None:
+            continue
+        side = metadata.get("pair_side")
+        if side in ("A", "B"):
+            sides_by_pair.setdefault(pair_id, set()).add(str(side))
+    return {
+        pair_id: frozenset(sides)
+        for pair_id, sides in sorted(sides_by_pair.items())
+    }
+
+
+def _plan_pair_completion(
+    *,
+    pair_ids: list[str],
+    accepted_sides_by_pair: Mapping[str, frozenset[str]],
+    target_rows_to_add: int,
+    label: str,
+) -> PairCompletionPlan:
+    if target_rows_to_add < 0:
+        raise StageDConfigError(
+            f"{label} target_rows_to_add must be >= 0, got {target_rows_to_add}"
+        )
+    pair_id_set = set(pair_ids)
+    orphan_missing: dict[str, frozenset[str]] = {}
+    for pair_id, sides in sorted(accepted_sides_by_pair.items()):
+        unknown = set(sides) - {"A", "B"}
+        if unknown:
+            raise StageDConfigError(
+                f"accepted {label} pair {pair_id} has invalid sides {sorted(unknown)}"
+            )
+        if not sides or sides == frozenset({"A", "B"}):
+            continue
+        if pair_id not in pair_id_set:
+            raise StageDConfigError(
+                f"accepted {label} pair {pair_id} has no canonical source pair"
+            )
+        orphan_missing[pair_id] = frozenset({"A", "B"} - set(sides))
+
+    orphan_rows = sum(len(sides) for sides in orphan_missing.values())
+    remaining_rows = target_rows_to_add - orphan_rows
+    if remaining_rows < 0:
+        raise StageDConfigError(
+            f"{label} target is smaller than existing orphan repair need: "
+            f"target={target_rows_to_add} orphan_missing={orphan_rows}"
+        )
+    if remaining_rows % 2 != 0:
+        raise StageDConfigError(
+            f"{label} remaining rows after orphan repair must be even: "
+            f"target={target_rows_to_add} orphan_missing={orphan_rows}"
+        )
+
+    already_present = set(accepted_sides_by_pair)
+    eligible_new = [pair_id for pair_id in pair_ids if pair_id not in already_present]
+    new_pair_count = remaining_rows // 2
+    if len(eligible_new) < new_pair_count:
+        raise StageDConfigError(
+            f"{label} source pool too small: need {new_pair_count} new pairs, "
+            f"found {len(eligible_new)}"
+        )
+    return PairCompletionPlan(
+        target_rows_to_add=target_rows_to_add,
+        orphan_missing_sides=orphan_missing,
+        new_pair_ids=tuple(eligible_new[:new_pair_count]),
+    )
+
+
+def _rows_from_pair_completion_plan(
+    pairs: list[tuple[CanonicalTask, CanonicalTask]],
+    plan: PairCompletionPlan,
+) -> list[CanonicalTask]:
+    by_id = {_canonical_pair_id(pair): pair for pair in pairs}
+    rows: list[CanonicalTask] = []
+    for pair_id, missing_sides in plan.orphan_missing_sides.items():
+        task_a, task_b = by_id[pair_id]
+        if "A" in missing_sides:
+            rows.append(task_a)
+        if "B" in missing_sides:
+            rows.append(task_b)
+    for pair_id in plan.new_pair_ids:
+        task_a, task_b = by_id[pair_id]
+        rows.extend([task_a, task_b])
+    return rows
 
 
 def _generate_adversarial_seeds(
@@ -529,27 +658,83 @@ def _generate_adversarial_seeds(
     return out
 
 
+def _p1_should_generate_naturalized(ctx: BatchContext) -> bool:
+    """Generate P1 naturalized rows once, in the last adversarial batch.
+
+    P1 is intentionally described as three operator batches: 150 adversarial
+    rows occupy batches 0, 1, and the first half of batch 2; the naturalized
+    top-up rides on batch 2. This keeps the README command loop simple while
+    avoiding repeated naturalized rewrites in every P1 batch.
+    """
+
+    if ctx.config.phase != "p1_high_risk":
+        return False
+    adversarial_total = sum(ctx.config.categories.adversarial.values())
+    batch_index = int(ctx.args.batch_index)
+    if adversarial_total <= 0:
+        return batch_index == 0
+    last_adversarial_batch = (adversarial_total - 1) // ctx.config.batch_size
+    return batch_index == last_adversarial_batch
+
+
 async def _generate_naturalized_seeds(
     ctx: BatchContext, target_count: int
 ) -> list[CanonicalTask]:
     """Naturalized pairs are rewrites of existing canonical A/B contrast
     pairs. Source canonical pairs from the baseline Stage C run_dir's
-    accepted contrast tasks."""
+    accepted contrast tasks.
 
-    if target_count % 2 != 0:
-        raise StageDConfigError(
-            f"naturalized_pairs must be even; got {target_count}"
-        )
+    ``target_count`` is a row deficit against the nominal naturalized target.
+    It may be odd because Stage C can contribute orphan naturalized sides that
+    passed independently. The completion plan first fills those missing A/B
+    sides, then adds full new naturalized pairs for the remaining even deficit.
+    """
+
     target_pairs = target_count // 2
     canonical_pairs = _load_canonical_pairs(ctx.baseline.source_run_dir)
-    if len(canonical_pairs) < target_pairs:
+    accepted_sides = _load_accepted_naturalized_sides(ctx.baseline.source_run_dir)
+    plan = _plan_naturalized_completion(
+        canonical_pairs=canonical_pairs,
+        accepted_sides_by_canonical_pair=accepted_sides,
+        target_rows_to_add=target_count,
+    )
+    if plan.expected_rows_to_add != target_count:
+        raise StageDConfigError(
+            "naturalized completion plan mismatch: "
+            f"target={target_count} expected={plan.expected_rows_to_add}"
+        )
+    pair_by_id = {
+        _canonical_pair_id(pair): pair
+        for pair in canonical_pairs
+    }
+    selected_pairs = [pair_by_id[pair_id] for pair_id in plan.source_pair_ids]
+    if len(selected_pairs) < target_pairs and not plan.orphan_missing_sides:
         raise StageDConfigError(
             f"naturalized pair source pool too small: need {target_pairs} pairs, "
-            f"found {len(canonical_pairs)} in {ctx.baseline.source_run_dir}/tasks"
+            f"found {len(selected_pairs)} selected from {len(canonical_pairs)} canonical pairs"
         )
 
     naturalized_dir = ctx.batch_dir / "naturalized"
     naturalized_dir.mkdir(parents=True, exist_ok=True)
+    (naturalized_dir / "naturalized_completion_plan.json").write_text(
+        json.dumps(
+            {
+                "target_rows_to_add": plan.target_rows_to_add,
+                "orphan_missing_sides": {
+                    pair_id: sorted(sides)
+                    for pair_id, sides in plan.orphan_missing_sides.items()
+                },
+                "new_pair_ids": list(plan.new_pair_ids),
+                "source_pair_ids": list(plan.source_pair_ids),
+                "expected_rows_to_add": plan.expected_rows_to_add,
+                "baseline_run_dir": str(ctx.baseline.source_run_dir),
+            },
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
     rewriter = ProductionNaturalizedRewriter(
         model_id=ctx.config.models.agent_teacher,
         base_url=None,
@@ -557,14 +742,14 @@ async def _generate_naturalized_seeds(
         temperature=ctx.args.naturalized_temperature,
     )
     report = await generate_naturalized_pairs(
-        canonical_pairs,
+        selected_pairs,
         rewriter=rewriter,
         config=NaturalizedPairBatchConfig(
             output_path=naturalized_dir / "agent_sft_naturalized_pairs.jsonl",
             diagnose_path=naturalized_dir / "naturalized_diagnose.jsonl",
             fraction=1.0,
-            min_pairs=target_pairs,
-            max_pairs=target_pairs,
+            min_pairs=len(selected_pairs),
+            max_pairs=len(selected_pairs),
             seed=ctx.args.seed + ctx.args.batch_index,
             concurrency=ctx.args.naturalized_concurrency,
         ),
@@ -581,8 +766,34 @@ async def _generate_naturalized_seeds(
         with nat_path.open(encoding="utf-8") as fh:
             for line in fh:
                 if line.strip():
-                    out.append(CanonicalTask.model_validate(json.loads(line)))
+                    task = CanonicalTask.model_validate(json.loads(line))
+                    if _naturalized_task_selected_by_plan(task, plan):
+                        out.append(task)
+    _write_naturalized_seed_file(nat_path, out)
+    if len(out) != target_count:
+        logger.warning(
+            "naturalized completion produced %d/%d requested rows; "
+            "dropped pairs may need rerun or manual review",
+            len(out),
+            target_count,
+        )
     return out
+
+
+def _naturalized_task_selected_by_plan(
+    task: CanonicalTask, plan: NaturalizedCompletionPlan
+) -> bool:
+    canonical_id = _naturalization_source_id(task)
+    side = getattr(task.metadata, "pair_side", None)
+    if canonical_id in plan.new_pair_ids:
+        return side in ("A", "B")
+    missing = plan.orphan_missing_sides.get(canonical_id)
+    return missing is not None and side in missing
+
+
+def _write_naturalized_seed_file(path: Path, tasks: Iterable[CanonicalTask]) -> None:
+    rows = [json.dumps(task.model_dump(mode="json"), ensure_ascii=False) for task in tasks]
+    path.write_text("\n".join(rows) + ("\n" if rows else ""), encoding="utf-8")
 
 
 def _load_canonical_pairs(
@@ -607,10 +818,105 @@ def _load_canonical_pairs(
             continue
         grouped.setdefault(pair_id, {})[side] = task
     pairs: list[tuple[CanonicalTask, CanonicalTask]] = []
-    for sides in grouped.values():
+    for _, sides in sorted(grouped.items()):
         if "A" in sides and "B" in sides:
             pairs.append((sides["A"], sides["B"]))
     return pairs
+
+
+def _canonical_pair_id(pair: tuple[CanonicalTask, CanonicalTask]) -> str:
+    pair_id = pair[0].metadata.pair_id
+    if not pair_id:
+        raise StageDConfigError(f"canonical pair missing pair_id: {pair[0].task_id}")
+    return str(pair_id)
+
+
+def _naturalization_source_id(task: CanonicalTask) -> str:
+    source = getattr(task.metadata, "naturalization_of", None)
+    if source:
+        return str(source)
+    pair_id = getattr(task.metadata, "pair_id", None)
+    if isinstance(pair_id, str) and pair_id.endswith("__nat"):
+        return pair_id[: -len("__nat")]
+    raise StageDConfigError(f"naturalized task missing source pair id: {task.task_id}")
+
+
+def _load_accepted_naturalized_sides(
+    baseline_run_dir: Path,
+) -> dict[str, frozenset[str]]:
+    sides_by_source: dict[str, set[str]] = {}
+    for row in _load_accepted_from_run(baseline_run_dir):
+        metadata = row.get("metadata")
+        if not isinstance(metadata, dict):
+            continue
+        pair_id = metadata.get("pair_id")
+        if not (isinstance(pair_id, str) and pair_id.endswith("__nat")):
+            continue
+        source = metadata.get("naturalization_of")
+        if not isinstance(source, str) or not source:
+            source = pair_id[: -len("__nat")]
+        side = metadata.get("pair_side")
+        if side in ("A", "B"):
+            sides_by_source.setdefault(source, set()).add(str(side))
+    return {
+        source: frozenset(sides)
+        for source, sides in sorted(sides_by_source.items())
+    }
+
+
+def _plan_naturalized_completion(
+    *,
+    canonical_pairs: list[tuple[CanonicalTask, CanonicalTask]],
+    accepted_sides_by_canonical_pair: Mapping[str, frozenset[str]],
+    target_rows_to_add: int,
+) -> NaturalizedCompletionPlan:
+    if target_rows_to_add < 0:
+        raise StageDConfigError(
+            f"naturalized target_rows_to_add must be >= 0, got {target_rows_to_add}"
+        )
+    canonical_ids = [_canonical_pair_id(pair) for pair in canonical_pairs]
+    canonical_id_set = set(canonical_ids)
+    orphan_missing: dict[str, frozenset[str]] = {}
+    for pair_id, sides in sorted(accepted_sides_by_canonical_pair.items()):
+        unknown = set(sides) - {"A", "B"}
+        if unknown:
+            raise StageDConfigError(
+                f"accepted naturalized pair {pair_id} has invalid sides {sorted(unknown)}"
+            )
+        if not sides or sides == frozenset({"A", "B"}):
+            continue
+        if pair_id not in canonical_id_set:
+            raise StageDConfigError(
+                f"accepted naturalized pair {pair_id} has no canonical source pair"
+            )
+        orphan_missing[pair_id] = frozenset({"A", "B"} - set(sides))
+
+    orphan_rows = sum(len(sides) for sides in orphan_missing.values())
+    remaining_rows = target_rows_to_add - orphan_rows
+    if remaining_rows < 0:
+        raise StageDConfigError(
+            "naturalized target is smaller than existing orphan repair need: "
+            f"target={target_rows_to_add} orphan_missing={orphan_rows}"
+        )
+    if remaining_rows % 2 != 0:
+        raise StageDConfigError(
+            "naturalized remaining rows after orphan repair must be even: "
+            f"target={target_rows_to_add} orphan_missing={orphan_rows}"
+        )
+
+    already_naturalized = set(accepted_sides_by_canonical_pair)
+    eligible_new = [pair_id for pair_id in canonical_ids if pair_id not in already_naturalized]
+    new_pair_count = remaining_rows // 2
+    if len(eligible_new) < new_pair_count:
+        raise StageDConfigError(
+            f"naturalized source pool too small: need {new_pair_count} new pairs, "
+            f"found {len(eligible_new)}"
+        )
+    return NaturalizedCompletionPlan(
+        target_rows_to_add=target_rows_to_add,
+        orphan_missing_sides=orphan_missing,
+        new_pair_ids=tuple(eligible_new[:new_pair_count]),
+    )
 
 
 def _write_seeds(seeds: Iterable[CanonicalTask], tasks_dir: Path) -> None:
@@ -768,11 +1074,17 @@ def _run_merge(
 
 def _load_accepted_from_run(source_dir: Path) -> list[dict[str, Any]]:
     """Read every per-task verifier JSON and return the embedded task payload
-    (the row written into stream1)."""
+    (the row written into stream1).
+
+    Stage C baseline runs include usage metadata that separates train_candidate
+    rows from calibration / holdout / regression rows. Stage D batch dirs do
+    not have that file, so they fall back to verifier candidate_eligible.
+    """
 
     verifier_dir = Path(source_dir) / "step7_minigate" / "verifier"
     if not verifier_dir.is_dir():
         return []
+    train_ids = _load_train_candidate_ids(Path(source_dir))
     rows: list[dict[str, Any]] = []
     for path in sorted(verifier_dir.glob("*.json")):
         try:
@@ -782,9 +1094,37 @@ def _load_accepted_from_run(source_dir: Path) -> list[dict[str, Any]]:
         if not data.get("candidate_eligible"):
             continue
         task_payload = data.get("task")
+        if not isinstance(task_payload, dict):
+            continue
+        task_id = task_payload.get("task_id") or data.get("task_id") or path.stem
+        if train_ids is not None and str(task_id) not in train_ids:
+            continue
         if isinstance(task_payload, dict):
             rows.append(task_payload)
     return rows
+
+
+def _load_train_candidate_ids(source_dir: Path) -> set[str] | None:
+    usage_path = source_dir / "usage_metadata.jsonl"
+    if not usage_path.exists():
+        return None
+    train_ids: set[str] = set()
+    with usage_path.open(encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if (
+                row.get("usage_intent") == "train_candidate"
+                and row.get("eligible_for_training") is True
+            ):
+                task_id = row.get("task_id")
+                if task_id:
+                    train_ids.add(str(task_id))
+    return train_ids
 
 
 if __name__ == "__main__":
