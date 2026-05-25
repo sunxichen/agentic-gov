@@ -712,7 +712,26 @@ def _run_one_attempt(
                 # --- Repair type B: current-turn retry (PR-6.2.5 §7.2) ---
                 if turn_parse_idx < config.turn_parse_max_retries:
                     meta.turn_retry_count += 1
-                    parse_fb = f"parse_error: {exc}"
+                    # If the failure mode is "opened <action ...> but never
+                    # closed with </action>" (the dominant P1 parse failure
+                    # mode — teacher stops mid-Ask_User body), give the
+                    # teacher a targeted closing-tag hint instead of the
+                    # raw ParseError string, which it tends to misread as
+                    # "I forgot the action block entirely".
+                    if (
+                        "missing <action" in str(exc)
+                        and "<action" in raw_response
+                        and "</action>" not in raw_response
+                    ):
+                        parse_fb = (
+                            "parse_error: 你的上一轮输出包含 <action ...> 开标签，"
+                            "但缺少匹配的 </action> 闭合标签——你在写完面向用户的"
+                            "中文句子（例如\"…您看行吗？\"）之后直接停止了，没有"
+                            "再输出一行 </action>。本轮请重新生成完整 envelope，"
+                            "并确保 <action ...> 之后的 body 后面紧跟 </action> 闭合。"
+                        )
+                    else:
+                        parse_fb = f"parse_error: {exc}"
                     continue
 
                 # All turn-level retries exhausted → raise to outer loop.

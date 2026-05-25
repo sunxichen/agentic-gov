@@ -167,6 +167,44 @@ for i in $(seq 0 6); do
 done
 ```
 
+### P4 / P5 — Release-contract top-up（如 merge 在 contrast/adversarial 行数上失败）
+
+P1/P2 跑完后，verifier 的单边拒掉可能让 merge 时 contrast/adversarial 行数达不到 release contract 的 264 / 150。这时不要硬 merge，按下面流程做收尾：
+
+1. 先跑 `scripts/stage_d_topup_gap_diagnose.py` 算 live 缺口（contrast pair 完整性 + adversarial per-flag）。
+2. 跑 P4 补 contrast（每个 batch 自动按 live deficit 切片，零超发）：
+
+   ```bash
+   AGENTIC_GOV_OPENING_MODE=offline_test \
+   uv run python -m agentic_gov.cli.run_phase2_stage_d_synth run \
+     --phase p4_contrast_topup \
+     --config phase2/stage_d_configs/p4_contrast_topup.yaml \
+     --run-dir "$RUN_DIR" \
+     --baseline-run-dir "$BASELINE" \
+     --batch-index 0
+   ```
+
+   每跑完一个 batch，重新跑诊断脚本；若 contrast 缺口仍 >0，提交下一个 `--batch-index`（递增）。
+
+3. 跑 P5 补 adversarial（同样逐 batch，索引会自动避开 P1 已用 0..budget-1，从 budget 开始）：
+
+   ```bash
+   uv run python -m agentic_gov.cli.run_phase2_stage_d_synth run \
+     --phase p5_adversarial_topup \
+     --config phase2/stage_d_configs/p5_adversarial_topup.yaml \
+     --run-dir "$RUN_DIR" \
+     --baseline-run-dir "$BASELINE" \
+     --batch-index 0
+   ```
+
+4. 当诊断脚本 report contrast pair 完整 132 / adversarial per-flag 30-40-40-30 → merge。
+
+P4/P5 行为要点：
+- **Live deficit**：每个 batch 启动时读取 Stage C baseline + run_dir 下所有现有 `p*_*/batch_*/step7_minigate/verifier/`，算出当前真实 eligible 与目标的差，emit `min(YAML cap, batch_size, live_deficit)` 行。
+- **不超发**：iterative 模式保证 final accepted 行数能命中 release contract 的精确数（264 / 150）。
+- **审计**：每个 batch 写 `contrast_topup_plan.json` / `adversarial_topup_plan.json`，记录本批闭合了哪些 orphan pair_id / per-flag 配额。
+- **P5 索引不撞 P1**：从 `max(used)+1` 起，最低也是 `ADVERSARIAL_FLAG_BUDGETS[flag]`，task_id 永远不与 P1 重复。
+
 ### 全部跑完 → merge
 
 ```bash

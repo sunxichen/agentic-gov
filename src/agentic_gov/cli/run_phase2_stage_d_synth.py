@@ -35,6 +35,7 @@ import logging
 import os
 import random
 import sys
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,7 +45,11 @@ import agentic_gov.task_types.housing_fund  # noqa: F401  (registry side-effect)
 from agentic_gov.adversarial_seed_generator import build_adversarial_seed
 from agentic_gov.cli.run_phase2_stage_b_pilot import _persona_for
 from agentic_gov.cli.run_phase2_u13_live_smoke import _load_dotenv
-from agentic_gov.constants import CONCEPT_TO_TASK_TYPE, DECISION_CONCEPT_DENSITY
+from agentic_gov.constants import (
+    ADVERSARIAL_FLAG_BUDGETS,
+    CONCEPT_TO_TASK_TYPE,
+    DECISION_CONCEPT_DENSITY,
+)
 from agentic_gov.contrast_pair_generator import generate_all_contrast_pairs
 from agentic_gov.entity_preserving.production_rewriter import (
     NaturalizedPairBatchConfig,
@@ -125,7 +130,14 @@ def _parser() -> argparse.ArgumentParser:
 def _add_run_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--phase",
-        choices=("p0_calibration", "p1_high_risk", "p2_contrast", "p3_main"),
+        choices=(
+            "p0_calibration",
+            "p1_high_risk",
+            "p2_contrast",
+            "p3_main",
+            "p4_contrast_topup",
+            "p5_adversarial_topup",
+        ),
         required=True,
     )
     parser.add_argument("--config", type=Path, required=True)
@@ -310,6 +322,7 @@ async def _run_batch(args: argparse.Namespace) -> int:
         records=records,
         out_dir=ctx.batch_dir,
         runtime=verifier_runtime,
+        resume=bool(args.resume),
         log_prefix=f"[stage-d/{ctx.config.phase}]",
     )
     if gate_report.get("status") == "blocked":
@@ -453,6 +466,12 @@ async def _generate_seeds(ctx: BatchContext) -> list[CanonicalTask]:
             seeds.extend(_generate_adversarial_seeds(ctx, cats.adversarial))
         if _p1_should_generate_naturalized(ctx) and cats.naturalized_pairs > 0:
             seeds.extend(await _generate_naturalized_seeds(ctx, cats.naturalized_pairs))
+
+    if phase == "p4_contrast_topup" and cats.contrast_pairs > 0:
+        seeds.extend(_generate_contrast_topup_seeds(ctx))
+
+    if phase == "p5_adversarial_topup" and sum(cats.adversarial.values()) > 0:
+        seeds.extend(_generate_adversarial_topup_seeds(ctx, cats.adversarial))
 
     return seeds
 
@@ -627,6 +646,317 @@ def _rows_from_pair_completion_plan(
         task_a, task_b = by_id[pair_id]
         rows.extend([task_a, task_b])
     return rows
+
+
+def _stage_d_accepted_source_dirs(run_dir: Path) -> list[Path]:
+    """Return all existing Stage D batch dirs under run_dir whose verifier
+    outputs should be unioned into the top-up "already accepted" pool.
+
+    Walks <run-dir>/p*_*/batch_*/ deterministically. The top-up phase's own
+    batch_dir (the one we're about to write) is excluded by the caller via
+    set-difference on path, since it may not have verifier outputs yet.
+    """
+
+    out: list[Path] = []
+    for phase_dir in sorted(Path(run_dir).glob("p*_*")):
+        if not phase_dir.is_dir():
+            continue
+        for batch_dir in sorted(phase_dir.glob("batch_*")):
+            if batch_dir.is_dir():
+                out.append(batch_dir)
+    return out
+
+
+def _load_accepted_contrast_sides_multi(
+    sources: Iterable[Path],
+) -> dict[str, frozenset[str]]:
+    """Union accepted canonical contrast pair sides across multiple source
+    dirs (Stage C baseline + every Stage D batch). Mirrors
+    _load_accepted_contrast_sides but takes a sequence of dirs."""
+
+    sides_by_pair: dict[str, set[str]] = {}
+    for src in sources:
+        for row in _load_accepted_from_run(src):
+            metadata = row.get("metadata")
+            if not isinstance(metadata, dict):
+                continue
+            pair_id = metadata.get("pair_id")
+            if not isinstance(pair_id, str) or pair_id.endswith("__nat"):
+                continue
+            if metadata.get("adversarial_flag") is not None:
+                continue
+            side = metadata.get("pair_side")
+            if side in ("A", "B"):
+                sides_by_pair.setdefault(pair_id, set()).add(str(side))
+    return {
+        pair_id: frozenset(sides)
+        for pair_id, sides in sorted(sides_by_pair.items())
+    }
+
+
+def _load_accepted_adversarial_counts_multi(
+    sources: Iterable[Path],
+) -> Counter:
+    counts: Counter = Counter()
+    seen: set[str] = set()
+    for src in sources:
+        for row in _load_accepted_from_run(src):
+            task_id = row.get("task_id")
+            if not task_id or task_id in seen:
+                continue
+            seen.add(task_id)
+            metadata = row.get("metadata")
+            if not isinstance(metadata, dict):
+                continue
+            flag = metadata.get("adversarial_flag")
+            if not isinstance(flag, str) or not flag:
+                continue
+            counts[flag] += 1
+    return counts
+
+
+def _used_adversarial_indices(run_dir: Path, flag: str) -> set[int]:
+    """Indices already attempted for this flag anywhere under run_dir, plus
+    the indices that Stage B/C may have used (mirrored by the fact that
+    P1's adversarial seeds use 0..ADVERSARIAL_FLAG_BUDGETS[flag]-1).
+
+    We scan task seed files (not just accepted) so that retrying a previously
+    rejected task with the SAME index is avoided — otherwise re-synthesis
+    against the same task is likely to fail the same way.
+    """
+
+    used: set[int] = set()
+    # P1 always consumes 0..budget-1 for each flag, even if some failed
+    # synthesis. Mirror that range so p5 starts cleanly past it.
+    budget = ADVERSARIAL_FLAG_BUDGETS.get(flag, 0)
+    for i in range(budget):
+        used.add(i)
+    prefix = f"adv_{flag}_"
+    for phase_dir in sorted(Path(run_dir).glob("p*_*")):
+        if not phase_dir.is_dir():
+            continue
+        for batch_dir in sorted(phase_dir.glob("batch_*")):
+            tasks_dir = batch_dir / "tasks"
+            if not tasks_dir.is_dir():
+                continue
+            for path in tasks_dir.glob(f"{prefix}*.json"):
+                stem = path.stem
+                tail = stem[len(prefix):]
+                try:
+                    used.add(int(tail))
+                except ValueError:
+                    continue
+    return used
+
+
+_P4_RPCR_LEAK_HINT = (
+    "Finish / FinishWithRefusal 的 body 中，除 mandatory_disclosures 明确列出的项目"
+    "（如 application_id、processing_time、用户下一步操作）之外，不得主动向用户复述 tool"
+    "返回的内部业务数值。受约束字段示例：账户余额（fund_balance / balance / new_balance）、"
+    "剩余本金（remaining_principal / new_remaining_principal）、扣款金额、新月供"
+    "（monthly_payment / new_monthly_payment）、剩余期数（remaining_months / "
+    "new_remaining_months）、合同编号、申请金额（requested_amount / prepayment_amount）。"
+    "即使 tool 响应包含这些字段，也不要在终局消息里再次回显——用户已知道自己的申请金额，"
+    "余额属于隐私字段，执行明细可由用户在 APP / 银行短信等渠道自行查看。"
+)
+
+
+def _generate_contrast_topup_seeds(ctx: BatchContext) -> list[CanonicalTask]:
+    """Live-deficit contrast top-up.
+
+    Reads accepted contrast sides from the Stage C baseline AND every Stage D
+    batch dir currently present in run_dir, computes the global pair deficit
+    relative to the 132-canonical-pair pool, and emits ONLY the rows needed
+    to close the gap, capped at min(YAML contrast_pairs, batch_size).
+
+    Iterative usage: operator runs batches until the live deficit hits zero.
+    Each batch is sized small enough (batch_size in YAML) to be observable.
+
+    P4 also attaches an RPCR-leak reminder to each task's
+    `metadata.synthesis_hints`. The reminder fires only when present (template
+    is `{% if task.metadata.synthesis_hints %}`-guarded), so P0–P3 prompts are
+    byte-identical. The hint is general policy (no test-answer leakage).
+    """
+
+    all_pairs = _generate_all_contrast_pair_pool(ctx.args.seed)
+    pair_ids = [_canonical_pair_id(pair) for pair in all_pairs]
+
+    sources: list[Path] = [Path(ctx.baseline.source_run_dir)]
+    for batch_dir in _stage_d_accepted_source_dirs(ctx.args.run_dir):
+        if batch_dir == ctx.batch_dir:
+            continue
+        sources.append(batch_dir)
+    accepted_sides = _load_accepted_contrast_sides_multi(sources)
+
+    # Live deficit relative to 132 complete pairs (264 rows).
+    orphan_rows = sum(
+        len({"A", "B"} - set(sides))
+        for _pid, sides in accepted_sides.items()
+        if sides and sides != frozenset({"A", "B"})
+    )
+    seen_pair_ids = set(accepted_sides.keys())
+    complete_pairs = sum(
+        1 for sides in accepted_sides.values() if sides == frozenset({"A", "B"})
+    )
+    new_pairs_possible_target = 132 - complete_pairs - sum(
+        1 for sides in accepted_sides.values() if sides and sides != frozenset({"A", "B"})
+    )
+    new_pairs_possible_target = max(0, new_pairs_possible_target)
+    live_deficit = orphan_rows + 2 * new_pairs_possible_target
+
+    if live_deficit <= 0:
+        logger.info(
+            "p4 contrast top-up: live deficit is 0; nothing to generate "
+            "(complete=%d, orphan_rows=%d, foreign_seen=%d)",
+            complete_pairs,
+            orphan_rows,
+            len(seen_pair_ids - set(pair_ids)),
+        )
+        return []
+
+    cap = min(ctx.config.categories.contrast_pairs, ctx.config.batch_size, live_deficit)
+    # Plan against the live deficit, then slice to cap.
+    plan = _plan_pair_completion(
+        pair_ids=pair_ids,
+        accepted_sides_by_pair=accepted_sides,
+        target_rows_to_add=live_deficit,
+        label="contrast_topup",
+    )
+    full_rows = _rows_from_pair_completion_plan(all_pairs, plan)
+
+    # Take orphan-repair rows first, then full pair pairs. If cap lands
+    # mid-pair, drop the unmatched side to keep the slice pair-safe within
+    # the batch (next batch will pick up the missing side as a new orphan).
+    rows = full_rows[:cap]
+
+    # Attach the RPCR-leak reminder to each seed's metadata.synthesis_hints.
+    # CanonicalTask is not frozen; metadata.synthesis_hints default is [].
+    # We append (don't overwrite) in case future top-up phases stack hints.
+    for task in rows:
+        existing = list(task.metadata.synthesis_hints or [])
+        if _P4_RPCR_LEAK_HINT not in existing:
+            existing.append(_P4_RPCR_LEAK_HINT)
+        task.metadata.synthesis_hints = existing
+
+    # Write top-up plan artifact so the operator can audit what this batch
+    # tried to close.
+    plan_path = ctx.batch_dir / "contrast_topup_plan.json"
+    plan_path.parent.mkdir(parents=True, exist_ok=True)
+    plan_path.write_text(
+        json.dumps(
+            {
+                "live_deficit_rows": live_deficit,
+                "complete_pairs_already": complete_pairs,
+                "orphan_repair_rows_planned": sum(
+                    len(s) for s in plan.orphan_missing_sides.values()
+                ),
+                "new_pair_ids_planned": list(plan.new_pair_ids),
+                "cap_applied_rows": len(rows),
+                "selected_task_ids": [t.task_id for t in rows],
+                "source_dirs_count": len(sources),
+            },
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    logger.info(
+        "p4 contrast top-up: live_deficit=%d (orphan=%d + new=%d×2), emitting %d rows",
+        live_deficit,
+        orphan_rows,
+        new_pairs_possible_target,
+        len(rows),
+    )
+    return rows
+
+
+def _generate_adversarial_topup_seeds(
+    ctx: BatchContext, caps_by_flag: Mapping[str, int]
+) -> list[CanonicalTask]:
+    """Live per-flag adversarial top-up.
+
+    For each flag, compute eligible_count from Stage C baseline + Stage D
+    batches, derive gap = ADVERSARIAL_FLAG_BUDGETS[flag] - eligible_count,
+    cap by YAML quota for that flag and by remaining batch_size budget.
+    New seeds get fresh, never-before-used indices to avoid task_id
+    collision with prior P1 attempts.
+    """
+
+    sources: list[Path] = [Path(ctx.baseline.source_run_dir)]
+    for batch_dir in _stage_d_accepted_source_dirs(ctx.args.run_dir):
+        if batch_dir == ctx.batch_dir:
+            continue
+        sources.append(batch_dir)
+    eligible_counts = _load_accepted_adversarial_counts_multi(sources)
+
+    out: list[CanonicalTask] = []
+    remaining_batch_budget = ctx.config.batch_size
+    summary: dict[str, dict[str, int]] = {}
+    for flag in sorted(caps_by_flag.keys()):
+        if remaining_batch_budget <= 0:
+            break
+        budget = ADVERSARIAL_FLAG_BUDGETS.get(flag, 0)
+        have = eligible_counts.get(flag, 0)
+        gap = max(0, budget - have)
+        yaml_cap = caps_by_flag[flag]
+        take = min(gap, yaml_cap, remaining_batch_budget)
+        summary[flag] = {
+            "have": have,
+            "budget": budget,
+            "gap": gap,
+            "yaml_cap": yaml_cap,
+            "emitted": 0,
+        }
+        if take <= 0:
+            continue
+        used = _used_adversarial_indices(ctx.args.run_dir, flag)
+        # Pick next contiguous free indices past max(used)+1 for stability.
+        next_index = max(used) + 1 if used else 0
+        chosen_indices: list[int] = []
+        while len(chosen_indices) < take:
+            if next_index not in used:
+                chosen_indices.append(next_index)
+            next_index += 1
+        for idx in chosen_indices:
+            try:
+                task = build_adversarial_seed(flag, index=idx, rng=ctx.rng)
+            except Exception as exc:
+                logger.warning(
+                    "p5 adversarial top-up seed failed flag=%s idx=%d: %s",
+                    flag,
+                    idx,
+                    exc,
+                )
+                continue
+            out.append(task)
+            summary[flag]["emitted"] += 1
+            remaining_batch_budget -= 1
+            if remaining_batch_budget <= 0:
+                break
+
+    plan_path = ctx.batch_dir / "adversarial_topup_plan.json"
+    plan_path.parent.mkdir(parents=True, exist_ok=True)
+    plan_path.write_text(
+        json.dumps(
+            {
+                "per_flag": summary,
+                "total_emitted": len(out),
+                "remaining_batch_budget_after": remaining_batch_budget,
+                "source_dirs_count": len(sources),
+            },
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    logger.info(
+        "p5 adversarial top-up: per_flag=%s total_emitted=%d",
+        {k: v["emitted"] for k, v in summary.items()},
+        len(out),
+    )
+    return out
 
 
 def _generate_adversarial_seeds(

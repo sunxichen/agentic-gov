@@ -21,7 +21,20 @@ import yaml
 from agentic_gov.constants import ADVERSARIAL_FLAG_BUDGETS
 
 VALID_PHASES = frozenset(
-    {"p0_calibration", "p1_high_risk", "p2_contrast", "p3_main"}
+    {
+        "p0_calibration",
+        "p1_high_risk",
+        "p2_contrast",
+        "p3_main",
+        # Top-up phases added after the initial P0–P3 run failed the merge
+        # release-contract checks because verifier rejections left pair / per-flag
+        # eligible counts under the exact 264 contrast / 150 adversarial targets.
+        # p4 and p5 close those gaps by reading both Stage C accepted rows AND
+        # the existing Stage D run_dir's accepted rows, then computing the live
+        # deficit at seed-generation time.
+        "p4_contrast_topup",
+        "p5_adversarial_topup",
+    }
 )
 
 _TOP_LEVEL_KEYS = {
@@ -411,6 +424,41 @@ def _enforce_phase_invariants(
         if non_main > 0:
             raise StageDConfigError(
                 f"{path}: p3_main must be main-only; got non_main={non_main}"
+            )
+
+    if phase == "p4_contrast_topup":
+        non_contrast = (
+            categories.main
+            + categories.naturalized_pairs
+            + sum(categories.adversarial.values())
+        )
+        if non_contrast > 0:
+            raise StageDConfigError(
+                f"{path}: p4_contrast_topup must be contrast-only; "
+                f"got non_contrast={non_contrast}"
+            )
+        if categories.contrast_pairs <= 0:
+            raise StageDConfigError(
+                f"{path}: p4_contrast_topup contrast_pairs must be > 0"
+            )
+
+    if phase == "p5_adversarial_topup":
+        non_adv = (
+            categories.main
+            + categories.contrast_pairs
+            + categories.naturalized_pairs
+        )
+        if non_adv > 0:
+            raise StageDConfigError(
+                f"{path}: p5_adversarial_topup must be adversarial-only; "
+                f"got non_adv={non_adv}"
+            )
+        # Per-flag quotas are caps, not exact-match like p1; only require flag
+        # names to be valid (already enforced by _build_categories) and at least
+        # one positive entry.
+        if sum(categories.adversarial.values()) <= 0:
+            raise StageDConfigError(
+                f"{path}: p5_adversarial_topup adversarial must have positive total"
             )
 
 

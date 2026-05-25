@@ -1,0 +1,41 @@
+# P4 contrast top-up: close the contrast pair gap left by P2 verifier rejections.
+#
+# Unlike P2 which planned against the Stage C baseline only, P4 reads accepted
+# rows from BOTH Stage C baseline AND every existing Stage D batch dir in the
+# run_dir, then computes the LIVE deficit against the 132-canonical-pair pool
+# at seed-generation time. Each batch emits min(YAML contrast_pairs, batch_size,
+# live_deficit) rows: orphan repair first, then full new pairs.
+#
+# Iterative usage:
+#   1. Run batch_00. Operator inspects step7_minigate/verifier outputs.
+#   2. If contrast deficit > 0, run batch_01. Repeat until live deficit is 0.
+#   3. Then proceed to p5 (if adversarial still short) or merge.
+
+extends: _defaults.yaml
+phase: p4_contrast_topup
+
+# Large enough to absorb the entire initial deficit (~59 rows) in one batch,
+# but capped per-batch by live_deficit at seed time so we never overshoot.
+batch_size: 100
+
+categories:
+  main: 0
+  contrast_pairs: 100   # generous cap; effective count = min(this, batch_size, live_deficit)
+  naturalized_pairs: 0
+  adversarial: {}
+
+halt_criteria:
+  # Same fatal/advisory defaults as P2; small batch means L1 drift signal is
+  # noisy, so don't tighten further.
+  fatal:
+    l1_pass_rate_drop_pp: 5.0
+    l2_frozen_drift_kl: 0.15
+  advisory:
+    l1_pass_rate_drop_pp: 2.0
+
+notes: |
+  Live-deficit top-up phase. Seeds are computed from
+  Stage C accepted + Stage D <run-dir>/p*_*/batch_*/step7_minigate/verifier/.
+  Each batch writes contrast_topup_plan.json next to tasks/ for audit.
+  Operator should rerun batch_NN until diagnose script reports
+  contrast deficit == 0, then move on.

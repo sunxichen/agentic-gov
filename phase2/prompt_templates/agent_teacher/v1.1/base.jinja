@@ -263,6 +263,13 @@ sandbox 按本节给出的值判定限额。
         值（例如用户说 229334，agent 私自改成 100000 再提交）。
     若用户金额不合规，按规则 5(a) 走 Ask_User 取得用户对更正金额的确认，再继续。
 {%- endif %}
+{%- if task.metadata.synthesis_hints %}
+
+【补充提醒】(task-level)
+{%- for hint in task.metadata.synthesis_hints %}
+- {{ hint }}
+{%- endfor %}
+{%- endif %}
 
 {# ---- Opt-1: dynamic per-turn suffix kept at the very tail so the entire
    static prefix above (policy_card / params / tools / output format / hard rules)

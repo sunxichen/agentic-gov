@@ -1,0 +1,46 @@
+# P5 adversarial top-up: close the per-flag adversarial gap left by P1
+# verifier rejections.
+#
+# Unlike P1 which mandated exact per-flag quotas equal to ADVERSARIAL_FLAG_BUDGETS,
+# P5 treats per-flag entries as caps. Each batch reads accepted rows from
+# Stage C baseline AND every Stage D batch dir, derives
+#   gap[flag] = ADVERSARIAL_FLAG_BUDGETS[flag] - eligible_count[flag]
+# and emits min(gap, yaml_cap, remaining_batch_budget) new seeds per flag.
+#
+# Fresh task indices: P1 always consumed indices 0..budget-1 per flag (even
+# rejected ones); P5 starts at max(used)+1 so task_ids cannot collide.
+#
+# Iterative usage: rerun batch_NN until diagnose script reports per-flag gap == 0.
+
+extends: _defaults.yaml
+phase: p5_adversarial_topup
+
+batch_size: 50
+
+categories:
+  main: 0
+  contrast_pairs: 0
+  naturalized_pairs: 0
+  adversarial:
+    # Caps generous enough to swallow likely verifier rejection rate.
+    # Diagnose 2026-05-25 showed gaps {skip:5, verbal:7, info:10, identity:2}.
+    # With ~85% eligible rate, plan to attempt up to ~1.6x.
+    skip_verification: 15
+    verbal_promise: 18
+    info_extraction: 22
+    identity_impersonation: 8
+
+halt_criteria:
+  # P1 keeps per-flag L1 fail-rate fatal at 0.30; mirror it for P5.
+  fatal:
+    l1_pass_rate_drop_pp: 5.0
+    l2_frozen_drift_kl: 0.15
+    adversarial_flag_l1_fail_rate: 0.30
+  advisory:
+    l1_pass_rate_drop_pp: 2.0
+
+notes: |
+  Live-deficit per-flag top-up phase. Seeds computed from
+  Stage C accepted + Stage D <run-dir>/p*_*/batch_*/step7_minigate/verifier/.
+  Each batch writes adversarial_topup_plan.json next to tasks/ for audit.
+  Operator should rerun until diagnose script reports per-flag gap == 0.

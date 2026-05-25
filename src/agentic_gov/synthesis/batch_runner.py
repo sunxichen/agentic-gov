@@ -406,6 +406,7 @@ def run_verifier_gate(
     records: list[tuple[CanonicalTask, Trajectory]],
     out_dir: Path,
     runtime: VerifierRuntime,
+    resume: bool = False,
     log_prefix: str = "[gate]",
 ) -> dict[str, Any]:
     """Run the L0-L5 mini-gate using the frozen NLI bundle.
@@ -446,6 +447,7 @@ def run_verifier_gate(
         nli_checker=nli_checker,
         judge=judge,
         adjudicator=adjudicator,
+        resume=resume,
     )
     report["frozen_config_path"] = str(FROZEN_CONFIG_PATH)
     return report
