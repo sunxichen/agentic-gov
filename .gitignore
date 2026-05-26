@@ -47,3 +47,6 @@ models/
 # Phase 3 generated artifacts (derived from Stream ① + converter; not source)
 phase3/datasets/
 phase3/checkpoints/
+
+# Phase 2 generated release/data artifacts
+phase2/releases/

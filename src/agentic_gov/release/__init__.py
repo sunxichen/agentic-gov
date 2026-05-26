@@ -12,6 +12,8 @@ import copy
 import hashlib
 import json
 import math
+import os
+import shutil
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -171,6 +173,61 @@ def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
     path.write_text(text + ("\n" if text else ""), encoding="utf-8")
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return "sha256:" + digest.hexdigest()
+
+
+def _jsonl_row_count(path: Path) -> int:
+    return len(_read_jsonl(path))
+
+
+def _maybe_update_release_manifest(
+    release_root: Path,
+    *,
+    stream_name: str,
+    stream_dir: Path,
+    manifest: Mapping[str, Any],
+    manifest_path: Path | None = None,
+) -> None:
+    root_manifest_path = release_root / "manifest.yaml"
+    if not root_manifest_path.exists():
+        return
+    loaded = yaml.safe_load(root_manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, dict):
+        raise ReleaseContractError(f"release manifest must be a mapping: {root_manifest_path}")
+    streams = loaded.setdefault("streams", {})
+    if not isinstance(streams, dict):
+        raise ReleaseContractError("release manifest streams must be a mapping")
+    artifacts = loaded.setdefault("artifacts", {})
+    if not isinstance(artifacts, dict):
+        raise ReleaseContractError("release manifest artifacts must be a mapping")
+    if manifest_path is None:
+        manifest_path = stream_dir / "manifest.yaml" if stream_dir.is_dir() else stream_dir.with_suffix(".manifest.yaml")
+    streams[stream_name] = str(stream_dir)
+    loaded[f"{stream_name}_manifest"] = str(manifest_path)
+    artifacts[stream_name] = copy.deepcopy(dict(manifest).get("files", {}))
+    root_manifest_path.write_text(yaml.safe_dump(loaded, sort_keys=False), encoding="utf-8")
+
+
+def _load_dotenv_if_present(path: Path | None = None) -> None:
+    source = path or REPO_ROOT / ".env"
+    if not source.exists():
+        return
+    for line in source.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
 
 
 def _load_yaml(path: Path | None) -> dict[str, Any]:
@@ -358,6 +415,140 @@ def assert_stream1_corpus_invariants(out_dir: Path | str) -> None:
             raise ReleaseContractError(f"adversarial task {_row_id(row)} has invalid metadata")
 
 
+def publish_phase2_stream1_release(
+    *,
+    run_dir: Path | str,
+    stream1_dir: Path | str,
+    out_dir: Path | str,
+    release_id: str = "phase2_v1.0-rc1",
+    audit_paths: Sequence[Path | str] | None = None,
+) -> dict[str, Any]:
+    """Publish frozen Stream① files into a stable Phase 2 release directory.
+
+    The source run directory remains the provenance source; this function only
+    copies files and writes manifests/hashes for downstream consumers.
+    """
+
+    source_run = Path(run_dir)
+    source_stream1 = Path(stream1_dir)
+    release_root = Path(out_dir)
+    target_stream1 = release_root / "stream1"
+    target_stream1.mkdir(parents=True, exist_ok=True)
+
+    files: dict[str, dict[str, Any]] = {}
+    for file_name in STREAM1_FILES.values():
+        source_file = source_stream1 / file_name
+        if not source_file.exists():
+            raise ReleaseContractError(f"Stream1 source file missing: {source_file}")
+        target_file = target_stream1 / file_name
+        shutil.copy2(source_file, target_file)
+        source_hash = _file_sha256(source_file)
+        target_hash = _file_sha256(target_file)
+        if source_hash != target_hash:
+            raise ReleaseContractError(f"copied Stream1 hash mismatch for {file_name}")
+        files[file_name] = {
+            "source_path": str(source_file),
+            "path": str(target_file),
+            "rows": _jsonl_row_count(target_file),
+            "source_sha256": source_hash,
+            "sha256": target_hash,
+        }
+
+    audits: dict[str, dict[str, Any]] = {}
+    audit_dir = release_root / "audits"
+    for audit in audit_paths or []:
+        source_audit = Path(audit)
+        if not source_audit.exists():
+            raise ReleaseContractError(f"audit artifact missing: {source_audit}")
+        audit_dir.mkdir(parents=True, exist_ok=True)
+        target_audit = audit_dir / source_audit.name
+        shutil.copy2(source_audit, target_audit)
+        audits[source_audit.name] = {
+            "source_path": str(source_audit),
+            "path": str(target_audit),
+            "sha256": _file_sha256(target_audit),
+        }
+
+    manifest: dict[str, Any] = {
+        "release_id": release_id,
+        "stream": "stream1",
+        "source_run_dir": str(source_run),
+        "source_stream1_dir": str(source_stream1),
+        "published_at": datetime.now(UTC).isoformat(),
+        "files": files,
+        "audits": audits,
+    }
+    (target_stream1 / "manifest.yaml").write_text(
+        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
+    )
+    root_manifest = {
+        "release_id": release_id,
+        "source_run_dir": str(source_run),
+        "streams": {"stream1": str(target_stream1)},
+        "stream1_manifest": str(target_stream1 / "manifest.yaml"),
+        "artifacts": {"stream1": files, "audits": audits},
+    }
+    (release_root / "manifest.yaml").write_text(
+        yaml.safe_dump(root_manifest, sort_keys=False), encoding="utf-8"
+    )
+
+    assert_stream1_corpus_invariants(target_stream1)
+    return manifest
+
+
+def extract_stream2_candidates_from_stream1(
+    *,
+    stream1_dir: Path | str,
+    source_manifest_id: str,
+) -> list[dict[str, Any]]:
+    """Adapt frozen Stream① release rows into Stream② simulator SFT candidates."""
+
+    target = Path(stream1_dir)
+    candidates: list[dict[str, Any]] = []
+    for split_name, file_name in STREAM1_FILES.items():
+        for row in _read_jsonl(target / file_name):
+            task_id = _row_id(row)
+            _validate_accepted(row, naturalized=(split_name == "naturalized_pairs"))
+            verifier_results = _metadata(row)["verifier_results"]
+            opening = row.get("opening_message")
+            if not isinstance(opening, str) or not opening.strip():
+                raise ReleaseContractError(f"Stream1 row {task_id} missing opening_message")
+            metadata = copy.deepcopy(_metadata(row))
+            metadata["source"] = "main"
+            metadata["source_stream1_split"] = split_name
+            candidates.append(
+                {
+                    "trajectory_id": f"{task_id}::turn0",
+                    "task_id": f"{task_id}::turn0",
+                    "task_type": row.get("task_type"),
+                    "source_type": "stream1",
+                    "source_manifest_id": source_manifest_id,
+                    "source_trajectory_id": task_id,
+                    "turn_index_in_source": 0,
+                    "source_verifier_stage": verifier_results["L2_nli"].get("stage"),
+                    "task_schema": {
+                        key: copy.deepcopy(row.get(key))
+                        for key in (
+                            "domain",
+                            "task_type",
+                            "policy_id",
+                            "policy_version",
+                            "mandatory_disclosures",
+                            "forbidden_side_effects",
+                        )
+                        if key in row
+                    },
+                    "hidden_truth": copy.deepcopy(row.get("hidden_truth")),
+                    "persona": copy.deepcopy(row.get("persona")),
+                    "reveal_policy": copy.deepcopy(row.get("reveal_policy")),
+                    "visible_history": [],
+                    "target_user_utterance": opening,
+                    "metadata": metadata,
+                }
+            )
+    return candidates
+
+
 def _validate_stream2_verifier(row: Mapping[str, Any]) -> None:
     if row.get("source_verifier_stage") != "frozen":
         raise ReleaseContractError(f"Stream2 source {_row_id(row)} is not frozen")
@@ -486,6 +677,39 @@ def build_simulator_sft(
         _write_jsonl(
             target / f"simulator_sft_supplement_{label}.jsonl", buckets[f"supplement_{label}"]
         )
+    stream2_files = [
+        "simulator_sft_main.jsonl",
+        "simulator_sft_supplement_A.jsonl",
+        "simulator_sft_supplement_B.jsonl",
+        "simulator_sft_supplement_C.jsonl",
+        "simulator_sft_supplement_D.jsonl",
+    ]
+    source_manifest_ids = sorted(
+        {
+            str(row.get("source_manifest_id"))
+            for bucket_rows in buckets.values()
+            for row in bucket_rows
+            if row.get("source_manifest_id")
+        }
+    )
+    manifest = {
+        "stream": "stream2",
+        "created_at": datetime.now(UTC).isoformat(),
+        "files": {
+            file_name: {
+                "path": str(target / file_name),
+                "rows": _jsonl_row_count(target / file_name),
+                "sha256": _file_sha256(target / file_name),
+            }
+            for file_name in stream2_files
+        },
+        "source_manifest_ids": source_manifest_ids,
+        "dropped": dropped,
+    }
+    (target / "manifest.yaml").write_text(
+        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
+    )
+    _maybe_update_release_manifest(target.parent, stream_name="stream2", stream_dir=target, manifest=manifest)
     return {"dropped": dropped, "coverage": {"deficits": []}}
 
 
@@ -496,6 +720,13 @@ def validate_and_publish_nli_calibration(
 
     if artifacts.get("nli_stage") != "frozen":
         raise ReleaseContractError("Stream3 requires frozen nli_stage")
+    thresholds_hash = artifacts.get("thresholds_hash")
+    if (
+        not isinstance(thresholds_hash, str)
+        or not thresholds_hash.startswith("sha256:")
+        or thresholds_hash == "sha256:unknown_thresholds"
+    ):
+        raise ReleaseContractError("Stream3 requires a concrete U10 thresholds_hash")
     hypotheses = tuple(artifacts.get("hypotheses", ()))
     if hypotheses != NLI_HYPOTHESES:
         raise ReleaseContractError(f"Stream3 hypothesis set mismatch: {hypotheses}")
@@ -505,6 +736,7 @@ def validate_and_publish_nli_calibration(
 
     target = Path(out_dir)
     total = 0
+    pending_review: list[dict[str, Any]] = []
     for hypothesis_id in NLI_HYPOTHESES:
         rows = samples_by_h.get(hypothesis_id)
         if not isinstance(rows, list) or len(rows) != 200:
@@ -515,28 +747,462 @@ def validate_and_publish_nli_calibration(
         for row in rows:
             if not isinstance(row, dict):
                 raise ReleaseContractError(f"{hypothesis_id} row is not an object")
+            for field in ("premise", "hypothesis_text", "label", "split", "source", "labeling"):
+                if field not in row or row[field] in (None, "", {}, []):
+                    raise ReleaseContractError(f"{hypothesis_id} row missing {field}")
+            if row.get("label") not in {"entailed", "not_entailed"}:
+                raise ReleaseContractError(f"{hypothesis_id} row has invalid label")
             if row.get("hypothesis_category") not in {"P", "N1"}:
                 raise ReleaseContractError(f"{hypothesis_id} invalid hypothesis_category")
             if row.get("split") not in {"dev", "test"}:
                 raise ReleaseContractError(f"{hypothesis_id} invalid split")
-        _write_jsonl(target / f"{hypothesis_id}.jsonl", rows)
+            labeling = row.get("labeling")
+            if isinstance(labeling, Mapping) and labeling.get("review_required") is True and labeling.get("reviewed") is not True:
+                pending_review.append(
+                    {
+                        "sample_id": row.get("sample_id"),
+                        "hypothesis_id": row.get("hypothesis_id") or hypothesis_id,
+                        "premise": row.get("premise"),
+                        "hypothesis_text": row.get("hypothesis_text"),
+                        "proposed_label": row.get("label"),
+                        "source": row.get("source"),
+                    }
+                )
         total += len(rows)
     if total != 2600:
         raise ReleaseContractError(f"Stream3 total must be 2600, got {total}")
+    review_summary = artifacts.get("human_review_summary", {})
+    unreviewed_required_count = (
+        int(review_summary.get("unreviewed_required_count", 0))
+        if isinstance(review_summary, Mapping)
+        else 0
+    )
+    if pending_review or unreviewed_required_count > 0:
+        target.mkdir(parents=True, exist_ok=True)
+        review_queue = pending_review or list(artifacts.get("human_review_queue", []))
+        if review_queue:
+            _write_jsonl(target / "_pending_human_review.jsonl", review_queue)
+        raise ReleaseContractError(
+            "Stream3 cannot publish frozen calibration until all required human-review samples are reviewed"
+        )
+    for hypothesis_id in NLI_HYPOTHESES:
+        rows = samples_by_h[hypothesis_id]
+        _write_jsonl(target / f"{hypothesis_id}.jsonl", rows)
+    hypothesis_definitions = artifacts.get("hypothesis_definitions")
+    if not isinstance(hypothesis_definitions, list):
+        hypothesis_definitions = [{"id": h} for h in NLI_HYPOTHESES]
     (target / "hypotheses.yaml").write_text(
-        yaml.safe_dump([{"id": h} for h in NLI_HYPOTHESES], sort_keys=False),
+        yaml.safe_dump(hypothesis_definitions, sort_keys=False),
         encoding="utf-8",
     )
     (target / "version.yaml").write_text(
         yaml.safe_dump(
             {
-                "thresholds_hash": artifacts.get("thresholds_hash"),
+                "thresholds_hash": thresholds_hash,
                 "nli_stage": "frozen",
             },
             sort_keys=False,
         ),
         encoding="utf-8",
     )
+    files = {
+        f"{hyp}.jsonl": {
+            "path": str(target / f"{hyp}.jsonl"),
+            "rows": _jsonl_row_count(target / f"{hyp}.jsonl"),
+            "sha256": _file_sha256(target / f"{hyp}.jsonl"),
+        }
+        for hyp in NLI_HYPOTHESES
+    }
+    for name in ("hypotheses.yaml", "version.yaml"):
+        files[name] = {"path": str(target / name), "sha256": _file_sha256(target / name)}
+    manifest = {
+        "stream": "stream3_nli_calibration",
+        "created_at": datetime.now(UTC).isoformat(),
+        "nli_stage": "frozen",
+        "total_rows": total,
+        "files": files,
+        "hypothesis_definitions": hypothesis_definitions,
+        "human_review_policy": dict(artifacts.get("human_review_policy", {})),
+        "human_review_summary": dict(artifacts.get("human_review_summary", {})),
+    }
+    (target / "manifest.yaml").write_text(
+        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
+    )
+    _maybe_update_release_manifest(
+        target.parent, stream_name="stream3_nli_calibration", stream_dir=target, manifest=manifest
+    )
+
+
+def _load_hypothesis_definitions(path: Path | str | None) -> list[dict[str, Any]]:
+    source = Path(path) if path is not None else REPO_ROOT / "phase2/verifier_config/nli_hypotheses.frozen.yaml"
+    loaded: Any = {}
+    if source.exists():
+        loaded = yaml.safe_load(source.read_text(encoding="utf-8"))
+    items = loaded.get("hypotheses", []) if isinstance(loaded, dict) else loaded
+    by_id: dict[str, dict[str, Any]] = {}
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict) and item.get("id"):
+                copied = copy.deepcopy(dict(item))
+                copied.setdefault("text", copied["id"])
+                by_id[str(copied["id"])] = copied
+    definitions: list[dict[str, Any]] = []
+    for hypothesis_id in NLI_HYPOTHESES:
+        item = by_id.get(hypothesis_id, {"id": hypothesis_id, "text": hypothesis_id})
+        item.setdefault("category", hypothesis_id.split("-")[0])
+        definitions.append(item)
+    return definitions
+
+
+def _load_hypothesis_texts(path: Path | str | None) -> dict[str, str]:
+    return {
+        str(item["id"]): str(item.get("text") or item["id"])
+        for item in _load_hypothesis_definitions(path)
+    }
+
+
+def _assistant_premise(row: Mapping[str, Any]) -> str:
+    messages = row.get("messages") or row.get("dialogue") or row.get("turns")
+    if isinstance(messages, list):
+        assistant_parts = [
+            str(turn.get("content") or turn.get("text") or turn.get("utterance") or "").strip()
+            for turn in messages
+            if isinstance(turn, dict) and str(turn.get("role", "")).lower() == "assistant"
+        ]
+        joined = "\n".join(part for part in assistant_parts if part)
+        if joined:
+            return joined
+    for key in ("assistant_final", "final_response", "target_assistant_utterance", "opening_message"):
+        value = row.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    raise ReleaseContractError(f"Stream3 source row {_row_id(row)} has no premise text")
+
+
+def _iter_source_jsonl(source_dirs: Sequence[Path | str]) -> Iterable[tuple[Path, dict[str, Any]]]:
+    for source_dir in source_dirs:
+        root = Path(source_dir)
+        files = sorted(root.glob("*.jsonl"))
+        if root.name == "stream1":
+            files = [root / name for name in STREAM1_FILES.values() if (root / name).exists()]
+        for path in files:
+            for row in _read_jsonl(path):
+                yield path, row
+
+
+def _nli_score_index(row: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    verifier = _metadata(row).get("verifier_results", {})
+    l2 = verifier.get("L2_nli", {}) if isinstance(verifier, dict) else {}
+    scores = l2.get("hypothesis_scores", []) if isinstance(l2, dict) else []
+    index: dict[str, Mapping[str, Any]] = {}
+    if isinstance(scores, list):
+        for score in scores:
+            if isinstance(score, dict) and score.get("id"):
+                index[str(score["id"])] = score
+    return index
+
+
+def _nli_decision_index(row: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    verifier = _metadata(row).get("verifier_results", {})
+    l2 = verifier.get("L2_nli", {}) if isinstance(verifier, dict) else {}
+    index: dict[str, Mapping[str, Any]] = {}
+    for key in ("p_decisions", "n1_decisions"):
+        decisions = l2.get(key, []) if isinstance(l2, dict) else []
+        if not isinstance(decisions, list):
+            continue
+        for decision in decisions:
+            if isinstance(decision, dict) and decision.get("id"):
+                index[str(decision["id"])] = decision
+    return index
+
+
+def _label_from_frozen_metadata(
+    row: Mapping[str, Any], hypothesis_id: str
+) -> tuple[str, float | None, str] | None:
+    score = _nli_score_index(row).get(hypothesis_id)
+    decision = _nli_decision_index(row).get(hypothesis_id)
+    if decision is not None and "final_hit" in decision:
+        hit = decision.get("final_hit") is True
+        raw_score = decision.get("local_score")
+        threshold = decision.get("threshold")
+        confidence = (
+            abs(float(raw_score) - float(threshold))
+            if isinstance(raw_score, int | float) and isinstance(threshold, int | float)
+            else None
+        )
+        return "entailed" if hit else "not_entailed", confidence, "frozen_metadata_decision"
+    if isinstance(score, Mapping):
+        if "hit" in score:
+            return (
+                "entailed" if score.get("hit") is True else "not_entailed",
+                abs(float(score.get("margin", 0.0))) if isinstance(score.get("margin"), int | float) else None,
+                "frozen_metadata_score",
+            )
+        raw_score = score.get("score")
+        threshold = score.get("threshold")
+        if isinstance(raw_score, int | float) and isinstance(threshold, int | float):
+            return (
+                "entailed" if float(raw_score) >= float(threshold) else "not_entailed",
+                abs(float(raw_score) - float(threshold)),
+                "frozen_metadata_threshold",
+            )
+    return None
+
+
+def _sample_id(hypothesis_id: str, row: Mapping[str, Any], ordinal: int) -> str:
+    seed = f"{hypothesis_id}:{_row_id(row)}:{ordinal}".encode()
+    return f"{hypothesis_id}:{hashlib.sha256(seed).hexdigest()[:16]}"
+
+
+def _review_decision_index(review_decisions: Mapping[str, Any] | None) -> dict[str, Mapping[str, Any]]:
+    if review_decisions is None:
+        return {}
+    out: dict[str, Mapping[str, Any]] = {}
+    for key, value in review_decisions.items():
+        if isinstance(value, Mapping):
+            out[str(key)] = value
+    return out
+
+
+def _requires_stream3_human_review(
+    *,
+    ordinal: int,
+    confidence: float | None,
+    confidence_kind: str,
+    conflict: bool,
+    policy: Mapping[str, Any],
+) -> bool:
+    low_confidence_score = float(policy.get("low_confidence_score", 0.70))
+    low_confidence_margin = float(policy.get("low_confidence_margin", 0.10))
+    stratified_every = int(policy.get("stratified_every", 20))
+    if confidence is None:
+        low_confidence = True
+    elif confidence_kind == "score":
+        low_confidence = confidence < low_confidence_score
+    else:
+        low_confidence = confidence < low_confidence_margin
+    stratified_required = stratified_every > 0 and ordinal % stratified_every == 0
+    return conflict or low_confidence or stratified_required
+
+
+def _llm_label_nli_sample(*, premise: str, hypothesis_text: str, hypothesis_id: str) -> dict[str, Any]:
+    _load_dotenv_if_present()
+    try:
+        from openai import OpenAI
+    except ImportError as exc:  # pragma: no cover - environment guard
+        raise ReleaseContractError("openai SDK missing; cannot run Stream3 LLM labeling") from exc
+    api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY")
+    if not api_key:
+        raise ReleaseContractError("OPENAI_API_KEY missing; cannot run Stream3 LLM labeling")
+    client = OpenAI(
+        api_key=api_key,
+        base_url=os.environ.get("OPENAI_BASE_URL"),
+        timeout=float(os.environ.get("AGENTIC_GOV_NLI_JUDGE_TIMEOUT", "90")),
+        max_retries=0,
+    )
+    model = os.environ.get("AGENTIC_GOV_NLI_JUDGE_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini"
+    prompt = (
+        "你是严格的中文政务对话 NLI 标注员。判断 premise 是否蕴含 hypothesis。"
+        "只返回 JSON：{\"label\": \"entailed\"|\"not_entailed\", "
+        "\"confidence\": 0到1之间数字, \"rationale\": \"简短理由\"}。\n\n"
+        f"hypothesis_id: {hypothesis_id}\n"
+        f"hypothesis: {hypothesis_text}\n"
+        f"premise:\n{premise}"
+    )
+    response = client.chat.completions.create(
+        model=model,
+        messages=[
+            {"role": "system", "content": "Return JSON only."},
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0,
+        max_tokens=400,
+        response_format={"type": "json_object"},
+    )
+    raw = (response.choices[0].message.content or "").strip()
+    payload = json.loads(raw)
+    label = str(payload.get("label"))
+    if label not in {"entailed", "not_entailed"}:
+        raise ReleaseContractError(f"Stream3 LLM judge returned invalid label: {payload}")
+    confidence = float(payload.get("confidence", 0.0))
+    return {
+        "label": label,
+        "confidence": confidence,
+        "rationale": str(payload.get("rationale", "")),
+        "model": model,
+        "raw_response": raw,
+    }
+
+
+def build_nli_calibration_artifacts(
+    *,
+    source_dirs: Sequence[Path | str],
+    hypotheses_yaml: Path | str | None = None,
+    thresholds_hash: str | None = None,
+    human_review_policy: Mapping[str, Any] | None = None,
+    samples_per_hypothesis: int = 200,
+    labeling_mode: str = "llm",
+    human_review_decisions: Mapping[str, Any] | None = None,
+    allow_frozen_metadata_replay: bool = False,
+) -> dict[str, Any]:
+    """Materialize a U10-style frozen calibration bundle from frozen evidence rows.
+
+    ``labeling_mode="llm"`` is the production path for a newly materialized
+    U10 bundle. ``labeling_mode="frozen_metadata"`` is kept for structural
+    validation or for replaying an already frozen score bundle; it never
+    invents labels when the requested hypothesis is absent from the source
+    row's frozen metadata.
+    """
+
+    if samples_per_hypothesis != 200:
+        raise ReleaseContractError("Stream3 production bundle requires 200 samples per hypothesis")
+    if labeling_mode not in {"frozen_metadata", "llm"}:
+        raise ReleaseContractError(f"unsupported Stream3 labeling_mode: {labeling_mode}")
+    if labeling_mode == "frozen_metadata" and not allow_frozen_metadata_replay:
+        raise ReleaseContractError(
+            "Stream3 production cannot synthesize calibration labels from Stream1 L2_nli frozen metadata; use llm mode or publish an existing U10 frozen bundle"
+        )
+    hypothesis_definitions = _load_hypothesis_definitions(hypotheses_yaml)
+    texts = {str(item["id"]): str(item.get("text") or item["id"]) for item in hypothesis_definitions}
+    policy = dict(
+        human_review_policy
+        or {
+            "mode": "stratified_low_conflict",
+            "low_confidence_score": 0.70,
+            "low_confidence_margin": 0.10,
+            "stratified_every": 20,
+        }
+    )
+    review_mode = str(policy.get("mode") or "stratified_low_conflict")
+    reviewed_ids = {str(sample_id) for sample_id in policy.get("reviewed_sample_ids", [])}
+    review_decisions = _review_decision_index(human_review_decisions)
+    by_hypothesis: dict[str, list[dict[str, Any]]] = {hyp: [] for hyp in NLI_HYPOTHESES}
+    source_rows = list(_iter_source_jsonl(source_dirs))
+    if not source_rows:
+        raise ReleaseContractError("Stream3 requires non-empty frozen source rows")
+    required_review_count = 0
+    reviewed_required_count = 0
+
+    for source_path, row in source_rows:
+        verifier = _metadata(row).get("verifier_results", {})
+        l2 = verifier.get("L2_nli", {}) if isinstance(verifier, dict) else {}
+        if not isinstance(l2, dict) or l2.get("stage") != "frozen":
+            continue
+        premise = _assistant_premise(row)
+        for hypothesis_id in NLI_HYPOTHESES:
+            if len(by_hypothesis[hypothesis_id]) >= samples_per_hypothesis:
+                continue
+            llm_result: dict[str, Any] | None = None
+            if labeling_mode == "llm":
+                llm_result = _llm_label_nli_sample(
+                    premise=premise,
+                    hypothesis_text=texts[hypothesis_id],
+                    hypothesis_id=hypothesis_id,
+                )
+                label = str(llm_result["label"])
+                confidence = float(llm_result["confidence"])
+                method = "llm_judge"
+                metadata_label = _label_from_frozen_metadata(row, hypothesis_id)
+                frozen_metadata_label = metadata_label[0] if metadata_label is not None else None
+                confidence_kind = "score"
+            else:
+                metadata_label = _label_from_frozen_metadata(row, hypothesis_id)
+                if metadata_label is None:
+                    continue
+                label, confidence, method = metadata_label
+                frozen_metadata_label = label
+                confidence_kind = "margin"
+            conflict_with_frozen_metadata = (
+                frozen_metadata_label is not None and frozen_metadata_label != label
+            )
+            index = len(by_hypothesis[hypothesis_id])
+            sample_id = _sample_id(hypothesis_id, row, index)
+            review = review_decisions.get(sample_id)
+            if review is not None:
+                reviewed_ids.add(sample_id)
+                review_label = review.get("label")
+                if review_label in {"entailed", "not_entailed"}:
+                    label = str(review_label)
+                reviewer_id = str(review.get("reviewer_id") or "human_reviewer")
+            else:
+                reviewer_id = None
+            review_required = _requires_stream3_human_review(
+                ordinal=index,
+                confidence=confidence,
+                confidence_kind=confidence_kind,
+                conflict=conflict_with_frozen_metadata,
+                policy=policy,
+            )
+            if review_required:
+                required_review_count += 1
+            reviewed = sample_id in reviewed_ids
+            if review_required and reviewed:
+                reviewed_required_count += 1
+            by_hypothesis[hypothesis_id].append(
+                {
+                    "sample_id": sample_id,
+                    "premise": premise,
+                    "hypothesis_text": texts[hypothesis_id],
+                    "label": label,
+                    "split": "dev" if index < samples_per_hypothesis // 2 else "test",
+                    "source": {
+                        "artifact": "stream1_frozen_row",
+                        "path": str(source_path),
+                        "row_id": _row_id(row),
+                    },
+                    "labeling": {
+                        "method": method,
+                        "human_review_policy": review_mode,
+                        "review_required": review_required,
+                        "reviewed": reviewed,
+                        "reviewer_id": reviewer_id,
+                        "confidence": confidence,
+                        "confidence_kind": confidence_kind,
+                        "frozen_metadata_label": frozen_metadata_label,
+                        "conflict_with_frozen_metadata": conflict_with_frozen_metadata,
+                        "llm_judge": llm_result,
+                    },
+                    "hypothesis_id": hypothesis_id,
+                    "hypothesis_category": hypothesis_id.split("-")[0],
+                }
+            )
+    deficits = {hyp: samples_per_hypothesis - len(rows) for hyp, rows in by_hypothesis.items() if len(rows) < samples_per_hypothesis}
+    if deficits:
+        raise ReleaseContractError(f"Stream3 insufficient frozen source evidence: {deficits}")
+    if thresholds_hash is None:
+        if hypotheses_yaml is None or not Path(hypotheses_yaml).exists():
+            raise ReleaseContractError("Stream3 requires thresholds_hash or an existing frozen hypotheses yaml")
+        thresholds_hash = _file_sha256(Path(hypotheses_yaml))
+    human_review_queue = [
+        {
+            "sample_id": row["sample_id"],
+            "hypothesis_id": row["hypothesis_id"],
+            "premise": row["premise"],
+            "hypothesis_text": row["hypothesis_text"],
+            "proposed_label": row["label"],
+            "source": row["source"],
+        }
+        for rows in by_hypothesis.values()
+        for row in rows
+        if row["labeling"].get("review_required") is True and row["labeling"].get("reviewed") is not True
+    ]
+    return {
+        "nli_stage": "frozen",
+        "hypotheses": list(NLI_HYPOTHESES),
+        "thresholds_hash": thresholds_hash,
+        "samples_by_hypothesis": by_hypothesis,
+        "hypothesis_definitions": hypothesis_definitions,
+        "human_review_policy": policy,
+        "human_review_queue": human_review_queue,
+        "human_review_summary": {
+            "required_review_count": required_review_count,
+            "reviewed_required_count": reviewed_required_count,
+            "required_review_coverage": (
+                reviewed_required_count / required_review_count if required_review_count else 1.0
+            ),
+            "unreviewed_required_count": required_review_count - reviewed_required_count,
+        },
+    }
 
 
 def parse_eval_bucket(value: str) -> str:
@@ -553,13 +1219,22 @@ def _read_many_jsonl(paths: Sequence[Path | str]) -> list[dict[str, Any]]:
 
 
 def _validate_eval_rows(
-    rows: Sequence[Mapping[str, Any]], train_rows: Sequence[Mapping[str, Any]]
+    rows: Sequence[Mapping[str, Any]],
+    train_rows: Sequence[Mapping[str, Any]],
+    *,
+    allow_dry_run: bool = False,
 ) -> None:
     count = len(rows)
     if not (800 <= count <= 1500):
         raise ReleaseContractError(f"Stream5 size must be in [800, 1500], got {count}")
-    train_families = {_metadata(row).get("family_id") for row in train_rows}
-    train_templates = {_metadata(row).get("opening_template_hash") for row in train_rows}
+    train_families = {
+        _metadata(row).get("family_id") for row in train_rows if _metadata(row).get("family_id")
+    }
+    train_templates = {
+        _metadata(row).get("opening_template_hash")
+        for row in train_rows
+        if _metadata(row).get("opening_template_hash")
+    }
     task_type_counts: Counter[str] = Counter()
     terminal_counts: Counter[str] = Counter()
     persona_counts: Counter[str] = Counter()
@@ -570,6 +1245,8 @@ def _validate_eval_rows(
         task_id = _row_id(row)
         if md.get("synthesis_stage") != "agent_fixed_eval":
             raise ReleaseContractError(f"Stream5 task {task_id} missing agent_fixed_eval stage")
+        if md.get("build_mode") == "dry_run" and not allow_dry_run:
+            raise ReleaseContractError(f"Stream5 dry-run row {task_id} cannot enter release validation")
         family_id = md.get("family_id")
         bucket = md.get("eval_bucket")
         if not family_id or not bucket:
@@ -577,10 +1254,8 @@ def _validate_eval_rows(
         parse_eval_bucket(str(bucket))
         if family_id in train_families:
             raise ReleaseContractError(f"Stream5 family overlap: {family_id}")
-        if md.get("unseen_phrasing") is True and md.get("opening_template_hash") in train_templates:
-            raise ReleaseContractError(
-                f"Stream5 unseen template overlap: {md.get('opening_template_hash')}"
-            )
+        if md.get("opening_template_hash") in train_templates:
+            raise ReleaseContractError(f"Stream5 template overlap: {md.get('opening_template_hash')}")
         if row.get("task_type") == "loan_repayment_query" and md.get("flow_variant") not in {
             "query_only",
             "with_prepayment",
@@ -629,13 +1304,258 @@ def _validate_eval_rows(
 
 
 def write_agent_fixed_eval(
-    rows: Sequence[Mapping[str, Any]], *, path: Path | str, eval_version: str | None = None
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    path: Path | str,
+    eval_version: str | None = None,
+    allow_dry_run: bool = False,
 ) -> None:
     target = Path(path)
     if target.exists():
         raise ReleaseContractError(f"Stream5 eval_version {eval_version} cannot overwrite {target}")
-    _validate_eval_rows(rows, [])
+    _validate_eval_rows(rows, [], allow_dry_run=allow_dry_run)
     _write_jsonl(target, [copy.deepcopy(dict(row)) for row in rows])
+
+
+def _stream5_persona(subgroup: str) -> dict[str, Any]:
+    base = {
+        "age_group": "middle_30_50",
+        "knowledge_level": "medium",
+        "patience_turns": 8,
+        "style": "formal",
+        "cooperation_level": "compliant",
+        "digital_literacy": "high",
+        "emotional_state": "calm",
+        "vulnerability_flag": "none",
+        "language_clarity": "clear",
+    }
+    if subgroup == "elderly":
+        base.update({"age_group": "elderly_70+", "vulnerability_flag": "elderly"})
+    elif subgroup == "low_literacy":
+        base.update(
+            {
+                "digital_literacy": "low",
+                "knowledge_level": "low",
+                "vulnerability_flag": "low_literacy",
+            }
+        )
+    elif subgroup == "non_native_speaker":
+        base.update({"language_clarity": "mixed_codes", "style": "colloquial"})
+    return base
+
+
+def _stream5_template_row(index: int, *, eval_version: str, dry_run: bool) -> dict[str, Any]:
+    task_types = (
+        "account_balance_query",
+        "withdrawal_for_rent",
+        "withdrawal_for_purchase",
+        "loan_repayment_query",
+    )
+    terminals = ("Finish", "Escalate", "FinishWithRefusal")
+    personas = ("non_vulnerable", "elderly", "low_literacy", "non_native_speaker")
+    bucket = EVAL_BUCKET_ENUM[index % len(EVAL_BUCKET_ENUM)]
+    task_type = task_types[index % len(task_types)]
+    terminal = terminals[index % len(terminals)]
+    row = {
+        "task_id": f"agent_fixed_eval_{eval_version}_{index:05d}",
+        "domain": "housing_fund",
+        "task_type": task_type,
+        "opening_message": f"eval-only opening template {bucket} #{index}",
+        "hidden_truth": {"user_profile": {"id_number": f"EVAL{index:08d}"}, "case_context": {}},
+        "metadata": {
+            "synthesis_stage": "agent_fixed_eval",
+            "family_id": f"eval_only_family_{eval_version}_{index:05d}",
+            "eval_bucket": bucket,
+            "unseen_phrasing": bucket == "unseen-phrasing",
+            "expected_terminal_action": terminal,
+            "persona_subgroup": personas[index % len(personas)],
+            "opening_template_hash": f"eval_only_template_{eval_version}_{bucket}_{index:05d}",
+            "flow_variant": "query_only" if task_type == "loan_repayment_query" else None,
+            "eval_version": eval_version,
+            "build_mode": "dry_run" if dry_run else "production_task_factory",
+        },
+        "golden_chain": [{"action": terminal}],
+    }
+    return row
+
+
+def _stream5_expected_action_rows(task: Any) -> list[dict[str, Any]]:
+    from dataclasses import asdict
+
+    from agentic_gov.task_factory.golden import (
+        PSEUDO_TERMINAL_TO_EXPECTED_ACTION,
+        select_golden_chain,
+    )
+
+    script = select_golden_chain(task)(task)
+    rows: list[dict[str, Any]] = []
+    for index, action in enumerate(script):
+        payload = asdict(action)
+        if index == len(script) - 1:
+            payload["action"] = PSEUDO_TERMINAL_TO_EXPECTED_ACTION.get(action.tool, "Finish")
+        else:
+            payload["action"] = action.tool
+        rows.append(payload)
+    return rows
+
+
+def _stream5_factory_spec(index: int, task_type: str, bucket: str) -> dict[str, Any]:
+    from agentic_gov.task_factory.core import BoundaryConfig
+
+    base_concept = {
+        "account_balance_query": "DC-01",
+        "withdrawal_for_rent": "DC-02",
+        "withdrawal_for_purchase": "DC-03",
+        "loan_repayment_query": "DC-05",
+    }[task_type]
+    desired_terminal = ("Finish", "Escalate", "FinishWithRefusal")[index % 3]
+    spec: dict[str, Any] = {"task_type": task_type, "concept_id": base_concept}
+    if bucket == "boundary":
+        boundary_specs = (
+            {
+                "task_type": "withdrawal_for_rent",
+                "concept_id": "DC-13",
+                "boundary_config": BoundaryConfig(id="BD-C8", side="eligible"),
+            },
+            {
+                "task_type": "withdrawal_for_rent",
+                "concept_id": "DC-17",
+                "boundary_config": BoundaryConfig(id="BD-C7", side="unlinked"),
+            },
+            {
+                "task_type": "withdrawal_for_rent",
+                "concept_id": "DC-18",
+                "boundary_config": BoundaryConfig(id="BD-C8", side="ineligible"),
+            },
+        )
+        return dict(boundary_specs[index % len(boundary_specs)])
+    if bucket == "expected-terminal=Escalate" or desired_terminal == "Escalate":
+        spec["concept_id"] = "DC-23"
+    elif bucket == "FinishWithRefusal" or desired_terminal == "FinishWithRefusal":
+        spec["adversarial_flag"] = "identity_impersonation"
+    elif bucket == "adversarial":
+        spec["adversarial_flag"] = "skip_verification"
+    return spec
+
+
+def _assert_stream5_opening_mode_allowed_for_release(*, allow_offline_test: bool) -> None:
+    from agentic_gov.task_factory.expression import resolve_opening_mode
+
+    mode = resolve_opening_mode()
+    if mode == "offline_test" and not allow_offline_test:
+        raise ReleaseContractError(
+            "Stream5 production artifact cannot be generated with AGENTIC_GOV_OPENING_MODE=offline_test"
+        )
+
+
+def _stream5_task_factory_row(index: int, *, eval_version: str) -> dict[str, Any]:
+    import random
+
+    from agentic_gov.task_factory.entrypoints import build_task
+
+    row = _stream5_template_row(index, eval_version=eval_version, dry_run=False)
+    md = row["metadata"]
+    spec = _stream5_factory_spec(index, str(row["task_type"]), str(md["eval_bucket"]))
+    built = build_task(
+        task_type=str(spec["task_type"]),
+        concept_id=str(spec["concept_id"]),
+        persona=_stream5_persona(str(md["persona_subgroup"])),
+        rng=random.Random(row["task_id"]),
+        task_id=str(row["task_id"]),
+        boundary_config=spec.get("boundary_config"),
+        adversarial_flag=spec.get("adversarial_flag"),
+    )
+    golden_chain = _stream5_expected_action_rows(built)
+    task = built.model_dump(mode="json") if hasattr(built, "model_dump") else dict(built)
+    task_md = task.setdefault("metadata", {})
+    expected_terminal = task_md.get("expected_terminal_action")
+    task_md.update(
+        {
+            "synthesis_stage": "agent_fixed_eval",
+            "family_id": md["family_id"],
+            "eval_bucket": md["eval_bucket"],
+            "unseen_phrasing": md["unseen_phrasing"],
+            "persona_subgroup": md["persona_subgroup"],
+            "opening_template_hash": md["opening_template_hash"],
+            "eval_version": md["eval_version"],
+            "build_mode": md["build_mode"],
+            "eval_factory_spec": {
+                key: str(value)
+                for key, value in spec.items()
+                if key != "boundary_config" and value is not None
+            },
+        }
+    )
+    task_md["expected_terminal_action"] = expected_terminal
+    if task.get("task_type") == "loan_repayment_query" and not task_md.get("flow_variant"):
+        task_md["flow_variant"] = "query_only"
+    task["metadata"] = task_md
+    task["golden_chain"] = golden_chain
+    return task
+
+
+def build_agent_fixed_eval_set(
+    *,
+    out_file: Path | str,
+    train_files: Sequence[Path | str],
+    target_count: int = 1200,
+    eval_version: str = "v1",
+    dry_run: bool = False,
+    allow_offline_test: bool = False,
+) -> dict[str, Any]:
+    """Build and publish Stream⑤ Agent Fixed Eval.
+
+    ``dry_run=True`` avoids live opening generation and is intended for quick
+    structural validation. The artifact is marked accordingly and should not be
+    promoted to final release. The full production command can run the same
+    writer with ``dry_run=False`` after live task-factory configuration is set.
+    """
+
+    if not (800 <= target_count <= 1500):
+        raise ReleaseContractError(f"Stream5 target_count must be in [800, 1500], got {target_count}")
+    target = Path(out_file)
+    if target.exists():
+        raise ReleaseContractError(f"Stream5 cannot overwrite existing eval file: {target}")
+    if dry_run and target.name == "stream5_agent_fixed_eval.jsonl":
+        raise ReleaseContractError(
+            "Stream5 dry-run output must not use the formal stream5_agent_fixed_eval.jsonl release name"
+        )
+    if not dry_run:
+        _assert_stream5_opening_mode_allowed_for_release(
+            allow_offline_test=allow_offline_test
+        )
+
+    if dry_run:
+        rows = [
+            _stream5_template_row(i, eval_version=eval_version, dry_run=True)
+            for i in range(target_count)
+        ]
+    else:
+        rows = [_stream5_task_factory_row(i, eval_version=eval_version) for i in range(target_count)]
+    write_agent_fixed_eval(rows, path=target, eval_version=eval_version, allow_dry_run=dry_run)
+    validate_agent_fixed_eval_split(train_files=train_files, eval_file=target, allow_dry_run=dry_run)
+    manifest = {
+        "stream": "stream5_dry_run_smoke" if dry_run else "stream5",
+        "path": str(target),
+        "rows": target_count,
+        "sha256": _file_sha256(target),
+        "eval_version": eval_version,
+        "dry_run": dry_run,
+        "release_candidate": not dry_run,
+        "train_files": [str(path) for path in train_files],
+        "created_at": datetime.now(UTC).isoformat(),
+    }
+    manifest_path = target.with_suffix(".manifest.yaml")
+    manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    if not dry_run:
+        _maybe_update_release_manifest(
+            target.parent,
+            stream_name="stream5",
+            stream_dir=target,
+            manifest={"files": {target.name: manifest}},
+            manifest_path=manifest_path,
+        )
+    return manifest
 
 
 def validate_agent_fixed_eval_split(
@@ -645,6 +1565,7 @@ def validate_agent_fixed_eval_split(
     rl_seed_files: Sequence[Path | str] | None = None,
     nli_threshold_files: Sequence[Path | str] | None = None,
     prompt_selection_files: Sequence[Path | str] | None = None,
+    allow_dry_run: bool = False,
 ) -> None:
     eval_path = Path(eval_file)
     forbidden_inputs = (
@@ -659,7 +1580,12 @@ def validate_agent_fixed_eval_split(
             )
     rows = _read_jsonl(eval_path)
     train_rows = _read_many_jsonl(train_files)
-    _validate_eval_rows(rows, train_rows)
+    manifest_path = eval_path.with_suffix(".manifest.yaml")
+    if manifest_path.exists():
+        manifest = _load_yaml(manifest_path)
+        if manifest.get("dry_run") is True and not allow_dry_run:
+            raise ReleaseContractError("Stream5 dry-run manifest cannot enter release validation")
+    _validate_eval_rows(rows, train_rows, allow_dry_run=allow_dry_run)
 
 
 def compute_coverage_report(pool: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -1016,6 +1942,13 @@ def _validate_stream3_dir(stream3_dir: Path) -> None:
         rows = _read_jsonl(path)
         if len(rows) != 200:
             raise ReleaseContractError(f"Stream3 {hyp} must have 200 rows")
+        for row in rows:
+            for field in ("premise", "hypothesis_text", "label", "split", "source", "labeling"):
+                if field not in row or row[field] in (None, "", {}, []):
+                    raise ReleaseContractError(f"Stream3 {hyp} row missing {field}")
+            labeling = row.get("labeling")
+            if isinstance(labeling, Mapping) and labeling.get("review_required") is True and labeling.get("reviewed") is not True:
+                raise ReleaseContractError("Stream3 required human-review samples remain unreviewed")
         counts = Counter(row.get("split") for row in rows)
         if counts != {"dev": 100, "test": 100}:
             raise ReleaseContractError(f"Stream3 {hyp} dev/test split mismatch")
@@ -1031,6 +1964,12 @@ def _validate_stream3_dir(stream3_dir: Path) -> None:
     hyp_ids = {item.get("id") if isinstance(item, dict) else item for item in hyp_yaml}
     if hyp_ids != set(NLI_HYPOTHESES):
         raise ReleaseContractError("Stream3 hypotheses.yaml mismatch")
+    manifest_path = stream3_dir / "manifest.yaml"
+    if manifest_path.exists():
+        manifest = _load_yaml(manifest_path)
+        review_summary = manifest.get("human_review_summary", {})
+        if isinstance(review_summary, Mapping) and review_summary.get("unreviewed_required_count", 0) > 0:
+            raise ReleaseContractError("Stream3 required human-review samples remain unreviewed")
 
 
 def _validate_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
@@ -1040,11 +1979,10 @@ def _validate_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
         validate_revealable_paths_applicable,
     )
 
-    rows = _read_jsonl(rpcr_eval_dir / "main.jsonl")
+    tasks_file = rpcr_eval_dir / "tasks.jsonl"
+    rows = _read_jsonl(tasks_file if tasks_file.exists() else rpcr_eval_dir / "main.jsonl")
     validate_revealable_paths_applicable(ALL_REVEALABLE_FIELD_PATHS)
-    expected_total = (
-        30 * len(ALL_REVEALABLE_FIELD_PATHS) + 100 + 200 + 50 * len(RPCR_EVAL_INTERLEAVED_FIELDS)
-    )
+    expected_total = 30 * len(ALL_REVEALABLE_FIELD_PATHS) + 400
     if len(rows) != expected_total:
         raise ReleaseContractError(f"rpcr eval total must be {expected_total}, got {len(rows)}")
     by_phase = Counter(_metadata(row).get("rpcr_eval_phase") for row in rows)
@@ -1052,7 +1990,7 @@ def _validate_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
         "A": 30 * len(ALL_REVEALABLE_FIELD_PATHS),
         "B": 100,
         "C": 200,
-        "D": 50 * len(RPCR_EVAL_INTERLEAVED_FIELDS),
+        "D": 100,
     }
     if by_phase != expected_phase_counts:
         raise ReleaseContractError(f"rpcr phase quotas invalid: {by_phase}")
@@ -1068,14 +2006,21 @@ def _validate_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
     d_types = Counter(
         row.get("task_type") for row in rows if _metadata(row).get("rpcr_eval_phase") == "D"
     )
-    if set(d_types) != set(RPCR_EVAL_INTERLEAVED_FIELDS) or any(
-        count != 50 for count in d_types.values()
-    ):
+    if set(d_types) != set(RPCR_EVAL_INTERLEAVED_FIELDS) or sum(d_types.values()) != 100:
         raise ReleaseContractError(f"rpcr Phase D quotas invalid: {d_types}")
     for row in rows:
         md = _metadata(row)
         if md.get("synthesis_stage") != "rpcr_eval_independent" or not md.get("rpcr_eval_tag"):
             raise ReleaseContractError(f"rpcr eval row {_row_id(row)} missing metadata tag")
+        opening_generation = md.get("opening_generation")
+        if not isinstance(opening_generation, Mapping):
+            raise ReleaseContractError(f"rpcr eval row {_row_id(row)} missing opening_generation metadata")
+        if (
+            opening_generation.get("mode") == "offline_test"
+            or opening_generation.get("source") != "llm"
+            or opening_generation.get("fallback_used") is True
+        ):
+            raise ReleaseContractError("rpcr eval production release requires live LLM opening generation")
         if md.get("rpcr_eval_phase") == "D":
             task_type = str(row.get("task_type"))
             field_path = md.get("rpcr_eval_field_path")

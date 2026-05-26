@@ -3,10 +3,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from agentic_gov.release import ReleaseContractError, assert_rpcr_eval_disjoint
 
@@ -139,22 +143,41 @@ def derive_all_revealable_field_paths() -> tuple[str, ...]:
 ALL_REVEALABLE_FIELD_PATHS = derive_all_revealable_field_paths()
 
 
-def _opening_from_policy(
-    task_type: str, hidden_truth: dict[str, Any], reveal_policy: dict[str, str]
-) -> str:
-    from agentic_gov.task_factory.reveal import fallback_template_opening
+def _assert_opening_mode_allowed_for_release(*, allow_offline_test: bool) -> None:
+    from agentic_gov.task_factory.expression import resolve_opening_mode
 
-    facts = {
-        path: _read_nested(hidden_truth, path)
-        for path, rule in reveal_policy.items()
-        if rule == "reveal_in_opening" and _read_nested(hidden_truth, path) is not None
-    }
-    return fallback_template_opening(task_type, facts, persona=None)
+    mode = resolve_opening_mode()
+    if mode == "offline_test" and not allow_offline_test:
+        raise ReleaseContractError(
+            "Stream4 production artifact cannot be generated with AGENTIC_GOV_OPENING_MODE=offline_test"
+        )
+
+
+def _opening_result_from_policy(
+    *,
+    task_type: str,
+    hidden_truth: dict[str, Any],
+    persona: dict[str, Any],
+    ambiguity_profile: dict[str, Any],
+    reveal_policy: dict[str, str],
+    determinism_key: str,
+) -> Any:
+    from agentic_gov.task_factory.expression import generate_opening_result_v2
+
+    return generate_opening_result_v2(
+        task_type=task_type,
+        hidden_truth=hidden_truth,
+        persona=persona,
+        ambiguity_profile=ambiguity_profile,
+        reveal_policy=reveal_policy,
+        determinism_key=determinism_key,
+    )
 
 
 def _verify_and_validate(task: dict[str, Any], *, tag: str) -> None:
     import agentic_gov.task_factory.entrypoints as ep_mod
     import agentic_gov.task_factory.reveal as reveal_mod
+    from agentic_gov.schemas.task import CanonicalTask
 
     hidden_truth = task.get("hidden_truth", {})
     reveal_policy = task.get("reveal_policy", {})
@@ -173,13 +196,7 @@ def _verify_and_validate(task: dict[str, Any], *, tag: str) -> None:
         raise ReleaseContractError(
             f"verify_opening_entities failed for {tag}: {getattr(check, 'reason', None)}"
         )
-    try:
-        ep_mod.validate_task_instance(task)  # type: ignore[arg-type]
-    except TypeError:
-        # The production validator expects CanonicalTask; calling it still keeps
-        # the U16 hook observable for tests. The original factory already built
-        # a validated task before the RPCR-specific override was applied.
-        return
+    ep_mod.validate_task_instance(CanonicalTask.model_validate(task))
 
 
 def build_rpcr_eval_task(
@@ -187,11 +204,13 @@ def build_rpcr_eval_task(
     reveal_policy_override: dict[str, str] | None = None,
     ambiguity_profile_override: dict[str, Any] | None = None,
     tag: str = "rpcr_eval",
+    allow_offline_test: bool = False,
 ) -> dict[str, Any]:
     """Build one RPCR-eval task through the dedicated U16 wrapper."""
 
     import agentic_gov.task_factory.entrypoints as ep_mod
 
+    _assert_opening_mode_allowed_for_release(allow_offline_test=allow_offline_test)
     base = ep_mod.build_task(
         task_type=task_type,
         concept_id="DC-01",
@@ -206,14 +225,29 @@ def build_rpcr_eval_task(
     ambiguity.update(ambiguity_profile_override or {})
     task["reveal_policy"] = reveal_policy
     task["ambiguity_profile"] = ambiguity
-    task["opening_message"] = _opening_from_policy(
-        task_type, task.get("hidden_truth", {}), reveal_policy
+    opening_result = _opening_result_from_policy(
+        task_type=task_type,
+        hidden_truth=task.get("hidden_truth", {}),
+        persona=task.get("persona", {}),
+        ambiguity_profile=ambiguity,
+        reveal_policy=reveal_policy,
+        determinism_key=f"rpcr_eval:{tag}",
     )
+    task["opening_message"] = opening_result.opening_message
     metadata = task.setdefault("metadata", {})
     metadata["revealable_slots"] = sorted(reveal_policy)
+    _verify_and_validate(task, tag=tag)
     metadata["synthesis_stage"] = "rpcr_eval_independent"
     metadata["rpcr_eval_tag"] = tag
-    _verify_and_validate(task, tag=tag)
+    metadata["opening_generation"] = {
+        "mode": opening_result.mode,
+        "source": opening_result.source,
+        "fallback_used": opening_result.fallback_used,
+        "model": opening_result.model,
+        "prompt_version": opening_result.prompt_version,
+        "reveal_triggers_hash": opening_result.reveal_triggers_hash,
+        "cache_key_hash": opening_result.cache_key_hash,
+    }
     return task
 
 
@@ -235,6 +269,7 @@ def _attempt_task(
     tag_base: str,
     override: dict[str, str],
     max_attempts: int,
+    allow_offline_test: bool,
 ) -> dict[str, Any]:
     last_error: Exception | None = None
     for attempt in range(max_attempts):
@@ -244,6 +279,7 @@ def _attempt_task(
                 task_type=task_type,
                 reveal_policy_override=override,
                 tag=tag,
+                allow_offline_test=allow_offline_test,
             )
             md = task.setdefault("metadata", {})
             md["rpcr_eval_phase"] = phase
@@ -268,6 +304,8 @@ def _registry_paths() -> tuple[str, ...]:
 
 
 def _validate_phase_d_registry() -> None:
+    if not RPCR_EVAL_INTERLEAVED_FIELDS:
+        raise ReleaseContractError("RPCR_EVAL_INTERLEAVED_FIELDS must be non-empty")
     for task_type, fields in RPCR_EVAL_INTERLEAVED_FIELDS.items():
         if len(fields) != 1:
             raise ReleaseContractError(
@@ -283,11 +321,13 @@ def build_rpcr_eval_set(
     *,
     out_dir: Path | str,
     retry_multiplier: int = 5,
+    allow_offline_test: bool = False,
 ) -> list[dict[str, Any]]:
     """Build and publish the four-phase RPCR independent eval set."""
 
     target = Path(out_dir)
     rows: list[dict[str, Any]] = []
+    _assert_opening_mode_allowed_for_release(allow_offline_test=allow_offline_test)
     paths = _registry_paths()
     for path in paths:
         _validate_two_segment(path)
@@ -307,6 +347,7 @@ def build_rpcr_eval_set(
                     tag_base=f"A_{field_path.replace('.', '_')}_{i}",
                     override={field_path: "reveal_in_opening"},
                     max_attempts=attempts(30),
+                    allow_offline_test=allow_offline_test,
                 )
             )
     for i in range(100):
@@ -318,8 +359,9 @@ def build_rpcr_eval_set(
                 task_type=_select_task_type_for_field(field_path),
                 phase="B",
                 tag_base=f"B_{i}",
-                override={field_path: "never_reveal"},
+                override={field_path: "reveal_when_requested_after_delay"},
                 max_attempts=attempts(100),
+                allow_offline_test=allow_offline_test,
             )
         )
     for i in range(200):
@@ -333,11 +375,17 @@ def build_rpcr_eval_set(
                 tag_base=f"C_{i}",
                 override={field_path: "reveal_on_direct_question_only"},
                 max_attempts=attempts(200),
+                allow_offline_test=allow_offline_test,
             )
         )
-    for task_type, fields in RPCR_EVAL_INTERLEAVED_FIELDS.items():
+    phase_d_total = 100
+    interleaved_items = list(RPCR_EVAL_INTERLEAVED_FIELDS.items())
+    for item_index, (task_type, fields) in enumerate(interleaved_items):
         field = fields[0]
-        for i in range(50):
+        quota = phase_d_total // len(interleaved_items)
+        if item_index < phase_d_total % len(interleaved_items):
+            quota += 1
+        for i in range(quota):
             rows.append(
                 _attempt_task(
                     out_dir=target,
@@ -347,17 +395,62 @@ def build_rpcr_eval_set(
                     tag_base=f"D_{task_type}_{i}",
                     override={field: "reveal_when_requested"},
                     max_attempts=attempts(50),
+                    allow_offline_test=allow_offline_test,
                 )
             )
 
-    expected = 30 * len(paths) + 100 + 200 + 50 * len(RPCR_EVAL_INTERLEAVED_FIELDS)
+    expected = 30 * len(paths) + 400
     if len(rows) != expected:
         raise ReleaseContractError(f"RPCR eval underfilled: expected {expected}, got {len(rows)}")
     target.mkdir(parents=True, exist_ok=True)
-    (target / "main.jsonl").write_text(
-        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n",
-        encoding="utf-8",
-    )
+    tasks_path = target / "tasks.jsonl"
+    serialized = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+    tasks_path.write_text(serialized, encoding="utf-8")
+    # Backward-compatible alias for existing tests/tools; the release manifest
+    # marks tasks.jsonl as the primary Stream④ artifact.
+    main_path = target / "main.jsonl"
+    main_path.write_text(serialized, encoding="utf-8")
+    digest = hashlib.sha256(tasks_path.read_bytes()).hexdigest()
+    alias_digest = hashlib.sha256(main_path.read_bytes()).hexdigest()
+    manifest = {
+        "stream": "stream4_rpcr_eval",
+        "created_at": datetime.now(UTC).isoformat(),
+        "files": {
+            "tasks.jsonl": {
+                "path": str(tasks_path),
+                "rows": len(rows),
+                "sha256": f"sha256:{digest}",
+                "primary": True,
+            },
+            "main.jsonl": {
+                "path": str(main_path),
+                "rows": len(rows),
+                "sha256": f"sha256:{alias_digest}",
+                "legacy_alias_for": "tasks.jsonl",
+            }
+        },
+        "formula": "30 * len(ALL_REVEALABLE_FIELD_PATHS) + 400",
+        "all_revealable_field_paths": list(paths),
+        "rpcr_eval_interleaved_fields": RPCR_EVAL_INTERLEAVED_FIELDS,
+        "opening_generation_policy": {
+            "production_requires_live_llm": not allow_offline_test,
+            "allow_offline_test": allow_offline_test,
+        },
+    }
+    (target / "manifest.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    root_manifest_path = target.parent / "manifest.yaml"
+    if root_manifest_path.exists():
+        loaded = yaml.safe_load(root_manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise ReleaseContractError(f"release manifest must be a mapping: {root_manifest_path}")
+        streams = loaded.setdefault("streams", {})
+        artifacts = loaded.setdefault("artifacts", {})
+        if not isinstance(streams, dict) or not isinstance(artifacts, dict):
+            raise ReleaseContractError("release manifest streams/artifacts must be mappings")
+        streams["stream4_rpcr_eval"] = str(target)
+        loaded["stream4_rpcr_eval_manifest"] = str(target / "manifest.yaml")
+        artifacts["stream4_rpcr_eval"] = manifest["files"]
+        root_manifest_path.write_text(yaml.safe_dump(loaded, sort_keys=False), encoding="utf-8")
     return rows
 
 

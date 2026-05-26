@@ -44,7 +44,12 @@ def _frozen_artifacts(
         "samples_by_hypothesis": {
             h: [
                 {
+                    "premise": f"premise {h} {i}",
+                    "hypothesis_text": f"hypothesis {h}",
+                    "label": "entailed" if h.startswith("P-") else "not_entailed",
                     "split": "dev" if i < total_per // 2 else "test",
+                    "source": {"artifact": "u10_frozen", "row_id": f"{h}_{i:03d}"},
+                    "labeling": {"method": "frozen_reviewed", "reviewed": True},
                     "hypothesis_id": h,
                     "hypothesis_category": h.split("-")[0],
                 }
@@ -139,6 +144,110 @@ def test_stream3_directory_layout_and_metadata(tmp_path: Path) -> None:
     assert hyp_ids == set(_HYPOTHESES), "hypothesis set must match frozen artifact"
 
 
+def test_stream3_requires_auditable_calibration_row_fields(tmp_path: Path) -> None:
+    """Stream③ rows must publish the auditable U10 calibration evidence fields."""
+    publish = require_attr("validate_and_publish_nli_calibration", STREAM3_MODULES)
+    artifacts = _frozen_artifacts(tmp_path)
+    artifacts["samples_by_hypothesis"]["P-01"][0].pop("label", None)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    with pytest.raises(Exception) as exc:
+        publish(artifacts=artifacts, out_dir=out_dir)
+
+    message = str(exc.value).lower()
+    assert "label" in message and "p-01" in message
+
+
+def test_stream3_publish_blocks_unreviewed_required_samples(tmp_path: Path) -> None:
+    """Frozen Stream③ publication must wait for required human review."""
+    publish = require_attr("validate_and_publish_nli_calibration", STREAM3_MODULES)
+    artifacts = _frozen_artifacts(tmp_path)
+    artifacts["samples_by_hypothesis"]["P-01"][0]["labeling"] = {
+        "method": "llm_judge",
+        "review_required": True,
+        "reviewed": False,
+    }
+    artifacts["human_review_summary"] = {
+        "required_review_count": 1,
+        "reviewed_required_count": 0,
+        "unreviewed_required_count": 1,
+    }
+    out_dir = tmp_path / "out"
+
+    with pytest.raises(Exception, match="human-review"):
+        publish(artifacts=artifacts, out_dir=out_dir)
+
+    assert (out_dir / "_pending_human_review.jsonl").exists()
+
+
+def test_stream3_builder_rejects_stream1_metadata_replay_as_production_default(
+    tmp_path: Path,
+) -> None:
+    build = require_attr("build_nli_calibration_artifacts", STREAM3_MODULES)
+    stream1 = tmp_path / "stream1"
+    stream1.mkdir()
+    (stream1 / "agent_sft_main.jsonl").write_text("", encoding="utf-8")
+
+    with pytest.raises(Exception, match="Stream1 L2_nli frozen metadata"):
+        build(
+            source_dirs=[stream1],
+            thresholds_hash="sha256:test_thresholds",
+            labeling_mode="frozen_metadata",
+        )
+
+
+def test_stream3_llm_builder_marks_frozen_metadata_conflicts_for_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = require_attr("build_nli_calibration_artifacts", STREAM3_MODULES)
+    release_mod = importlib.import_module("agentic_gov.release")
+    monkeypatch.setattr(
+        release_mod,
+        "_llm_label_nli_sample",
+        lambda **_: {"label": "not_entailed", "confidence": 0.95, "rationale": "test"},
+    )
+
+    stream1 = tmp_path / "stream1"
+    stream1.mkdir()
+    source_file = stream1 / "agent_sft_main.jsonl"
+    import json
+
+    source_rows = []
+    for i in range(2600):
+        hyp = _HYPOTHESES[i % len(_HYPOTHESES)]
+        source_rows.append(
+            {
+                "task_id": f"s1_conflict_{i:04d}",
+                "opening_message": f"用户开场 {i}",
+                "messages": [{"role": "assistant", "content": f"助手回答 {hyp} #{i}"}],
+                "metadata": {
+                    "verifier_results": {
+                        "L2_nli": {
+                            "stage": "frozen",
+                            "hypothesis_scores": [
+                                {"id": hyp, "score": 0.91, "threshold": 0.70}
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    source_file.write_text("\n".join(json.dumps(row) for row in source_rows) + "\n")
+
+    artifacts = build(
+        source_dirs=[stream1],
+        thresholds_hash="sha256:test_thresholds",
+        labeling_mode="llm",
+        human_review_policy={"mode": "stratified_low_conflict", "stratified_every": 0},
+    )
+
+    first = artifacts["samples_by_hypothesis"]["P-01"][0]
+    assert first["labeling"]["conflict_with_frozen_metadata"] is True
+    assert first["labeling"]["review_required"] is True
+    assert artifacts["human_review_summary"]["unreviewed_required_count"] > 0
+
+
 def test_stream3_consumes_u10_frozen_artifacts_without_recalibrating(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -208,7 +317,6 @@ def test_stream3_consumes_u10_frozen_artifacts_without_recalibrating(
                 and attr_name not in calibration_names
             ):
                 monkeypatch.setattr(mod, attr_name, _trap_call(attr_name))
-
     out_dir = tmp_path / "out"
     out_dir.mkdir()
     publish(artifacts=_frozen_artifacts(tmp_path), out_dir=out_dir)
@@ -224,3 +332,71 @@ def test_stream3_consumes_u10_frozen_artifacts_without_recalibrating(
     out_dir2.mkdir()
     with pytest.raises(Exception):
         publish(artifacts=bs, out_dir=out_dir2)
+
+
+def test_build_nli_calibration_artifacts_materializes_u10_style_bundle(tmp_path: Path) -> None:
+    """Production builder turns frozen source rows into publishable Stream③ evidence."""
+    build = require_attr("build_nli_calibration_artifacts", STREAM3_MODULES)
+    publish = require_attr("validate_and_publish_nli_calibration", STREAM3_MODULES)
+
+    stream1 = tmp_path / "stream1"
+    stream1.mkdir()
+    source_file = stream1 / "agent_sft_main.jsonl"
+    import json
+
+    source_rows = []
+    for i in range(2600):
+        hyp = _HYPOTHESES[i % len(_HYPOTHESES)]
+        source_rows.append(
+            {
+                "task_id": f"s1_{i:04d}",
+                "opening_message": f"用户开场 {i}",
+                "messages": [
+                    {"role": "assistant", "content": f"助手回答覆盖 {hyp} #{i}"},
+                ],
+                "metadata": {
+                    "verifier_results": {
+                        "L2_nli": {
+                            "stage": "frozen",
+                            "hypothesis_scores": [
+                                {
+                                    "id": hyp,
+                                    "category": hyp.split("-")[0],
+                                    "score": 0.91,
+                                    "threshold": 0.70,
+                                }
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    source_file.write_text("\n".join(json.dumps(row) for row in source_rows) + "\n")
+
+    artifacts = build(
+        source_dirs=[stream1],
+        hypotheses_yaml=tmp_path / "missing_hypotheses.yaml",
+        thresholds_hash="sha256:test_thresholds",
+        human_review_policy={
+            "mode": "stratified_low_conflict",
+            "reviewed_sample_ids": [],
+            "stratified_every": 0,
+            "low_confidence_margin": -1,
+        },
+        labeling_mode="frozen_metadata",
+        allow_frozen_metadata_replay=True,
+    )
+
+    assert artifacts["nli_stage"] == "frozen"
+    assert tuple(artifacts["hypotheses"]) == _HYPOTHESES
+    for hyp in _HYPOTHESES:
+        rows = artifacts["samples_by_hypothesis"][hyp]
+        assert len(rows) == 200
+        assert {row["split"] for row in rows} == {"dev", "test"}
+        assert rows[0]["source"]["artifact"] == "stream1_frozen_row"
+        assert rows[0]["labeling"]["method"] == "frozen_metadata_threshold"
+        assert rows[0]["labeling"]["human_review_policy"] == "stratified_low_conflict"
+
+    out = tmp_path / "stream3"
+    publish(artifacts=artifacts, out_dir=out)
+    assert (out / "P-01.jsonl").exists()

@@ -146,6 +146,27 @@ def test_unseen_phrasing_template_hash_not_in_train(tmp_path: Path) -> None:
         validate(train_files=[train], eval_file=eval_)
 
 
+def test_template_hash_overlap_rejected_even_for_non_unseen_rows(tmp_path: Path) -> None:
+    validate = require_attr("validate_agent_fixed_eval_split", STREAM5_MODULES)
+    train = tmp_path / "train.jsonl"
+    eval_ = tmp_path / "eval.jsonl"
+    _write_jsonl(
+        train,
+        [
+            {
+                "task_id": "t1",
+                "metadata": {"family_id": "fX_train", "opening_template_hash": "shared_hash"},
+            }
+        ],
+    )
+    eval_rows = _build_balanced_eval(800)
+    eval_rows[0]["metadata"]["unseen_phrasing"] = False
+    eval_rows[0]["metadata"]["opening_template_hash"] = "shared_hash"
+    _write_jsonl(eval_, eval_rows)
+    with pytest.raises(Exception):
+        validate(train_files=[train], eval_file=eval_)
+
+
 def test_stream5_base_demographic_quotas(tmp_path: Path) -> None:
     """T-HC-28 / HC-28: task_type ≥100, expected_terminal ≥80, persona ≥100;
     quota enforcement negative with isolated dimension changes."""
@@ -399,3 +420,64 @@ def test_stream5_eval_bucket_enum_is_exactly_ten_values() -> None:
     ):
         with pytest.raises(Exception):
             parse_fn(alias)
+
+
+def test_build_agent_fixed_eval_set_writes_valid_1200_row_release_asset(tmp_path: Path) -> None:
+    """Production Stream⑤ builder creates a quota-valid fixed eval artifact."""
+    build = require_attr("build_agent_fixed_eval_set", STREAM5_MODULES)
+    validate = require_attr("validate_agent_fixed_eval_split", STREAM5_MODULES)
+    train = tmp_path / "train.jsonl"
+    _write_jsonl(
+        train,
+        [
+            {
+                "task_id": "train_1",
+                "metadata": {"family_id": "train_family", "opening_template_hash": "train_hash"},
+            }
+        ],
+    )
+
+    out = tmp_path / "stream5_agent_fixed_eval.dry_run.jsonl"
+    manifest = build(out_file=out, train_files=[train], target_count=1200, dry_run=True)
+
+    rows = _read_jsonl(out)
+    assert len(rows) == 1200
+    assert manifest["rows"] == 1200
+    assert manifest["dry_run"] is True
+    assert manifest["release_candidate"] is False
+    assert all(row["metadata"]["synthesis_stage"] == "agent_fixed_eval" for row in rows)
+    assert {row["metadata"]["family_id"] for row in rows}.isdisjoint({"train_family"})
+    with pytest.raises(Exception, match="dry-run"):
+        validate(train_files=[train], eval_file=out)
+    validate(train_files=[train], eval_file=out, allow_dry_run=True)
+
+
+def test_build_agent_fixed_eval_set_rejects_formal_name_for_dry_run(tmp_path: Path) -> None:
+    build = require_attr("build_agent_fixed_eval_set", STREAM5_MODULES)
+    train = tmp_path / "train.jsonl"
+    _write_jsonl(train, [])
+
+    with pytest.raises(Exception, match="formal"):
+        build(
+            out_file=tmp_path / "stream5_agent_fixed_eval.jsonl",
+            train_files=[train],
+            target_count=800,
+            dry_run=True,
+        )
+
+
+def test_build_agent_fixed_eval_set_blocks_offline_mode_for_production(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = require_attr("build_agent_fixed_eval_set", STREAM5_MODULES)
+    train = tmp_path / "train.jsonl"
+    _write_jsonl(train, [])
+    monkeypatch.setenv("AGENTIC_GOV_OPENING_MODE", "offline_test")
+
+    with pytest.raises(Exception, match="offline_test"):
+        build(
+            out_file=tmp_path / "stream5_agent_fixed_eval.jsonl",
+            train_files=[train],
+            target_count=800,
+            dry_run=False,
+        )
