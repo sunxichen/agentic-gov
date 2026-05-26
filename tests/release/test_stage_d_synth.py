@@ -61,6 +61,24 @@ def test_p1_naturalized_completion_rejects_odd_unpaired_remainder() -> None:
         )
 
 
+def test_p6_naturalized_completion_can_add_new_pairs_without_orphans() -> None:
+    canonical_pairs = [_pair(f"pair_{idx:03d}") for idx in range(20)]
+    accepted = {
+        "pair_000": frozenset({"A", "B"}),
+        "pair_001": frozenset({"A", "B"}),
+    }
+
+    plan = _plan_naturalized_completion(
+        canonical_pairs=canonical_pairs,  # type: ignore[arg-type]
+        accepted_sides_by_canonical_pair=accepted,
+        target_rows_to_add=2,
+    )
+
+    assert plan.orphan_missing_sides == {}
+    assert plan.new_pair_ids == ("pair_002",)
+    assert plan.expected_rows_to_add == 2
+
+
 def test_stage_c_merge_source_respects_usage_train_candidate(tmp_path: Path) -> None:
     run_dir = tmp_path / "stage_c"
     usage_rows = [

@@ -82,6 +82,7 @@ sandbox 按本节给出的值判定限额。
 {%- for api in api_specs %}
 - {{ api.tool_name }}
     required_args: {{ api.required_args }}
+    optional_args: {{ api.optional_args }}
     preconditions: {{ api.preconditions }}
     error_codes: {{ api.error_codes }}
 {%- endfor %}

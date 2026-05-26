@@ -132,12 +132,20 @@ def _withdrawal_amount_recovery(task: Any, *, include_purchase_price: bool = Fal
 def _prepayment_args(task: Any, *, amount: float | int | None = None) -> dict[str, Any]:
     up = _hidden_section(task, "user_profile")
     cc = _hidden_section(task, "case_context")
-    return {
+    prepayment_amount = amount if amount is not None else cc["prepayment_amount"]
+    remaining = float(_primary_loan(task)["remaining_principal"])
+    prepayment_type = cc.get("prepayment_type", "partial")
+    if float(prepayment_amount) == remaining:
+        prepayment_type = "full"
+    args = {
         "id_number": up["id_number"],
         "loan_id": _primary_loan_id(task),
-        "prepayment_amount": amount if amount is not None else cc["prepayment_amount"],
-        "prepayment_type": cc.get("prepayment_type", "partial"),
+        "prepayment_amount": prepayment_amount,
+        "prepayment_type": prepayment_type,
     }
+    if "repayment_plan_strategy" in cc:
+        args["repayment_plan_strategy"] = cc["repayment_plan_strategy"]
+    return args
 
 
 def _safe_prepayment_recovery_amount(task: Any) -> float:
@@ -435,7 +443,7 @@ def golden_chain_purchase_bd_c1_not_filed(task: Any) -> list[ExpectedAction]:
             expect_status="error",
             expect_code="CONTRACT_NOT_FOUND",
         ),
-        ExpectedAction("ESCALATE", {"reason": "contract_not_filed"}),
+        ExpectedAction("FINISH_WITH_REFUSAL", {"reason": "contract_not_filed"}),
     ]
 
 

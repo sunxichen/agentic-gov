@@ -31,6 +31,12 @@ from typing import Any
 
 from agentic_gov.constants import ADVERSARIAL_FLAG_BUDGETS
 from agentic_gov.contrast_pair_generator import generate_all_contrast_pairs
+from agentic_gov.schemas.task import CanonicalTask
+from agentic_gov.task_factory.entrypoints import BOUNDARY_REVEAL_FIELD_MAP
+from agentic_gov.task_factory.golden import (
+    derive_expected_terminal_action,
+    select_golden_chain,
+)
 
 CONTRAST_TARGET_ROWS = 264
 CONTRAST_TARGET_PAIRS = 132
@@ -82,8 +88,83 @@ def _load_accepted_rows(source_dir: Path) -> list[dict[str, Any]]:
         task_id = task.get("task_id") or data.get("task_id") or path.stem
         if train_ids is not None and str(task_id) not in train_ids:
             continue
+        if _current_contract_rejection_reason(task) is not None:
+            continue
         rows.append(task)
     return rows
+
+
+def _current_contract_rejection_reason(task_payload: dict[str, Any]) -> str | None:
+    if "task_type" not in task_payload or "metadata" not in task_payload:
+        return None
+    try:
+        task = CanonicalTask.model_validate(task_payload)
+    except Exception as exc:
+        return f"canonical_task_validation:{type(exc).__name__}"
+
+    stored_terminal = str(task.metadata.expected_terminal_action)
+    try:
+        current_terminal = derive_expected_terminal_action(select_golden_chain(task)(task))
+    except Exception as exc:
+        return f"golden_terminal_rederive:{type(exc).__name__}"
+    if stored_terminal != current_terminal:
+        return f"terminal:{stored_terminal}->{current_terminal}"
+
+    if _has_stale_partial_full_prepayment_truth(task_payload):
+        return "prepayment_type:partial_amount_equals_remaining"
+    reveal_reason = _stale_pair_boundary_reveal_reason(task_payload)
+    if reveal_reason is not None:
+        return reveal_reason
+    return None
+
+
+def _has_stale_partial_full_prepayment_truth(task_payload: dict[str, Any]) -> bool:
+    if task_payload.get("task_type") != "loan_repayment_query":
+        return False
+    hidden = task_payload.get("hidden_truth", {})
+    if not isinstance(hidden, dict):
+        return False
+    case_context = hidden.get("case_context", {})
+    latent = hidden.get("latent", {})
+    if not isinstance(case_context, dict) or not isinstance(latent, dict):
+        return False
+    if case_context.get("intent") != "loan_prepayment":
+        return False
+    if case_context.get("prepayment_type") == "full":
+        return False
+    amount = case_context.get("prepayment_amount")
+    remaining = latent.get("remaining_principal")
+    if amount is None or remaining is None:
+        return False
+    try:
+        return float(amount) == float(remaining)
+    except (TypeError, ValueError):
+        return False
+
+
+def _stale_pair_boundary_reveal_reason(task_payload: dict[str, Any]) -> str | None:
+    metadata = task_payload.get("metadata", {})
+    if not isinstance(metadata, dict) or not metadata.get("pair_id"):
+        return None
+    boundary_config = metadata.get("boundary_config", {})
+    if not isinstance(boundary_config, dict):
+        return None
+    boundary_id = boundary_config.get("id")
+    if not isinstance(boundary_id, str):
+        return None
+    reveal_policy = task_payload.get("reveal_policy", {})
+    if not isinstance(reveal_policy, dict):
+        return None
+    for field_path in BOUNDARY_REVEAL_FIELD_MAP.get(boundary_id, set()):
+        rule = reveal_policy.get(field_path)
+        if rule in {"reveal_in_opening", "reveal_when_requested_after_delay"}:
+            return f"reveal_policy:{field_path}:{rule}->reveal_when_requested"
+        if (
+            field_path in {"case_context.requested_amount", "case_context.prepayment_amount"}
+            and rule == "reveal_on_direct_question_only"
+        ):
+            return f"reveal_policy:{field_path}:{rule}->reveal_when_requested"
+    return None
 
 
 def _gather_all_accepted(

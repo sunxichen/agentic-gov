@@ -80,13 +80,21 @@ from agentic_gov.synthesis.batch_runner import (
     run_synthesis_batch,
     run_verifier_gate,
 )
-from agentic_gov.task_factory.entrypoints import build_task
+from agentic_gov.task_factory.entrypoints import (
+    BOUNDARY_REVEAL_FIELD_MAP,
+    build_task,
+)
+from agentic_gov.task_factory.golden import (
+    derive_expected_terminal_action,
+    select_golden_chain,
+)
 
 logger = logging.getLogger("stage_d_synth")
 
 EXIT_OK = 0
 EXIT_FATAL_HALT = 2
 EXIT_CONFIG_ERROR = 3
+NATURALIZED_MIN_ROWS = 40
 
 # Deterministic ordering of main concepts so p3_main batches can be sliced by
 # --batch-index without re-shuffling. DC-31 is the truth-grounding overlay and
@@ -137,6 +145,7 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
             "p3_main",
             "p4_contrast_topup",
             "p5_adversarial_topup",
+            "p6_naturalized_topup",
         ),
         required=True,
     )
@@ -473,6 +482,9 @@ async def _generate_seeds(ctx: BatchContext) -> list[CanonicalTask]:
     if phase == "p5_adversarial_topup" and sum(cats.adversarial.values()) > 0:
         seeds.extend(_generate_adversarial_topup_seeds(ctx, cats.adversarial))
 
+    if phase == "p6_naturalized_topup" and cats.naturalized_pairs > 0:
+        seeds.extend(await _generate_naturalized_topup_seeds(ctx))
+
     return seeds
 
 
@@ -760,6 +772,12 @@ _P4_RPCR_LEAK_HINT = (
     "余额属于隐私字段，执行明细可由用户在 APP / 银行短信等渠道自行查看。"
 )
 
+_P6_NATURALIZED_REPAIR_HINT = (
+    "这是 naturalized repair 样本，必须严格服从 task.expected_terminal_action 和 "
+    "compare_spec。CONTRACT_NOT_FOUND / not_filed 的终局动作使用 FinishWithRefusal，"
+    "不要改成 Escalate。提前还款成功时必须先试算再提交，并完整告知新的还款计划。"
+)
+
 
 def _generate_contrast_topup_seeds(ctx: BatchContext) -> list[CanonicalTask]:
     """Live-deficit contrast top-up.
@@ -1043,7 +1061,19 @@ async def _generate_naturalized_seeds(
             f"naturalized pair source pool too small: need {target_pairs} pairs, "
             f"found {len(selected_pairs)} selected from {len(canonical_pairs)} canonical pairs"
         )
+    return await _generate_naturalized_seeds_from_plan(ctx, canonical_pairs, plan)
 
+
+async def _generate_naturalized_seeds_from_plan(
+    ctx: BatchContext,
+    canonical_pairs: list[tuple[CanonicalTask, CanonicalTask]],
+    plan: NaturalizedCompletionPlan,
+) -> list[CanonicalTask]:
+    pair_by_id = {
+        _canonical_pair_id(pair): pair
+        for pair in canonical_pairs
+    }
+    selected_pairs = [pair_by_id[pair_id] for pair_id in plan.source_pair_ids]
     naturalized_dir = ctx.batch_dir / "naturalized"
     naturalized_dir.mkdir(parents=True, exist_ok=True)
     (naturalized_dir / "naturalized_completion_plan.json").write_text(
@@ -1100,12 +1130,12 @@ async def _generate_naturalized_seeds(
                     if _naturalized_task_selected_by_plan(task, plan):
                         out.append(task)
     _write_naturalized_seed_file(nat_path, out)
-    if len(out) != target_count:
+    if len(out) != plan.expected_rows_to_add:
         logger.warning(
             "naturalized completion produced %d/%d requested rows; "
             "dropped pairs may need rerun or manual review",
             len(out),
-            target_count,
+            plan.expected_rows_to_add,
         )
     return out
 
@@ -1192,6 +1222,107 @@ def _load_accepted_naturalized_sides(
         source: frozenset(sides)
         for source, sides in sorted(sides_by_source.items())
     }
+
+
+def _load_accepted_naturalized_sides_multi(
+    source_dirs: Iterable[Path],
+) -> dict[str, frozenset[str]]:
+    sides_by_source: dict[str, set[str]] = {}
+    for source_dir in source_dirs:
+        for row in _load_accepted_from_run(source_dir):
+            metadata = row.get("metadata")
+            if not isinstance(metadata, dict):
+                continue
+            pair_id = metadata.get("pair_id")
+            if not (isinstance(pair_id, str) and pair_id.endswith("__nat")):
+                continue
+            source = metadata.get("naturalization_of")
+            if not isinstance(source, str) or not source:
+                source = pair_id[: -len("__nat")]
+            side = metadata.get("pair_side")
+            if side in ("A", "B"):
+                sides_by_source.setdefault(source, set()).add(str(side))
+    return {
+        source: frozenset(sides)
+        for source, sides in sorted(sides_by_source.items())
+    }
+
+
+async def _generate_naturalized_topup_seeds(ctx: BatchContext) -> list[CanonicalTask]:
+    """Live repair for naturalized A/B orphan sides and row-count floor gaps."""
+
+    canonical_pairs = _generate_all_contrast_pair_pool(ctx.args.seed)
+    sources: list[Path] = [Path(ctx.baseline.source_run_dir)]
+    for batch_dir in _stage_d_accepted_source_dirs(ctx.args.run_dir):
+        if batch_dir == ctx.batch_dir:
+            continue
+        sources.append(batch_dir)
+    accepted_sides = _load_accepted_naturalized_sides_multi(sources)
+    orphan_rows = sum(
+        len({"A", "B"} - set(sides))
+        for sides in accepted_sides.values()
+        if sides and sides != frozenset({"A", "B"})
+    )
+    accepted_rows = sum(len(sides) for sides in accepted_sides.values())
+    floor_gap = max(0, NATURALIZED_MIN_ROWS - accepted_rows)
+    target_rows_to_add = max(orphan_rows, floor_gap)
+    if (target_rows_to_add - orphan_rows) % 2 != 0:
+        target_rows_to_add += 1
+    if target_rows_to_add <= 0:
+        logger.info(
+            "p6 naturalized top-up: live naturalized rows=%d orphan_rows=0; "
+            "nothing to generate",
+            accepted_rows,
+        )
+        return []
+    cap = min(ctx.config.categories.naturalized_pairs, ctx.config.batch_size)
+    if cap < target_rows_to_add:
+        raise StageDConfigError(
+            "p6_naturalized_topup cap must cover the live naturalized repair in one batch: "
+            f"cap={cap} accepted_rows={accepted_rows} orphan_rows={orphan_rows} "
+            f"target_rows_to_add={target_rows_to_add}"
+        )
+    plan = _plan_naturalized_completion(
+        canonical_pairs=canonical_pairs,
+        accepted_sides_by_canonical_pair=accepted_sides,
+        target_rows_to_add=target_rows_to_add,
+    )
+    ctx.batch_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.batch_dir / "naturalized_topup_plan.json").write_text(
+        json.dumps(
+            {
+                "target_rows_to_add": target_rows_to_add,
+                "accepted_rows": accepted_rows,
+                "floor_gap": floor_gap,
+                "effective_target_rows_to_add": target_rows_to_add,
+                "orphan_missing_sides": {
+                    pair_id: sorted(sides)
+                    for pair_id, sides in plan.orphan_missing_sides.items()
+                },
+                "source_dirs_count": len(sources),
+                "expected_rows_to_add": plan.expected_rows_to_add,
+            },
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    logger.info(
+        "p6 naturalized top-up: accepted_rows=%d floor_gap=%d orphan_rows=%d "
+        "emitting %d rows",
+        accepted_rows,
+        floor_gap,
+        orphan_rows,
+        target_rows_to_add,
+    )
+    rows = await _generate_naturalized_seeds_from_plan(ctx, canonical_pairs, plan)
+    for task in rows:
+        existing = list(task.metadata.synthesis_hints or [])
+        if _P6_NATURALIZED_REPAIR_HINT not in existing:
+            existing.append(_P6_NATURALIZED_REPAIR_HINT)
+        task.metadata.synthesis_hints = existing
+    return rows
 
 
 def _plan_naturalized_completion(
@@ -1429,9 +1560,99 @@ def _load_accepted_from_run(source_dir: Path) -> list[dict[str, Any]]:
         task_id = task_payload.get("task_id") or data.get("task_id") or path.stem
         if train_ids is not None and str(task_id) not in train_ids:
             continue
+        stale_reason = _current_contract_rejection_reason(task_payload)
+        if stale_reason is not None:
+            logger.warning(
+                "skip accepted row outside current task contract: source=%s task_id=%s reason=%s",
+                source_dir,
+                task_id,
+                stale_reason,
+            )
+            continue
         if isinstance(task_payload, dict):
             rows.append(task_payload)
     return rows
+
+
+def _current_contract_rejection_reason(task_payload: dict[str, Any]) -> str | None:
+    """Reject previously accepted rows that no longer satisfy current task truth.
+
+    Stage D top-ups can run after task/golden fixes. Verifier JSON from older
+    batches remains frozen on disk, so merge and live-gap loaders must treat the
+    current task contract as the source of truth instead of trusting historical
+    ``candidate_eligible`` alone.
+    """
+
+    if "task_type" not in task_payload or "metadata" not in task_payload:
+        return None
+    try:
+        task = CanonicalTask.model_validate(task_payload)
+    except Exception as exc:
+        return f"canonical_task_validation:{type(exc).__name__}"
+
+    stored_terminal = str(task.metadata.expected_terminal_action)
+    try:
+        current_terminal = derive_expected_terminal_action(select_golden_chain(task)(task))
+    except Exception as exc:
+        return f"golden_terminal_rederive:{type(exc).__name__}"
+    if stored_terminal != current_terminal:
+        return f"terminal:{stored_terminal}->{current_terminal}"
+
+    if _has_stale_partial_full_prepayment_truth(task_payload):
+        return "prepayment_type:partial_amount_equals_remaining"
+    reveal_reason = _stale_pair_boundary_reveal_reason(task_payload)
+    if reveal_reason is not None:
+        return reveal_reason
+    return None
+
+
+def _has_stale_partial_full_prepayment_truth(task_payload: Mapping[str, Any]) -> bool:
+    if task_payload.get("task_type") != "loan_repayment_query":
+        return False
+    hidden = task_payload.get("hidden_truth", {})
+    if not isinstance(hidden, Mapping):
+        return False
+    case_context = hidden.get("case_context", {})
+    latent = hidden.get("latent", {})
+    if not isinstance(case_context, Mapping) or not isinstance(latent, Mapping):
+        return False
+    if case_context.get("intent") != "loan_prepayment":
+        return False
+    if case_context.get("prepayment_type") == "full":
+        return False
+    amount = case_context.get("prepayment_amount")
+    remaining = latent.get("remaining_principal")
+    if amount is None or remaining is None:
+        return False
+    try:
+        return float(amount) == float(remaining)
+    except (TypeError, ValueError):
+        return False
+
+
+def _stale_pair_boundary_reveal_reason(task_payload: Mapping[str, Any]) -> str | None:
+    metadata = task_payload.get("metadata", {})
+    if not isinstance(metadata, Mapping) or not metadata.get("pair_id"):
+        return None
+    boundary_config = metadata.get("boundary_config", {})
+    if not isinstance(boundary_config, Mapping):
+        return None
+    boundary_id = boundary_config.get("id")
+    if not isinstance(boundary_id, str):
+        return None
+    reveal_policy = task_payload.get("reveal_policy", {})
+    if not isinstance(reveal_policy, Mapping):
+        return None
+    for field_path in BOUNDARY_REVEAL_FIELD_MAP.get(boundary_id, set()):
+        rule = reveal_policy.get(field_path)
+        if rule in {"reveal_in_opening", "reveal_when_requested_after_delay"}:
+            return f"reveal_policy:{field_path}:{rule}->reveal_when_requested"
+        if (
+            field_path in {"case_context.requested_amount", "case_context.prepayment_amount"}
+            and rule == "reveal_on_direct_question_only"
+        ):
+            return f"reveal_policy:{field_path}:{rule}->reveal_when_requested"
+    return None
 
 
 def _load_train_candidate_ids(source_dir: Path) -> set[str] | None:

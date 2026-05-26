@@ -15,6 +15,7 @@ dependencies = [
 [project.scripts]
 agentic-gov = "agentic_gov:main"
 agentic-gov-opening-dry-run = "agentic_gov.cli.run_phase2_opening_dry_run:main"
+agentic-gov-publish-phase2-release = "agentic_gov.cli.publish_phase2_release:main"
 
 [build-system]
 requires = ["hatchling"]

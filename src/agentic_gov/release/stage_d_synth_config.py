@@ -34,6 +34,7 @@ VALID_PHASES = frozenset(
         # deficit at seed-generation time.
         "p4_contrast_topup",
         "p5_adversarial_topup",
+        "p6_naturalized_topup",
     }
 )
 
@@ -459,6 +460,22 @@ def _enforce_phase_invariants(
         if sum(categories.adversarial.values()) <= 0:
             raise StageDConfigError(
                 f"{path}: p5_adversarial_topup adversarial must have positive total"
+            )
+
+    if phase == "p6_naturalized_topup":
+        non_naturalized = (
+            categories.main
+            + categories.contrast_pairs
+            + sum(categories.adversarial.values())
+        )
+        if non_naturalized > 0:
+            raise StageDConfigError(
+                f"{path}: p6_naturalized_topup must be naturalized-only; "
+                f"got non_naturalized={non_naturalized}"
+            )
+        if categories.naturalized_pairs <= 0:
+            raise StageDConfigError(
+                f"{path}: p6_naturalized_topup naturalized_pairs must be > 0"
             )
 
 

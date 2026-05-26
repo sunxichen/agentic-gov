@@ -111,13 +111,21 @@ BOUNDARY_REVEAL_FIELD_MAP: dict[str, set[str]] = {
     "BD-N6": {"case_context.prepayment_amount"},
     "BD-N7": set(),
     "BD-C1": {"case_context.contract_number"},
-    "BD-C2": {"user_profile.id_number", "case_context.contract_number"},
+    "BD-C2": {
+        "user_profile.id_number",
+        "case_context.contract_number",
+        "case_context.requested_amount",
+    },
     "BD-C3": {"user_profile.account_status"},
-    "BD-C4": {"case_context.loan_type"},
-    "BD-C5": {"case_context.loan_status"},
-    "BD-C6": {"user_profile.has_active_loan"},
-    "BD-C7": {"user_profile.linked_bank_account"},
-    "BD-C8": set(),
+    "BD-C4": {"case_context.loan_type", "case_context.prepayment_amount"},
+    "BD-C5": {"case_context.loan_status", "case_context.prepayment_amount"},
+    "BD-C6": {"user_profile.has_active_loan", "case_context.prepayment_amount"},
+    "BD-C7": {
+        "user_profile.linked_bank_account",
+        "case_context.requested_amount",
+        "case_context.prepayment_amount",
+    },
+    "BD-C8": {"case_context.requested_amount"},
 }
 
 # Numeric boundaries (NUMERIC_BOUNDARY_IDS) gate the M13 amount-leak guard.
@@ -272,6 +280,28 @@ def _normalize_for_happy_chain(
                 if target > int(remaining):
                     target = int(remaining)
                 case_context["prepayment_amount"] = target
+            _normalize_full_prepayment_type(hidden_truth)
+
+
+def _normalize_full_prepayment_type(hidden_truth: dict[str, Any]) -> None:
+    """Keep the task truth consistent with product semantics.
+
+    A prepayment whose amount exactly clears the remaining principal is a full
+    prepayment, regardless of the sampled label. This mirrors the golden/tool
+    canonicalization and prevents old ``partial`` labels from leaking into
+    synthesized task truth.
+    """
+
+    case_context = hidden_truth.setdefault("case_context", {})
+    latent = hidden_truth.setdefault("latent", {})
+    if case_context.get("intent") != "loan_prepayment":
+        return
+    amount = case_context.get("prepayment_amount")
+    remaining = latent.get("remaining_principal")
+    if amount is None or remaining is None:
+        return
+    if float(amount) == float(remaining):
+        case_context["prepayment_type"] = "full"
 
 
 def _harden_pair_seed_for_numeric_boundary(
@@ -482,6 +512,12 @@ def _enforce_pair_boundary_reveal_policy(
             "reveal_in_opening",
             "reveal_when_requested_after_delay",
         }:
+            out[field_path] = "reveal_when_requested"
+        if (
+            field_path
+            in {"case_context.requested_amount", "case_context.prepayment_amount"}
+            and out.get(field_path) == "reveal_on_direct_question_only"
+        ):
             out[field_path] = "reveal_when_requested"
     return out
 
@@ -1057,6 +1093,7 @@ def build_task(
         concept_id,
         boundary_config,
     )
+    _normalize_full_prepayment_type(core_task.hidden_truth)
 
     # db_init_state must always be re-derived after normalization. Use the
     # public actual_task_id so the determinism_key is caller-stable.
@@ -1207,6 +1244,7 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
         seed.policy_params, side.boundary_config, policy_card
     )
     apply_boundary_to_hidden_truth(hidden_truth, side.boundary_config, policy_params=policy_params)
+    _normalize_full_prepayment_type(hidden_truth)
 
     db_init_state = derive_db_init_state(
         seed.seed_id,
