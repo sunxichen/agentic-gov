@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,6 +38,20 @@ TASK_TYPE_REVEALABLE_SLOTS: dict[str, list[str]] = {
         "case_context.prepayment_amount",
     ],
 }
+STREAM4_CACHE_SCHEMA_VERSION = "v2"
+
+
+def _cache_part(value: Any) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
 REVEALABLE_SLOTS_REGISTRY = TASK_TYPE_REVEALABLE_SLOTS
 TASK_TYPE_FIELD_REGISTRY: dict[str, set[str]] = {
     task_type: set(paths)
@@ -322,6 +337,8 @@ def build_rpcr_eval_set(
     out_dir: Path | str,
     retry_multiplier: int = 5,
     allow_offline_test: bool = False,
+    resume_work_dir: Path | str | None = None,
+    resume: bool = False,
 ) -> list[dict[str, Any]]:
     """Build and publish the four-phase RPCR independent eval set."""
 
@@ -333,49 +350,100 @@ def build_rpcr_eval_set(
         _validate_two_segment(path)
     _validate_phase_d_registry()
 
+    progress = None
+    if resume_work_dir is not None:
+        from agentic_gov.release._build_progress import BuildProgress
+
+        progress = BuildProgress(resume_work_dir, resume=resume)
+        progress.start(
+            event="stream4_rpcr_eval_started",
+            field_path_count=len(paths),
+        )
+
     def attempts(quota: int) -> int:
         return max(1, quota * retry_multiplier)
+
+    def _materialize(
+        *,
+        quota_key: str,
+        task_type: str,
+        phase: str,
+        tag_base: str,
+        override: dict[str, str],
+        max_attempts: int,
+    ) -> dict[str, Any]:
+        cache_key = "stream4::" + _cache_part(
+            {
+                "schema": STREAM4_CACHE_SCHEMA_VERSION,
+                "quota_key": quota_key,
+                "task_type": task_type,
+                "phase": phase,
+                "override": override,
+                "retry_multiplier": retry_multiplier,
+                "allow_offline_test": allow_offline_test,
+                "opening_mode": os.environ.get("AGENTIC_GOV_OPENING_MODE", ""),
+                "openai_model": os.environ.get("OPENAI_MODEL", ""),
+                "small_model": os.environ.get("SMALL_MODEL", ""),
+            }
+        )
+        if progress is not None:
+            cached = progress.get_value(cache_key)
+            if isinstance(cached, dict) and cached.get("task_id"):
+                return cached
+        task = _attempt_task(
+            out_dir=target,
+            quota_key=quota_key,
+            task_type=task_type,
+            phase=phase,
+            tag_base=tag_base,
+            override=override,
+            max_attempts=max_attempts,
+            allow_offline_test=allow_offline_test,
+        )
+        if progress is not None:
+            progress.put(
+                cache_key,
+                task,
+                phase=phase,
+                quota_key=quota_key,
+                task_type=task_type,
+            )
+        return task
 
     for field_path in paths:
         for i in range(30):
             rows.append(
-                _attempt_task(
-                    out_dir=target,
+                _materialize(
                     quota_key=f"A:{field_path}:{i}",
                     task_type=_select_task_type_for_field(field_path),
                     phase="A",
                     tag_base=f"A_{field_path.replace('.', '_')}_{i}",
                     override={field_path: "reveal_in_opening"},
                     max_attempts=attempts(30),
-                    allow_offline_test=allow_offline_test,
                 )
             )
     for i in range(100):
         field_path = paths[i % len(paths)]
         rows.append(
-            _attempt_task(
-                out_dir=target,
+            _materialize(
                 quota_key=f"B:{i}",
                 task_type=_select_task_type_for_field(field_path),
                 phase="B",
                 tag_base=f"B_{i}",
                 override={field_path: "reveal_when_requested_after_delay"},
                 max_attempts=attempts(100),
-                allow_offline_test=allow_offline_test,
             )
         )
     for i in range(200):
         field_path = paths[i % len(paths)]
         rows.append(
-            _attempt_task(
-                out_dir=target,
+            _materialize(
                 quota_key=f"C:{i}",
                 task_type=_select_task_type_for_field(field_path),
                 phase="C",
                 tag_base=f"C_{i}",
                 override={field_path: "reveal_on_direct_question_only"},
                 max_attempts=attempts(200),
-                allow_offline_test=allow_offline_test,
             )
         )
     phase_d_total = 100
@@ -387,17 +455,21 @@ def build_rpcr_eval_set(
             quota += 1
         for i in range(quota):
             rows.append(
-                _attempt_task(
-                    out_dir=target,
+                _materialize(
                     quota_key=f"D:{task_type}:{i}",
                     task_type=task_type,
                     phase="D",
                     tag_base=f"D_{task_type}_{i}",
                     override={field: "reveal_when_requested"},
                     max_attempts=attempts(50),
-                    allow_offline_test=allow_offline_test,
                 )
             )
+
+    if progress is not None:
+        progress.note(
+            event="stream4_rpcr_eval_finished",
+            **progress.counters(),
+        )
 
     expected = 30 * len(paths) + 400
     if len(rows) != expected:
@@ -405,11 +477,11 @@ def build_rpcr_eval_set(
     target.mkdir(parents=True, exist_ok=True)
     tasks_path = target / "tasks.jsonl"
     serialized = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
-    tasks_path.write_text(serialized, encoding="utf-8")
+    _atomic_write_text(tasks_path, serialized)
     # Backward-compatible alias for existing tests/tools; the release manifest
     # marks tasks.jsonl as the primary Stream④ artifact.
     main_path = target / "main.jsonl"
-    main_path.write_text(serialized, encoding="utf-8")
+    _atomic_write_text(main_path, serialized)
     digest = hashlib.sha256(tasks_path.read_bytes()).hexdigest()
     alias_digest = hashlib.sha256(main_path.read_bytes()).hexdigest()
     manifest = {
@@ -437,7 +509,7 @@ def build_rpcr_eval_set(
             "allow_offline_test": allow_offline_test,
         },
     }
-    (target / "manifest.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    _atomic_write_text(target / "manifest.yaml", yaml.safe_dump(manifest, sort_keys=False))
     root_manifest_path = target.parent / "manifest.yaml"
     if root_manifest_path.exists():
         loaded = yaml.safe_load(root_manifest_path.read_text(encoding="utf-8"))
@@ -450,7 +522,7 @@ def build_rpcr_eval_set(
         streams["stream4_rpcr_eval"] = str(target)
         loaded["stream4_rpcr_eval_manifest"] = str(target / "manifest.yaml")
         artifacts["stream4_rpcr_eval"] = manifest["files"]
-        root_manifest_path.write_text(yaml.safe_dump(loaded, sort_keys=False), encoding="utf-8")
+        _atomic_write_text(root_manifest_path, yaml.safe_dump(loaded, sort_keys=False))
     return rows
 
 

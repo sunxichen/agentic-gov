@@ -15,6 +15,7 @@ import math
 import os
 import shutil
 import sys
+import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -141,15 +142,39 @@ def _patch_test_factories_for_absent_optional_metadata() -> None:
 _patch_test_factories_for_absent_optional_metadata()
 
 
+def _task_view(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    task = row.get("task")
+    if isinstance(task, Mapping):
+        return task
+    return row
+
+
+def _trajectory_view(row: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    trajectory = row.get("trajectory")
+    if isinstance(trajectory, Mapping):
+        return trajectory
+    return None
+
+
 def _metadata(row: Mapping[str, Any]) -> dict[str, Any]:
-    md = row.get("metadata")
+    md = _task_view(row).get("metadata")
     if not isinstance(md, dict):
         raise ReleaseContractError(f"task {row.get('task_id')} missing metadata")
     return md
 
 
 def _row_id(row: Mapping[str, Any]) -> str:
-    return str(row.get("task_id") or row.get("trajectory_id") or "<missing-id>")
+    task = _task_view(row)
+    trajectory = _trajectory_view(row)
+    trajectory_id = trajectory.get("trajectory_id") if trajectory is not None else None
+    return str(
+        row.get("sample_id")
+        or task.get("task_id")
+        or row.get("task_id")
+        or row.get("trajectory_id")
+        or trajectory_id
+        or "<missing-id>"
+    )
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -172,7 +197,14 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
-    path.write_text(text + ("\n" if text else ""), encoding="utf-8")
+    _atomic_write_text(path, text + ("\n" if text else ""))
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _file_sha256(path: Path) -> str:
@@ -212,7 +244,7 @@ def _maybe_update_release_manifest(
     streams[stream_name] = str(stream_dir)
     loaded[f"{stream_name}_manifest"] = str(manifest_path)
     artifacts[stream_name] = copy.deepcopy(dict(manifest).get("files", {}))
-    root_manifest_path.write_text(yaml.safe_dump(loaded, sort_keys=False), encoding="utf-8")
+    _atomic_write_text(root_manifest_path, yaml.safe_dump(loaded, sort_keys=False))
 
 
 def _load_dotenv_if_present(path: Path | None = None) -> None:
@@ -269,6 +301,24 @@ def _validate_accepted(row: Mapping[str, Any], *, naturalized: bool = False) -> 
     l3 = verifier_results.get("L3_entity")
     if naturalized and (not isinstance(l3, dict) or l3.get("passed") is not True):
         raise ReleaseContractError(f"task {task_id} naturalized sample requires L3_entity pass")
+
+
+def _validate_stream1_trajectory(row: Mapping[str, Any]) -> None:
+    task_id = _row_id(row)
+    trajectory = _trajectory_view(row)
+    if trajectory is None:
+        raise ReleaseContractError(f"Stream1 sample {task_id} missing trajectory")
+    turns = trajectory.get("turns")
+    if not isinstance(turns, list) or not turns:
+        raise ReleaseContractError(f"Stream1 sample {task_id} trajectory.turns is empty")
+    has_user = any(isinstance(turn, Mapping) and turn.get("role") == "user" for turn in turns)
+    has_assistant = any(
+        isinstance(turn, Mapping) and turn.get("role") == "assistant" for turn in turns
+    )
+    if not has_user or not has_assistant:
+        raise ReleaseContractError(
+            f"Stream1 sample {task_id} trajectory must contain user and assistant turns"
+        )
 
 
 def _validate_pair_groups(
@@ -366,6 +416,7 @@ def assert_stream1_corpus_invariants(out_dir: Path | str) -> None:
     for row in rows["main"]:
         md = _metadata(row)
         _validate_accepted(row)
+        _validate_stream1_trajectory(row)
         if md.get("pair_id") is not None or md.get("adversarial_flag") is not None:
             raise ReleaseContractError(
                 f"main task {_row_id(row)} contains pair/adversarial metadata"
@@ -384,6 +435,7 @@ def assert_stream1_corpus_invariants(out_dir: Path | str) -> None:
     for row in contrast:
         md = _metadata(row)
         _validate_accepted(row)
+        _validate_stream1_trajectory(row)
         if md.get("adversarial_flag") is not None:
             raise ReleaseContractError(f"contrast task {_row_id(row)} contains adversarial_flag")
     canonical_complete = _validate_pair_groups(contrast, naturalized=False)
@@ -401,6 +453,7 @@ def assert_stream1_corpus_invariants(out_dir: Path | str) -> None:
     for row in nat:
         md = _metadata(row)
         _validate_accepted(row, naturalized=True)
+        _validate_stream1_trajectory(row)
         if md.get("adversarial_flag") is not None:
             raise ReleaseContractError(f"naturalized task {_row_id(row)} contains adversarial_flag")
     _validate_pair_groups(nat, naturalized=True, canonical_complete_ids=canonical_complete)
@@ -411,6 +464,7 @@ def assert_stream1_corpus_invariants(out_dir: Path | str) -> None:
     for row in adv:
         md = _metadata(row)
         _validate_accepted(row)
+        _validate_stream1_trajectory(row)
         if not md.get("adversarial_flag") or md.get("pair_id") is not None:
             raise ReleaseContractError(f"adversarial task {_row_id(row)} has invalid metadata")
 
@@ -509,44 +563,85 @@ def extract_stream2_candidates_from_stream1(
         for row in _read_jsonl(target / file_name):
             task_id = _row_id(row)
             _validate_accepted(row, naturalized=(split_name == "naturalized_pairs"))
+            _validate_stream1_trajectory(row)
+            task = _task_view(row)
+            trajectory = _trajectory_view(row)
+            if trajectory is None:
+                raise ReleaseContractError(f"Stream1 row {task_id} missing trajectory")
+            turns = trajectory.get("turns")
+            if not isinstance(turns, list):
+                raise ReleaseContractError(f"Stream1 row {task_id} trajectory.turns is invalid")
             verifier_results = _metadata(row)["verifier_results"]
-            opening = row.get("opening_message")
-            if not isinstance(opening, str) or not opening.strip():
-                raise ReleaseContractError(f"Stream1 row {task_id} missing opening_message")
             metadata = copy.deepcopy(_metadata(row))
             metadata["source"] = "main"
             metadata["source_stream1_split"] = split_name
-            candidates.append(
-                {
-                    "trajectory_id": f"{task_id}::turn0",
-                    "task_id": f"{task_id}::turn0",
-                    "task_type": row.get("task_type"),
-                    "source_type": "stream1",
-                    "source_manifest_id": source_manifest_id,
-                    "source_trajectory_id": task_id,
-                    "turn_index_in_source": 0,
-                    "source_verifier_stage": verifier_results["L2_nli"].get("stage"),
-                    "task_schema": {
-                        key: copy.deepcopy(row.get(key))
-                        for key in (
-                            "domain",
-                            "task_type",
-                            "policy_id",
-                            "policy_version",
-                            "mandatory_disclosures",
-                            "forbidden_side_effects",
-                        )
-                        if key in row
-                    },
-                    "hidden_truth": copy.deepcopy(row.get("hidden_truth")),
-                    "persona": copy.deepcopy(row.get("persona")),
-                    "reveal_policy": copy.deepcopy(row.get("reveal_policy")),
-                    "visible_history": [],
-                    "target_user_utterance": opening,
-                    "metadata": metadata,
-                }
-            )
+            source_trajectory_id = str(trajectory.get("trajectory_id") or task_id)
+            for turn_index, turn in enumerate(turns):
+                if not isinstance(turn, Mapping) or turn.get("role") != "user":
+                    continue
+                utterance = turn.get("content")
+                if not isinstance(utterance, str) or not utterance.strip():
+                    continue
+                candidates.append(
+                    {
+                        "trajectory_id": f"{source_trajectory_id}::turn{turn_index}",
+                        "task_id": f"{task_id}::turn{turn_index}",
+                        "task_type": task.get("task_type"),
+                        "source_type": "stream1",
+                        "source_manifest_id": source_manifest_id,
+                        "source_trajectory_id": source_trajectory_id,
+                        "turn_index_in_source": turn_index,
+                        "source_verifier_stage": verifier_results["L2_nli"].get("stage"),
+                        "task_schema": {
+                            key: copy.deepcopy(task.get(key))
+                            for key in (
+                                "domain",
+                                "task_type",
+                                "policy_id",
+                                "policy_version",
+                                "mandatory_disclosures",
+                                "forbidden_side_effects",
+                            )
+                            if key in task
+                        },
+                        "hidden_truth": copy.deepcopy(task.get("hidden_truth")),
+                        "persona": copy.deepcopy(task.get("persona")),
+                        "reveal_policy": copy.deepcopy(task.get("reveal_policy")),
+                        "visible_history": _visible_dialogue_history(
+                            turns[:turn_index], source_id=source_trajectory_id
+                        ),
+                        "target_user_utterance": utterance,
+                        "metadata": copy.deepcopy(metadata),
+                    }
+                )
     return candidates
+
+
+def _visible_dialogue_history(
+    turns: Sequence[Any], *, source_id: str = "<unknown-trajectory>"
+) -> list[dict[str, str]]:
+    visible: list[dict[str, str]] = []
+    for turn in turns:
+        if not isinstance(turn, Mapping):
+            continue
+        role = turn.get("role")
+        if role == "user":
+            content = turn.get("content")
+        elif role == "assistant":
+            parsed = turn.get("parsed")
+            if isinstance(parsed, Mapping):
+                content = parsed.get("body")
+            else:
+                content = turn.get("message") or turn.get("content")
+            if not isinstance(content, str) or not content.strip():
+                raise ReleaseContractError(
+                    f"Stream2 source {source_id} assistant turn missing visible response text"
+                )
+        else:
+            continue
+        if isinstance(content, str) and content.strip():
+            visible.append({"role": str(role), "content": content.strip()})
+    return visible
 
 
 def _validate_stream2_verifier(row: Mapping[str, Any]) -> None:
@@ -756,6 +851,18 @@ def validate_and_publish_nli_calibration(
                 raise ReleaseContractError(f"{hypothesis_id} invalid hypothesis_category")
             if row.get("split") not in {"dev", "test"}:
                 raise ReleaseContractError(f"{hypothesis_id} invalid split")
+            source = row.get("source")
+            if (
+                isinstance(source, Mapping)
+                and source.get("artifact") == "stream1_frozen_row"
+                and (
+                    source.get("premise_role") != "assistant"
+                    or source.get("premise_source") != "trajectory.turns"
+                )
+            ):
+                raise ReleaseContractError(
+                    f"{hypothesis_id} stream1 calibration row must use trajectory assistant premise"
+                )
             labeling = row.get("labeling")
             if isinstance(labeling, Mapping) and labeling.get("review_required") is True and labeling.get("reviewed") is not True:
                 pending_review.append(
@@ -791,11 +898,12 @@ def validate_and_publish_nli_calibration(
     hypothesis_definitions = artifacts.get("hypothesis_definitions")
     if not isinstance(hypothesis_definitions, list):
         hypothesis_definitions = [{"id": h} for h in NLI_HYPOTHESES]
-    (target / "hypotheses.yaml").write_text(
+    _atomic_write_text(
+        target / "hypotheses.yaml",
         yaml.safe_dump(hypothesis_definitions, sort_keys=False),
-        encoding="utf-8",
     )
-    (target / "version.yaml").write_text(
+    _atomic_write_text(
+        target / "version.yaml",
         yaml.safe_dump(
             {
                 "thresholds_hash": thresholds_hash,
@@ -803,7 +911,6 @@ def validate_and_publish_nli_calibration(
             },
             sort_keys=False,
         ),
-        encoding="utf-8",
     )
     files = {
         f"{hyp}.jsonl": {
@@ -824,10 +931,9 @@ def validate_and_publish_nli_calibration(
         "hypothesis_definitions": hypothesis_definitions,
         "human_review_policy": dict(artifacts.get("human_review_policy", {})),
         "human_review_summary": dict(artifacts.get("human_review_summary", {})),
+        "labeling_failure_summary": dict(artifacts.get("labeling_failure_summary", {})),
     }
-    (target / "manifest.yaml").write_text(
-        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
-    )
+    _atomic_write_text(target / "manifest.yaml", yaml.safe_dump(manifest, sort_keys=False))
     _maybe_update_release_manifest(
         target.parent, stream_name="stream3_nli_calibration", stream_dir=target, manifest=manifest
     )
@@ -862,21 +968,69 @@ def _load_hypothesis_texts(path: Path | str | None) -> dict[str, str]:
 
 
 def _assistant_premise(row: Mapping[str, Any]) -> str:
-    messages = row.get("messages") or row.get("dialogue") or row.get("turns")
+    trajectory = _trajectory_view(row)
+    messages = (
+        row.get("messages")
+        or row.get("dialogue")
+        or row.get("turns")
+        or (trajectory.get("turns") if trajectory is not None else None)
+    )
     if isinstance(messages, list):
         assistant_parts = [
-            str(turn.get("content") or turn.get("text") or turn.get("utterance") or "").strip()
+            str(
+                turn.get("content")
+                or turn.get("raw_output")
+                or turn.get("text")
+                or turn.get("utterance")
+                or ""
+            ).strip()
             for turn in messages
             if isinstance(turn, dict) and str(turn.get("role", "")).lower() == "assistant"
         ]
         joined = "\n".join(part for part in assistant_parts if part)
         if joined:
             return joined
-    for key in ("assistant_final", "final_response", "target_assistant_utterance", "opening_message"):
+    for key in ("assistant_final", "final_response", "target_assistant_utterance"):
         value = row.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
-    raise ReleaseContractError(f"Stream3 source row {_row_id(row)} has no premise text")
+    raise ReleaseContractError(
+        f"Stream3 source row {_row_id(row)} has no assistant-side premise text"
+    )
+
+
+def _assistant_premise_from_trajectory(row: Mapping[str, Any]) -> str:
+    _validate_stream1_trajectory(row)
+    trajectory = _trajectory_view(row)
+    assert trajectory is not None
+    turns = trajectory.get("turns")
+    if not isinstance(turns, list):
+        raise ReleaseContractError(f"Stream3 source row {_row_id(row)} trajectory.turns is invalid")
+    assistant_parts: list[str] = []
+    for turn in turns:
+        if not isinstance(turn, Mapping) or str(turn.get("role", "")).lower() != "assistant":
+            continue
+        content = turn.get("content") or turn.get("raw_output")
+        if not isinstance(content, str) or not content.strip():
+            parsed = turn.get("parsed")
+            if isinstance(parsed, Mapping):
+                content = parsed.get("body")
+        if not isinstance(content, str) or not content.strip():
+            raise ReleaseContractError(
+                f"Stream3 source row {_row_id(row)} assistant turn missing premise text"
+            )
+        assistant_parts.append(content.strip())
+    if not assistant_parts:
+        raise ReleaseContractError(
+            f"Stream3 source row {_row_id(row)} has no trajectory assistant premise"
+        )
+    return "\n".join(assistant_parts)
+
+
+def _stream3_source_premise(source_path: Path, row: Mapping[str, Any]) -> str:
+    if source_path.name in STREAM1_FILES.values() or source_path.parent.name == "stream1":
+        return _assistant_premise_from_trajectory(row)
+    return _assistant_premise(row)
 
 
 def _iter_source_jsonl(source_dirs: Sequence[Path | str]) -> Iterable[tuple[Path, dict[str, Any]]]:
@@ -985,20 +1139,56 @@ def _requires_stream3_human_review(
     return conflict or low_confidence or stratified_required
 
 
+STREAM3_LLM_CACHE_SCHEMA_VERSION = "v3"
+STREAM4_CACHE_SCHEMA_VERSION = "v2"
+STREAM5_CACHE_SCHEMA_VERSION = "v2"
+
+
+def _cache_part(value: Any) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
+
+
+def _stream3_cache_key(
+    *,
+    hypothesis_id: str,
+    premise: str,
+    model: str,
+    hypothesis_text: str,
+    thresholds_hash: str | None,
+) -> str:
+    premise_sha = hashlib.sha256(premise.encode("utf-8")).hexdigest()
+    prompt_fingerprint = _cache_part(
+        {
+            "schema": STREAM3_LLM_CACHE_SCHEMA_VERSION,
+            "hypothesis_text": hypothesis_text,
+            "thresholds_hash": thresholds_hash,
+        }
+    )
+    return f"stream3::{STREAM3_LLM_CACHE_SCHEMA_VERSION}::{hypothesis_id}::{premise_sha}::{model}::{prompt_fingerprint}"
+
+
 def _llm_label_nli_sample(*, premise: str, hypothesis_text: str, hypothesis_id: str) -> dict[str, Any]:
     _load_dotenv_if_present()
     try:
-        from openai import OpenAI
+        from openai import (
+            APIConnectionError,
+            APITimeoutError,
+            InternalServerError,
+            OpenAI,
+            RateLimitError,
+        )
     except ImportError as exc:  # pragma: no cover - environment guard
         raise ReleaseContractError("openai SDK missing; cannot run Stream3 LLM labeling") from exc
     api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY")
     if not api_key:
         raise ReleaseContractError("OPENAI_API_KEY missing; cannot run Stream3 LLM labeling")
+    sdk_retries = int(os.environ.get("AGENTIC_GOV_NLI_JUDGE_SDK_RETRIES", "5"))
     client = OpenAI(
         api_key=api_key,
         base_url=os.environ.get("OPENAI_BASE_URL"),
         timeout=float(os.environ.get("AGENTIC_GOV_NLI_JUDGE_TIMEOUT", "90")),
-        max_retries=0,
+        max_retries=sdk_retries,
     )
     model = os.environ.get("AGENTIC_GOV_NLI_JUDGE_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini"
     prompt = (
@@ -1009,21 +1199,109 @@ def _llm_label_nli_sample(*, premise: str, hypothesis_text: str, hypothesis_id: 
         f"hypothesis: {hypothesis_text}\n"
         f"premise:\n{premise}"
     )
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": "Return JSON only."},
-            {"role": "user", "content": prompt},
-        ],
-        temperature=0,
-        max_tokens=400,
-        response_format={"type": "json_object"},
-    )
-    raw = (response.choices[0].message.content or "").strip()
-    payload = json.loads(raw)
-    label = str(payload.get("label"))
-    if label not in {"entailed", "not_entailed"}:
-        raise ReleaseContractError(f"Stream3 LLM judge returned invalid label: {payload}")
+    # Outer retry to survive transient network/server errors that the SDK's
+    # built-in retry already escalated past (e.g., SSL EOF on a long-running
+    # job where the provider intermittently terminates a TLS session), as
+    # well as application-level transient failures (empty content, malformed
+    # JSON, invalid label) that the model occasionally produces.
+    outer_max = int(os.environ.get("AGENTIC_GOV_NLI_JUDGE_OUTER_RETRIES", "8"))
+    base_delay = float(os.environ.get("AGENTIC_GOV_NLI_JUDGE_BACKOFF_BASE", "2.0"))
+    cap_delay = float(os.environ.get("AGENTIC_GOV_NLI_JUDGE_BACKOFF_CAP", "60.0"))
+    transient = (APIConnectionError, APITimeoutError, RateLimitError, InternalServerError)
+    last_exc: Exception | None = None
+    raw: str | None = None
+    payload: dict[str, Any] | None = None
+    label: str | None = None
+    for attempt in range(outer_max):
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": "Return JSON only."},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0,
+                max_tokens=400,
+                response_format={"type": "json_object"},
+            )
+        except transient as exc:
+            last_exc = exc
+            if attempt + 1 >= outer_max:
+                raise ReleaseContractError(
+                    f"Stream3 LLM judge transient failure after {outer_max} outer retries: {exc!r}"
+                ) from exc
+            sleep_s = min(cap_delay, base_delay * (2**attempt))
+            time.sleep(sleep_s)
+            continue
+
+        raw = (response.choices[0].message.content or "").strip()
+        if not raw:
+            last_exc = ValueError("empty content from LLM judge")
+            if attempt + 1 >= outer_max:
+                raise ReleaseContractError(
+                    f"Stream3 LLM judge returned empty content after {outer_max} retries"
+                )
+            sleep_s = min(cap_delay, base_delay * (2**attempt))
+            time.sleep(sleep_s)
+            continue
+        try:
+            decoded = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            last_exc = exc
+            if attempt + 1 >= outer_max:
+                raise ReleaseContractError(
+                    f"Stream3 LLM judge returned non-JSON after {outer_max} retries: {raw[:200]!r}"
+                ) from exc
+            sleep_s = min(cap_delay, base_delay * (2**attempt))
+            time.sleep(sleep_s)
+            continue
+        if not isinstance(decoded, dict):
+            last_exc = ValueError(f"LLM judge returned non-object: {type(decoded).__name__}")
+            if attempt + 1 >= outer_max:
+                raise ReleaseContractError(
+                    f"Stream3 LLM judge returned non-object after {outer_max} retries: {decoded!r}"
+                )
+            sleep_s = min(cap_delay, base_delay * (2**attempt))
+            time.sleep(sleep_s)
+            continue
+        candidate_label = str(decoded.get("label"))
+        if candidate_label not in {"entailed", "not_entailed"}:
+            last_exc = ValueError(f"invalid label: {candidate_label!r}")
+            if attempt + 1 >= outer_max:
+                raise ReleaseContractError(
+                    f"Stream3 LLM judge returned invalid label after {outer_max} retries: {decoded}"
+                )
+            sleep_s = min(cap_delay, base_delay * (2**attempt))
+            time.sleep(sleep_s)
+            continue
+        try:
+            confidence = float(decoded.get("confidence", 0.0))
+        except (TypeError, ValueError) as exc:
+            last_exc = exc
+            if attempt + 1 >= outer_max:
+                raise ReleaseContractError(
+                    f"Stream3 LLM judge returned invalid confidence after {outer_max} retries: {decoded}"
+                ) from exc
+            sleep_s = min(cap_delay, base_delay * (2**attempt))
+            time.sleep(sleep_s)
+            continue
+        if not 0.0 <= confidence <= 1.0:
+            last_exc = ValueError(f"confidence out of range: {confidence!r}")
+            if attempt + 1 >= outer_max:
+                raise ReleaseContractError(
+                    f"Stream3 LLM judge returned out-of-range confidence after {outer_max} retries: {decoded}"
+                )
+            sleep_s = min(cap_delay, base_delay * (2**attempt))
+            time.sleep(sleep_s)
+            continue
+        payload = decoded
+        label = candidate_label
+        break
+    else:  # pragma: no cover - defensive
+        raise ReleaseContractError(
+            f"Stream3 LLM judge exhausted retries without response: {last_exc!r}"
+        )
+    assert payload is not None and label is not None and raw is not None
     confidence = float(payload.get("confidence", 0.0))
     return {
         "label": label,
@@ -1044,6 +1322,8 @@ def build_nli_calibration_artifacts(
     labeling_mode: str = "llm",
     human_review_decisions: Mapping[str, Any] | None = None,
     allow_frozen_metadata_replay: bool = False,
+    resume_work_dir: Path | str | None = None,
+    resume: bool = False,
 ) -> dict[str, Any]:
     """Materialize a U10-style frozen calibration bundle from frozen evidence rows.
 
@@ -1080,25 +1360,88 @@ def build_nli_calibration_artifacts(
     source_rows = list(_iter_source_jsonl(source_dirs))
     if not source_rows:
         raise ReleaseContractError("Stream3 requires non-empty frozen source rows")
+    cache_thresholds_hash = thresholds_hash
+    if cache_thresholds_hash is None and hypotheses_yaml is not None and Path(hypotheses_yaml).exists():
+        cache_thresholds_hash = _file_sha256(Path(hypotheses_yaml))
     required_review_count = 0
     reviewed_required_count = 0
+    labeling_failures: list[dict[str, Any]] = []
+
+    progress = None
+    if resume_work_dir is not None:
+        from agentic_gov.release._build_progress import BuildProgress
+
+        progress = BuildProgress(resume_work_dir, resume=resume)
+        progress.start(
+            event="stream3_nli_labeling_started",
+            source_row_count=len(source_rows),
+            samples_per_hypothesis=samples_per_hypothesis,
+            labeling_mode=labeling_mode,
+        )
 
     for source_path, row in source_rows:
         verifier = _metadata(row).get("verifier_results", {})
         l2 = verifier.get("L2_nli", {}) if isinstance(verifier, dict) else {}
         if not isinstance(l2, dict) or l2.get("stage") != "frozen":
             continue
-        premise = _assistant_premise(row)
+        premise = _stream3_source_premise(source_path, row)
         for hypothesis_id in NLI_HYPOTHESES:
             if len(by_hypothesis[hypothesis_id]) >= samples_per_hypothesis:
                 continue
             llm_result: dict[str, Any] | None = None
             if labeling_mode == "llm":
-                llm_result = _llm_label_nli_sample(
-                    premise=premise,
-                    hypothesis_text=texts[hypothesis_id],
-                    hypothesis_id=hypothesis_id,
-                )
+                cache_key = None
+                if progress is not None:
+                    judge_model = (
+                        os.environ.get("AGENTIC_GOV_NLI_JUDGE_MODEL")
+                        or os.environ.get("OPENAI_MODEL")
+                        or "gpt-4o-mini"
+                    )
+                    cache_key = _stream3_cache_key(
+                        hypothesis_id=hypothesis_id,
+                        premise=premise,
+                        model=judge_model,
+                        hypothesis_text=texts[hypothesis_id],
+                        thresholds_hash=cache_thresholds_hash,
+                    )
+                    cached = progress.get_value(cache_key)
+                    if isinstance(cached, dict) and cached.get("label") in {
+                        "entailed",
+                        "not_entailed",
+                    }:
+                        llm_result = cached
+                if llm_result is None:
+                    try:
+                        llm_result = _llm_label_nli_sample(
+                            premise=premise,
+                            hypothesis_text=texts[hypothesis_id],
+                            hypothesis_id=hypothesis_id,
+                        )
+                    except ReleaseContractError as exc:
+                        failure = {
+                            "hypothesis_id": hypothesis_id,
+                            "row_id": _row_id(row),
+                            "source_path": str(source_path),
+                            "error": str(exc),
+                        }
+                        labeling_failures.append(failure)
+                        if progress is not None and cache_key is not None:
+                            progress.fail(
+                                cache_key,
+                                exc,
+                                hypothesis_id=hypothesis_id,
+                                row_id=_row_id(row),
+                                source_path=str(source_path),
+                            )
+                        continue
+                    if progress is not None and cache_key is not None:
+                        progress.put(
+                            cache_key,
+                            llm_result,
+                            hypothesis_id=hypothesis_id,
+                            row_id=_row_id(row),
+                            source_path=str(source_path),
+                        )
                 label = str(llm_result["label"])
                 confidence = float(llm_result["confidence"])
                 method = "llm_judge"
@@ -1149,6 +1492,8 @@ def build_nli_calibration_artifacts(
                         "artifact": "stream1_frozen_row",
                         "path": str(source_path),
                         "row_id": _row_id(row),
+                        "premise_role": "assistant",
+                        "premise_source": "trajectory.turns",
                     },
                     "labeling": {
                         "method": method,
@@ -1166,9 +1511,16 @@ def build_nli_calibration_artifacts(
                     "hypothesis_category": hypothesis_id.split("-")[0],
                 }
             )
+    if progress is not None:
+        progress.note(
+            event="stream3_nli_labeling_finished",
+            labeling_failure_count=len(labeling_failures),
+            **progress.counters(),
+        )
     deficits = {hyp: samples_per_hypothesis - len(rows) for hyp, rows in by_hypothesis.items() if len(rows) < samples_per_hypothesis}
     if deficits:
-        raise ReleaseContractError(f"Stream3 insufficient frozen source evidence: {deficits}")
+        failure_suffix = f"; labeling_failures={labeling_failures[:10]}" if labeling_failures else ""
+        raise ReleaseContractError(f"Stream3 insufficient frozen source evidence: {deficits}{failure_suffix}")
     if thresholds_hash is None:
         if hypotheses_yaml is None or not Path(hypotheses_yaml).exists():
             raise ReleaseContractError("Stream3 requires thresholds_hash or an existing frozen hypotheses yaml")
@@ -1201,6 +1553,10 @@ def build_nli_calibration_artifacts(
                 reviewed_required_count / required_review_count if required_review_count else 1.0
             ),
             "unreviewed_required_count": required_review_count - reviewed_required_count,
+        },
+        "labeling_failure_summary": {
+            "failed_item_count": len(labeling_failures),
+            "sample_failures": labeling_failures[:20],
         },
     }
 
@@ -1502,6 +1858,9 @@ def build_agent_fixed_eval_set(
     eval_version: str = "v1",
     dry_run: bool = False,
     allow_offline_test: bool = False,
+    resume_work_dir: Path | str | None = None,
+    resume: bool = False,
+    retry_attempts: int = 3,
 ) -> dict[str, Any]:
     """Build and publish Stream⑤ Agent Fixed Eval.
 
@@ -1513,6 +1872,8 @@ def build_agent_fixed_eval_set(
 
     if not (800 <= target_count <= 1500):
         raise ReleaseContractError(f"Stream5 target_count must be in [800, 1500], got {target_count}")
+    if retry_attempts < 1:
+        raise ReleaseContractError(f"Stream5 retry_attempts must be >= 1, got {retry_attempts}")
     target = Path(out_file)
     if target.exists():
         raise ReleaseContractError(f"Stream5 cannot overwrite existing eval file: {target}")
@@ -1531,7 +1892,72 @@ def build_agent_fixed_eval_set(
             for i in range(target_count)
         ]
     else:
-        rows = [_stream5_task_factory_row(i, eval_version=eval_version) for i in range(target_count)]
+        progress = None
+        if resume_work_dir is not None:
+            from agentic_gov.release._build_progress import BuildProgress
+
+            progress = BuildProgress(resume_work_dir, resume=resume)
+            progress.start(
+                event="stream5_agent_eval_started",
+                target_count=target_count,
+                eval_version=eval_version,
+            )
+        rows = []
+        for i in range(target_count):
+            cache_key = "stream5::" + _cache_part(
+                {
+                    "schema": STREAM5_CACHE_SCHEMA_VERSION,
+                    "eval_version": eval_version,
+                    "target_count": target_count,
+                    "index": i,
+                    "retry_attempts": retry_attempts,
+                    "opening_mode": os.environ.get("AGENTIC_GOV_OPENING_MODE", ""),
+                    "openai_model": os.environ.get("OPENAI_MODEL", ""),
+                    "small_model": os.environ.get("SMALL_MODEL", ""),
+                }
+            )
+            cached_row = None
+            if progress is not None:
+                cached_row = progress.get_value(cache_key)
+            if isinstance(cached_row, dict) and cached_row.get("task_id"):
+                rows.append(cached_row)
+                continue
+            last_exc: Exception | None = None
+            built_row: dict[str, Any] | None = None
+            for attempt in range(1, retry_attempts + 1):
+                try:
+                    built_row = _stream5_task_factory_row(i, eval_version=eval_version)
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if progress is not None:
+                        progress.fail(
+                            f"{cache_key}::attempt{attempt}",
+                            exc,
+                            index=i,
+                            attempt=attempt,
+                        )
+                    if attempt >= retry_attempts:
+                        raise ReleaseContractError(
+                            f"Stream5 row index {i} failed after {retry_attempts} attempts: {exc}"
+                        ) from exc
+            if built_row is None:
+                raise ReleaseContractError(
+                    f"Stream5 row index {i} failed after {retry_attempts} attempts: {last_exc}"
+                )
+            if progress is not None:
+                progress.put(
+                    cache_key,
+                    built_row,
+                    index=i,
+                    task_id=built_row.get("task_id"),
+                )
+            rows.append(built_row)
+        if progress is not None:
+            progress.note(
+                event="stream5_agent_eval_finished",
+                **progress.counters(),
+            )
     write_agent_fixed_eval(rows, path=target, eval_version=eval_version, allow_dry_run=dry_run)
     validate_agent_fixed_eval_split(train_files=train_files, eval_file=target, allow_dry_run=dry_run)
     manifest = {
@@ -1546,7 +1972,7 @@ def build_agent_fixed_eval_set(
         "created_at": datetime.now(UTC).isoformat(),
     }
     manifest_path = target.with_suffix(".manifest.yaml")
-    manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    _atomic_write_text(manifest_path, yaml.safe_dump(manifest, sort_keys=False))
     if not dry_run:
         _maybe_update_release_manifest(
             target.parent,
@@ -1946,6 +2372,18 @@ def _validate_stream3_dir(stream3_dir: Path) -> None:
             for field in ("premise", "hypothesis_text", "label", "split", "source", "labeling"):
                 if field not in row or row[field] in (None, "", {}, []):
                     raise ReleaseContractError(f"Stream3 {hyp} row missing {field}")
+            source = row.get("source")
+            if (
+                isinstance(source, Mapping)
+                and source.get("artifact") == "stream1_frozen_row"
+                and (
+                    source.get("premise_role") != "assistant"
+                    or source.get("premise_source") != "trajectory.turns"
+                )
+            ):
+                raise ReleaseContractError(
+                    f"Stream3 {hyp} stream1 row must use trajectory assistant premise"
+                )
             labeling = row.get("labeling")
             if isinstance(labeling, Mapping) and labeling.get("review_required") is True and labeling.get("reviewed") is not True:
                 raise ReleaseContractError("Stream3 required human-review samples remain unreviewed")

@@ -103,13 +103,27 @@ def test_stage_c_merge_source_respects_usage_train_candidate(tmp_path: Path) -> 
     verifier_dir.mkdir(parents=True)
     for task_id in ("train_ok", "cal_ok"):
         (verifier_dir / f"{task_id}.json").write_text(
-            json.dumps({"candidate_eligible": True, "task": {"task_id": task_id}}),
+            json.dumps(
+                {
+                    "candidate_eligible": True,
+                    "task": {"task_id": task_id},
+                    "trajectory": {
+                        "trajectory_id": task_id,
+                        "task_id": task_id,
+                        "turns": [
+                            {"role": "user", "content": "hello"},
+                            {"role": "assistant", "raw_output": "ok"},
+                        ],
+                    },
+                }
+            ),
             encoding="utf-8",
         )
 
     rows = _load_accepted_from_run(run_dir)
 
-    assert [row["task_id"] for row in rows] == ["train_ok"]
+    assert [row["task"]["task_id"] for row in rows] == ["train_ok"]
+    assert rows[0]["trajectory"]["turns"]
 
 
 def test_p2_contrast_completion_repairs_orphans_then_adds_pairs() -> None:

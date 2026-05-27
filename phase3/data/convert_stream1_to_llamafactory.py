@@ -310,13 +310,13 @@ def trajectory_turns_to_messages(turns: Sequence[Mapping[str, Any]]) -> list[dic
             # Use the raw ``content`` field (the original parsed
             # ``<analysis>...</analysis><action...>...</action>`` text)
             # so per-role loss masking captures the full envelope.
-            content = turn.get("content")
+            content = turn.get("content") or turn.get("raw_output")
             if not isinstance(content, str) or not content.strip():
                 # Fall back to recomposed text only if necessary; this
                 # path is hit by future runners that don't persist
                 # ``content`` and only carry parsed ``analysis`` + ``action``.
                 analysis = turn.get("analysis") or ""
-                action = turn.get("action") or {}
+                action = turn.get("action") or turn.get("parsed") or {}
                 content = _recompose_assistant_text(analysis, action)
             out.append({"role": "assistant", "content": content})
         elif role == "tool":
@@ -420,7 +420,7 @@ def _convert_one_bucket(
             role = str(turn.get("role"))
             stats.bump_role(role)
             if role == "assistant":
-                action = turn.get("action") or {}
+                action = turn.get("action") or turn.get("parsed") or {}
                 action_type = action.get("action_type") or "unknown"
                 stats.bump_action(action_type)
 

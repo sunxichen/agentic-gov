@@ -11,6 +11,8 @@ from pathlib import Path
 from agentic_gov.release import (
     build_agent_fixed_eval_set,
     build_nli_calibration_artifacts,
+    build_simulator_sft,
+    extract_stream2_candidates_from_stream1,
     publish_phase2_stream1_release,
     validate_and_publish_nli_calibration,
 )
@@ -24,6 +26,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--release-id", default="phase2_v1.0-rc1")
     parser.add_argument("--audit", dest="audits", action="append", type=Path, default=[])
+    parser.add_argument("--build-stream2", action="store_true")
     parser.add_argument("--build-stream3", action="store_true")
     parser.add_argument("--build-stream4", action="store_true")
     parser.add_argument("--build-stream5", action="store_true")
@@ -41,6 +44,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--stream3-human-review-jsonl", type=Path, default=None)
     parser.add_argument("--stream5-count", type=int, default=1200)
     parser.add_argument("--stream5-dry-run", action="store_true")
+    parser.add_argument("--stream5-retry-attempts", type=int, default=3)
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help=(
+            "Resume Stream③/④/⑤ from per-item cache under <stream_dir>/.build/."
+            " On resume, cached LLM judge results / built task rows are reused"
+            " and only missing items are produced."
+        ),
+    )
     return parser
 
 
@@ -91,7 +104,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "agent_sft_naturalized_pairs.jsonl",
         "agent_sft_adversarial.jsonl",
     )]
+    if args.build_stream2:
+        candidates = extract_stream2_candidates_from_stream1(
+            stream1_dir=args.out_dir / "stream1",
+            source_manifest_id=f"stream1::{args.release_id}",
+        )
+        build_simulator_sft(out_dir=args.out_dir / "stream2", candidates=candidates)
     if args.build_stream3:
+        stream3_dir = args.out_dir / "stream3_nli_calibration"
         artifacts = build_nli_calibration_artifacts(
             source_dirs=[args.out_dir / "stream1"],
             hypotheses_yaml=args.hypotheses_yaml,
@@ -99,12 +119,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             human_review_policy={"mode": "stratified_low_conflict"},
             labeling_mode=args.stream3_labeling_mode,
             human_review_decisions=_load_review_jsonl(args.stream3_human_review_jsonl),
+            resume_work_dir=stream3_dir / ".build",
+            resume=args.resume,
         )
         validate_and_publish_nli_calibration(
-            artifacts=artifacts, out_dir=args.out_dir / "stream3_nli_calibration"
+            artifacts=artifacts, out_dir=stream3_dir
         )
     if args.build_stream4:
-        build_rpcr_eval_set(out_dir=args.out_dir / "stream4_rpcr_eval")
+        stream4_dir = args.out_dir / "stream4_rpcr_eval"
+        build_rpcr_eval_set(
+            out_dir=stream4_dir,
+            resume_work_dir=stream4_dir / ".build",
+            resume=args.resume,
+        )
     if args.build_stream5:
         stream5_file = (
             args.out_dir / "stream5_agent_fixed_eval.dry_run.jsonl"
@@ -116,6 +143,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             train_files=stream1_files,
             target_count=args.stream5_count,
             dry_run=args.stream5_dry_run,
+            resume_work_dir=stream5_file.parent / ".build_stream5",
+            resume=args.resume,
+            retry_attempts=args.stream5_retry_attempts,
         )
     return 0
 

@@ -37,11 +37,10 @@ from typing import Any, Final
 # Per plan §3.5:
 #
 #   1. If ``task.metadata.family_id`` is already populated, use it.
-#   2. Otherwise derive a stable 16-hex SHA1 hash over exactly the plan
-#      tuple: ``(task_type, persona_subgroup, policy_id, id_number)``.
-#   3. Pair / naturalized samples MUST share ``family_id`` across A/B;
-#      converter-level validation enforces that before artifacts are
-#      written.
+#   2. Pair / naturalized samples use a pair-level key so A/B sides cannot
+#      split just because the boundary factor changes hidden truth.
+#   3. Otherwise derive a stable 16-hex SHA1 hash over the plan tuple:
+#      ``(task_type, persona_subgroup, policy_id, id_number)``.
 #
 # Falling back to a hash keeps the splitter monotone even while the
 # upstream PR-CFI work is still in flight — Stage D output today does
@@ -62,15 +61,26 @@ def derive_family_id(
     """Return the stable family id for a task row.
 
     Honors a pre-existing ``metadata.family_id`` when present, otherwise
-    derives the fallback hash described above.  The fallback intentionally
-    does not include pair_id / pair_side; plan §3.5 defines family as a
-    stable bucket over task/persona/policy/user identity, with pair-family
-    equality checked as a hard downstream contract.
+    derives the fallback hash described above.  Pair and naturalized rows
+    intentionally collapse to a pair-level family because contrast A/B may
+    differ exactly in hidden truth fields by design.
     """
 
     fam = metadata.get("family_id")
     if isinstance(fam, str) and fam:
         return fam
+
+    pair_id = metadata.get("pair_id")
+    naturalization_of = metadata.get("naturalization_of")
+    if isinstance(naturalization_of, str) and naturalization_of:
+        pair_key = naturalization_of
+    elif isinstance(pair_id, str) and pair_id:
+        pair_key = pair_id[: -len("__nat")] if pair_id.endswith("__nat") else pair_id
+    else:
+        pair_key = ""
+    if pair_key:
+        digest = hashlib.sha1(f"pair_id={pair_key}".encode("utf-8")).hexdigest()
+        return f"fam_{digest[: FAMILY_ID_HASH_BYTES * 2]}"
 
     persona_subgroup = str(metadata.get("persona_subgroup") or "unknown")
     id_number = ""

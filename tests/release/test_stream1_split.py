@@ -44,6 +44,17 @@ def _full_pool() -> list[dict[str, Any]]:
     ]
 
 
+def _as_nested_release_row(row: dict[str, Any]) -> dict[str, Any]:
+    task = dict(row)
+    trajectory = task.pop("trajectory")
+    return {
+        "sample_id": str(task["task_id"]),
+        "task": task,
+        "trajectory": trajectory,
+        "terminal_action": task["metadata"]["expected_terminal_action"],
+    }
+
+
 def _write_valid_peer_files(out_dir: Path, *, skip: str | None = None) -> None:
     """Write complete valid Stream① files so invariants can test a specific violation.
 
@@ -79,6 +90,15 @@ def test_stream1_outputs_exactly_four_files(tmp_path: Path) -> None:
         "agent_sft_main.jsonl",
         "agent_sft_naturalized_pairs.jsonl",
     ]
+
+
+def test_stream1_accepts_nested_task_trajectory_rows(tmp_path: Path) -> None:
+    """Regression: Stream① SFT release rows may embed task + trajectory."""
+    _write_split(tmp_path, [_as_nested_release_row(row) for row in _full_pool()])
+
+    main_rows = _load_jsonl(tmp_path / "agent_sft_main.jsonl")
+    assert main_rows[0]["task"]["task_id"] == "main_0000"
+    assert main_rows[0]["trajectory"]["turns"]
 
 
 def test_stream1_preserves_extra_l2_hybrid_diagnostics(tmp_path: Path) -> None:

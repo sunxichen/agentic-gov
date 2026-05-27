@@ -427,8 +427,8 @@ def test_b3_family_id_is_stable_and_pair_consistent() -> None:
     )
     assert fn == fa
 
-    # The fallback follows plan §3.5 exactly: pair_id is not part of the
-    # family hash key.
+    # Different canonical pair ids get different families even when their
+    # task/persona/user tuple is otherwise identical.
     other_pair = _make_task("pair_C", pair_id="P_99", pair_side="A")
     fo = derive_family_id(
         metadata=other_pair["metadata"],
@@ -436,7 +436,7 @@ def test_b3_family_id_is_stable_and_pair_consistent() -> None:
         policy_id=other_pair["policy_id"],
         hidden_truth=other_pair["hidden_truth"],
     )
-    assert fo == fa
+    assert fo != fa
 
     # Honour explicit family_id when present.
     md = dict(a["metadata"])

@@ -565,12 +565,20 @@ def _generate_all_contrast_pair_pool(
     return sorted(pairs, key=_canonical_pair_id)
 
 
+def _release_task_view(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    task = row.get("task")
+    if isinstance(task, Mapping):
+        return task
+    return row
+
+
 def _load_accepted_contrast_sides(
     baseline_run_dir: Path,
 ) -> dict[str, frozenset[str]]:
     sides_by_pair: dict[str, set[str]] = {}
     for row in _load_accepted_from_run(baseline_run_dir):
-        metadata = row.get("metadata")
+        task = _release_task_view(row)
+        metadata = task.get("metadata")
         if not isinstance(metadata, dict):
             continue
         pair_id = metadata.get("pair_id")
@@ -689,7 +697,8 @@ def _load_accepted_contrast_sides_multi(
     sides_by_pair: dict[str, set[str]] = {}
     for src in sources:
         for row in _load_accepted_from_run(src):
-            metadata = row.get("metadata")
+            task = _release_task_view(row)
+            metadata = task.get("metadata")
             if not isinstance(metadata, dict):
                 continue
             pair_id = metadata.get("pair_id")
@@ -713,11 +722,12 @@ def _load_accepted_adversarial_counts_multi(
     seen: set[str] = set()
     for src in sources:
         for row in _load_accepted_from_run(src):
-            task_id = row.get("task_id")
+            task = _release_task_view(row)
+            task_id = task.get("task_id")
             if not task_id or task_id in seen:
                 continue
             seen.add(task_id)
-            metadata = row.get("metadata")
+            metadata = task.get("metadata")
             if not isinstance(metadata, dict):
                 continue
             flag = metadata.get("adversarial_flag")
@@ -1206,7 +1216,8 @@ def _load_accepted_naturalized_sides(
 ) -> dict[str, frozenset[str]]:
     sides_by_source: dict[str, set[str]] = {}
     for row in _load_accepted_from_run(baseline_run_dir):
-        metadata = row.get("metadata")
+        task = _release_task_view(row)
+        metadata = task.get("metadata")
         if not isinstance(metadata, dict):
             continue
         pair_id = metadata.get("pair_id")
@@ -1230,7 +1241,8 @@ def _load_accepted_naturalized_sides_multi(
     sides_by_source: dict[str, set[str]] = {}
     for source_dir in source_dirs:
         for row in _load_accepted_from_run(source_dir):
-            metadata = row.get("metadata")
+            task = _release_task_view(row)
+            metadata = task.get("metadata")
             if not isinstance(metadata, dict):
                 continue
             pair_id = metadata.get("pair_id")
@@ -1534,8 +1546,7 @@ def _run_merge(
 
 
 def _load_accepted_from_run(source_dir: Path) -> list[dict[str, Any]]:
-    """Read every per-task verifier JSON and return the embedded task payload
-    (the row written into stream1).
+    """Read every per-task verifier JSON and return Stream① release samples.
 
     Stage C baseline runs include usage metadata that separates train_candidate
     rows from calibration / holdout / regression rows. Stage D batch dirs do
@@ -1569,8 +1580,39 @@ def _load_accepted_from_run(source_dir: Path) -> list[dict[str, Any]]:
                 stale_reason,
             )
             continue
-        if isinstance(task_payload, dict):
-            rows.append(task_payload)
+        trajectory_payload = data.get("trajectory")
+        if not isinstance(trajectory_payload, dict):
+            logger.warning(
+                "skip accepted row without trajectory: source=%s task_id=%s verifier=%s",
+                source_dir,
+                task_id,
+                path,
+            )
+            continue
+        turns = trajectory_payload.get("turns")
+        if not isinstance(turns, list) or not turns:
+            logger.warning(
+                "skip accepted row with empty trajectory: source=%s task_id=%s verifier=%s",
+                source_dir,
+                task_id,
+                path,
+            )
+            continue
+        rows.append(
+            {
+                "sample_id": str(task_id),
+                "task": task_payload,
+                "trajectory": trajectory_payload,
+                "terminal_action": data.get("terminal_action"),
+                "actual_final_state": data.get("actual_final_state"),
+                "source": {
+                    "source_run_dir": str(source_dir),
+                    "source_verifier_path": str(path),
+                    "source_stage": "stage_c" if train_ids is not None else "stage_d",
+                    "candidate_eligible": bool(data.get("candidate_eligible")),
+                },
+            }
+        )
     return rows
 
 

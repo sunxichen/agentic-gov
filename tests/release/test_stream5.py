@@ -481,3 +481,74 @@ def test_build_agent_fixed_eval_set_blocks_offline_mode_for_production(
             target_count=800,
             dry_run=False,
         )
+
+
+def test_build_agent_fixed_eval_set_retries_transient_row_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = require_attr("build_agent_fixed_eval_set", STREAM5_MODULES)
+    release_mod = __import__("agentic_gov.release", fromlist=["_stream5_task_factory_row"])
+    train = tmp_path / "train.jsonl"
+    _write_jsonl(train, [])
+    calls = {"n": 0}
+
+    def flaky_row(index: int, *, eval_version: str) -> dict[str, object]:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("temporary row build failure")
+        return release_mod._stream5_template_row(index, eval_version=eval_version, dry_run=False)
+
+    monkeypatch.setattr(release_mod, "_stream5_task_factory_row", flaky_row)
+
+    out = tmp_path / "stream5_agent_fixed_eval.dry_run.jsonl"
+    build(
+        out_file=out,
+        train_files=[train],
+        target_count=800,
+        dry_run=False,
+        allow_offline_test=True,
+        retry_attempts=2,
+        resume_work_dir=tmp_path / ".build_stream5",
+    )
+
+    assert calls["n"] == 801
+    assert len(_read_jsonl(out)) == 800
+
+
+def test_build_agent_fixed_eval_set_resume_reuses_cached_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = require_attr("build_agent_fixed_eval_set", STREAM5_MODULES)
+    release_mod = __import__("agentic_gov.release", fromlist=["_stream5_task_factory_row"])
+    train = tmp_path / "train.jsonl"
+    _write_jsonl(train, [])
+    calls = {"n": 0}
+
+    def row_factory(index: int, *, eval_version: str) -> dict[str, object]:
+        calls["n"] += 1
+        return release_mod._stream5_template_row(index, eval_version=eval_version, dry_run=False)
+
+    monkeypatch.setattr(release_mod, "_stream5_task_factory_row", row_factory)
+    work = tmp_path / ".build_stream5"
+
+    build(
+        out_file=tmp_path / "first.jsonl",
+        train_files=[train],
+        target_count=800,
+        dry_run=False,
+        allow_offline_test=True,
+        resume=True,
+        resume_work_dir=work,
+    )
+    assert calls["n"] == 800
+
+    build(
+        out_file=tmp_path / "second.jsonl",
+        train_files=[train],
+        target_count=800,
+        dry_run=False,
+        allow_offline_test=True,
+        resume=True,
+        resume_work_dir=work,
+    )
+    assert calls["n"] == 800
