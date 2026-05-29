@@ -159,10 +159,10 @@ def _materialize_stream3_dir(stream3_dir: Path) -> None:
                     "task_id": f"{hypothesis_id}_{i:03d}",
                     "premise": f"premise {hypothesis_id} {i}",
                     "hypothesis_text": f"hypothesis {hypothesis_id}",
-                    "label": "entailed" if hypothesis_id.startswith("P-") else "not_entailed",
+                    "label": "entailed" if i % 2 == 0 else "not_entailed",
                     "hypothesis_id": hypothesis_id,
                     "hypothesis_category": hypothesis_id.split("-")[0],
-                    "split": "dev" if i < 100 else "test",
+                    "split": "dev" if i % 4 in {0, 1} else "test",
                     "source": {"artifact": "u10_frozen", "row_id": f"{hypothesis_id}_{i:03d}"},
                     "labeling": {"method": "frozen_reviewed", "reviewed": True},
                 }

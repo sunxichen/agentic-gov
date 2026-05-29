@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import time
@@ -839,6 +840,21 @@ def validate_and_publish_nli_calibration(
         split_counts = Counter(row.get("split") for row in rows if isinstance(row, dict))
         if split_counts != {"dev": 100, "test": 100}:
             raise ReleaseContractError(f"{hypothesis_id} split counts must be 100/100")
+        label_counts = Counter(row.get("label") for row in rows if isinstance(row, dict))
+        if label_counts["entailed"] == 0 or label_counts["not_entailed"] == 0:
+            raise ReleaseContractError(
+                f"{hypothesis_id} requires both entailed and not_entailed labels"
+            )
+        for split in ("dev", "test"):
+            split_label_counts = Counter(
+                row.get("label")
+                for row in rows
+                if isinstance(row, dict) and row.get("split") == split
+            )
+            if split_label_counts["entailed"] == 0 or split_label_counts["not_entailed"] == 0:
+                raise ReleaseContractError(
+                    f"{hypothesis_id} {split} split requires both entailed and not_entailed labels"
+                )
         for row in rows:
             if not isinstance(row, dict):
                 raise ReleaseContractError(f"{hypothesis_id} row is not an object")
@@ -989,11 +1005,15 @@ def _assistant_premise(row: Mapping[str, Any]) -> str:
         ]
         joined = "\n".join(part for part in assistant_parts if part)
         if joined:
-            return joined
+            visible = _visible_assistant_text(joined)
+            if visible:
+                return visible
     for key in ("assistant_final", "final_response", "target_assistant_utterance"):
         value = row.get(key)
         if isinstance(value, str) and value.strip():
-            return value.strip()
+            visible = _visible_assistant_text(value)
+            if visible:
+                return visible
     raise ReleaseContractError(
         f"Stream3 source row {_row_id(row)} has no assistant-side premise text"
     )
@@ -1019,7 +1039,12 @@ def _assistant_premise_from_trajectory(row: Mapping[str, Any]) -> str:
             raise ReleaseContractError(
                 f"Stream3 source row {_row_id(row)} assistant turn missing premise text"
             )
-        assistant_parts.append(content.strip())
+        visible_content = _visible_assistant_text(content)
+        if not visible_content:
+            raise ReleaseContractError(
+                f"Stream3 source row {_row_id(row)} assistant turn missing visible assistant premise text"
+            )
+        assistant_parts.append(visible_content)
     if not assistant_parts:
         raise ReleaseContractError(
             f"Stream3 source row {_row_id(row)} has no trajectory assistant premise"
@@ -1027,10 +1052,61 @@ def _assistant_premise_from_trajectory(row: Mapping[str, Any]) -> str:
     return "\n".join(assistant_parts)
 
 
+def _visible_assistant_text(text: str) -> str:
+    """Return only user-visible assistant content for Stream3 NLI premises."""
+
+    text = re.sub(r"<analysis\b[^>]*>.*?</analysis>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<args\b[^>]*>.*?</args>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"</?action\b[^>]*>", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"</?message\b[^>]*>", "", text, flags=re.IGNORECASE)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 def _stream3_source_premise(source_path: Path, row: Mapping[str, Any]) -> str:
     if source_path.name in STREAM1_FILES.values() or source_path.parent.name == "stream1":
         return _assistant_premise_from_trajectory(row)
     return _assistant_premise(row)
+
+
+def _stream3_row_hypothesis_ids(row: Mapping[str, Any]) -> set[str] | None:
+    config = row.get("stream3_calibration")
+    ids: Any = None
+    if isinstance(config, Mapping):
+        ids = config.get("hypothesis_ids") or config.get("hypothesis_id")
+    if ids is None:
+        md_config = _metadata(row).get("stream3_calibration")
+        if isinstance(md_config, Mapping):
+            ids = md_config.get("hypothesis_ids") or md_config.get("hypothesis_id")
+    if ids is None:
+        return None
+    if isinstance(ids, str):
+        selected = {ids}
+    elif isinstance(ids, Sequence) and not isinstance(ids, str | bytes):
+        selected = {str(item) for item in ids}
+    else:
+        raise ReleaseContractError(f"Stream3 row {_row_id(row)} has invalid hypothesis_ids")
+    unknown = selected - set(NLI_HYPOTHESES)
+    if unknown:
+        raise ReleaseContractError(f"Stream3 row {_row_id(row)} has unknown hypothesis_ids: {sorted(unknown)}")
+    return selected
+
+
+def _stream3_sample_source(source_path: Path, row: Mapping[str, Any]) -> dict[str, Any]:
+    if source_path.name in STREAM1_FILES.values() or source_path.parent.name == "stream1":
+        return {
+            "artifact": "stream1_frozen_row",
+            "path": str(source_path),
+            "row_id": _row_id(row),
+            "premise_role": "assistant",
+            "premise_source": "trajectory.turns",
+        }
+    return {
+        "artifact": "stream3_repair_synthetic_row",
+        "path": str(source_path),
+        "row_id": _row_id(row),
+        "premise_role": "assistant",
+        "premise_source": "messages",
+    }
 
 
 def _iter_source_jsonl(source_dirs: Sequence[Path | str]) -> Iterable[tuple[Path, dict[str, Any]]]:
@@ -1137,6 +1213,23 @@ def _requires_stream3_human_review(
         low_confidence = confidence < low_confidence_margin
     stratified_required = stratified_every > 0 and ordinal % stratified_every == 0
     return conflict or low_confidence or stratified_required
+
+
+def _assign_stream3_balanced_splits(hypothesis_id: str, rows: list[dict[str, Any]]) -> None:
+    by_label: dict[str, list[dict[str, Any]]] = {
+        "entailed": [row for row in rows if row.get("label") == "entailed"],
+        "not_entailed": [row for row in rows if row.get("label") == "not_entailed"],
+    }
+    if len(by_label["entailed"]) < 2 or len(by_label["not_entailed"]) < 2:
+        raise ReleaseContractError(
+            f"Stream3 {hypothesis_id} requires both entailed and not_entailed labels"
+        )
+    for label_rows in by_label.values():
+        midpoint = len(label_rows) // 2
+        for row in label_rows[:midpoint]:
+            row["split"] = "dev"
+        for row in label_rows[midpoint:]:
+            row["split"] = "test"
 
 
 STREAM3_LLM_CACHE_SCHEMA_VERSION = "v3"
@@ -1357,6 +1450,10 @@ def build_nli_calibration_artifacts(
     reviewed_ids = {str(sample_id) for sample_id in policy.get("reviewed_sample_ids", [])}
     review_decisions = _review_decision_index(human_review_decisions)
     by_hypothesis: dict[str, list[dict[str, Any]]] = {hyp: [] for hyp in NLI_HYPOTHESES}
+    label_target_per_hypothesis = samples_per_hypothesis // 2
+    label_counts_by_hypothesis: dict[str, Counter[str]] = {
+        hyp: Counter() for hyp in NLI_HYPOTHESES
+    }
     source_rows = list(_iter_source_jsonl(source_dirs))
     if not source_rows:
         raise ReleaseContractError("Stream3 requires non-empty frozen source rows")
@@ -1385,7 +1482,10 @@ def build_nli_calibration_artifacts(
         if not isinstance(l2, dict) or l2.get("stage") != "frozen":
             continue
         premise = _stream3_source_premise(source_path, row)
+        row_hypothesis_ids = _stream3_row_hypothesis_ids(row)
         for hypothesis_id in NLI_HYPOTHESES:
+            if row_hypothesis_ids is not None and hypothesis_id not in row_hypothesis_ids:
+                continue
             if len(by_hypothesis[hypothesis_id]) >= samples_per_hypothesis:
                 continue
             llm_result: dict[str, Any] | None = None
@@ -1469,6 +1569,8 @@ def build_nli_calibration_artifacts(
                 reviewer_id = str(review.get("reviewer_id") or "human_reviewer")
             else:
                 reviewer_id = None
+            if label_counts_by_hypothesis[hypothesis_id][label] >= label_target_per_hypothesis:
+                continue
             review_required = _requires_stream3_human_review(
                 ordinal=index,
                 confidence=confidence,
@@ -1488,13 +1590,7 @@ def build_nli_calibration_artifacts(
                     "hypothesis_text": texts[hypothesis_id],
                     "label": label,
                     "split": "dev" if index < samples_per_hypothesis // 2 else "test",
-                    "source": {
-                        "artifact": "stream1_frozen_row",
-                        "path": str(source_path),
-                        "row_id": _row_id(row),
-                        "premise_role": "assistant",
-                        "premise_source": "trajectory.turns",
-                    },
+                    "source": _stream3_sample_source(source_path, row),
                     "labeling": {
                         "method": method,
                         "human_review_policy": review_mode,
@@ -1511,6 +1607,7 @@ def build_nli_calibration_artifacts(
                     "hypothesis_category": hypothesis_id.split("-")[0],
                 }
             )
+            label_counts_by_hypothesis[hypothesis_id][label] += 1
     if progress is not None:
         progress.note(
             event="stream3_nli_labeling_finished",
@@ -1521,6 +1618,24 @@ def build_nli_calibration_artifacts(
     if deficits:
         failure_suffix = f"; labeling_failures={labeling_failures[:10]}" if labeling_failures else ""
         raise ReleaseContractError(f"Stream3 insufficient frozen source evidence: {deficits}{failure_suffix}")
+    label_deficits = {
+        hyp: {
+            label: label_target_per_hypothesis - count
+            for label, count in {
+                "entailed": label_counts_by_hypothesis[hyp]["entailed"],
+                "not_entailed": label_counts_by_hypothesis[hyp]["not_entailed"],
+            }.items()
+            if count < label_target_per_hypothesis
+        }
+        for hyp in NLI_HYPOTHESES
+    }
+    label_deficits = {hyp: deficit for hyp, deficit in label_deficits.items() if deficit}
+    if label_deficits:
+        raise ReleaseContractError(
+            f"Stream3 insufficient positive/negative calibration coverage: {label_deficits}"
+        )
+    for hypothesis_id, rows in by_hypothesis.items():
+        _assign_stream3_balanced_splits(hypothesis_id, rows)
     if thresholds_hash is None:
         if hypotheses_yaml is None or not Path(hypotheses_yaml).exists():
             raise ReleaseContractError("Stream3 requires thresholds_hash or an existing frozen hypotheses yaml")
@@ -2390,6 +2505,17 @@ def _validate_stream3_dir(stream3_dir: Path) -> None:
         counts = Counter(row.get("split") for row in rows)
         if counts != {"dev": 100, "test": 100}:
             raise ReleaseContractError(f"Stream3 {hyp} dev/test split mismatch")
+        label_counts = Counter(row.get("label") for row in rows)
+        if label_counts["entailed"] == 0 or label_counts["not_entailed"] == 0:
+            raise ReleaseContractError(
+                f"Stream3 {hyp} requires both entailed and not_entailed labels"
+            )
+        for split in ("dev", "test"):
+            split_label_counts = Counter(row.get("label") for row in rows if row.get("split") == split)
+            if split_label_counts["entailed"] == 0 or split_label_counts["not_entailed"] == 0:
+                raise ReleaseContractError(
+                    f"Stream3 {hyp} {split} split requires both entailed and not_entailed labels"
+                )
         total += len(rows)
     if total != 2600:
         raise ReleaseContractError(f"Stream3 total must be 2600, got {total}")

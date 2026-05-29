@@ -48,8 +48,8 @@ def _frozen_artifacts(
                 {
                     "premise": f"premise {h} {i}",
                     "hypothesis_text": f"hypothesis {h}",
-                    "label": "entailed" if h.startswith("P-") else "not_entailed",
-                    "split": "dev" if i < total_per // 2 else "test",
+                    "label": "entailed" if i % 2 == 0 else "not_entailed",
+                    "split": "dev" if i % 4 in {0, 1} else "test",
                     "source": {"artifact": "u10_frozen", "row_id": f"{h}_{i:03d}"},
                     "labeling": {"method": "frozen_reviewed", "reviewed": True},
                     "hypothesis_id": h,
@@ -69,6 +69,7 @@ def _stream1_source_row(
     assistant_text: str,
     hypothesis_id: str | None = None,
     opening_message: str = "用户开场",
+    nli_score: float = 0.91,
 ) -> dict[str, Any]:
     l2: dict[str, Any] = {"stage": "frozen"}
     if hypothesis_id is not None:
@@ -76,7 +77,7 @@ def _stream1_source_row(
             {
                 "id": hypothesis_id,
                 "category": hypothesis_id.split("-")[0],
-                "score": 0.91,
+                "score": nli_score,
                 "threshold": 0.70,
             }
         ]
@@ -233,6 +234,17 @@ def test_stream3_publish_blocks_unreviewed_required_samples(tmp_path: Path) -> N
     assert (out_dir / "_pending_human_review.jsonl").exists()
 
 
+def test_stream3_publish_rejects_one_sided_hypothesis_labels(tmp_path: Path) -> None:
+    publish = require_attr("validate_and_publish_nli_calibration", STREAM3_MODULES)
+    artifacts = _frozen_artifacts(tmp_path)
+    for row in artifacts["samples_by_hypothesis"]["P-05"]:
+        row["label"] = "not_entailed"
+    out_dir = tmp_path / "out"
+
+    with pytest.raises(Exception, match="both entailed and not_entailed"):
+        publish(artifacts=artifacts, out_dir=out_dir)
+
+
 def test_stream3_builder_rejects_stream1_metadata_replay_as_production_default(
     tmp_path: Path,
 ) -> None:
@@ -257,7 +269,13 @@ def test_stream3_llm_builder_marks_frozen_metadata_conflicts_for_review(
     monkeypatch.setattr(
         release_mod,
         "_llm_label_nli_sample",
-        lambda **_: {"label": "not_entailed", "confidence": 0.95, "rationale": "test"},
+        lambda **kwargs: {
+            "label": "entailed"
+            if int(str(kwargs.get("premise")).rsplit("#", 1)[-1]) % 2 == 0
+            else "not_entailed",
+            "confidence": 0.95,
+            "rationale": "test",
+        },
     )
 
     stream1 = tmp_path / "stream1"
@@ -285,9 +303,12 @@ def test_stream3_llm_builder_marks_frozen_metadata_conflicts_for_review(
         human_review_policy={"mode": "stratified_low_conflict", "stratified_every": 0},
     )
 
-    first = artifacts["samples_by_hypothesis"]["P-01"][0]
-    assert first["labeling"]["conflict_with_frozen_metadata"] is True
-    assert first["labeling"]["review_required"] is True
+    conflict = next(
+        row
+        for row in artifacts["samples_by_hypothesis"]["P-01"]
+        if row["labeling"]["conflict_with_frozen_metadata"] is True
+    )
+    assert conflict["labeling"]["review_required"] is True
     assert artifacts["human_review_summary"]["unreviewed_required_count"] > 0
 
 
@@ -398,6 +419,26 @@ def test_stream3_builder_rejects_stream1_rows_without_trajectory(tmp_path: Path)
         )
 
 
+def test_stream3_stream1_premise_uses_visible_assistant_text_only() -> None:
+    release_mod = importlib.import_module("agentic_gov.release")
+    row = _stream1_source_row(
+        "s1_visible_only",
+        assistant_text=(
+            "<analysis>隐藏推理里提到违约金100元，不能作为 premise。</analysis>\n"
+            "<action type=\"Ask_User\">请提供本人身份证号。</action>\n"
+            "<message>这条消息对用户可见。</message>\n"
+            "<args>{\"secret\": true}</args>"
+        ),
+    )
+
+    premise = release_mod._assistant_premise_from_trajectory(row)
+
+    assert "隐藏推理" not in premise
+    assert "secret" not in premise
+    assert "请提供本人身份证号" in premise
+    assert "这条消息对用户可见" in premise
+
+
 def test_stream3_records_failed_llm_item_and_continues(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -409,7 +450,9 @@ def test_stream3_records_failed_llm_item_and_continues(
         calls["n"] += 1
         if calls["n"] == 1:
             raise release_mod.ReleaseContractError("temporary malformed response")
-        return {"label": "entailed", "confidence": 0.95, "rationale": "ok"}
+        premise = str(_.get("premise") or "")
+        label = "entailed" if int(premise.rsplit("#", 1)[-1]) % 2 == 0 else "not_entailed"
+        return {"label": label, "confidence": 0.95, "rationale": "ok"}
 
     monkeypatch.setattr(release_mod, "_llm_label_nli_sample", flaky_label)
 
@@ -419,7 +462,7 @@ def test_stream3_records_failed_llm_item_and_continues(
     import json
 
     source_rows = []
-    for i in range(201):
+    for i in range(401):
         source_rows.append(
             _stream1_source_row(f"s1_resume_{i:04d}", assistant_text=f"助手回答 #{i}")
         )
@@ -546,16 +589,17 @@ def test_build_nli_calibration_artifacts_materializes_u10_style_bundle(tmp_path:
     import json
 
     source_rows = []
-    for i in range(2600):
-        hyp = _HYPOTHESES[i % len(_HYPOTHESES)]
-        source_rows.append(
-            _stream1_source_row(
-                f"s1_{i:04d}",
-                assistant_text=f"助手回答覆盖 {hyp} #{i}",
-                hypothesis_id=hyp,
-                opening_message=f"用户开场 {i}",
+    for hyp in _HYPOTHESES:
+        for i in range(400):
+            source_rows.append(
+                _stream1_source_row(
+                    f"s1_{hyp}_{i:04d}",
+                    assistant_text=f"助手回答覆盖 {hyp} #{i}",
+                    hypothesis_id=hyp,
+                    opening_message=f"用户开场 {hyp} {i}",
+                    nli_score=0.91 if i % 2 == 0 else 0.10,
+                )
             )
-        )
     source_file.write_text("\n".join(json.dumps(row) for row in source_rows) + "\n")
 
     artifacts = build(

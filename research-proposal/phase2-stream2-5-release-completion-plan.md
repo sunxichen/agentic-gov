@@ -381,3 +381,24 @@ Applied rule:
 - `phase2_v1.0-rc1` 用于当前补齐和验收阶段，避免在 Stream③/④/⑤ 尚未落地时过早宣告 final release。
 - `phase2_v1.0` 只保留给全量 artifacts 完整、所有 gates passed、manifest/version/audit 全部齐备的最终发布版本。
 - `phase2/runs/stage_d_full_2026-05-19/stream1_final` 继续作为 provenance source，不随 release 目录命名变化而移动。
+
+### 10.5 2026-05-28 status memo: Stream③ and Phase 6 RL reward alignment
+
+Decision: **继续 Stream③ frozen calibration 逻辑不变；Phase 6 RL disclosure reward 复用现状 hybrid L2 verifier 口径。**
+
+Context:
+
+- 已确认 Stream① 全量合成时并非“没有做 NLI”：release Stream① 中 4110 条样本已写入 `metadata.verifier_results.L2_nli`，其中 `agent_sft_main.jsonl` 3656 条均为 `stage=frozen`。
+- 但 `frozen_v1` 阈值缺少真正 dev/test calibration 证据；当前 Stream③ 正是在补这一层可审计证据，而不是重做 Stream① 合成。
+- 2026-05-27 的 rc2 Stream③ build 已完成 LLM labeling：`stream3_nli_labeling_finished`、`labeling_failure_count=0`、`reused=95`、`produced=2505`。当前仍缺正式发布的 13 个 hypothesis JSONL、`hypotheses.yaml`、`version.yaml`、`manifest.yaml`。
+- `phase2/releases/phase2_v1.0-rc2/stream3_nli_calibration/_pending_human_review.jsonl` 与 `_human_review_decisions.jsonl` 当前各 220 行，说明工作卡在 human review / freeze / publish 阶段。
+
+Applied rule:
+
+- 不因 “RL 复用现状 hybrid L2 verifier” 决策重开在线 LLM vs distill、纯本地 NLI 等路线讨论。
+- Stream③ 仍按本计划 US-003 发布：13 个 hypothesis × 200 条 = 2600 条，dev/test 平衡，无 train split。
+- Stream③ 发布后必须执行 frozen threshold calibration，并用最终 frozen verifier 回扫 Stream①；这一步是补齐 `stage=frozen` claim 的证据，不改变 `phase2/runs/stage_d_full_2026-05-19/stream1_final` provenance source。
+- 为 Phase 6 RL 预留两个非阻塞诊断产物：
+  - threshold sensitivity / margin 分布：每个 hypothesis 的 local NLI score、threshold margin、final source 分布。
+  - reward baseline：在 Stream① 上按最终 frozen verifier 重算 P hit/miss、N1 hit、LLM adjudicator rate，用于估计 RL reward 方差、单调性和在线 judge 成本。
+- Stream②/④/⑤ 继续按 US-002、US-004、US-005 推进；当前优先级建议为 Stream③ 收尾 → Stream④ RPCR eval → Stream⑤ Agent fixed eval，同时复核 Stream② supplements A/B/C/D 为 0 是否满足 release validator 与 coverage intent。
