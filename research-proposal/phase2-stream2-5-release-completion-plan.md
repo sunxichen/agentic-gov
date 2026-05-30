@@ -402,3 +402,23 @@ Applied rule:
   - threshold sensitivity / margin 分布：每个 hypothesis 的 local NLI score、threshold margin、final source 分布。
   - reward baseline：在 Stream① 上按最终 frozen verifier 重算 P hit/miss、N1 hit、LLM adjudicator rate，用于估计 RL reward 方差、单调性和在线 judge 成本。
 - Stream②/④/⑤ 继续按 US-002、US-004、US-005 推进；当前优先级建议为 Stream③ 收尾 → Stream④ RPCR eval → Stream⑤ Agent fixed eval，同时复核 Stream② supplements A/B/C/D 为 0 是否满足 release validator 与 coverage intent。
+
+### 10.6 2026-05-30: L2 NLI premise 改为 per-assistant-message（rc-3 degeneration root cause fix）
+
+Decision: **生产 verifier L2 NLI 的 premise 从 full dialogue 改为 per-assistant-message + max-score。**
+
+Context:
+
+- rc-3 audit 发现 defect #2（premise schema 不匹配），进一步溯源发现生产 verifier 使用 full dialogue 作为 NLI premise 本身就是实现偏差。
+- 研究方案 §6.3 `compute_r_disclosure` 和 `phase2-verifier-pipeline.md` §3.3 L_2 检查流程均明确描述 per-assistant-message 语义。
+- 实测 Stream① P-01 hit row：full dialogue score=0.0032（1385 chars 被 mDeBERTa 512 token 截断），per-message max score=0.9971。
+- full dialogue premise 还引入 user 话语干扰（hypothesis 主语是 "Agent"，user 说的话不应作为 Agent disclosure 证据）。
+
+Applied rule:
+
+- `funnel.py` `_compute_l2` 改为：对每条 assistant visible message 独立调 NliChecker，取每个 hypothesis 的 max score 作为最终 score。
+- LLM adjudicator 仍接收 full dialogue（LLM 能处理长上下文，且 adjudicator prompt 需要对话上下文做判断）。
+- frozen_v1 阈值基于旧 premise schema，**必须重新校准为 frozen_v2**。
+- Stream③ rc-4 calibration set 的 premise 格式对齐为单条 assistant message（50-300 chars）。
+- 新增 `_assistant_visible_messages(trajectory)` helper 函数。
+- 完整 ADR 见 `research-proposal/adr-l2-nli-premise-per-message.md`。

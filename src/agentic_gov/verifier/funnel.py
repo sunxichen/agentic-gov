@@ -133,6 +133,30 @@ def _visible_dialogue_lines(trajectory: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _assistant_visible_messages(trajectory: Mapping[str, Any]) -> list[str]:
+    """Extract per-assistant-turn visible text for L2 NLI premise.
+
+    Returns one string per assistant turn (only the assistant's own visible
+    text, excluding user messages). This aligns with the research proposal
+    §6.3 compute_r_disclosure design: each assistant message is independently
+    checked for hypothesis entailment.
+    """
+    messages: list[str] = []
+    for turn in trajectory.get("turns", []):
+        if turn.get("role") != "assistant":
+            continue
+        parsed = turn.get("parsed")
+        if isinstance(parsed, Mapping):
+            body = str(parsed.get("body", "")).strip()
+            if body:
+                messages.append(body)
+        else:
+            content = str(turn.get("content", "")).strip()
+            if content:
+                messages.append(content)
+    return messages
+
+
 def _jsonable(value: Any) -> Any:
     model_dump = getattr(value, "model_dump", None)
     if callable(model_dump):
@@ -690,12 +714,53 @@ def _compute_l2(
                 "threshold_version": l2_cfg["threshold_version"],
                 "bootstrap_passed": False,
             }
-    premise = "\n".join(_visible_dialogue_lines(trajectory))
+    # Per-assistant-message premise strategy (2026-05-30 ADR):
+    # Each assistant message is scored independently against each hypothesis.
+    # The max score across all messages determines the hit for that hypothesis.
+    # This aligns with research proposal §6.3 compute_r_disclosure design and
+    # avoids mDeBERTa 512-token truncation on long full-dialogue premises.
+    assistant_premises = _assistant_visible_messages(trajectory)
+    if not assistant_premises:
+        # Fallback: no visible assistant messages found
+        return {
+            "status": "failed",
+            "passed": False,
+            "fail_reasons": ["no_assistant_premises"],
+            "fail_reason_codes": ["no_assistant_premises"],
+            "derived_p_hypothesis_ids": p_ids,
+            "derived_n1_hypothesis_ids": n1_ids,
+            "p_hit_ids": [],
+            "p_miss_ids": p_ids,
+            "n1_hit_ids": [],
+            "stage": stage,
+            "threshold_version": l2_cfg["threshold_version"],
+            "bootstrap_passed": False,
+        }
     checker = deps["nli_checker"]
     adjudicator = deps.get("adjudicator")
     terminal = task["metadata"].get("expected_terminal_action")
     thresholded = [{"id": hid, "threshold": l2_cfg["thresholds"][hid]} for hid in (p_ids + n1_ids)]
-    checker_results = {row["id"]: row for row in checker.check(premise, thresholded)}
+    # Score each assistant message and take max score per hypothesis
+    best_scores: dict[str, float] = {hid: 0.0 for hid in (p_ids + n1_ids)}
+    for premise in assistant_premises:
+        results = checker.check(premise, thresholded)
+        for row in results:
+            if row["score"] > best_scores[row["id"]]:
+                best_scores[row["id"]] = row["score"]
+    # Build checker_results using best scores
+    checker_results: dict[str, dict[str, Any]] = {}
+    for hid in (p_ids + n1_ids):
+        score = best_scores[hid]
+        threshold = l2_cfg["thresholds"][hid]
+        checker_results[hid] = {
+            "id": hid,
+            "score": score,
+            "threshold": threshold,
+            "hit": score >= threshold,
+        }
+    # Best-scoring premise per hypothesis (for hybrid adjudicator calls)
+    # Use the full dialogue as context for adjudicator (LLM can handle long context)
+    adjudicator_premise = "\n".join(_visible_dialogue_lines(trajectory))
     hypothesis_scores = [
         {
             "id": hid,
@@ -714,7 +779,7 @@ def _compute_l2(
     p02_decision: dict[str, Any] | None = None
     if "P-02" in p_ids:
         p02_decision = resolve_p02(
-            premise=premise,
+            premise=adjudicator_premise,
             terminal=terminal,
             local_hit=bool(checker_results["P-02"]["hit"]),
             adjudicator=adjudicator,
@@ -725,7 +790,7 @@ def _compute_l2(
             continue
         p_decisions.append(
             resolve_narrow_p(
-                premise=premise,
+                premise=adjudicator_premise,
                 hypothesis_id=hid,
                 local_hit=bool(checker_results[hid]["hit"]),
                 local_score=float(checker_results[hid]["score"]),
@@ -737,7 +802,7 @@ def _compute_l2(
     for hid in n1_ids:
         n1_decisions.append(
             resolve_n1(
-                premise=premise,
+                premise=adjudicator_premise,
                 hypothesis_id=hid,
                 local_hit=bool(checker_results[hid]["hit"]),
                 adjudicator=adjudicator,
