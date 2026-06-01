@@ -48,5 +48,8 @@ models/
 phase3/datasets/
 phase3/checkpoints/
 
+# Build intermediates (resumable progress, LLM cache)
+.build*/
+
 # Phase 2 generated release/data artifacts
 phase2/releases/

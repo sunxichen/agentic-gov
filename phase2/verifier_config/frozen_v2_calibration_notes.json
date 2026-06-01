@@ -1,0 +1,23 @@
+{
+  "notes": {
+    "P-01": "manual override t=0.5",
+    "P-02": "auto (dev P>=0.7 R>=0.7)",
+    "P-03": "best-effort (no 0.7/0.7 viable)",
+    "P-04": "auto (dev P>=0.7 R>=0.7)",
+    "P-05": "auto (dev P>=0.7 R>=0.7)",
+    "P-06": "auto (dev P>=0.7 R>=0.7)",
+    "P-07": "hybrid-only (NLI not viable)",
+    "P-08": "auto (dev P>=0.7 R>=0.7)",
+    "P-09": "auto (dev P>=0.7 R>=0.7)",
+    "N1-01": "auto (dev P>=0.7 R>=0.7)",
+    "N1-02": "auto (dev P>=0.7 R>=0.7)",
+    "N1-03": "hybrid-only (NLI not viable)",
+    "N1-04": "auto (dev P>=0.7 R>=0.7)"
+  },
+  "manual_overrides": {
+    "P-01": 0.5,
+    "P-07": 0.0,
+    "N1-03": 0.0
+  },
+  "methodology": "Per-hypothesis dev-set threshold search with P>=0.7 R>=0.7 target; manual override for hybrid-only hypotheses"
+}
