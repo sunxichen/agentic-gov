@@ -16,6 +16,32 @@ Assertions (all 5 are hard):
 The script intentionally does NOT require LlamaFactory itself to be
 installed.  It mirrors the tokenization recipe that LF uses for
 ShareGPT data so the same per-role mask logic gets exercised end-to-end.
+
+Portability notes (Qwen3 + transformers):
+
+  * Role mapping — LlamaFactory's ShareGPT format uses ``observation``
+    for tool results, but Qwen3's Jinja chat template only handles
+    ``system / user / assistant / tool``.  Unknown roles are silently
+    dropped, which would make tool results invisible in the rendered
+    conversation.  We remap ``observation`` → ``tool`` before calling
+    ``apply_chat_template``.
+
+  * ``enable_thinking=False`` — Qwen3's template conditionally injects
+    ``<think>…</think>`` into the last assistant turn via ``loop.last``.
+    Because the smoke test truncates the message list at different
+    points for prefix-alignment, the same assistant turn can be
+    ``loop.last=True`` in one call but ``False`` in another, breaking
+    token-position alignment.  Disabling thinking mode makes rendering
+    deterministic across truncation boundaries.  We intentionally do
+    NOT map ``<analysis>`` to ``<think>`` because Qwen3 may strip
+    historical ``<think>`` blocks, which would destroy multi-turn
+    reasoning context.
+
+  * BatchEncoding unwrap — some ``transformers`` versions / custom
+    tokenizers (``trust_remote_code=True``) return a ``BatchEncoding``
+    (``UserDict`` subclass, not ``dict``) from
+    ``apply_chat_template(tokenize=True)``.  We extract the plain
+    ``List[int]`` before doing token-position arithmetic.
 """
 from __future__ import annotations
 
@@ -41,6 +67,26 @@ def _read_first_row(path: Path) -> dict[str, Any]:
     raise RuntimeError(f"dataset file is empty: {path}")
 
 
+def _remap_observation_to_tool(
+    messages: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    """Map LlamaFactory ``observation`` role to the model-native ``tool`` role.
+
+    LlamaFactory's ShareGPT formatter uses ``observation`` for tool results,
+    but Qwen3's chat template only handles ``system / user / assistant / tool``.
+    Passing ``observation`` through verbatim causes the template to silently
+    drop those turns, breaking prefix-alignment in the per-role mask logic.
+    """
+
+    out: list[dict[str, str]] = []
+    for msg in messages:
+        if msg.get("role") == "observation":
+            out.append({**msg, "role": "tool"})
+        else:
+            out.append(msg)
+    return out
+
+
 def _apply_chat_template(
     tokenizer: Any,
     messages: list[dict[str, str]],
@@ -52,11 +98,18 @@ def _apply_chat_template(
     kwargs: dict[str, Any] = {
         "tokenize": tokenize,
         "add_generation_prompt": add_generation_prompt,
+        # Disable thinking mode so the template does not conditionally inject
+        # ``<think>…</think>`` into the last assistant turn (which changes
+        # depending on where the message list is truncated and breaks
+        # prefix-alignment across incremental renderings).
+        "enable_thinking": False,
     }
     if tools is not None:
         kwargs["tools"] = tools
     try:
-        return tokenizer.apply_chat_template(messages, **kwargs)
+        result = tokenizer.apply_chat_template(
+            _remap_observation_to_tool(messages), **kwargs,
+        )
     except TypeError as exc:
         if tools is None:
             raise
@@ -64,6 +117,20 @@ def _apply_chat_template(
             "tokenizer.apply_chat_template does not accept tools=; "
             "this template cannot satisfy B6 assertion #4"
         ) from exc
+    # Some transformers versions / custom tokenizers (trust_remote_code)
+    # return a BatchEncoding (UserDict subclass) or similar mapping instead
+    # of a plain ``List[int]`` when ``tokenize=True``.  Unwrap robustly.
+    if tokenize and not isinstance(result, (str, list)):
+        if hasattr(result, "input_ids"):
+            result = result.input_ids
+        elif hasattr(result, "__getitem__"):
+            try:
+                result = result["input_ids"]
+            except (KeyError, TypeError, IndexError):
+                pass
+    if tokenize and isinstance(result, list) and result and isinstance(result[0], list):
+        result = result[0]
+    return result
 
 
 def _tokenize_with_role_mask(
@@ -188,13 +255,17 @@ def smoke_test(*, dataset_path: Path, tokenizer_name: str) -> int:
     for idx, turn in enumerate(messages):
         if turn.get("role") not in {"user", "observation"}:
             continue
-        prefix_ids = _apply_chat_template(
-            tokenizer,
-            messages[:idx],
-            tokenize=True,
-            add_generation_prompt=False,
-            tools=tools_payload,
-        )
+        if idx == 0:
+            # The very first message has no prefix; its start position is 0.
+            prefix_ids = []
+        else:
+            prefix_ids = _apply_chat_template(
+                tokenizer,
+                messages[:idx],
+                tokenize=True,
+                add_generation_prompt=False,
+                tools=tools_payload,
+            )
         prefix_plus_ids = _apply_chat_template(
             tokenizer,
             messages[: idx + 1],
@@ -310,8 +381,8 @@ def _cli() -> int:
     )
     parser.add_argument(
         "--tokenizer",
-        default="Qwen/Qwen3-8B-Instruct",
-        help="Tokenizer name or local path (default: Qwen/Qwen3-8B-Instruct).",
+        default="Qwen/Qwen3-8B",
+        help="Tokenizer name or local path (default: Qwen/Qwen3-8B).",
     )
     args = parser.parse_args()
 

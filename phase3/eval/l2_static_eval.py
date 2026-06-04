@@ -105,12 +105,15 @@ def _pair_metrics(
     naturalized: dict[str, list[str]] = defaultdict(list)
     for row in manifest_rows:
         sid = str(row.get("sample_id"))
+        turn_suffix = ""
+        if row.get("assistant_turn_index") is not None:
+            turn_suffix = f"::turn_{row.get('assistant_turn_index')}"
         pair_id = row.get("pair_id")
         if isinstance(pair_id, str) and pair_id:
-            pairs[pair_id].append(sid)
+            pairs[f"{pair_id}{turn_suffix}"].append(sid)
         canonical = row.get("naturalization_of")
         if isinstance(canonical, str) and canonical:
-            naturalized[canonical].append(sid)
+            naturalized[f"{canonical}{turn_suffix}"].append(sid)
 
     complete_pairs = [sids for sids in pairs.values() if len(sids) == 2]
     divergent = sum(

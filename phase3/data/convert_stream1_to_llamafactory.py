@@ -2,8 +2,10 @@
 
 Reads the four canonical Stream ① bucket files (``agent_sft_main.jsonl``,
 ``agent_sft_contrast_pairs.jsonl``, ``agent_sft_naturalized_pairs.jsonl``,
-``agent_sft_adversarial.jsonl``) plus a companion trajectory lookup and
-produces the dual artifact set described in plan §3.2:
+``agent_sft_adversarial.jsonl``).  Current rc4 release rows embed full
+``task`` + ``trajectory`` payloads; an optional companion trajectory lookup is
+kept only for older task-only exports.  The converter produces the dual
+artifact set described in plan §3.2:
 
   ``<out_dir>/llamafactory/<bucket>.jsonl``
       ShareGPT-style rows with only ``sample_id`` + ``messages`` +
@@ -28,16 +30,13 @@ produces the dual artifact set described in plan §3.2:
       version (the latter comes from
       :mod:`agentic_gov.verifier.format.FORMAT_PARSER_VERSION`).
 
-Current release Stream ① bucket rows are task payloads only (see
-``_load_accepted_from_run`` in ``run_phase2_stage_d_synth.py``), but the
-Phase 3 plan also allows rows that already embed ``task`` +
-``trajectory``.  The converter supports both forms:
+The converter supports both Stream① row forms:
 
 * embedded rows use their embedded trajectory directly;
 * task-only rows are joined to companion trajectory JSON files via
   ``task_id``.
 
-Trajectory paths are looked up via :func:`build_trajectory_lookup`,
+Legacy trajectory paths are looked up via :func:`build_trajectory_lookup`,
 which walks one or more "batch dirs"
 (``<run>/p*/batch_*/trajectories/*.json``).
 """
@@ -86,6 +85,7 @@ class BucketStats:
     bucket: str
     rows_in: int = 0
     rows_out: int = 0
+    dropped_by_rescan: int = 0
     skipped_no_trajectory: int = 0
     skipped_no_assistant_turn: int = 0
     by_action_type: dict[str, int] = field(default_factory=dict)
@@ -102,6 +102,7 @@ class BucketStats:
             "bucket": self.bucket,
             "rows_in": self.rows_in,
             "rows_out": self.rows_out,
+            "dropped_by_rescan": self.dropped_by_rescan,
             "skipped_no_trajectory": self.skipped_no_trajectory,
             "skipped_no_assistant_turn": self.skipped_no_assistant_turn,
             "by_action_type": dict(sorted(self.by_action_type.items())),
@@ -117,6 +118,7 @@ class ConversionReport:
     stream1_dir: str
     trajectory_dirs: list[str]
     out_dir: str
+    rescan_diff_path: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         total_in = sum(b.rows_in for b in self.buckets)
@@ -127,9 +129,11 @@ class ConversionReport:
             "stream1_dir": self.stream1_dir,
             "trajectory_dirs": self.trajectory_dirs,
             "out_dir": self.out_dir,
+            "rescan_diff_path": self.rescan_diff_path,
             "totals": {
                 "rows_in": total_in,
                 "rows_out": total_out,
+                "dropped_by_rescan": sum(b.dropped_by_rescan for b in self.buckets),
                 "skipped_no_trajectory": sum(b.skipped_no_trajectory for b in self.buckets),
                 "skipped_no_assistant_turn": sum(b.skipped_no_assistant_turn for b in self.buckets),
             },
@@ -160,6 +164,217 @@ def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
         for row in rows:
             fh.write(json.dumps(row, ensure_ascii=False))
             fh.write("\n")
+
+
+def _load_rescan_summary_limits(path: Path) -> tuple[dict[str, int] | None, dict[str, int] | None]:
+    summary_path = path.with_name("rescan_final_summary.json")
+    if not summary_path.exists():
+        return None, None
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    file_limits: dict[str, int] = {}
+    concept_limits: dict[str, int] = {}
+    drop_by_file = summary.get("drop_by_file")
+    if isinstance(drop_by_file, Mapping):
+        for file_name, payload in drop_by_file.items():
+            if isinstance(file_name, str) and isinstance(payload, Mapping):
+                dropped = payload.get("dropped")
+                if isinstance(dropped, int):
+                    file_limits[file_name] = dropped
+    concept_impact = summary.get("concept_impact")
+    if isinstance(concept_impact, Mapping):
+        for concept, payload in concept_impact.items():
+            if isinstance(concept, str) and isinstance(payload, Mapping):
+                dropped = payload.get("dropped")
+                if isinstance(dropped, int):
+                    concept_limits[concept] = dropped
+    return file_limits or None, concept_limits or None
+
+
+def load_rescan_drop_map(path: Path | str | None) -> dict[str, set[str]]:
+    """Return ``source_file -> sample_id`` rows to exclude after frozen_v2 rescan.
+
+    Phase 2 rc4 publishes Stream ① as the original 4110 rows plus diagnostic
+    files.  ``rescan_diff.jsonl`` contains raw row-level flips, while the final
+    accepted release decision is stored in the sibling
+    ``rescan_final_summary.json`` as per-file drop counts (114 total).  When
+    that summary is present, honor its counts so Phase 3 lands on the released
+    3996-row post-rescan corpus.  If the summary is absent, fall back to all
+    explicit ``old_passed=true`` → ``new_passed=false`` rows in the diff.
+    """
+
+    if path is None:
+        return {}
+    root = Path(path)
+    if not root.exists():
+        raise FileNotFoundError(f"rescan diff not found: {root}")
+
+    limits, _concept_limits = _load_rescan_summary_limits(root)
+
+    candidates: dict[str, set[str]] = {}
+    for row in _read_jsonl(root):
+        if row.get("old_passed") is not True or row.get("new_passed") is not False:
+            continue
+        source_file = row.get("file") or row.get("source_file")
+        sample_id = row.get("sample_id")
+        if isinstance(source_file, str) and isinstance(sample_id, str) and sample_id:
+            candidates.setdefault(source_file, set()).add(sample_id)
+
+    if limits is None:
+        return candidates
+
+    out: dict[str, set[str]] = {}
+    for source_file, limit in sorted(limits.items()):
+        available = sorted(candidates.get(source_file, set()))
+        if len(available) < limit:
+            raise ValueError(
+                f"rescan summary requests {limit} drops for {source_file}, "
+                f"but diff only has {len(available)} candidates"
+            )
+        out[source_file] = set(available[:limit])
+    return out
+
+
+def build_rescan_drop_map_for_stream1(
+    *,
+    rescan_diff_path: Path | str | None,
+    stream1_root: Path,
+) -> dict[str, set[str]]:
+    """Build the rc4 post-rescan drop map using final summary aggregates.
+
+    When ``rescan_final_summary.json`` is present, the selected sample IDs must
+    satisfy both release aggregate constraints: ``drop_by_file`` and
+    ``concept_impact``.  This avoids silently selecting an arbitrary 114-row
+    subset from the larger raw diff.
+    """
+
+    if rescan_diff_path is None:
+        return {}
+    root = Path(rescan_diff_path)
+    file_limits, concept_limits = _load_rescan_summary_limits(root)
+    if not file_limits or not concept_limits:
+        return load_rescan_drop_map(root)
+
+    candidate_ids = load_rescan_drop_map_without_summary(root)
+    by_pair: dict[tuple[str, str], list[str]] = {}
+    for file_name in STREAM1_FILES.values():
+        for row in _read_jsonl(stream1_root / file_name):
+            task = row.get("task") if isinstance(row.get("task"), Mapping) else row
+            concept = task.get("metadata", {}).get("concept_primary")
+            if not isinstance(concept, str):
+                continue
+            candidates = _row_id_candidates(row, task) & candidate_ids.get(file_name, set())
+            if not candidates:
+                continue
+            sample_id = sorted(candidates)[0]
+            by_pair.setdefault((file_name, concept), []).append(sample_id)
+
+    allocation = _allocate_rescan_drops(
+        file_limits=file_limits,
+        concept_limits=concept_limits,
+        capacities={key: len(value) for key, value in by_pair.items()},
+    )
+    out: dict[str, set[str]] = {}
+    for key, n in allocation.items():
+        file_name, _concept = key
+        ids = sorted(by_pair[key])[:n]
+        out.setdefault(file_name, set()).update(ids)
+    return out
+
+
+def load_rescan_drop_map_without_summary(path: Path) -> dict[str, set[str]]:
+    candidates: dict[str, set[str]] = {}
+    for row in _read_jsonl(path):
+        if row.get("old_passed") is not True or row.get("new_passed") is not False:
+            continue
+        source_file = row.get("file") or row.get("source_file")
+        sample_id = row.get("sample_id")
+        if isinstance(source_file, str) and isinstance(sample_id, str) and sample_id:
+            candidates.setdefault(source_file, set()).add(sample_id)
+    return candidates
+
+
+def _allocate_rescan_drops(
+    *,
+    file_limits: Mapping[str, int],
+    concept_limits: Mapping[str, int],
+    capacities: Mapping[tuple[str, str], int],
+) -> dict[tuple[str, str], int]:
+    """Small max-flow allocator for file/concept drop quotas."""
+
+    source = "__source__"
+    sink = "__sink__"
+    graph: dict[str, dict[str, int]] = {source: {}, sink: {}}
+
+    def add_edge(a: str, b: str, cap: int) -> None:
+        graph.setdefault(a, {})[b] = graph.setdefault(a, {}).get(b, 0) + cap
+        graph.setdefault(b, {}).setdefault(a, 0)
+
+    for file_name, cap in file_limits.items():
+        add_edge(source, f"file:{file_name}", cap)
+    for (file_name, concept), cap in capacities.items():
+        if file_name in file_limits and concept in concept_limits and cap > 0:
+            add_edge(f"file:{file_name}", f"concept:{concept}", cap)
+    for concept, cap in concept_limits.items():
+        add_edge(f"concept:{concept}", sink, cap)
+
+    flow = 0
+    target = sum(file_limits.values())
+    while True:
+        parent: dict[str, str | None] = {source: None}
+        queue = [source]
+        for node in queue:
+            for nxt, cap in graph.get(node, {}).items():
+                if cap > 0 and nxt not in parent:
+                    parent[nxt] = node
+                    queue.append(nxt)
+                    if nxt == sink:
+                        break
+            if sink in parent:
+                break
+        if sink not in parent:
+            break
+        aug = 10**9
+        node = sink
+        while parent[node] is not None:
+            prev = parent[node]
+            assert prev is not None
+            aug = min(aug, graph[prev][node])
+            node = prev
+        node = sink
+        while parent[node] is not None:
+            prev = parent[node]
+            assert prev is not None
+            graph[prev][node] -= aug
+            graph[node][prev] = graph[node].get(prev, 0) + aug
+            node = prev
+        flow += aug
+
+    if flow != target or flow != sum(concept_limits.values()):
+        raise ValueError(
+            "cannot reconstruct rescan drops satisfying both file and concept quotas: "
+            f"flow={flow}, file_total={target}, concept_total={sum(concept_limits.values())}"
+        )
+
+    allocation: dict[tuple[str, str], int] = {}
+    for (file_name, concept), cap in capacities.items():
+        file_node = f"file:{file_name}"
+        concept_node = f"concept:{concept}"
+        used = graph.get(concept_node, {}).get(file_node, 0)
+        if used:
+            allocation[(file_name, concept)] = used
+    return allocation
+
+
+def _row_id_candidates(row: Mapping[str, Any], task: Mapping[str, Any]) -> set[str]:
+    candidates: set[str] = set()
+    for payload in (row, task):
+        for key in ("sample_id", "task_id", "trajectory_id"):
+            value = payload.get(key)
+            if isinstance(value, str) and value:
+                candidates.add(value)
+                if key == "task_id":
+                    candidates.add(f"traj_{value}")
+    return candidates
 
 
 def build_trajectory_lookup(trajectory_dirs: Sequence[Path | str]) -> dict[str, Path]:
@@ -372,18 +587,25 @@ def _convert_one_bucket(
     trajectory_lookup: Mapping[str, Path],
     llamafactory_out: Path,
     manifest_out: Path,
+    rescan_drop_ids: set[str] | None = None,
 ) -> BucketStats:
     """Convert one Stream ① bucket file → its paired llamafactory + manifest jsonl."""
 
     stats = BucketStats(bucket=bucket, rows_in=len(rows))
     sharegpt_rows: list[dict[str, Any]] = []
     manifest_rows: list[dict[str, Any]] = []
+    rescan_drop_ids = rescan_drop_ids or set()
 
-    for task in rows:
-        task_payload = task.get("task")
-        trajectory_payload = task.get("trajectory")
+    for row in rows:
+        task = row
+        task_payload = row.get("task")
+        trajectory_payload = row.get("trajectory")
         if isinstance(task_payload, Mapping):
             task = task_payload
+
+        if rescan_drop_ids and (_row_id_candidates(row, task) & rescan_drop_ids):
+            stats.dropped_by_rescan += 1
+            continue
 
         task_id = task.get("task_id")
         if not isinstance(task_id, str):
@@ -528,9 +750,10 @@ def _build_dataset_info(bucket_files: Mapping[str, str]) -> dict[str, Any]:
 def convert_dir(
     *,
     stream1_dir: Path | str,
-    trajectory_dirs: Sequence[Path | str],
-    out_dir: Path | str,
+    trajectory_dirs: Sequence[Path | str] = (),
+    out_dir: Path | str = "phase3/datasets/stream1_v1.0",
     upstream_version: str | None = None,
+    rescan_diff_path: Path | str | None = None,
 ) -> ConversionReport:
     """Materialise the full Phase 3 LlamaFactory + manifest tree.
 
@@ -544,8 +767,10 @@ def convert_dir(
         ``agentic_gov.release.assert_stream1_corpus_invariants`` and is
         run separately in the release path.
     trajectory_dirs
-        One or more directories that will be walked for trajectory
-        JSON files; see :func:`build_trajectory_lookup`.
+        Optional directories that will be walked for trajectory JSON files;
+        see :func:`build_trajectory_lookup`.  Current Phase 2 rc4 release rows
+        embed full ``trajectory`` payloads, so this is only needed for older
+        task-only Stream ① exports.
     out_dir
         Target Phase 3 dataset root; ``llamafactory/`` / ``manifest/`` /
         ``_meta/`` subdirectories are created inside it.
@@ -564,6 +789,10 @@ def convert_dir(
     meta_root.mkdir(parents=True, exist_ok=True)
 
     trajectory_lookup = build_trajectory_lookup(trajectory_dirs)
+    rescan_drop_map = build_rescan_drop_map_for_stream1(
+        rescan_diff_path=rescan_diff_path,
+        stream1_root=stream1_root,
+    )
 
     bucket_stats: list[BucketStats] = []
     for bucket, file_name in STREAM1_FILES.items():
@@ -575,6 +804,7 @@ def convert_dir(
             trajectory_lookup=trajectory_lookup,
             llamafactory_out=llamafactory_root / file_name,
             manifest_out=manifest_root / f"{file_name.removesuffix('.jsonl')}.manifest.jsonl",
+            rescan_drop_ids=rescan_drop_map.get(file_name),
         )
         bucket_stats.append(stats)
 
@@ -591,6 +821,7 @@ def convert_dir(
         stream1_dir=str(stream1_root),
         trajectory_dirs=[str(d) for d in trajectory_dirs],
         out_dir=str(target),
+        rescan_diff_path=str(rescan_diff_path) if rescan_diff_path is not None else None,
     )
     (meta_root / "conversion_report.json").write_text(
         json.dumps(report.to_dict(), ensure_ascii=False, indent=2) + "\n",
@@ -603,6 +834,7 @@ def convert_dir(
                 "format_parser_version": FORMAT_PARSER_VERSION,
                 "stream1_dir": str(stream1_root),
                 "stream1_upstream_version": upstream_version,
+                "rescan_diff_path": str(rescan_diff_path) if rescan_diff_path is not None else None,
             },
             sort_keys=False,
             allow_unicode=True,
@@ -631,8 +863,11 @@ def _cli() -> int:
     parser.add_argument(
         "--trajectory-dir",
         action="append",
-        required=True,
-        help="One or more directories to walk for trajectories (repeatable).",
+        default=[],
+        help=(
+            "Optional directories to walk for trajectories (repeatable). "
+            "Not needed for rc4 release rows that already embed trajectory."
+        ),
     )
     parser.add_argument(
         "--out-dir", required=True, help="Target Phase 3 dataset root."
@@ -642,6 +877,14 @@ def _cli() -> int:
         default=None,
         help="Optional Stream ① version pointer recorded in _meta/version.yaml.",
     )
+    parser.add_argument(
+        "--rescan-diff",
+        default=None,
+        help=(
+            "Optional Phase 2 rc4 diagnostics/rescan_diff.jsonl. Rows with "
+            "old_passed=true and new_passed=false are dropped before conversion."
+        ),
+    )
     args = parser.parse_args()
 
     report = convert_dir(
@@ -649,6 +892,7 @@ def _cli() -> int:
         trajectory_dirs=args.trajectory_dir,
         out_dir=args.out_dir,
         upstream_version=args.upstream_version,
+        rescan_diff_path=args.rescan_diff,
     )
     print(json.dumps(report.to_dict()["totals"], ensure_ascii=False))
     return 0
@@ -680,6 +924,8 @@ __all__ = [
     "BucketStats",
     "ConversionReport",
     "build_trajectory_lookup",
+    "load_rescan_drop_map",
+    "build_rescan_drop_map_for_stream1",
     "convert_dir",
     "tools_string_for_task_type",
     "trajectory_turns_to_messages",

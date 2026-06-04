@@ -1,0 +1,9 @@
+{
+  "dataset_path": "/root/autodl-tmp/data/stream1_v1.0/splits/eval_holdout/agent_sft_eval_holdout.jsonl",
+  "manifest_path": "/root/autodl-tmp/data/stream1_v1.0/splits/eval_holdout/agent_sft_eval_holdout.manifest.jsonl",
+  "out_dir": "/root/autodl-tmp/eval_runs/agent_sft/checkpoint-720",
+  "model_name_or_path": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-8B",
+  "lora_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/checkpoint-720",
+  "n_cases": 812,
+  "n_generated": 812
+}

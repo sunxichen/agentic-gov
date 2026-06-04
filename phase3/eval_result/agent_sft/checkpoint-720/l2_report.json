@@ -1,0 +1,16 @@
+{
+  "next_action_generation": {
+    "n_evaluated": 812,
+    "action_type_accuracy": 0.9137931034482759,
+    "tool_name_accuracy": 0.9832535885167464,
+    "tool_args_exact_match": 0.9688995215311005,
+    "tool_args_field_f1": 0.9844497607655502,
+    "ask_user_semantic_recall": null,
+    "finish_disclosure_recall": null
+  },
+  "pair_conditioned": {
+    "pair_divergence_rate": 0.3333333333333333,
+    "pair_correctness_alignment": 0.7777777777777778,
+    "naturalized_consistency": 0.7403846153846154
+  }
+}

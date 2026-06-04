@@ -1,0 +1,7 @@
+{
+  "passed": true,
+  "fail_reasons": [],
+  "warnings": [
+    "persona_subgroup non_vulnerable strict_success_rate drift >10pp"
+  ]
+}

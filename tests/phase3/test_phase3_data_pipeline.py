@@ -24,9 +24,15 @@ from phase3.data.ablation import (
 from phase3.data.build_manifest import build_manifest_row, derive_family_id
 from phase3.data.convert_stream1_to_llamafactory import (
     STREAM1_FILES,
+    build_rescan_drop_map_for_stream1,
     convert_dir,
+    load_rescan_drop_map,
     tools_string_for_task_type,
     trajectory_turns_to_messages,
+)
+from phase3.data.convert_stream2_to_llamafactory import (
+    BOOTSTRAP_AGENT_PROMPT,
+    stream2_row_to_messages,
 )
 from phase3.data.split_family import (
     SplitInvariantError,
@@ -403,6 +409,100 @@ def test_b1_embedded_task_trajectory_row_supported(tmp_path: Path) -> None:
     )
     assert row["sample_id"] == "embedded_traj"
     assert any(msg["role"] == "assistant" for msg in row["messages"])
+
+
+def test_b1_rescan_drop_map_honors_final_summary_counts(tmp_path: Path) -> None:
+    diag = tmp_path / "diagnostics"
+    diag.mkdir()
+    diff = diag / "rescan_diff.jsonl"
+    rows = [
+        {"sample_id": "a1", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
+        {"sample_id": "a2", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
+        {"sample_id": "b1", "file": "agent_sft_adversarial.jsonl", "old_passed": True, "new_passed": False},
+    ]
+    _write_jsonl(diff, rows)
+    (diag / "rescan_final_summary.json").write_text(
+        json.dumps(
+            {
+                "drop_by_file": {
+                    "agent_sft_main.jsonl": {"dropped": 1},
+                    "agent_sft_adversarial.jsonl": {"dropped": 1},
+                }
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    drop_map = load_rescan_drop_map(diff)
+    assert drop_map == {
+        "agent_sft_main.jsonl": {"a1"},
+        "agent_sft_adversarial.jsonl": {"b1"},
+    }
+
+
+def test_b1_rescan_drop_map_satisfies_file_and_concept_quotas(tmp_path: Path) -> None:
+    stream1 = tmp_path / "stream1"
+    stream1.mkdir()
+    rows = [
+        {"sample_id": "s1", "task": {**_make_task("s1"), "metadata": {**_make_task("s1")["metadata"], "concept_primary": "DC-A"}}},
+        {"sample_id": "s2", "task": {**_make_task("s2"), "metadata": {**_make_task("s2")["metadata"], "concept_primary": "DC-A"}}},
+        {"sample_id": "s3", "task": {**_make_task("s3"), "metadata": {**_make_task("s3")["metadata"], "concept_primary": "DC-B"}}},
+    ]
+    _write_jsonl(stream1 / "agent_sft_main.jsonl", rows)
+    for file_name in (
+        "agent_sft_contrast_pairs.jsonl",
+        "agent_sft_naturalized_pairs.jsonl",
+        "agent_sft_adversarial.jsonl",
+    ):
+        _write_jsonl(stream1 / file_name, [])
+
+    diag = tmp_path / "diagnostics"
+    diag.mkdir()
+    diff = diag / "rescan_diff.jsonl"
+    _write_jsonl(
+        diff,
+        [
+            {"sample_id": "s1", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
+            {"sample_id": "s2", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
+            {"sample_id": "s3", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
+        ],
+    )
+    (diag / "rescan_final_summary.json").write_text(
+        json.dumps(
+            {
+                "drop_by_file": {"agent_sft_main.jsonl": {"dropped": 2}},
+                "concept_impact": {
+                    "DC-A": {"dropped": 1},
+                    "DC-B": {"dropped": 1},
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    drop_map = build_rescan_drop_map_for_stream1(rescan_diff_path=diff, stream1_root=stream1)
+    assert len(drop_map["agent_sft_main.jsonl"]) == 2
+    assert "s3" in drop_map["agent_sft_main.jsonl"]
+    assert len({"s1", "s2"} & drop_map["agent_sft_main.jsonl"]) == 1
+
+
+def test_stream2_simulator_messages_invert_roles_and_bootstrap_opening() -> None:
+    row = {
+        "visible_history": [
+            {"role": "user", "content": "我想查询余额"},
+            {"role": "assistant", "content": "请提供身份证号"},
+        ],
+        "target_user_utterance": "身份证是110102197011062158",
+    }
+    messages = stream2_row_to_messages(row)
+    assert [m["role"] for m in messages] == ["agent", "simulator", "agent", "simulator"]
+    assert messages[-1]["content"] == "身份证是110102197011062158"
+
+    opening = stream2_row_to_messages({"visible_history": [], "target_user_utterance": "您好"})
+    assert opening[0] == {"role": "agent", "content": BOOTSTRAP_AGENT_PROMPT}
+    assert opening[1] == {"role": "simulator", "content": "您好"}
 
 
 def test_b3_family_id_is_stable_and_pair_consistent() -> None:

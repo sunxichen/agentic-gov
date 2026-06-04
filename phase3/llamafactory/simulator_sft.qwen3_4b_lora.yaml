@@ -1,4 +1,4 @@
-# Phase 4 — Simulator SFT (Qwen3-4B-Instruct + LoRA r64).
+# Phase 4 — Simulator SFT (Qwen3-4B + LoRA r64).
 #
 # Per plan §7.3 + §9.  Phase 4 owns the upload + RPCR gate; Phase 3
 # only needs the YAML in place so the simulator SFT run can start
@@ -8,7 +8,7 @@
 # (LlamaFactory honors per-role mask configurable via tags).
 
 ### model
-model_name_or_path: Qwen/Qwen3-4B-Instruct
+model_name_or_path: Qwen/Qwen3-4B
 trust_remote_code: true
 
 ### method
@@ -21,15 +21,43 @@ lora_dropout: 0.05
 lora_target: q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj
 
 ### dataset
-dataset: simulator_sft_main,simulator_sft_supplement_A,simulator_sft_supplement_B,simulator_sft_supplement_C,simulator_sft_supplement_D
-dataset_dir: phase3/datasets/stream2_v0.1/llamafactory
+# Current rc4 Stream② publishes the supplement files as present-but-empty.
+# Train on the non-empty main train split until supplement A/B/C/D are rebuilt.
+dataset: simulator_sft_main_train
+dataset_dir: phase3/datasets/stream2_v1.0/llamafactory
 template: qwen
 cutoff_len: 4096
-mix_strategy: interleave_under
-interleave_probs: 0.80,0.05,0.05,0.05,0.05
+# mix_strategy: interleave_under   # NOTE: 'under' stops at first-exhausted.
+                                   # With main=11593 + 4 supplements at
+                                   # prob=0.05 each, the smallest supplement
+                                   # caps each epoch and main is under-fed.
+                                   # See agent_sft.qwen3_8b_lora.yaml for the
+                                   # symmetric fix + run-log evidence.
+mix_strategy: interleave_over      # stop at all-exhausted → main fully
+                                   # covered; supplements oversampled to
+                                   # match their interleave weight.
+                                   #
+                                   # WARNING (separate issue): rc4 Stream②
+                                   # publishes all four simulator supplement
+                                   # JSONLs as 0 lines.  Do not include empty
+                                   # children in the train dataset list;
+                                   # HF interleave will error on them.
+interleave_probs: 1.0
 preprocessing_num_workers: 16
 packing: false
 mask_history: false
+
+### eval split
+### The simulator split is materialized by
+### `phase3/scripts/prepare_simulator_sft_dataset.sh`, which writes
+### simulator_sft_main_train.jsonl + simulator_sft_val.jsonl and registers
+### them in dataset_info.json.  val_size=0 prevents LlamaFactory from doing an
+### additional internal random split.
+val_size: 0
+eval_dataset: simulator_sft_val
+eval_steps: 500
+eval_strategy: steps
+per_device_eval_batch_size: 4
 
 ### output
 output_dir: phase3/checkpoints/simulator_sft/qwen3_4b_lora_r64
@@ -46,5 +74,8 @@ lr_scheduler_type: cosine
 warmup_ratio: 0.03
 bf16: true
 gradient_checkpointing: true
-flash_attn: fa2
+# flash_attn: fa2  # disabled: ABI mismatch after torch 2.11+cu13 upgrade
+                   # (flash_attn_2_cuda.so undefined symbol on c10::cuda).
+                   # Restore once a matching flash-attn wheel is installed.
+flash_attn: sdpa
 ddp_timeout: 180000000

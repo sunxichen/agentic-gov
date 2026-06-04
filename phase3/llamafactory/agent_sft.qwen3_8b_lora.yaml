@@ -1,4 +1,4 @@
-# Phase 3 — Agent SFT (Qwen3-8B-Instruct + LoRA r128).
+# Phase 3 — Agent SFT (Qwen3-8B + LoRA r128).
 #
 # Per plan §7.2.  Before launching:
 #   1. Run `phase3.data.convert_stream1_to_llamafactory.convert_dir`
@@ -10,7 +10,7 @@
 #      the <analysis> block is being stripped from history.
 
 ### model
-model_name_or_path: Qwen/Qwen3-8B-Instruct
+model_name_or_path: Qwen/Qwen3-8B
 trust_remote_code: true
 
 ### method
@@ -27,7 +27,16 @@ dataset: agent_sft_main_train,agent_sft_contrast_pairs_train,agent_sft_naturaliz
 dataset_dir: phase3/datasets/stream1_v0.1/llamafactory
 template: qwen
 cutoff_len: 8192
-mix_strategy: interleave_under
+# mix_strategy: interleave_under   # NOTE: 'under' stops at first-exhausted,
+                                   # which here = naturalized (28 samples) at
+                                   # prob=0.02 → caps each epoch at ~1400
+                                   # merged samples and exposes only ~37% of
+                                   # main per declared epoch.  See run log
+                                   # 2026-06-02 22:59 (Num examples=1,439).
+mix_strategy: interleave_over      # stop at all-exhausted → main fully
+                                   # covered each epoch; small supplements
+                                   # are repeated ~2.7×/epoch which matches
+                                   # their role as paraphrase/contrast aug.
 interleave_probs: 0.85,0.08,0.02,0.05
 preprocessing_num_workers: 16
 packing: false
@@ -36,19 +45,28 @@ mask_history: false
 ### eval split (B2 materializes the val + eval_holdout files; the
 ### LlamaFactory side just consumes them as a separate registered
 ### dataset.  Set val_size=0 so LF does not re-split internally.)
+###
+### NOTE: LlamaFactory's data_args.__post_init__ enforces
+### len(eval_dataset) == len(interleave_probs) even though
+### interleave_probs is never actually used for eval when there is
+### only one eval dataset (merge_dataset short-circuits at
+### len(all_datasets)==1).  We satisfy the check by repeating
+### `agent_sft_val` 4 times to match the 4-way train interleave;
+### at runtime this is equivalent to a single eval dataset.
 val_size: 0
-eval_dataset: agent_sft_val
+eval_dataset: agent_sft_val,agent_sft_val,agent_sft_val,agent_sft_val
 eval_steps: 200
-evaluation_strategy: steps
+eval_strategy: steps
 
 ### output
 output_dir: phase3/checkpoints/agent_sft/qwen3_8b_lora_r128
 logging_steps: 10
-save_steps: 500
-save_total_limit: 5
+save_steps: 200
+save_total_limit: 2
 
 ### train
 per_device_train_batch_size: 2
+per_device_eval_batch_size: 2
 gradient_accumulation_steps: 8
 learning_rate: 1.0e-4
 num_train_epochs: 3
@@ -56,5 +74,8 @@ lr_scheduler_type: cosine
 warmup_ratio: 0.03
 bf16: true
 gradient_checkpointing: true
-flash_attn: fa2
+# flash_attn: fa2  # disabled: ABI mismatch after torch 2.11+cu13 upgrade
+                   # (flash_attn_2_cuda.so undefined symbol on c10::cuda).
+                   # Restore once a matching flash-attn wheel is installed.
+flash_attn: sdpa
 ddp_timeout: 180000000

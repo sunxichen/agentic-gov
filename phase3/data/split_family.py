@@ -57,6 +57,7 @@ SPLIT_NAMES = tuple(DEFAULT_RATIOS.keys())
 
 # Drift / coverage thresholds — see plan §4.1.
 PER_BUCKET_DRIFT_TOLERANCE_PP: float = 3.0
+MIN_BUCKET_SIZE_FOR_DRIFT_GATE: int = 200
 EVAL_MIN_PER_TASK_TYPE: int = 30
 EVAL_MIN_PER_PERSONA_SUBGROUP: int = 30
 EVAL_MIN_PER_TERMINAL_ACTION: int = 15
@@ -309,7 +310,12 @@ def assert_family_split_invariant(
             for split in SPLIT_NAMES
         }
         drift_report[bucket] = drift
-        if strict_distribution:
+        # The 3pp bucket-drift gate is meaningful for main/contrast sized pools,
+        # but it is not always feasible for small family-coupled supplements
+        # (notably naturalized_pairs=39 and adversarial=142 after rc4 rescan).
+        # Plan §4.1 says to enforce drift only "when feasible"; for small
+        # buckets we still report drift but do not block the split.
+        if strict_distribution and n >= MIN_BUCKET_SIZE_FOR_DRIFT_GATE:
             for split, pp in drift.items():
                 if pp > PER_BUCKET_DRIFT_TOLERANCE_PP:
                     raise SplitInvariantError(
@@ -364,6 +370,83 @@ def assert_family_split_invariant(
     }
 
 
+def _repair_eval_holdout_coverage(
+    *,
+    manifests: Mapping[str, list[dict[str, Any]]],
+    families: Mapping[str, FamilyMembership],
+    family_to_split: dict[str, str],
+    sample_to_split: dict[str, str],
+) -> None:
+    """Greedily move whole families into eval_holdout to satisfy coverage gates.
+
+    The base hash split targets ~3% eval_holdout, but exact coverage constraints
+    (>=30 per task_type/persona and >=15 per terminal) are categorical and may be
+    impossible to hit by random hash alone.  This repair preserves the hard
+    family/pair invariant by moving whole families.
+    """
+
+    sample_meta: dict[str, Mapping[str, Any]] = {}
+    for rows in manifests.values():
+        for row in rows:
+            sample_meta[str(row.get("sample_id"))] = row
+
+    def eval_rows() -> list[Mapping[str, Any]]:
+        return [
+            row
+            for sid, row in sample_meta.items()
+            if sample_to_split.get(sid) == "eval_holdout"
+        ]
+
+    def deficits() -> list[tuple[str, str, int]]:
+        rows = eval_rows()
+        out: list[tuple[str, str, int]] = []
+        all_task_types = {str(r.get("task_type")) for r in sample_meta.values()}
+        all_personas = {str(r.get("persona_subgroup")) for r in sample_meta.values()}
+        task_counts = Counter(str(r.get("task_type")) for r in rows)
+        persona_counts = Counter(str(r.get("persona_subgroup")) for r in rows)
+        terminal_counts = Counter(str(r.get("expected_terminal_action")) for r in rows)
+        for value in sorted(all_task_types):
+            missing = EVAL_MIN_PER_TASK_TYPE - task_counts.get(value, 0)
+            if missing > 0:
+                out.append(("task_type", value, missing))
+        for value in sorted(all_personas):
+            missing = EVAL_MIN_PER_PERSONA_SUBGROUP - persona_counts.get(value, 0)
+            if missing > 0:
+                out.append(("persona_subgroup", value, missing))
+        for value in TERMINAL_ACTIONS_TO_COVER:
+            missing = EVAL_MIN_PER_TERMINAL_ACTION - terminal_counts.get(value, 0)
+            if missing > 0:
+                out.append(("expected_terminal_action", value, missing))
+        return out
+
+    def family_gain(fam: FamilyMembership, key: str, value: str) -> int:
+        if family_to_split.get(fam.family_id) == "eval_holdout":
+            return -1
+        return sum(
+            1
+            for sid in fam.members
+            if str(sample_meta.get(sid, {}).get(key)) == value
+        )
+
+    # Bound the loop so a malformed dataset cannot spin forever.
+    for _ in range(len(families)):
+        missing = deficits()
+        if not missing:
+            return
+        key, value, _need = max(missing, key=lambda item: item[2])
+        candidates = sorted(
+            families.values(),
+            key=lambda fam: (family_gain(fam, key, value), len(fam.members)),
+            reverse=True,
+        )
+        chosen = next((fam for fam in candidates if family_gain(fam, key, value) > 0), None)
+        if chosen is None:
+            return
+        family_to_split[chosen.family_id] = "eval_holdout"
+        for sid in chosen.members:
+            sample_to_split[sid] = "eval_holdout"
+
+
 # ---------------------------------------------------------------------------
 # Top-level driver
 # ---------------------------------------------------------------------------
@@ -402,6 +485,13 @@ def split_family_level(
             target = family_to_split[fam.family_id]
             for sample_id in fam.members:
                 sample_to_split[sample_id] = target
+        if strict_coverage:
+            _repair_eval_holdout_coverage(
+                manifests=manifests,
+                families=families,
+                family_to_split=family_to_split,
+                sample_to_split=sample_to_split,
+            )
         try:
             eval_breakdown = assert_family_split_invariant(
                 manifests=manifests,
@@ -451,8 +541,12 @@ def split_family_level(
             mrow_out["split"] = split
             per_split_manifests[split].append(mrow_out)
             llf_row = sid_to_llf.get(sid)
-            if llf_row is not None:
-                per_split_rows[split].append(llf_row)
+            if llf_row is None:
+                raise SplitInvariantError(
+                    f"manifest sample {sid} in bucket {bucket} has no matching "
+                    f"llamafactory row"
+                )
+            per_split_rows[split].append(llf_row)
 
         counts: dict[str, int] = {}
         for split in SPLIT_NAMES:

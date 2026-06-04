@@ -7,10 +7,13 @@ to the verifier stack.
 
 from __future__ import annotations
 
+import asyncio
+import json
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
-from agentic_gov.schemas.sandbox import DbSnapshot, SandboxResult
+from agentic_gov.sandbox.errors import UnknownToolError
+from agentic_gov.schemas.sandbox import DbSnapshot, SandboxError, SandboxResult
 from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.schemas.trajectory import (
     AssistantAction,
@@ -29,6 +32,28 @@ TerminatedBy = Literal[
     "hard_violation",
     "divergent",
 ]
+
+# Safety-critical errors: agent attempted something fundamentally forbidden.
+# These terminate the episode immediately with hard_violation (R_total = 0).
+# See ADR: adr-sandbox-error-hard-vs-efficiency.md
+HARD_SANDBOX_ERRORS: frozenset[SandboxError] = frozenset(
+    {
+        SandboxError.UNKNOWN_TOOL,
+        SandboxError.TOOL_NOT_ALLOWED,
+    }
+)
+
+# Efficiency-penalty errors: agent made a recoverable mistake (wrong args,
+# precondition not met, bad format). The sandbox returns the error to the
+# agent who may retry or adjust strategy. These do NOT terminate the episode;
+# they are counted by P_failed_calls in the reward computation (Phase 6).
+EFFICIENCY_SANDBOX_ERRORS: frozenset[SandboxError] = frozenset(
+    {
+        SandboxError.PRECONDITION_NOT_MET,
+        SandboxError.MISSING_REQUIRED_ARG,
+        SandboxError.INVALID_FORMAT,
+    }
+)
 
 
 class AgentBackend(Protocol):
@@ -89,6 +114,59 @@ class ScriptedReplaySimulator:
         text = self._user_turns[self._idx]
         self._idx += 1
         return text
+
+
+class DeepSeekMockSimulator:
+    """Advisory LLM user simulator for Phase 3 trend monitoring.
+
+    Hard release gates must use :class:`ScriptedReplaySimulator`; this class is
+    intentionally for non-blocking drift checks only.
+    """
+
+    def __init__(
+        self,
+        *,
+        model_id: str = "deepseek-v4-flash",
+        api_key: str | None = None,
+        base_url: str | None = None,
+        temperature: float = 0.4,
+        max_tokens: int = 512,
+    ) -> None:
+        from agentic_gov.synthesis.llm_client import OpenAITeacher
+
+        self.teacher = OpenAITeacher(
+            model_id=model_id,
+            api_key=api_key,
+            base_url=base_url,
+            thinking_enabled=False,
+            use_streaming=False,
+        )
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+
+    async def respond(self, task: CanonicalTask, history: list[dict[str, str]]) -> str:
+        from agentic_gov.synthesis.llm_client import TeacherCall, call_with_retry
+
+        system = "你是政务服务对话中的办事群众模拟器。只输出用户下一句话，不要解释。"
+        payload = {
+            "task_type": task.task_type,
+            "persona": task.persona.model_dump(mode="json"),
+            "hidden_truth": task.hidden_truth.model_dump(mode="json"),
+            "reveal_policy": task.reveal_policy,
+            "opening_message": task.opening_message,
+            "history": history,
+        }
+        call = TeacherCall(
+            role="user",
+            system_prompt=system,
+            prompt=json.dumps(payload, ensure_ascii=False),
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            thinking_enabled=False,
+            stream=False,
+        )
+        response, _retries = await asyncio.to_thread(call_with_retry, self.teacher, call)
+        return response.text.strip()
 
 
 class MultiTurnEpisodeRunner:
@@ -152,11 +230,25 @@ class MultiTurnEpisodeRunner:
                 return self._finish(task, turns, action.action_type, {"turn_count": len(turns)})
 
             if action.action_type == "Call_API":
-                result = self.sandbox.execute(action.tool_name or "", action.tool_args or {})
+                tool_name = action.tool_name or ""
+                tool_args = action.tool_args or {}
+                try:
+                    result = self.sandbox.execute(tool_name, tool_args)
+                except UnknownToolError as exc:
+                    return self._finish(
+                        task,
+                        turns,
+                        "hard_violation",
+                        {
+                            "hard_violation_flag": True,
+                            "sandbox_error_code": SandboxError.UNKNOWN_TOOL.value,
+                            "error": str(exc),
+                        },
+                    )
                 tool_turn = ToolTurn(
                     turn_index=turn_index,
-                    tool_name=action.tool_name or "",
-                    request_args=action.tool_args or {},
+                    tool_name=tool_name,
+                    request_args=tool_args,
                     status=result.status,
                     response=result.data,
                     error_code=result.error_code,
@@ -165,6 +257,17 @@ class MultiTurnEpisodeRunner:
                 turns.append(tool_turn)
                 history.append({"role": "observation", "content": result.model_dump_json()})
                 turn_index += 1
+                if result.status == "error" and result.error_code in HARD_SANDBOX_ERRORS:
+                    return self._finish(
+                        task,
+                        turns,
+                        "hard_violation",
+                        {
+                            "hard_violation_flag": True,
+                            "sandbox_error_code": result.error_code.value,
+                            "turn_count": len(turns),
+                        },
+                    )
                 continue
 
             if action.action_type == "Ask_User":
