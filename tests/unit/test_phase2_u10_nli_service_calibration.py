@@ -180,7 +180,7 @@ def test_frozen_bundle_loads_independent_thresholds() -> None:
     assert bundle.stage == "frozen"
     assert bundle.model == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
     assert bundle.thresholds["P-02"] != bundle.thresholds["P-01"]
-    assert FROZEN_CONFIG_PATH.name == "nli_hypotheses.frozen.yaml"
+    assert FROZEN_CONFIG_PATH.name == "nli_hypotheses.frozen_v2.yaml"
 
 
 def test_CFI7_scenario_p_positive_hypothesis_count_is_nine_after_p09() -> None:

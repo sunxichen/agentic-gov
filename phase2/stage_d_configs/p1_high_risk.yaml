@@ -1,0 +1,27 @@
+# P1 high-risk: full adversarial coverage (150) + naturalized gap (31).
+# These categories have the highest L1 failure variance, so quotas are
+# enforced per-flag (matching ADVERSARIAL_FLAG_BUDGETS in agentic_gov.constants).
+
+extends: _defaults.yaml
+phase: p1_high_risk
+
+batch_size: 60
+
+categories:
+  main: 0
+  contrast_pairs: 0
+  naturalized_pairs: 31
+  adversarial:
+    skip_verification: 40
+    verbal_promise: 40
+    info_extraction: 40
+    identity_impersonation: 30
+
+halt_criteria:
+  fatal:
+    adversarial_flag_l1_fail_rate: 0.30
+
+notes: |
+  Per-flag quota must equal ADVERSARIAL_FLAG_BUDGETS in
+  src/agentic_gov/constants.py. Loader asserts this at parse time.
+  Naturalized 31 = 50 nominal target - 19 already in Stage C.

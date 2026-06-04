@@ -1507,7 +1507,8 @@ def test_HC37_l2_ignores_non_visible_artifacts_for_disclosure_hits() -> None:
             nli_checker=checker,
         ),
     )
-    assert checker.seen_premises == ["user: 我想查贷款。\nassistant: 好的。"]
+    # Per-message premise: checker sees each assistant visible message independently
+    assert checker.seen_premises == ["好的。"]
     premise = checker.seen_premises[0]
     for forbidden in (
         hidden_text,

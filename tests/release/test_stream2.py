@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from tests.helpers.release_imports import STREAM2_MODULES, require_attr
 
@@ -171,6 +172,29 @@ def test_stream2_supplement_files_split(tmp_path: Path) -> None:
             assert not overlap, (
                 f"task_id overlap between {file_names[i]} and {file_names[j]}: {overlap}"
             )
+
+
+def test_stream2_writes_manifest_with_counts_hashes_and_source_manifests(tmp_path: Path) -> None:
+    """Stream② release output must include manifest/count/hash/source provenance."""
+    main = _make_traj("traj_main_001", source_manifest_id="stream1::phase2_v1.0-rc1")
+    sup_c = _make_traj(
+        "traj_sup_C",
+        source_type="targeted_synthesis",
+        source_manifest_id="targeted::C::v1",
+        source="supplement_C",
+    )
+
+    _build_simulator(tmp_path, candidates=[main, sup_c])
+
+    manifest = yaml.safe_load((tmp_path / "manifest.yaml").read_text())
+    assert manifest["stream"] == "stream2"
+    assert manifest["files"]["simulator_sft_main.jsonl"]["rows"] == 1
+    assert manifest["files"]["simulator_sft_supplement_C.jsonl"]["rows"] == 1
+    assert manifest["files"]["simulator_sft_main.jsonl"]["sha256"].startswith("sha256:")
+    assert set(manifest["source_manifest_ids"]) == {
+        "stream1::phase2_v1.0-rc1",
+        "targeted::C::v1",
+    }
 
 
 def test_topic_drift_chitchat_routed_to_supplement_d(tmp_path: Path) -> None:

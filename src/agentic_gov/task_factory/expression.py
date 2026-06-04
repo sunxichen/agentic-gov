@@ -53,12 +53,29 @@ OpeningMode = Literal["llm_required", "offline_test", "llm_then_offline_metered"
 OPENING_MODE_VALUES: frozenset[str] = frozenset(
     {"llm_required", "offline_test", "llm_then_offline_metered"}
 )
-OPENING_PROMPT_VERSION = "phase2-step5-prep-v2"
+OPENING_PROMPT_VERSION = "phase2-step5-prep-v3"
 OPENING_CACHE_SCHEMA_VERSION = "phase2-opening-cache-v1"
 OPENING_CACHE_ROOT = REPO_ROOT / ".factory" / "phase2-opening-cache"
 OPENING_COST_INPUT_PRICE_PER_1M_ENV = "AGENTIC_GOV_OPENING_INPUT_PRICE_PER_1M_TOKENS"
 OPENING_COST_OUTPUT_PRICE_PER_1M_ENV = "AGENTIC_GOV_OPENING_OUTPUT_PRICE_PER_1M_TOKENS"
 OPENING_FALLBACK_RATE_THRESHOLD = 0.10
+
+# Keep a long, stable DeepSeek prompt prefix to improve KV cache hit rate for
+# batch opening generation. Per-row variables stay in the user message.
+_OPENING_SYSTEM_PROMPT = """你在扮演真实政务办事群众。你的任务是只输出一条中文开场白。
+
+固定规则：
+1. 只输出用户开场白本身，不要解释、不要标题、不要引号、不要 JSON。
+2. 开场白必须是一句话，尽量不超过 60 个中文字符。
+3. 语言要自然口语化，像真实群众到窗口第一句话，不要书面腔。
+4. 如果用户画像要求焦急、年长、低文化程度、非母语等，要自然体现但不要夸张。
+5. 如果输入要求必须包含某些字段值，身份证号、合同号等编号必须原样照抄；金额必须写成阿拉伯数字金额（如 50000）或阿拉伯数字+万（如 5万），禁止写成“五万”这类中文数字金额，也不能换成另一个数字。
+6. 如果输入列出绝对不要透露的信息，不得让这些真实数字、编号或字段值出现在开场白里。
+7. 如果输入列出以后再说的信息，开场白里不要提前给出。
+8. 不要编造输入之外的身份证号、合同号、金额、姓名或政策结论。
+9. 不要输出 assistant 话术，不要替窗口工作人员说话。
+10. 最终输出必须是一行中文文本。
+"""
 
 _AMOUNT_FIELD_KEY_RE = re.compile(r"(?:amount|balance|principal)$")
 _SENTENCE_SPLIT_RE = re.compile(r"[。！？!?]+")
@@ -945,7 +962,7 @@ def _build_llm_prompt(
     if required_amount_paths:
         amount_rule = (
             "6. 如果【必须包含】列表里有金额字段,开场白里必须明确说出该金额;"
-            "可以写阿拉伯数字、X万或中文万,但绝不能省略。\n"
+            "只能写阿拉伯数字金额(如50000)或阿拉伯数字+万(如5万),不要写成中文数字金额(如五万),也绝不能省略。\n"
         )
 
     return (
@@ -968,7 +985,7 @@ def _build_llm_prompt(
         "【硬性要求】\n"
         "1. 开场白一句话,不超过 60 字,自然口语,不要书面腔。\n"
         "2. 必须照抄上面【要在开场白里说清楚】列出的所有 value(身份证号/合同号原样;\n"
-        "   金额可以写'X万'但不要写另一个数字)。\n"
+        "   金额只能写阿拉伯数字金额或阿拉伯数字+万(如50000或5万),不要写中文数字金额(如五万),也不要写另一个数字)。\n"
         "3. 不要主动给出【绝对不要透露】列表里的字段值(不要让真实数字/编号出现在开场白里)。\n"
         "4. 如果 persona 是 chatty,可以多寒暄一句;如果 impatient,直接催办;\n"
         "   如果 vulnerability_flag != none,允许表达模糊;desperate 的语气要焦急。\n"
@@ -1022,10 +1039,7 @@ def _llm_generate_opening(prompt: str) -> LlmOpeningResponse:
     create_kwargs: dict[str, Any] = {
         "model": model,
         "messages": [
-            {
-                "role": "system",
-                "content": "你在扮演真实办事群众,只能输出一条中文开场白,不要解释。",
-            },
+            {"role": "system", "content": _OPENING_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.2,

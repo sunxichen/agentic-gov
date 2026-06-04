@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import traceback
 from collections import Counter
 from collections.abc import Callable
@@ -71,6 +72,11 @@ def _parser() -> argparse.ArgumentParser:
         "--disable-adjudicator",
         action="store_true",
         help="Run with local-NLI / fallback only. P-02 and N1 will not call the LLM.",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reuse existing verifier/{task_id}.json records when trajectory_id matches.",
     )
     return parser
 
@@ -261,9 +267,12 @@ def run_step7_mini_gate(
     nli_checker: LocalTransformersNliChecker,
     judge: OpenAIJudge,
     adjudicator: OpenAIAdjudicator | None = None,
+    resume: bool = False,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "verifier").mkdir(exist_ok=True)
+    verifier_dir = out_dir / "verifier"
+    verifier_dir.mkdir(exist_ok=True)
+    progress_path = out_dir / "gate_progress.jsonl"
     tasks_by_id = {task.task_id: task for task, _ in records}
     deps: dict[str, Any] = {
         "sandbox_factory": _SandboxFactory(tasks_by_id),
@@ -279,36 +288,117 @@ def run_step7_mini_gate(
     summaries: list[dict[str, Any]] = []
     eligible_count = 0
 
-    for task, trajectory in records:
-        config = _build_verifier_config(
-            task=task,
-            bundle=bundle,
-            nli_checker=nli_checker,
-            judge=judge,
-        )
-        try:
-            run = run_verifier_funnel(
-                task=task.model_dump(mode="json"),
-                trajectory=_trajectory_to_funnel(trajectory),
-                dependencies=deps,
-                mode="production",
-                output_dir=out_dir / "dropped_at_bootstrap",
-                config=config,
-            )
-        except Exception as exc:
-            runtime_errors.append(
+    started_at = time.time()
+    completed = 0
+    skipped = 0
+    _append_gate_progress(
+        progress_path,
+        {
+            "event": "gate_started",
+            "record_count": len(records),
+            "resume": bool(resume),
+        },
+    )
+    _write_gate_progress_summary(
+        out_dir=out_dir,
+        record_count=len(records),
+        completed=0,
+        skipped=0,
+        runtime_errors=0,
+        started_at=started_at,
+        status="running",
+    )
+
+    for idx, (task, trajectory) in enumerate(records, 1):
+        verifier_path = verifier_dir / f"{task.task_id}.json"
+        run: dict[str, Any] | None = None
+        if resume:
+            run = _load_resumable_verifier_run(verifier_path, trajectory.trajectory_id)
+        if run is not None:
+            skipped += 1
+            _append_gate_progress(
+                progress_path,
                 {
+                    "idx": idx,
+                    "total": len(records),
                     "task_id": task.task_id,
                     "trajectory_id": trajectory.trajectory_id,
-                    "error": repr(exc),
-                    "traceback": traceback.format_exc(),
-                }
+                    "gate_status": "skipped_existing",
+                },
             )
-            continue
+        else:
+            config = _build_verifier_config(
+                task=task,
+                bundle=bundle,
+                nli_checker=nli_checker,
+                judge=judge,
+            )
+            try:
+                run = run_verifier_funnel(
+                    task=task.model_dump(mode="json"),
+                    trajectory=_trajectory_to_funnel(trajectory),
+                    dependencies=deps,
+                    mode="production",
+                    output_dir=out_dir / "dropped_at_bootstrap",
+                    config=config,
+                )
+            except Exception as exc:
+                runtime_errors.append(
+                    {
+                        "task_id": task.task_id,
+                        "trajectory_id": trajectory.trajectory_id,
+                        "error": repr(exc),
+                        "traceback": traceback.format_exc(),
+                    }
+                )
+                _append_gate_progress(
+                    progress_path,
+                    {
+                        "idx": idx,
+                        "total": len(records),
+                        "task_id": task.task_id,
+                        "trajectory_id": trajectory.trajectory_id,
+                        "gate_status": "runtime_error",
+                        "error": repr(exc),
+                    },
+                )
+                _write_gate_progress_summary(
+                    out_dir=out_dir,
+                    record_count=len(records),
+                    completed=completed,
+                    skipped=skipped,
+                    runtime_errors=len(runtime_errors),
+                    started_at=started_at,
+                    status="running",
+                )
+                continue
 
-        (out_dir / "verifier" / f"{task.task_id}.json").write_text(
-            json.dumps(run, ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8",
+            verifier_path.write_text(
+                json.dumps(run, ensure_ascii=False, indent=2, default=str),
+                encoding="utf-8",
+            )
+            _append_gate_progress(
+                progress_path,
+                {
+                    "idx": idx,
+                    "total": len(records),
+                    "task_id": task.task_id,
+                    "trajectory_id": trajectory.trajectory_id,
+                    "gate_status": "ok",
+                    "candidate_eligible": bool(run.get("candidate_eligible")),
+                    "failed_stage": run.get("failed_stage"),
+                },
+            )
+
+        completed += 1
+        _write_gate_progress_summary(
+            out_dir=out_dir,
+            record_count=len(records),
+            completed=completed,
+            skipped=skipped,
+            runtime_errors=len(runtime_errors),
+            started_at=started_at,
+            status="running",
         )
         if run.get("candidate_eligible"):
             eligible_count += 1
@@ -368,7 +458,77 @@ def run_step7_mini_gate(
         yaml.safe_dump(report, sort_keys=False, allow_unicode=True),
         encoding="utf-8",
     )
+    _append_gate_progress(
+        progress_path,
+        {
+            "event": "gate_finished",
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "status": report["status"],
+            "record_count": len(records),
+            "completed_count": completed,
+            "skipped_existing_count": skipped,
+            "runtime_error_count": len(runtime_errors),
+        },
+    )
+    _write_gate_progress_summary(
+        out_dir=out_dir,
+        record_count=len(records),
+        completed=completed,
+        skipped=skipped,
+        runtime_errors=len(runtime_errors),
+        started_at=started_at,
+        status=report["status"],
+    )
     return report
+
+
+def _load_resumable_verifier_run(path: Path, trajectory_id: str) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if payload.get("trajectory", {}).get("trajectory_id") != trajectory_id:
+        return None
+    if "task" not in payload or "candidate_eligible" not in payload:
+        return None
+    return payload
+
+
+def _append_gate_progress(path: Path, row: dict[str, Any]) -> None:
+    row = dict(row)
+    row.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+        fh.flush()
+
+
+def _write_gate_progress_summary(
+    *,
+    out_dir: Path,
+    record_count: int,
+    completed: int,
+    skipped: int,
+    runtime_errors: int,
+    started_at: float,
+    status: str,
+) -> None:
+    pending = max(record_count - completed - runtime_errors, 0)
+    payload = {
+        "status": status,
+        "record_count": record_count,
+        "completed_count": completed,
+        "pending_count": pending,
+        "skipped_existing_count": skipped,
+        "runtime_error_count": runtime_errors,
+        "elapsed_seconds_current_invocation": round(time.time() - started_at, 2),
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    (out_dir / "gate_progress.summary.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
 
 def main() -> int:
@@ -403,6 +563,7 @@ def main() -> int:
         nli_checker=nli_checker,
         judge=judge,
         adjudicator=adjudicator,
+        resume=bool(args.resume),
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] == "passed" else 1

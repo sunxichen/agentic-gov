@@ -1,0 +1,25 @@
+# P0 calibration batch: 200 main rows, same recipe as Stage C main.
+# Purpose: establish drift baseline before bulk synthesis. Must pass tighter
+# fatal thresholds than later phases. After P0, operator reviews
+# batch_summary.json vs Stage C baseline, then unlocks P1.
+
+extends: _defaults.yaml
+phase: p0_calibration
+
+batch_size: 200
+
+categories:
+  main: 200
+  contrast_pairs: 0
+  naturalized_pairs: 0
+  adversarial: {}
+
+halt_criteria:
+  fatal:
+    l1_pass_rate_drop_pp: 3.0      # tighter than default 5pp
+    l2_frozen_drift_kl: 0.08       # tighter than default 0.15
+
+notes: |
+  Calibration only. Do not start P1 until P0 batch_00 is reviewed.
+  Compare L1 pass rate and L2 NLI distribution against
+  --baseline-run-dir/step7_minigate/mini_gate_report.json.

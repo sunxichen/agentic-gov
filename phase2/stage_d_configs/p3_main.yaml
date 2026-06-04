@@ -1,0 +1,20 @@
+# P3 main: bulk pure-main fill. Largest category, lowest risk per row.
+# Total ~3800 split across 600-row batches; --batch-index drives slicing.
+# batch_00 → rows 0..599, batch_01 → 600..1199, ..., final batch may be shorter.
+
+extends: _defaults.yaml
+phase: p3_main
+
+batch_size: 600
+
+categories:
+  main: 3800
+  contrast_pairs: 0
+  naturalized_pairs: 0
+  adversarial: {}
+
+notes: |
+  3800 ≈ pure_main floor (3991 = 4386 PURE_MAIN_TARGET - 395 already in
+  Stage C). Adjust if upstream buffer planning changes. Each batch ≤ 600;
+  CLI rejects re-running an existing --batch-index to prevent accidental
+  overwrite.

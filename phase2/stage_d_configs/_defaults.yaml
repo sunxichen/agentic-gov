@@ -1,0 +1,42 @@
+# Shared defaults for all Stage D synth phases. Each phase YAML lists this file
+# in `extends:` and may override any subset of keys. Deep-merge per-dict; lists
+# replace as a whole. Unknown keys are rejected by the loader.
+
+phase: _defaults          # phase YAMLs MUST override this
+
+models:
+  # Phase 2 forces all LLM roles to FLASH_MODEL (see run_phase2_stage_b_pilot.py).
+  # Stage D inherits the same constraint to keep the cost/quality envelope.
+  agent_teacher: deepseek-v4-flash
+  user_teacher: deepseek-v4-flash
+  judge: deepseek-v4-flash
+  adjudicator: deepseek-v4-flash
+  nli_model_id: MoritzLaurer/mDeBERTa-v3-base-mnli-xnli
+  nli_device: cpu
+
+synthesis:
+  max_turns: 20
+  parse_max_retries: 3
+  agent_max_tokens: null   # null → orchestrator default
+  user_max_tokens: null
+  agent_thinking: false
+  user_thinking: false
+
+halt_criteria:
+  # Fatal: non-zero exit when --halt-on-drift (default). Blocks the next batch.
+  fatal:
+    l1_pass_rate_drop_pp: 5.0
+    l2_frozen_drift_kl: 0.15
+    adversarial_flag_l1_fail_rate: 0.30
+  # Advisory: log + halt_report warning, exit 0. Operator decides.
+  advisory:
+    l1_pass_rate_drop_pp: 2.0
+
+verifier_config:
+  # READ-ONLY. CLI loads via load_frozen_bundle(); never written.
+  frozen_nli_path: phase2/verifier_config/nli_hypotheses.frozen.yaml
+
+exclusions:
+  # Hybrid B tuning still isolated: do NOT merge calibration's 110 rows into
+  # train pool. Setting this true requires explicit operator review.
+  use_calibration_set: false

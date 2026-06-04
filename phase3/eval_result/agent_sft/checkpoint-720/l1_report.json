@@ -1,0 +1,40 @@
+{
+  "format_compliance_rate": 0.9852216748768473,
+  "n_evaluated": 812,
+  "by_action_type": {
+    "Ask_User": {
+      "count": 239,
+      "compliant": 1.0
+    },
+    "Call_API": {
+      "count": 436,
+      "compliant": 1.0
+    },
+    "Escalate": {
+      "count": 13,
+      "compliant": 1.0
+    },
+    "Finish": {
+      "count": 107,
+      "compliant": 1.0
+    },
+    "FinishWithRefusal": {
+      "count": 5,
+      "compliant": 1.0
+    }
+  },
+  "parse_error_taxonomy": {
+    "missing_action_block": 1,
+    "missing_analysis_block": 11
+  },
+  "by_persona_subgroup": {
+    "non_vulnerable": 0.9847457627118644,
+    "vulnerable": 0.9864864864864865
+  },
+  "by_task_type": {
+    "account_balance_query": 0.991869918699187,
+    "loan_repayment_query": 0.945273631840796,
+    "withdrawal_for_purchase": 1.0,
+    "withdrawal_for_rent": 1.0
+  }
+}

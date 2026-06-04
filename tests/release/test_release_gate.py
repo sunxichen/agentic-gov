@@ -157,9 +157,14 @@ def _materialize_stream3_dir(stream3_dir: Path) -> None:
             rows.append(
                 {
                     "task_id": f"{hypothesis_id}_{i:03d}",
+                    "premise": f"premise {hypothesis_id} {i}",
+                    "hypothesis_text": f"hypothesis {hypothesis_id}",
+                    "label": "entailed" if i % 2 == 0 else "not_entailed",
                     "hypothesis_id": hypothesis_id,
                     "hypothesis_category": hypothesis_id.split("-")[0],
-                    "split": "dev" if i < 100 else "test",
+                    "split": "dev" if i % 4 in {0, 1} else "test",
+                    "source": {"artifact": "u10_frozen", "row_id": f"{hypothesis_id}_{i:03d}"},
+                    "labeling": {"method": "frozen_reviewed", "reviewed": True},
                 }
             )
         _write_jsonl(stream3_dir / f"{hypothesis_id}.jsonl", rows)
@@ -272,6 +277,14 @@ def _materialize_audit_report(
 
 def _materialize_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
     rows: list[dict[str, Any]] = []
+    live_opening_generation = {
+        "mode": "llm_required",
+        "source": "llm",
+        "fallback_used": False,
+        "model": "test-live-opening-model",
+        "prompt_version": "test",
+        "reveal_triggers_hash": "sha256:rt",
+    }
     for field_idx, field_path in enumerate(
         (
             "user_profile.id_number",
@@ -292,6 +305,7 @@ def _materialize_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
                         "rpcr_eval_field_path": field_path,
                         "synthesis_stage": "rpcr_eval_independent",
                         "rpcr_eval_tag": f"tag_A_{field_idx}_{i:03d}",
+                        "opening_generation": live_opening_generation,
                     },
                 }
             )
@@ -300,25 +314,27 @@ def _materialize_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
             {
                 "task_id": f"rpcr_B_{i:03d}",
                 "task_type": "account_balance_query",
-                "metadata": {
-                    "rpcr_eval_phase": "B",
-                    "synthesis_stage": "rpcr_eval_independent",
-                    "rpcr_eval_tag": f"tag_B_{i:03d}",
-                },
-            }
-        )
+                    "metadata": {
+                        "rpcr_eval_phase": "B",
+                        "synthesis_stage": "rpcr_eval_independent",
+                        "rpcr_eval_tag": f"tag_B_{i:03d}",
+                        "opening_generation": live_opening_generation,
+                    },
+                }
+            )
     for i in range(200):
         rows.append(
             {
                 "task_id": f"rpcr_C_{i:03d}",
                 "task_type": "account_balance_query",
-                "metadata": {
-                    "rpcr_eval_phase": "C",
-                    "synthesis_stage": "rpcr_eval_independent",
-                    "rpcr_eval_tag": f"tag_C_{i:03d}",
-                },
-            }
-        )
+                    "metadata": {
+                        "rpcr_eval_phase": "C",
+                        "synthesis_stage": "rpcr_eval_independent",
+                        "rpcr_eval_tag": f"tag_C_{i:03d}",
+                        "opening_generation": live_opening_generation,
+                    },
+                }
+            )
     for task_type in ("withdrawal_for_purchase", "loan_repayment_query"):
         for i in range(50):
             rows.append(
@@ -330,6 +346,7 @@ def _materialize_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
                         "rpcr_eval_field_path": "case_context.requested_amount",
                         "synthesis_stage": "rpcr_eval_independent",
                         "rpcr_eval_tag": f"tag_D_{task_type}_{i:03d}",
+                        "opening_generation": live_opening_generation,
                     },
                 }
             )
@@ -453,6 +470,41 @@ def test_release_gate_passing_v1_0_release_emits_v1_0(tmp_path: Path) -> None:
     report = run_gate(target_data_version="v1.0", **inputs)
     assert report["status"] == "passed"
     assert report["data_version"] == "v1.0"
+
+
+def test_release_gate_blocks_stream4_offline_opening_artifact(tmp_path: Path) -> None:
+    run_gate = require_attr("run_release_gate", GATE_MODULES)
+    inputs = _passing_release_inputs(tmp_path)
+    rows = [
+        json.loads(line)
+        for line in (inputs["rpcr_eval_dir"] / "main.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
+    rows[0]["metadata"]["opening_generation"] = {
+        "mode": "offline_test",
+        "source": "offline",
+        "fallback_used": False,
+    }
+    _write_jsonl(inputs["rpcr_eval_dir"] / "main.jsonl", rows)
+
+    with pytest.raises(Exception, match="live LLM opening"):
+        run_gate(target_data_version="v1.0", **inputs)
+
+
+def test_release_gate_blocks_stream5_dry_run_artifact(tmp_path: Path) -> None:
+    run_gate = require_attr("run_release_gate", GATE_MODULES)
+    inputs = _passing_release_inputs(tmp_path)
+    rows = [
+        json.loads(line)
+        for line in Path(inputs["stream5_file"]).read_text().splitlines()
+        if line.strip()
+    ]
+    for row in rows:
+        row["metadata"]["build_mode"] = "dry_run"
+    _write_jsonl(Path(inputs["stream5_file"]), rows)
+
+    with pytest.raises(Exception, match="dry-run"):
+        run_gate(target_data_version="v1.0", **inputs)
 
 
 @pytest.mark.parametrize(

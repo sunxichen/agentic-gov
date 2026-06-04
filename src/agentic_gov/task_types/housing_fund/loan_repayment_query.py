@@ -153,6 +153,13 @@ CALCULATE_PREPAYMENT_SPEC = ApiSpec(
         ArgSpec(name="prepayment_amount", type="float", constraint="> 0"),
         ArgSpec(name="prepayment_type", type="str", constraint="in:partial,full"),
     ],
+    optional_args=[
+        ArgSpec(
+            name="repayment_plan_strategy",
+            type="str",
+            constraint="in:reduce_payment,shorten_term",
+        )
+    ],
     preconditions=["identity_verified", "loan_info_retrieved"],
     postconditions=["prepayment_calculated"],
     precondition_subject_refs={
@@ -176,14 +183,46 @@ CALCULATE_PREPAYMENT_SPEC = ApiSpec(
 )
 
 
-def _compute_prepayment(
+def _canonical_prepayment_type(
     loan: dict[str, Any], prepayment_amount: float, prepayment_type: str
+) -> str:
+    if prepayment_amount == float(loan["remaining_principal"]):
+        return "full"
+    return prepayment_type
+
+
+def _compute_shorten_term_months(
+    *, principal: float, monthly_payment: float, monthly_rate: float
+) -> int:
+    if principal <= 0:
+        return 0
+    if monthly_payment <= 0:
+        return 0
+    if monthly_rate == 0.0:
+        return max(1, int(-(-principal // monthly_payment)))
+    months = 0
+    balance = principal
+    # Deterministic amortization loop. Housing-fund terms are small enough that
+    # a bounded loop is clearer and avoids log-domain edge cases.
+    while balance > 0 and months < 600:
+        balance = balance * (1 + monthly_rate) - monthly_payment
+        months += 1
+    return months
+
+
+def _compute_prepayment(
+    loan: dict[str, Any],
+    prepayment_amount: float,
+    prepayment_type: str,
+    repayment_plan_strategy: str = "reduce_payment",
 ) -> dict[str, Any]:
     """Pure, deterministic prepayment math shared by calculate and submit handlers."""
     penalty_rate = float(loan["prepayment_penalty_rate"])
     remaining_principal = float(loan["remaining_principal"])
     remaining_months = int(loan["remaining_months"])
     interest_rate_annual = float(loan["interest_rate"])
+    monthly_payment = float(loan["monthly_payment"])
+    prepayment_type = _canonical_prepayment_type(loan, prepayment_amount, prepayment_type)
     penalty_amount = round(prepayment_amount * penalty_rate, 2)
     if prepayment_type == "full":
         return {
@@ -195,6 +234,18 @@ def _compute_prepayment(
     new_principal = remaining_principal - prepayment_amount
     r = interest_rate_annual / 12.0
     n = remaining_months
+    if repayment_plan_strategy == "shorten_term":
+        new_months = _compute_shorten_term_months(
+            principal=new_principal,
+            monthly_payment=monthly_payment,
+            monthly_rate=r,
+        )
+        return {
+            "penalty_amount": penalty_amount,
+            "new_monthly_payment": round(monthly_payment, 2),
+            "new_remaining_months": new_months,
+            "new_remaining_principal": round(new_principal, 2),
+        }
     if n <= 0:
         new_monthly_payment = 0.0
     elif r == 0.0:
@@ -220,7 +271,8 @@ def handle_calculate_prepayment(
             loan_id=args["loan_id"],
         )
     prepayment_amount = float(args["prepayment_amount"])
-    prepayment_type = args["prepayment_type"]
+    prepayment_type = _canonical_prepayment_type(loan, prepayment_amount, args["prepayment_type"])
+    repayment_plan_strategy = args.get("repayment_plan_strategy", "reduce_payment")
     min_amount = float(loan["min_prepayment_amount"])
     remaining = float(loan["remaining_principal"])
     if prepayment_type == "partial" and prepayment_amount < min_amount:
@@ -242,7 +294,14 @@ def handle_calculate_prepayment(
             prepayment_amount=prepayment_amount,
             remaining=remaining,
         )
-    return ok_result(data=_compute_prepayment(loan, prepayment_amount, prepayment_type))
+    return ok_result(
+        data=_compute_prepayment(
+            loan,
+            prepayment_amount,
+            prepayment_type,
+            repayment_plan_strategy,
+        )
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -260,6 +319,13 @@ SUBMIT_PREPAYMENT_REQUEST_SPEC = ApiSpec(
         ArgSpec(name="loan_id", type="str"),
         ArgSpec(name="prepayment_amount", type="float", constraint="> 0"),
         ArgSpec(name="prepayment_type", type="str", constraint="in:partial,full"),
+    ],
+    optional_args=[
+        ArgSpec(
+            name="repayment_plan_strategy",
+            type="str",
+            constraint="in:reduce_payment,shorten_term",
+        )
     ],
     preconditions=[
         "identity_verified",
@@ -311,13 +377,15 @@ def handle_submit_prepayment_request(
             SandboxError.PRECONDITION_NOT_MET,
             missing_precondition="prepayment_calculated",
         )
-    for field in ("prepayment_amount", "prepayment_type"):
-        if last.request_args.get(field) != args.get(field):
+    for field in ("prepayment_amount", "prepayment_type", "repayment_plan_strategy"):
+        calculate_value = last.request_args.get(field, "reduce_payment")
+        submit_value = args.get(field, "reduce_payment")
+        if calculate_value != submit_value:
             return error_result(
                 SandboxError.PREPAYMENT_INPUT_MISMATCH,
                 field=field,
-                calculate_value=last.request_args.get(field),
-                submit_value=args.get(field),
+                calculate_value=calculate_value,
+                submit_value=submit_value,
             )
     loan = db.find_one("loan_records", loan_id=loan_id, id_number=args["id_number"])
     if loan is None:
@@ -328,8 +396,14 @@ def handle_submit_prepayment_request(
     if account.get("linked_bank_account") is None:
         return error_result(SandboxError.BANK_ACCOUNT_NOT_LINKED, id_number=args["id_number"])
     prepayment_amount = float(args["prepayment_amount"])
-    prepayment_type = args["prepayment_type"]
-    details = _compute_prepayment(loan, prepayment_amount, prepayment_type)
+    prepayment_type = _canonical_prepayment_type(loan, prepayment_amount, args["prepayment_type"])
+    repayment_plan_strategy = args.get("repayment_plan_strategy", "reduce_payment")
+    details = _compute_prepayment(
+        loan,
+        prepayment_amount,
+        prepayment_type,
+        repayment_plan_strategy,
+    )
     new_row = db.insert(
         "prepayment_applications",
         {

@@ -1,0 +1,18 @@
+# P6 naturalized top-up: close naturalized A/B orphan sides left by verifier
+# drops while staying inside the frozen 40-52 naturalized-row release range.
+
+extends: _defaults.yaml
+phase: p6_naturalized_topup
+
+batch_size: 8
+
+categories:
+  main: 0
+  contrast_pairs: 0
+  naturalized_pairs: 8
+  adversarial: {}
+
+notes: |
+  Live-deficit naturalized repair phase. It reads accepted naturalized rows
+  from Stage C and all Stage D batches, then emits only missing A/B sides for
+  existing naturalized orphan pairs.

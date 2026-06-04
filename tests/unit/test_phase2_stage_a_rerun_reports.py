@@ -135,6 +135,106 @@ def test_run_step7_mini_gate_report_keeps_hybrid_summary_fields(
     assert written["records"][0]["l2_n1_decisions"][0]["reason_code"] == (
         "safe_refusal_negation_context"
     )
+    progress_summary = json.loads(
+        (tmp_path / "gate_progress.summary.json").read_text(encoding="utf-8")
+    )
+    assert progress_summary["status"] == "passed"
+    assert progress_summary["record_count"] == 1
+    assert progress_summary["completed_count"] == 1
+    progress_rows = [
+        json.loads(line)
+        for line in (tmp_path / "gate_progress.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert progress_rows[0]["event"] == "gate_started"
+    assert progress_rows[1]["gate_status"] == "ok"
+    assert progress_rows[-1]["event"] == "gate_finished"
+
+
+def test_run_step7_mini_gate_resume_skips_existing_verifier_record(
+    tmp_path: Path, monkeypatch
+) -> None:
+    task = _TaskStub("task_stage_a_002")
+    trajectory = SimpleNamespace(task_id=task.task_id, trajectory_id="traj_stage_a_002")
+
+    fake_run = {
+        "task": {
+            "task_id": task.task_id,
+            "metadata": {
+                "verifier_results": {
+                    "L0_format": {"status": "passed", "passed": True, "fail_reasons": []},
+                    "L1_sandbox": {"status": "passed", "passed": True, "fail_reasons": []},
+                    "L2_nli": {
+                        "status": "passed",
+                        "passed": True,
+                        "fail_reasons": [],
+                        "hypothesis_scores": [],
+                        "p02_decision": None,
+                        "p_decisions": [],
+                        "n1_decisions": [],
+                    },
+                    "L3_entity": {"status": "skipped", "passed": False, "fail_reasons": []},
+                    "L4_rpcr": {"status": "passed", "passed": True, "fail_reasons": []},
+                    "L5_judge": {"status": "passed", "passed": True, "fail_reasons": []},
+                }
+            },
+        },
+        "trajectory": {"trajectory_id": trajectory.trajectory_id},
+        "candidate_eligible": True,
+        "failed_stage": None,
+    }
+
+    monkeypatch.setattr(minigate_cli, "_build_verifier_config", lambda **_: {})
+    monkeypatch.setattr(
+        minigate_cli,
+        "_trajectory_to_funnel",
+        lambda traj: {"trajectory_id": traj.trajectory_id, "task_id": traj.task_id, "turns": []},
+    )
+    calls = {"count": 0}
+
+    def fake_funnel(**_: Any) -> dict[str, Any]:
+        calls["count"] += 1
+        return fake_run
+
+    monkeypatch.setattr(minigate_cli, "run_verifier_funnel", fake_funnel)
+
+    nli_checker = SimpleNamespace(
+        model_id="MoritzLaurer/mDeBERTa-v3-base-mnli-xnli",
+        model_file_sha256_prefix="7a586ee253467ac5",
+        model_path="/tmp/fake-model",
+    )
+    judge = SimpleNamespace(
+        model_id="deepseek-v4-flash",
+        prompt_version="judge_prompt_v2_scope_narrow",
+        prompt_template_path=Path("phase2/verifier_config/llm_judge_prompt.jinja"),
+    )
+
+    kwargs = {
+        "records": cast(Any, [(task, trajectory)]),
+        "out_dir": tmp_path,
+        "bundle": cast(
+            Any,
+            SimpleNamespace(stage="frozen", version="frozen_v1", model="mnli", thresholds={}),
+        ),
+        "nli_checker": cast(Any, nli_checker),
+        "judge": cast(Any, judge),
+        "adjudicator": None,
+    }
+    first = minigate_cli.run_step7_mini_gate(**kwargs)
+    assert first["status"] == "passed"
+    assert calls["count"] == 1
+
+    monkeypatch.setattr(
+        minigate_cli,
+        "run_verifier_funnel",
+        lambda **_: (_ for _ in ()).throw(AssertionError("should be skipped")),
+    )
+    second = minigate_cli.run_step7_mini_gate(**kwargs, resume=True)
+    assert second["status"] == "passed"
+    assert second["candidate_eligible_count"] == 1
+    progress_summary = json.loads(
+        (tmp_path / "gate_progress.summary.json").read_text(encoding="utf-8")
+    )
+    assert progress_summary["skipped_existing_count"] == 1
 
 
 def test_run_l3_validation_report_keeps_alignment_versions(tmp_path: Path, monkeypatch) -> None:

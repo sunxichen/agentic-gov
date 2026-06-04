@@ -27,6 +27,8 @@ coverage.xml
 .factory/
 .claude/
 .amp/
+.antigravitycli/
+.conductor/
 
 # uv / pip
 pip-wheel-metadata/
@@ -41,3 +43,13 @@ docs/thoughts/
 # HF
 .hf-cache/
 models/
+
+# Phase 3 generated artifacts (derived from Stream ① + converter; not source)
+phase3/datasets/
+phase3/checkpoints/
+
+# Build intermediates (resumable progress, LLM cache)
+.build*/
+
+# Phase 2 generated release/data artifacts
+phase2/releases/

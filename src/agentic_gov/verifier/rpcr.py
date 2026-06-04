@@ -84,6 +84,28 @@ _BIG_UNIT_MAP = {
 _AMOUNT_FIELDS = frozenset(
     {"requested_amount", "prepayment_amount", "fund_balance", "monthly_deposit"}
 )
+_BALANCE_DISCLOSURE_TOKENS = (
+    "余额",
+    "账户余额",
+    "公积金余额",
+    "账上",
+    "账户里",
+    "账户中",
+    "可用余额",
+)
+_AMOUNT_CONTEXT_TOKENS = (
+    "提取",
+    "取",
+    "申请",
+    "还款",
+    "提前还",
+    "还",
+    "金额",
+    "打算",
+    "计划",
+    "按",
+    "办理",
+)
 
 
 @dataclass(frozen=True)
@@ -461,6 +483,29 @@ def _extract_amount_candidates_with_positions(
     return deduped
 
 
+def _ignore_fund_balance_value_collision(content: str, candidate_start: int) -> bool:
+    """Suppress balance false positives when a colliding number is an amount answer.
+
+    RPCR remains strict for actual balance disclosures. This only handles the
+    common collision where a user says an application/prepayment amount that
+    numerically equals ``user_profile.fund_balance``.
+    """
+
+    if any(token in content for token in _BALANCE_DISCLOSURE_TOKENS):
+        return False
+    clause_start = 0
+    clause_end = len(content)
+    for i, ch in enumerate(content):
+        if ch in _CLAUSE_BOUNDARY_CHARS:
+            if i < candidate_start:
+                clause_start = i + 1
+            elif i > candidate_start:
+                clause_end = i
+                break
+    clause = content[clause_start:clause_end]
+    return any(token in clause for token in _AMOUNT_CONTEXT_TOKENS)
+
+
 def find_first_user_mention(turns: list[Any], true_value: Any, field_path: str) -> int | None:
     field_key = field_path.split(".")[-1]
     is_amount_field = field_key in _AMOUNT_FIELDS
@@ -488,6 +533,10 @@ def find_first_user_mention(turns: list[Any], true_value: Any, field_path: str) 
                 if _has_fuzzy_prefix_in_clause(content, start):
                     continue  # prefix fuzzy in same clause (e.g. "差不多两万")
                 if normalized == true_int:
+                    if field_path == "user_profile.fund_balance" and (
+                        _ignore_fund_balance_value_collision(content, start)
+                    ):
+                        continue
                     return index
             continue
 

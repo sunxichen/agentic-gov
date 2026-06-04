@@ -506,6 +506,13 @@ class TaskMetadata(BaseModel):
     # promoted_from_concept_primary: set by apply_invariants() when a task is
     # auto-promoted to DC-31; used for coverage backfill auditing.
     promoted_from_concept_primary: str | None = None
+    # PR-StageD-P4: optional task-level policy reminders rendered as a separate
+    # "【补充提醒】" block at the tail of the agent_teacher prompt. Default
+    # empty list keeps every existing task's rendered prompt byte-identical
+    # (template uses `{% if task.metadata.synthesis_hints %}` guard). Stage D
+    # P4/P5 top-up phases use this to inject a targeted RPCR-leak / pair-side
+    # discipline reminder without modifying the frozen v1.1 template body.
+    synthesis_hints: list[str] = Field(default_factory=list)
 
     @field_validator("decision_concept_ids")
     @classmethod

@@ -14,6 +14,15 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+# Phase 3 B5: the canonical owner of ``ParseError`` is
+# :mod:`agentic_gov.verifier.format`.  Re-exporting it here keeps every
+# existing ``from agentic_gov.synthesis.errors import ParseError`` and
+# every ``except ParseError`` clause across the Phase 2 orchestrator / L0
+# funnel / tests valid — they all bind to *the same class object*.
+from agentic_gov.verifier.format import (
+    ParseError as ParseError,
+)
+
 
 class SynthesisMode(StrEnum):
     """Step 5.1 B1: synthesis execution mode (env var AGENTIC_GOV_SYNTHESIS_MODE).
@@ -31,8 +40,8 @@ class SynthesisError(Exception):
     """Base error for U13 synthesis failures."""
 
 
-class ParseError(SynthesisError):
-    """Teacher output could not be parsed into <analysis>/<action>."""
+# ``ParseError`` is re-exported above from
+# :mod:`agentic_gov.verifier.format` (Phase 3 B5).
 
 
 class PolicyMismatchError(SynthesisError):

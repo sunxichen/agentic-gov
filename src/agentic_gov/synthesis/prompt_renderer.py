@@ -172,6 +172,7 @@ def _api_specs_to_view(api_specs: dict[str, ApiSpec]) -> list[dict[str, Any]]:
             {
                 "tool_name": spec.tool_name,
                 "required_args": [arg.name for arg in spec.required_args],
+                "optional_args": [arg.name for arg in spec.optional_args],
                 "preconditions": list(spec.preconditions),
                 "error_codes": [str(code) for code in spec.error_codes],
             }

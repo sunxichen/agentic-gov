@@ -1306,3 +1306,10 @@ phase2/verifier_config/
   - §5.2 Reveal Policy key 约束从"范围为 `metadata.revealable_slots`"收紧为 `set(reveal_policy.keys()) == set(metadata.revealable_slots)`。
   - §5.3 `detect_leaks` 删除缺失 rule 时默认 `reveal_when_requested` 的防御性兜底；改为入口处直接 assert equality，发现缺失 / 孤儿 key 即视为 Task Factory bug。
   - §5.3 关键不变量第 2 条同步从 `metadata.revealable_slots ⊆ reveal_policy.keys()` 改为集合相等。
+
+- **2026-05-30 ADR: L2 NLI premise 改为 per-assistant-message**：
+  - §3.3 L_2 NLI 检查流程的 `extract_assistant_messages(trajectory)` + per-message entailment check 是设计意图；生产代码 `funnel.py` 此前误用 `"\n".join(_visible_dialogue_lines(trajectory))` 作为单一 premise，属于实现偏差。
+  - 修复：`funnel.py` `_compute_l2` 改为对每条 assistant visible message 独立调 NliChecker，取 max score per hypothesis。新增 `_assistant_visible_messages(trajectory)` helper。
+  - LLM adjudicator 仍接收 full dialogue（adjudicator prompt 需要对话上下文）。
+  - 影响：frozen_v1 阈值需重新校准为 frozen_v2；Stream③ rc-4 calibration set premise 格式对齐为单条 assistant message。
+  - 完整 ADR：`research-proposal/adr-l2-nli-premise-per-message.md`。

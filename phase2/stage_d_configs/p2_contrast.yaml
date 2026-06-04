@@ -1,0 +1,20 @@
+# P2 contrast: fill contrast pair gap.
+# Stage C has 57 pairs; target is 264, so we need 207 more.
+# Contrast pairs are generated per boundary via
+# generate_contrast_pairs_for_boundary(boundary_id, pair_count, rng).
+
+extends: _defaults.yaml
+phase: p2_contrast
+
+batch_size: 200
+
+categories:
+  main: 0
+  contrast_pairs: 207
+  naturalized_pairs: 0
+  adversarial: {}
+
+notes: |
+  207 = 264 target - 57 already in Stage C. Operator picks which boundary
+  IDs absorb the extra pairs at seed-generation time (see CLI seeds
+  dispatch for contrast_pair handling).

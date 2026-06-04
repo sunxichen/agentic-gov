@@ -13,6 +13,22 @@ from typing import Any
 _BASE: dict[str, Any] = {
     "task_id": "task_xxx",
     "task_type": "account_balance_query",
+    "trajectory": {
+        "trajectory_id": "task_xxx",
+        "task_id": "task_xxx",
+        "turns": [
+            {"turn_index": 0, "role": "user", "content": "我想查一下公积金余额。"},
+            {
+                "turn_index": 1,
+                "role": "assistant",
+                "raw_output": "<analysis>\n需要先核验身份。\n</analysis>\n<action type=\"Ask_User\">\n请提供身份证号。\n</action>",
+                "parsed": {
+                    "action_type": "Ask_User",
+                    "body": "请提供身份证号。",
+                },
+            },
+        ],
+    },
     "metadata": {
         "decision_concept_ids": ["DC-01"],
         "concept_primary": "DC-01",
@@ -34,6 +50,8 @@ _BASE: dict[str, Any] = {
 def make_task(task_id: str, **overrides: Any) -> dict[str, Any]:
     task = deepcopy(_BASE)
     task["task_id"] = task_id
+    task["trajectory"]["trajectory_id"] = task_id
+    task["trajectory"]["task_id"] = task_id
     md = task["metadata"]
     md.setdefault("pair_id", None)
     md.setdefault("pair_side", None)

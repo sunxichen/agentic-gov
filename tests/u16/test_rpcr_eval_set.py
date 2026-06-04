@@ -117,7 +117,7 @@ def test_build_rpcr_eval_task_only_entry(monkeypatch: pytest.MonkeyPatch, tmp_pa
             if attr_name == "build_task" or attr_name.endswith(".build_task"):
                 monkeypatch.setattr(mod, attr_name, _legacy_fail)
 
-    build_set(out_dir=tmp_path / "rpcr_eval_guard")
+    build_set(out_dir=tmp_path / "rpcr_eval_guard", allow_offline_test=True)
     assert rpcr_task_calls["n"] >= 1, (
         "build_rpcr_eval_set must route task construction through build_rpcr_eval_task, "
         "not a separately bound build_task alias"
@@ -126,6 +126,16 @@ def test_build_rpcr_eval_task_only_entry(monkeypatch: pytest.MonkeyPatch, tmp_pa
         "build_rpcr_eval_set must not call build_task with legacy "
         "reveal_policy / tag / agent_prompt_override kwargs"
     )
+
+
+def test_build_rpcr_eval_set_blocks_offline_mode_for_production(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
+    monkeypatch.setenv("AGENTIC_GOV_OPENING_MODE", "offline_test")
+
+    with pytest.raises(Exception, match="offline_test"):
+        build_set(out_dir=tmp_path / "rpcr_eval")
 
 
 def test_override_regenerates_opening(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -181,6 +191,7 @@ def test_override_regenerates_opening(monkeypatch: pytest.MonkeyPatch) -> None:
         task_type="account_balance_query",
         reveal_policy_override={"user_profile.id_number": override_rule},
         tag="test_override_001",
+        allow_offline_test=True,
     )
     assert calls["verify"] >= 1, "verify_opening_entities must be called after override"
     assert calls["validate"] >= 1, "validate_task_instance must be called after override"
@@ -235,7 +246,7 @@ def test_override_validation_failure_retries_then_failfast_without_partial_publi
         "loan_repayment_query": ["case_context.requested_amount"],
     }
     _patch_registries(monkeypatch, _transient_paths, _transient_interleaved)
-    _expected_total = 30 * len(_transient_paths) + 100 + 200 + 50 * len(_transient_interleaved)
+    _expected_total = 30 * len(_transient_paths) + 400
 
     verify_attempts_by_candidate: dict[str, int] = {}
     targeted_candidate: dict[str, str | None] = {"id": None}
@@ -279,7 +290,7 @@ def test_override_validation_failure_retries_then_failfast_without_partial_publi
                 if callable(attr_value) and attr_value is transient_original:
                     monkeypatch.setattr(mod, attr_name, _transient_fail_then_succeed)
     out_dir_transient = tmp_path / "rpcr_eval_transient"
-    build_set(out_dir=out_dir_transient)
+    build_set(out_dir=out_dir_transient, allow_offline_test=True)
     main_file = out_dir_transient / "main.jsonl"
     assert main_file.exists(), "transient retry must eventually produce output file"
     rows = [line for line in main_file.read_text().splitlines() if line.strip()]
@@ -313,7 +324,7 @@ def test_override_validation_failure_retries_then_failfast_without_partial_publi
                     monkeypatch.setattr(mod, attr_name, _always_fail)
     out_dir = tmp_path / "rpcr_eval"
     with pytest.raises(Exception):
-        build_set(out_dir=out_dir)
+        build_set(out_dir=out_dir, allow_offline_test=True)
     # Verify retry was attempted (not just single-attempt fail)
     assert counter["n"] > 1, "bounded retry must attempt multiple times before fail-fast"
     main_file = out_dir / "main.jsonl"
@@ -337,7 +348,7 @@ def test_override_validation_failure_retries_then_failfast_without_partial_publi
 def test_total_count_formula_derives_from_revealable_paths_and_phase_d_registry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """T-HC-19 / HC-19, HC-24, HC-53: total = 30*N + 100 + 200 + 50*M derived from registries."""
+    """T-HC-19 / HC-19, HC-24, HC-53: total = 30*N + 400 derived from revealable paths."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number", "case_context.requested_amount"]
     interleaved = {
@@ -346,22 +357,22 @@ def test_total_count_formula_derives_from_revealable_paths_and_phase_d_registry(
     }
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
-    build_set(out_dir=out_dir)
+    build_set(out_dir=out_dir, allow_offline_test=True)
     rows = [line for line in (out_dir / "main.jsonl").read_text().splitlines() if line.strip()]
-    expected = 30 * len(paths) + 100 + 200 + 50 * len(interleaved)
+    expected = 30 * len(paths) + 400
     assert len(rows) == expected, f"expected {expected}, got {len(rows)}"
 
 
 def test_phase_d_only_runs_for_registered_task_types(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """T-HC-20 / HC-20, HC-23: Phase D ⊆ RPCR_EVAL_INTERLEAVED_FIELDS keys, 50 each."""
+    """T-HC-20 / HC-20, HC-23: Phase D ⊆ RPCR_EVAL_INTERLEAVED_FIELDS keys."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number"]
     interleaved = {"withdrawal_for_purchase": ["case_context.requested_amount"]}
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
-    build_set(out_dir=out_dir)
+    build_set(out_dir=out_dir, allow_offline_test=True)
 
     rows = [
         json.loads(line)
@@ -371,8 +382,9 @@ def test_phase_d_only_runs_for_registered_task_types(
     phase_d = [r for r in rows if r.get("metadata", {}).get("rpcr_eval_phase") == "D"]
     seen_types = {r["task_type"] for r in phase_d}
     assert seen_types <= set(interleaved.keys())
+    assert len(phase_d) == 100
     for tt in interleaved:
-        assert sum(1 for r in phase_d if r["task_type"] == tt) == 50
+        assert sum(1 for r in phase_d if r["task_type"] == tt) > 0
 
 
 def test_rpcr_eval_metadata_tag_and_no_prompt_override(
@@ -384,7 +396,7 @@ def test_rpcr_eval_metadata_tag_and_no_prompt_override(
     interleaved = {"withdrawal_for_purchase": ["case_context.requested_amount"]}
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
-    build_set(out_dir=out_dir)
+    build_set(out_dir=out_dir, allow_offline_test=True)
 
     rows = [
         json.loads(line)
@@ -419,7 +431,7 @@ def test_phase_d_uses_real_fields_not_placeholders(
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
     with pytest.raises(Exception):
-        build_set(out_dir=out_dir)
+        build_set(out_dir=out_dir, allow_offline_test=True)
 
 
 def test_all_revealable_field_paths_derived_from_revealable_slots_registry(
@@ -471,7 +483,7 @@ def test_all_revealable_field_paths_derived_from_revealable_slots_registry(
 def test_u16_phase_counts_and_per_field_coverage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """T-HC-53a / HC-19, HC-53: phase A (per-field 30), B 100, C 200, D (per-task-type 50)."""
+    """T-HC-53a / HC-19, HC-53: phase A (per-field 30), B 100, C 200, D 100."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number", "case_context.requested_amount", "case_context.intent"]
     interleaved = {
@@ -480,7 +492,7 @@ def test_u16_phase_counts_and_per_field_coverage(
     }
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
-    build_set(out_dir=out_dir)
+    build_set(out_dir=out_dir, allow_offline_test=True)
     from collections import Counter
 
     rows = [
@@ -492,7 +504,7 @@ def test_u16_phase_counts_and_per_field_coverage(
     assert by_phase.get("A") == 30 * len(paths)
     assert by_phase.get("B") == 100
     assert by_phase.get("C") == 200
-    assert by_phase.get("D") == 50 * len(interleaved)
+    assert by_phase.get("D") == 100
     # Per-field Phase A
     phase_a = [r for r in rows if r["metadata"].get("rpcr_eval_phase") == "A"]
     a_fields = Counter(r["metadata"].get("rpcr_eval_field_path") for r in phase_a)
@@ -518,7 +530,7 @@ def test_u16_validation_failures_do_not_publish_undercount(
     monkeypatch.setattr(ep_mod, "validate_task_instance", _always_fail)
     out_dir = tmp_path / "rpcr_eval"
     with pytest.raises(Exception):
-        build_set(out_dir=out_dir)
+        build_set(out_dir=out_dir, allow_offline_test=True)
     # Bounded retry must have been attempted (not just single call)
     assert call_counter["n"] > 1, (
         f"bounded retry must attempt multiple times, only {call_counter['n']} calls observed"
@@ -575,7 +587,7 @@ def test_all_revealable_paths_are_two_segment_and_applicable(
 def test_u16_scope_formula_does_not_hardcode_phase_d(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """T-HC-66 / HC-19, HC-53: total = 30*N + 100 + 200 + 50*M."""
+    """T-HC-66 / HC-19, HC-53: total = 30*N + 400, independent of phase-D width."""
     build_set = require_attr("build_rpcr_eval_set", U16_MODULES)
     paths = ["user_profile.id_number", "case_context.requested_amount"]
     interleaved = {
@@ -585,14 +597,15 @@ def test_u16_scope_formula_does_not_hardcode_phase_d(
     }
     _patch_registries(monkeypatch, paths, interleaved)
     out_dir = tmp_path / "rpcr_eval"
-    build_set(out_dir=out_dir)
+    build_set(out_dir=out_dir, allow_offline_test=True)
 
     rows = [
         json.loads(line)
         for line in (out_dir / "main.jsonl").read_text().splitlines()
         if line.strip()
     ]
-    expected_total = 30 * len(paths) + 100 + 200 + 50 * len(interleaved)
+    expected_total = 30 * len(paths) + 400
     assert len(rows) == expected_total
     phase_d = [r for r in rows if r["metadata"].get("rpcr_eval_phase") == "D"]
-    assert len(phase_d) == 50 * len(interleaved) == 150
+    assert len(phase_d) == 100
+    assert {r["task_type"] for r in phase_d} == set(interleaved)

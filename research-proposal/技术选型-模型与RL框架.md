@@ -24,8 +24,8 @@
 
 | 维度 | 决策 |
 |------|------|
-| **模型** | **Qwen3-8B-Instruct** |
-| **理由** | 中文能力 7B 级最强；标准 Transformer 架构，RL 框架兼容性最好；社区 GRPO 实践多；tool calling 格式原生支持 |
+| **模型** | **Qwen3-8B** |
+| **理由** | 中文能力 7B 级最强；标准 Transformer 架构，RL 框架兼容性最好；社区 GRPO 实践多；tool calling 格式原生支持；Qwen3 系列不再区分 base/instruct 后缀，`Qwen3-8B` 本身即为 instruct 模型（内置 thinking 模式） |
 
 **为什么不选 Qwen3.5？** Qwen3.5 采用 Gated DeltaNet 混合架构，虽然推理效率更高，但：
 - 架构较新，RL 训练框架（TRL / OpenRLHF / VERL）的 GRPO 实现尚未充分验证
@@ -36,7 +36,7 @@
 
 | 维度 | 决策 |
 |------|------|
-| **模型** | **Qwen3-4B-Instruct** |
+| **模型** | **Qwen3-4B** |
 | **理由** | Qwen3-4B 能力相当于 Qwen2.5-7B（官方 benchmark），中文理解力足够模拟用户角色；FP16 仅 ~8GB 显存；SFT 后冻结只做推理，小模型够用 |
 
 ### 2.3 NLI Checker
@@ -136,7 +136,7 @@ GPU 1: vLLM 推理（rollout generation）     ~16GB 显存
 | **D7: 终局 reward（非 per-step）** | 方案 §6.1 | Reward 在 episode 结束时统一计算（`R_total`），非每步即时 reward |
 | **D8: 自定义 reward 函数** | 方案 §6.2-6.3 | 需要接入自定义的分解式 reward（`R_complete` + `R_disclosure` + `R_escalate` - `P_turns` - `P_failed_calls`），包含 golden_final_state 比对、NLI 检查等外部逻辑 |
 | **D9: Frozen simulator 集成** | 方案 §7 | Simulator 是独立的 SFT 模型，冻结参数，只做推理；框架需支持在 rollout 中调用外部模型 |
-| **D10: Qwen3 模型支持** | §2 选型 | 必须兼容 Qwen3-8B-Instruct 的 tokenizer 和 chat template |
+| **D10: Qwen3 模型支持** | §2 选型 | 必须兼容 Qwen3-8B 的 tokenizer 和 chat template |
 | **D11: 上手成本** | 项目约束 | 求职 + 学习目的，总时间有限（~8 周），框架不应吃掉超过 1 周的搭建时间 |
 
 ### 5.2 候选框架概览
@@ -417,8 +417,8 @@ async def rollout(model, scenario):
 
 ```text
 基座模型层：
-  Agent:     Qwen3-8B-Instruct + LoRA rank 128
-  Simulator: Qwen3-4B-Instruct + LoRA rank 64 → 冻结
+  Agent:     Qwen3-8B + LoRA rank 128
+  Simulator: Qwen3-4B + LoRA rank 64 → 冻结
   NLI:       chinese-roberta-nli → 冻结
 
 训练框架层：
