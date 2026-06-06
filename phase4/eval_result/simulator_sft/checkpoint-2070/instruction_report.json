@@ -1,0 +1,12 @@
+{
+  "n_evaluated": 1763,
+  "instruction_following_rate": 0.9892229154849688,
+  "by_task_type": {
+    "loan_repayment_query": 1.0,
+    "account_balance_query": 0.9844444444444445,
+    "withdrawal_for_purchase": 0.9302325581395349
+  },
+  "fail_reasons": {
+    "rpcr_leak": 19
+  }
+}

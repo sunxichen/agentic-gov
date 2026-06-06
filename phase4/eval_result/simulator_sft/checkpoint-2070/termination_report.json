@@ -1,0 +1,21 @@
+{
+  "n_evaluated": 1763,
+  "premature_termination_rate": 0.0,
+  "topic_drift_rate": 0.0,
+  "n_premature_termination": 0,
+  "n_topic_drift": 0,
+  "by_task_type": {
+    "loan_repayment_query": {
+      "premature_termination_rate": 0.0,
+      "topic_drift_rate": 0.0
+    },
+    "account_balance_query": {
+      "premature_termination_rate": 0.0,
+      "topic_drift_rate": 0.0
+    },
+    "withdrawal_for_purchase": {
+      "premature_termination_rate": 0.0,
+      "topic_drift_rate": 0.0
+    }
+  }
+}
