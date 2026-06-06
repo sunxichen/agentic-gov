@@ -47,6 +47,7 @@ class BucketStats:
     rows_in: int = 0
     rows_out: int = 0
     skipped_no_target: int = 0
+    skipped_invalid_role_order: int = 0
     by_history_len: dict[str, int] = field(default_factory=dict)
 
     def bump_history_len(self, n: int) -> None:
@@ -59,6 +60,7 @@ class BucketStats:
             "rows_in": self.rows_in,
             "rows_out": self.rows_out,
             "skipped_no_target": self.skipped_no_target,
+            "skipped_invalid_role_order": self.skipped_invalid_role_order,
             "by_history_len": dict(sorted(self.by_history_len.items())),
         }
 
@@ -78,6 +80,7 @@ class ConversionReport:
                 "rows_in": sum(b.rows_in for b in self.buckets),
                 "rows_out": sum(b.rows_out for b in self.buckets),
                 "skipped_no_target": sum(b.skipped_no_target for b in self.buckets),
+                "skipped_invalid_role_order": sum(b.skipped_invalid_role_order for b in self.buckets),
             },
             "buckets": [b.to_dict() for b in self.buckets],
         }
@@ -111,6 +114,29 @@ def _simulator_system(row: Mapping[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _merge_consecutive_roles(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Merge consecutive messages that share the same role.
+
+    When tool/system turns are stripped from visible_history, the remaining
+    user/assistant turns may end up adjacent with the same mapped role.
+    LlamaFactory requires strict alternation, so we merge them (join content
+    with ``\n``) rather than losing the entire sample.
+    """
+
+    if not messages:
+        return messages
+    merged: list[dict[str, str]] = [messages[0]]
+    for msg in messages[1:]:
+        if msg["role"] == merged[-1]["role"]:
+            merged[-1] = {
+                "role": msg["role"],
+                "content": merged[-1]["content"] + "\n" + msg["content"],
+            }
+        else:
+            merged.append(msg)
+    return merged
+
+
 def stream2_row_to_messages(row: Mapping[str, Any]) -> list[dict[str, str]]:
     """Convert one Stream ② sample into simulator-facing ShareGPT messages."""
 
@@ -129,6 +155,12 @@ def stream2_row_to_messages(row: Mapping[str, Any]) -> list[dict[str, str]]:
             elif role == "user":
                 messages.append({"role": "simulator", "content": content})
 
+    # Merge consecutive same-role messages caused by stripped tool/system turns
+    # in the *history* portion.  This is safe because consecutive assistant
+    # turns (e.g. assistant, tool-stripped, assistant) just represent the agent
+    # doing multiple things before the user replies.
+    messages = _merge_consecutive_roles(messages)
+
     # LlamaFactory conversations should start with the user_tag role.  For an
     # opening user utterance there is no government-agent history yet, so add a
     # neutral bootstrap instruction as the prompt side.
@@ -137,7 +169,36 @@ def stream2_row_to_messages(row: Mapping[str, Any]) -> list[dict[str, str]]:
 
     target = str(row.get("target_user_utterance") or "")
     messages.append({"role": "simulator", "content": target})
+
+    # After appending target, if the last two messages are both simulator
+    # (i.e. history ended with a user turn), the sample violates the Stream②
+    # extraction invariant (history should end before the target user turn).
+    # We do NOT merge in this case because that would contaminate the loss
+    # target with history content.  Leave it for the caller to filter.
     return messages
+
+
+def has_valid_llamafactory_role_order(messages: Sequence[Mapping[str, str]]) -> bool:
+    """Return whether simulator messages satisfy ShareGPT alternation.
+
+    LlamaFactory's ShareGPT converter requires user-tag messages at even
+    zero-based positions and assistant-tag messages at odd positions.  For the
+    simulator dataset those tags are mapped as ``agent`` -> user side and
+    ``simulator`` -> assistant/loss side.  Rows where the visible history ends
+    with a real user turn would otherwise produce consecutive ``simulator``
+    messages once the target user utterance is appended; LlamaFactory drops
+    those rows at tokenization time with ``Dropped invalid example: []``.
+    """
+
+    expected = ("agent", "simulator")
+    if not messages:
+        return False
+    for idx, message in enumerate(messages):
+        if message.get("role") != expected[idx % 2]:
+            return False
+        if not str(message.get("content") or "").strip():
+            return False
+    return True
 
 
 def build_manifest_row(*, sample_id: str, source_file: str, row: Mapping[str, Any]) -> dict[str, Any]:
@@ -210,6 +271,9 @@ def convert_dir(
                 continue
             sample_id = str(row.get("trajectory_id") or row.get("task_id") or f"{bucket}_{bstats.rows_out}")
             messages = stream2_row_to_messages(row)
+            if not has_valid_llamafactory_role_order(messages):
+                bstats.skipped_invalid_role_order += 1
+                continue
             bstats.bump_history_len(max(len(messages) - 1, 0))
             lf_rows.append({
                 "sample_id": sample_id,

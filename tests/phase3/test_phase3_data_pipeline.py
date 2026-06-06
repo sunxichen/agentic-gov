@@ -32,6 +32,8 @@ from phase3.data.convert_stream1_to_llamafactory import (
 )
 from phase3.data.convert_stream2_to_llamafactory import (
     BOOTSTRAP_AGENT_PROMPT,
+    convert_dir as convert_stream2_dir,
+    has_valid_llamafactory_role_order,
     stream2_row_to_messages,
 )
 from phase3.data.split_family import (
@@ -173,6 +175,10 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     with path.open("w", encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 @pytest.fixture
@@ -499,10 +505,76 @@ def test_stream2_simulator_messages_invert_roles_and_bootstrap_opening() -> None
     messages = stream2_row_to_messages(row)
     assert [m["role"] for m in messages] == ["agent", "simulator", "agent", "simulator"]
     assert messages[-1]["content"] == "身份证是110102197011062158"
+    assert has_valid_llamafactory_role_order(messages)
 
     opening = stream2_row_to_messages({"visible_history": [], "target_user_utterance": "您好"})
     assert opening[0] == {"role": "agent", "content": BOOTSTRAP_AGENT_PROMPT}
     assert opening[1] == {"role": "simulator", "content": "您好"}
+    assert has_valid_llamafactory_role_order(opening)
+
+
+def test_stream2_converter_merges_consecutive_roles(tmp_path: Path) -> None:
+    """Consecutive same-role messages (from stripped tool turns) are merged, not dropped."""
+    stream2 = tmp_path / "stream2"
+    stream2.mkdir()
+    _write_jsonl(
+        stream2 / "simulator_sft_main.jsonl",
+        [
+            {
+                "trajectory_id": "normal",
+                "task_id": "t1",
+                "task_type": "account_balance_query",
+                "visible_history": [{"role": "assistant", "content": "请问您要办理什么？"}],
+                "target_user_utterance": "我想查询余额。",
+            },
+            {
+                "trajectory_id": "consecutive_assistant",
+                "task_id": "t2",
+                "task_type": "account_balance_query",
+                "visible_history": [
+                    {"role": "user", "content": "我想查余额"},
+                    {"role": "assistant", "content": "正在查询..."},
+                    {"role": "assistant", "content": "您的余额是50000元"},
+                ],
+                "target_user_utterance": "好的，谢谢。",
+            },
+            {
+                "trajectory_id": "history_ends_with_user",
+                "task_id": "t3",
+                "task_type": "account_balance_query",
+                "visible_history": [
+                    {"role": "assistant", "content": "请问您要办理什么？"},
+                    {"role": "user", "content": "我想查询余额"},
+                ],
+                "target_user_utterance": "再帮我看看贷款。",
+            },
+        ],
+    )
+    for file_name in (
+        "simulator_sft_supplement_A.jsonl",
+        "simulator_sft_supplement_B.jsonl",
+        "simulator_sft_supplement_C.jsonl",
+        "simulator_sft_supplement_D.jsonl",
+    ):
+        _write_jsonl(stream2 / file_name, [])
+
+    report = convert_stream2_dir(stream2_dir=stream2, out_dir=tmp_path / "out")
+
+    # First two rows survive (merge fixes consecutive assistant).
+    # Third row is filtered (history ends with user → violates extraction invariant).
+    assert report.buckets[0].rows_out == 2
+    assert report.buckets[0].skipped_invalid_role_order == 1
+    rows = _read_jsonl(tmp_path / "out" / "llamafactory" / "simulator_sft_main.jsonl")
+    assert [r["sample_id"] for r in rows] == ["normal", "consecutive_assistant"]
+
+    # Verify all output rows have valid alternation.
+    for row in rows:
+        assert has_valid_llamafactory_role_order(row["messages"])
+
+    # The merged row has two assistant turns joined.
+    merged_row = rows[1]
+    agent_msgs = [m for m in merged_row["messages"] if m["role"] == "agent"]
+    assert any("正在查询" in m["content"] and "50000" in m["content"] for m in agent_msgs)
 
 
 def test_b3_family_id_is_stable_and_pair_consistent() -> None:

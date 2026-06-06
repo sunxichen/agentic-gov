@@ -42,10 +42,10 @@ mix_strategy: interleave_over      # stop at all-exhausted → main fully
                                    # JSONLs as 0 lines.  Do not include empty
                                    # children in the train dataset list;
                                    # HF interleave will error on them.
-interleave_probs: 1.0
+interleave_probs: "1.0"
 preprocessing_num_workers: 16
 packing: false
-mask_history: false
+mask_history: true
 
 ### eval split
 ### The simulator split is materialized by
