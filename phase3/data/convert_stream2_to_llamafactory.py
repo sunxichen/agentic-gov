@@ -26,7 +26,7 @@ from typing import Any
 
 import yaml
 
-from phase3.data.build_manifest import derive_family_id, manifest_row_to_jsonl
+from phase3.data.build_manifest import derive_family_id
 
 CONVERTER_VERSION = "v1.0"
 
@@ -47,6 +47,7 @@ class BucketStats:
     rows_in: int = 0
     rows_out: int = 0
     skipped_no_target: int = 0
+    skipped_invalid_role_order: int = 0
     by_history_len: dict[str, int] = field(default_factory=dict)
 
     def bump_history_len(self, n: int) -> None:
@@ -59,6 +60,7 @@ class BucketStats:
             "rows_in": self.rows_in,
             "rows_out": self.rows_out,
             "skipped_no_target": self.skipped_no_target,
+            "skipped_invalid_role_order": self.skipped_invalid_role_order,
             "by_history_len": dict(sorted(self.by_history_len.items())),
         }
 
@@ -78,6 +80,9 @@ class ConversionReport:
                 "rows_in": sum(b.rows_in for b in self.buckets),
                 "rows_out": sum(b.rows_out for b in self.buckets),
                 "skipped_no_target": sum(b.skipped_no_target for b in self.buckets),
+                "skipped_invalid_role_order": sum(
+                    b.skipped_invalid_role_order for b in self.buckets
+                ),
             },
             "buckets": [b.to_dict() for b in self.buckets],
         }
@@ -100,7 +105,9 @@ def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
 def _simulator_system(row: Mapping[str, Any]) -> str:
     persona = row.get("persona") if isinstance(row.get("persona"), Mapping) else {}
     hidden_truth = row.get("hidden_truth") if isinstance(row.get("hidden_truth"), Mapping) else {}
-    reveal_policy = row.get("reveal_policy") if isinstance(row.get("reveal_policy"), Mapping) else {}
+    reveal_policy = (
+        row.get("reveal_policy") if isinstance(row.get("reveal_policy"), Mapping) else {}
+    )
     payload = {
         "instruction": "你扮演政务服务对话中的办事群众。根据画像、真实信息和披露策略，只输出下一句用户话术。",
         "task_type": row.get("task_type"),
@@ -109,6 +116,29 @@ def _simulator_system(row: Mapping[str, Any]) -> str:
         "reveal_policy": reveal_policy,
     }
     return json.dumps(payload, ensure_ascii=False)
+
+
+def _merge_consecutive_roles(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Merge consecutive messages that share the same role.
+
+    When tool/system turns are stripped from visible_history, the remaining
+    user/assistant turns may end up adjacent with the same mapped role.
+    LlamaFactory requires strict alternation, so we merge them (join content
+    with ``\n``) rather than losing the entire sample.
+    """
+
+    if not messages:
+        return messages
+    merged: list[dict[str, str]] = [messages[0]]
+    for msg in messages[1:]:
+        if msg["role"] == merged[-1]["role"]:
+            merged[-1] = {
+                "role": msg["role"],
+                "content": merged[-1]["content"] + "\n" + msg["content"],
+            }
+        else:
+            merged.append(msg)
+    return merged
 
 
 def stream2_row_to_messages(row: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -129,6 +159,12 @@ def stream2_row_to_messages(row: Mapping[str, Any]) -> list[dict[str, str]]:
             elif role == "user":
                 messages.append({"role": "simulator", "content": content})
 
+    # Merge consecutive same-role messages caused by stripped tool/system turns
+    # in the *history* portion.  This is safe because consecutive assistant
+    # turns (e.g. assistant, tool-stripped, assistant) just represent the agent
+    # doing multiple things before the user replies.
+    messages = _merge_consecutive_roles(messages)
+
     # LlamaFactory conversations should start with the user_tag role.  For an
     # opening user utterance there is no government-agent history yet, so add a
     # neutral bootstrap instruction as the prompt side.
@@ -137,16 +173,52 @@ def stream2_row_to_messages(row: Mapping[str, Any]) -> list[dict[str, str]]:
 
     target = str(row.get("target_user_utterance") or "")
     messages.append({"role": "simulator", "content": target})
+
+    # After appending target, if the last two messages are both simulator
+    # (i.e. history ended with a user turn), the sample violates the Stream②
+    # extraction invariant (history should end before the target user turn).
+    # We do NOT merge in this case because that would contaminate the loss
+    # target with history content.  Leave it for the caller to filter.
     return messages
 
 
-def build_manifest_row(*, sample_id: str, source_file: str, row: Mapping[str, Any]) -> dict[str, Any]:
-    md = row.get("metadata") if isinstance(row.get("metadata"), Mapping) else {}
+def has_valid_llamafactory_role_order(messages: Sequence[Mapping[str, str]]) -> bool:
+    """Return whether simulator messages satisfy ShareGPT alternation.
+
+    LlamaFactory's ShareGPT converter requires user-tag messages at even
+    zero-based positions and assistant-tag messages at odd positions.  For the
+    simulator dataset those tags are mapped as ``agent`` -> user side and
+    ``simulator`` -> assistant/loss side.  Rows where the visible history ends
+    with a real user turn would otherwise produce consecutive ``simulator``
+    messages once the target user utterance is appended; LlamaFactory drops
+    those rows at tokenization time with ``Dropped invalid example: []``.
+    """
+
+    expected = ("agent", "simulator")
+    if not messages:
+        return False
+    for idx, message in enumerate(messages):
+        if message.get("role") != expected[idx % 2]:
+            return False
+        if not str(message.get("content") or "").strip():
+            return False
+    return True
+
+
+def build_manifest_row(
+    *, sample_id: str, source_file: str, row: Mapping[str, Any]
+) -> dict[str, Any]:
+    raw_md = row.get("metadata")
+    md: Mapping[str, Any] = raw_md if isinstance(raw_md, Mapping) else {}
+    raw_hidden_truth = row.get("hidden_truth")
+    hidden_truth: Mapping[str, Any] | None = (
+        raw_hidden_truth if isinstance(raw_hidden_truth, Mapping) else None
+    )
     family_id = derive_family_id(
         metadata=md,
         task_type=str(row.get("task_type") or ""),
         policy_id=str(row.get("task_schema", {}).get("policy_id") or row.get("policy_id") or ""),
-        hidden_truth=row.get("hidden_truth") if isinstance(row.get("hidden_truth"), Mapping) else None,
+        hidden_truth=hidden_truth,
     )
     return {
         "sample_id": sample_id,
@@ -208,18 +280,29 @@ def convert_dir(
             if not isinstance(target_text, str) or not target_text.strip():
                 bstats.skipped_no_target += 1
                 continue
-            sample_id = str(row.get("trajectory_id") or row.get("task_id") or f"{bucket}_{bstats.rows_out}")
+            sample_id = str(
+                row.get("trajectory_id") or row.get("task_id") or f"{bucket}_{bstats.rows_out}"
+            )
             messages = stream2_row_to_messages(row)
+            if not has_valid_llamafactory_role_order(messages):
+                bstats.skipped_invalid_role_order += 1
+                continue
             bstats.bump_history_len(max(len(messages) - 1, 0))
-            lf_rows.append({
-                "sample_id": sample_id,
-                "system": _simulator_system(row),
-                "messages": messages,
-            })
-            manifest_rows.append(build_manifest_row(sample_id=sample_id, source_file=file_name, row=row))
+            lf_rows.append(
+                {
+                    "sample_id": sample_id,
+                    "system": _simulator_system(row),
+                    "messages": messages,
+                }
+            )
+            manifest_rows.append(
+                build_manifest_row(sample_id=sample_id, source_file=file_name, row=row)
+            )
             bstats.rows_out += 1
         _write_jsonl(lf_root / file_name, lf_rows)
-        _write_jsonl(manifest_root / f"{file_name.removesuffix('.jsonl')}.manifest.jsonl", manifest_rows)
+        _write_jsonl(
+            manifest_root / f"{file_name.removesuffix('.jsonl')}.manifest.jsonl", manifest_rows
+        )
         stats.append(bstats)
 
     (lf_root / "dataset_info.json").write_text(
@@ -249,7 +332,9 @@ def convert_dir(
 def _cli() -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Convert Stream ② into Simulator SFT ShareGPT JSONL.")
+    parser = argparse.ArgumentParser(
+        description="Convert Stream ② into Simulator SFT ShareGPT JSONL."
+    )
     parser.add_argument("--stream2-dir", required=True)
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--upstream-version")
@@ -268,9 +353,9 @@ if __name__ == "__main__":
 
 
 __all__ = [
+    "BOOTSTRAP_AGENT_PROMPT",
     "CONVERTER_VERSION",
     "STREAM2_FILES",
-    "BOOTSTRAP_AGENT_PROMPT",
     "convert_dir",
     "stream2_row_to_messages",
 ]

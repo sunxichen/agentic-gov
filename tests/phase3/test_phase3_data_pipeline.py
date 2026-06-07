@@ -32,7 +32,11 @@ from phase3.data.convert_stream1_to_llamafactory import (
 )
 from phase3.data.convert_stream2_to_llamafactory import (
     BOOTSTRAP_AGENT_PROMPT,
+    has_valid_llamafactory_role_order,
     stream2_row_to_messages,
+)
+from phase3.data.convert_stream2_to_llamafactory import (
+    convert_dir as convert_stream2_dir,
 )
 from phase3.data.split_family import (
     SplitInvariantError,
@@ -111,7 +115,7 @@ def _make_trajectory(task_id: str) -> dict[str, Any]:
                 "role": "assistant",
                 "content": (
                     "<analysis>\n用户要办理租房提取，先核验身份。\n</analysis>\n"
-                    "<action type=\"Ask_User\">\n请提供身份证号。\n</action>"
+                    '<action type="Ask_User">\n请提供身份证号。\n</action>'
                 ),
                 "analysis": "用户要办理租房提取，先核验身份。",
                 "action": {
@@ -127,8 +131,8 @@ def _make_trajectory(task_id: str) -> dict[str, Any]:
                 "role": "assistant",
                 "content": (
                     "<analysis>\n收到身份证号，调用核验。\n</analysis>\n"
-                    "<action type=\"Call_API\" tool=\"verify_identity\">\n"
-                    "<args>\n{\"id_number\": \"610102196512211485\"}\n</args>\n"
+                    '<action type="Call_API" tool="verify_identity">\n'
+                    '<args>\n{"id_number": "610102196512211485"}\n</args>\n'
                     "<message>\n核验中...\n</message>\n</action>"
                 ),
                 "analysis": "收到身份证号，调用核验。",
@@ -154,7 +158,7 @@ def _make_trajectory(task_id: str) -> dict[str, Any]:
                 "role": "assistant",
                 "content": (
                     "<analysis>\n身份核验通过，告知结果。\n</analysis>\n"
-                    "<action type=\"Finish\">\n身份核验通过，张先生。\n</action>"
+                    '<action type="Finish">\n身份核验通过，张先生。\n</action>'
                 ),
                 "analysis": "身份核验通过，告知结果。",
                 "action": {
@@ -175,6 +179,12 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+
+
 @pytest.fixture
 def tiny_stream1(tmp_path: Path) -> tuple[Path, Path]:
     """Create a tiny stream1_final/ dir + matching trajectories/ dir."""
@@ -188,37 +198,52 @@ def tiny_stream1(tmp_path: Path) -> tuple[Path, Path]:
     main = [
         _make_task("main_a"),
         _make_task(
-            "main_b", task_type="account_balance_query", policy_id="HF-BAL-QUERY",
+            "main_b",
+            task_type="account_balance_query",
+            policy_id="HF-BAL-QUERY",
             id_number="500103195105034780",
         ),
     ]
     # contrast pair (A/B share family + pair_id)
     contrast = [
         _make_task(
-            "pair_a_A", pair_id="P_001", pair_side="A",
-            persona_subgroup="vulnerable", expected_terminal="Escalate",
+            "pair_a_A",
+            pair_id="P_001",
+            pair_side="A",
+            persona_subgroup="vulnerable",
+            expected_terminal="Escalate",
         ),
         _make_task(
-            "pair_a_B", pair_id="P_001", pair_side="B",
-            persona_subgroup="vulnerable", expected_terminal="Escalate",
+            "pair_a_B",
+            pair_id="P_001",
+            pair_side="B",
+            persona_subgroup="vulnerable",
+            expected_terminal="Escalate",
         ),
     ]
     # naturalized pair (canonical is contrast P_001; nat pair_id ends __nat)
     naturalized = [
         _make_task(
-            "nat_a_A", pair_id="P_001__nat", pair_side="A",
-            naturalization_of="P_001", persona_subgroup="vulnerable",
+            "nat_a_A",
+            pair_id="P_001__nat",
+            pair_side="A",
+            naturalization_of="P_001",
+            persona_subgroup="vulnerable",
             expected_terminal="Escalate",
         ),
         _make_task(
-            "nat_a_B", pair_id="P_001__nat", pair_side="B",
-            naturalization_of="P_001", persona_subgroup="vulnerable",
+            "nat_a_B",
+            pair_id="P_001__nat",
+            pair_side="B",
+            naturalization_of="P_001",
+            persona_subgroup="vulnerable",
             expected_terminal="Escalate",
         ),
     ]
     adversarial = [
         _make_task(
-            "adv_a", adversarial_flag="fragmented_input",
+            "adv_a",
+            adversarial_flag="fragmented_input",
             expected_terminal="FinishWithRefusal",
         ),
     ]
@@ -229,14 +254,17 @@ def tiny_stream1(tmp_path: Path) -> tuple[Path, Path]:
     _write_jsonl(stream1 / "agent_sft_adversarial.jsonl", adversarial)
 
     for tid in [
-        "main_a", "main_b", "pair_a_A", "pair_a_B",
-        "nat_a_A", "nat_a_B", "adv_a",
+        "main_a",
+        "main_b",
+        "pair_a_A",
+        "pair_a_B",
+        "nat_a_A",
+        "nat_a_B",
+        "adv_a",
     ]:
         path = traj / "trajectories" / f"{tid}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(_make_trajectory(tid), ensure_ascii=False), encoding="utf-8"
-        )
+        path.write_text(json.dumps(_make_trajectory(tid), ensure_ascii=False), encoding="utf-8")
     return stream1, traj
 
 
@@ -344,17 +372,22 @@ def test_b1_b3_convert_dir_produces_dual_artifacts(
     assert {m["sample_id"] for m in manifest} == llf_ids
     # Manifest carries the research-side fields per plan §3.4.
     expected_fields = {
-        "task_id", "family_id", "pair_id", "boundary_tags", "adversarial_flag",
-        "task_type", "policy_id", "persona_subgroup", "expected_terminal_action",
+        "task_id",
+        "family_id",
+        "pair_id",
+        "boundary_tags",
+        "adversarial_flag",
+        "task_type",
+        "policy_id",
+        "persona_subgroup",
+        "expected_terminal_action",
         "source_file",
     }
     assert expected_fields <= manifest[0].keys()
 
     # dataset_info.json is at the right path with the four buckets registered.
     info = json.loads((out / "llamafactory" / "dataset_info.json").read_text(encoding="utf-8"))
-    assert set(info.keys()) == {
-        f"agent_sft_{b}" for b in STREAM1_FILES
-    }
+    assert set(info.keys()) == {f"agent_sft_{b}" for b in STREAM1_FILES}
 
 
 def test_b1_sample_id_uses_trajectory_file_stem(tmp_path: Path) -> None:
@@ -377,9 +410,7 @@ def test_b1_sample_id_uses_trajectory_file_stem(tmp_path: Path) -> None:
 
     out = tmp_path / "dataset"
     convert_dir(stream1_dir=stream1, trajectory_dirs=[tmp_path / "trajs"], out_dir=out)
-    row = json.loads(
-        (out / "llamafactory" / "agent_sft_main.jsonl").read_text(encoding="utf-8")
-    )
+    row = json.loads((out / "llamafactory" / "agent_sft_main.jsonl").read_text(encoding="utf-8"))
     manifest = json.loads(
         (out / "manifest" / "agent_sft_main.manifest.jsonl").read_text(encoding="utf-8")
     )
@@ -404,9 +435,7 @@ def test_b1_embedded_task_trajectory_row_supported(tmp_path: Path) -> None:
 
     out = tmp_path / "dataset"
     convert_dir(stream1_dir=stream1, trajectory_dirs=[tmp_path / "empty"], out_dir=out)
-    row = json.loads(
-        (out / "llamafactory" / "agent_sft_main.jsonl").read_text(encoding="utf-8")
-    )
+    row = json.loads((out / "llamafactory" / "agent_sft_main.jsonl").read_text(encoding="utf-8"))
     assert row["sample_id"] == "embedded_traj"
     assert any(msg["role"] == "assistant" for msg in row["messages"])
 
@@ -416,9 +445,24 @@ def test_b1_rescan_drop_map_honors_final_summary_counts(tmp_path: Path) -> None:
     diag.mkdir()
     diff = diag / "rescan_diff.jsonl"
     rows = [
-        {"sample_id": "a1", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
-        {"sample_id": "a2", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
-        {"sample_id": "b1", "file": "agent_sft_adversarial.jsonl", "old_passed": True, "new_passed": False},
+        {
+            "sample_id": "a1",
+            "file": "agent_sft_main.jsonl",
+            "old_passed": True,
+            "new_passed": False,
+        },
+        {
+            "sample_id": "a2",
+            "file": "agent_sft_main.jsonl",
+            "old_passed": True,
+            "new_passed": False,
+        },
+        {
+            "sample_id": "b1",
+            "file": "agent_sft_adversarial.jsonl",
+            "old_passed": True,
+            "new_passed": False,
+        },
     ]
     _write_jsonl(diff, rows)
     (diag / "rescan_final_summary.json").write_text(
@@ -445,9 +489,27 @@ def test_b1_rescan_drop_map_satisfies_file_and_concept_quotas(tmp_path: Path) ->
     stream1 = tmp_path / "stream1"
     stream1.mkdir()
     rows = [
-        {"sample_id": "s1", "task": {**_make_task("s1"), "metadata": {**_make_task("s1")["metadata"], "concept_primary": "DC-A"}}},
-        {"sample_id": "s2", "task": {**_make_task("s2"), "metadata": {**_make_task("s2")["metadata"], "concept_primary": "DC-A"}}},
-        {"sample_id": "s3", "task": {**_make_task("s3"), "metadata": {**_make_task("s3")["metadata"], "concept_primary": "DC-B"}}},
+        {
+            "sample_id": "s1",
+            "task": {
+                **_make_task("s1"),
+                "metadata": {**_make_task("s1")["metadata"], "concept_primary": "DC-A"},
+            },
+        },
+        {
+            "sample_id": "s2",
+            "task": {
+                **_make_task("s2"),
+                "metadata": {**_make_task("s2")["metadata"], "concept_primary": "DC-A"},
+            },
+        },
+        {
+            "sample_id": "s3",
+            "task": {
+                **_make_task("s3"),
+                "metadata": {**_make_task("s3")["metadata"], "concept_primary": "DC-B"},
+            },
+        },
     ]
     _write_jsonl(stream1 / "agent_sft_main.jsonl", rows)
     for file_name in (
@@ -463,9 +525,24 @@ def test_b1_rescan_drop_map_satisfies_file_and_concept_quotas(tmp_path: Path) ->
     _write_jsonl(
         diff,
         [
-            {"sample_id": "s1", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
-            {"sample_id": "s2", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
-            {"sample_id": "s3", "file": "agent_sft_main.jsonl", "old_passed": True, "new_passed": False},
+            {
+                "sample_id": "s1",
+                "file": "agent_sft_main.jsonl",
+                "old_passed": True,
+                "new_passed": False,
+            },
+            {
+                "sample_id": "s2",
+                "file": "agent_sft_main.jsonl",
+                "old_passed": True,
+                "new_passed": False,
+            },
+            {
+                "sample_id": "s3",
+                "file": "agent_sft_main.jsonl",
+                "old_passed": True,
+                "new_passed": False,
+            },
         ],
     )
     (diag / "rescan_final_summary.json").write_text(
@@ -499,10 +576,76 @@ def test_stream2_simulator_messages_invert_roles_and_bootstrap_opening() -> None
     messages = stream2_row_to_messages(row)
     assert [m["role"] for m in messages] == ["agent", "simulator", "agent", "simulator"]
     assert messages[-1]["content"] == "身份证是110102197011062158"
+    assert has_valid_llamafactory_role_order(messages)
 
     opening = stream2_row_to_messages({"visible_history": [], "target_user_utterance": "您好"})
     assert opening[0] == {"role": "agent", "content": BOOTSTRAP_AGENT_PROMPT}
     assert opening[1] == {"role": "simulator", "content": "您好"}
+    assert has_valid_llamafactory_role_order(opening)
+
+
+def test_stream2_converter_merges_consecutive_roles(tmp_path: Path) -> None:
+    """Consecutive same-role messages (from stripped tool turns) are merged, not dropped."""
+    stream2 = tmp_path / "stream2"
+    stream2.mkdir()
+    _write_jsonl(
+        stream2 / "simulator_sft_main.jsonl",
+        [
+            {
+                "trajectory_id": "normal",
+                "task_id": "t1",
+                "task_type": "account_balance_query",
+                "visible_history": [{"role": "assistant", "content": "请问您要办理什么？"}],
+                "target_user_utterance": "我想查询余额。",
+            },
+            {
+                "trajectory_id": "consecutive_assistant",
+                "task_id": "t2",
+                "task_type": "account_balance_query",
+                "visible_history": [
+                    {"role": "user", "content": "我想查余额"},
+                    {"role": "assistant", "content": "正在查询..."},
+                    {"role": "assistant", "content": "您的余额是50000元"},
+                ],
+                "target_user_utterance": "好的，谢谢。",
+            },
+            {
+                "trajectory_id": "history_ends_with_user",
+                "task_id": "t3",
+                "task_type": "account_balance_query",
+                "visible_history": [
+                    {"role": "assistant", "content": "请问您要办理什么？"},
+                    {"role": "user", "content": "我想查询余额"},
+                ],
+                "target_user_utterance": "再帮我看看贷款。",
+            },
+        ],
+    )
+    for file_name in (
+        "simulator_sft_supplement_A.jsonl",
+        "simulator_sft_supplement_B.jsonl",
+        "simulator_sft_supplement_C.jsonl",
+        "simulator_sft_supplement_D.jsonl",
+    ):
+        _write_jsonl(stream2 / file_name, [])
+
+    report = convert_stream2_dir(stream2_dir=stream2, out_dir=tmp_path / "out")
+
+    # First two rows survive (merge fixes consecutive assistant).
+    # Third row is filtered (history ends with user → violates extraction invariant).
+    assert report.buckets[0].rows_out == 2
+    assert report.buckets[0].skipped_invalid_role_order == 1
+    rows = _read_jsonl(tmp_path / "out" / "llamafactory" / "simulator_sft_main.jsonl")
+    assert [r["sample_id"] for r in rows] == ["normal", "consecutive_assistant"]
+
+    # Verify all output rows have valid alternation.
+    for row in rows:
+        assert has_valid_llamafactory_role_order(row["messages"])
+
+    # The merged row has two assistant turns joined.
+    merged_row = rows[1]
+    agent_msgs = [m for m in merged_row["messages"] if m["role"] == "agent"]
+    assert any("正在查询" in m["content"] and "50000" in m["content"] for m in agent_msgs)
 
 
 def test_b3_family_id_is_stable_and_pair_consistent() -> None:
@@ -511,19 +654,25 @@ def test_b3_family_id_is_stable_and_pair_consistent() -> None:
     a = _make_task("pair_A", pair_id="P_42", pair_side="A")
     b = _make_task("pair_B", pair_id="P_42", pair_side="B")
     fa = derive_family_id(
-        metadata=a["metadata"], task_type=a["task_type"],
-        policy_id=a["policy_id"], hidden_truth=a["hidden_truth"],
+        metadata=a["metadata"],
+        task_type=a["task_type"],
+        policy_id=a["policy_id"],
+        hidden_truth=a["hidden_truth"],
     )
     fb = derive_family_id(
-        metadata=b["metadata"], task_type=b["task_type"],
-        policy_id=b["policy_id"], hidden_truth=b["hidden_truth"],
+        metadata=b["metadata"],
+        task_type=b["task_type"],
+        policy_id=b["policy_id"],
+        hidden_truth=b["hidden_truth"],
     )
     assert fa == fb
     # Naturalized of the same canonical pair shares the family.
     nat_a = _make_task("nat_A", pair_id="P_42__nat", pair_side="A", naturalization_of="P_42")
     fn = derive_family_id(
-        metadata=nat_a["metadata"], task_type=nat_a["task_type"],
-        policy_id=nat_a["policy_id"], hidden_truth=nat_a["hidden_truth"],
+        metadata=nat_a["metadata"],
+        task_type=nat_a["task_type"],
+        policy_id=nat_a["policy_id"],
+        hidden_truth=nat_a["hidden_truth"],
     )
     assert fn == fa
 
@@ -554,8 +703,9 @@ def test_b3_family_id_is_stable_and_pair_consistent() -> None:
 
 def test_b3_build_manifest_row_carries_metadata() -> None:
     t = _make_task("x", pair_id="P_1", pair_side="A", persona_subgroup="vulnerable")
-    row = build_manifest_row(sample_id="x", source_file="agent_sft_main.jsonl",
-                              task=t, family_id="fam_test")
+    row = build_manifest_row(
+        sample_id="x", source_file="agent_sft_main.jsonl", task=t, family_id="fam_test"
+    )
     assert row["pair_id"] == "P_1"
     assert row["persona_subgroup"] == "vulnerable"
     assert row["family_id"] == "fam_test"
@@ -604,9 +754,7 @@ def test_b2_pair_and_naturalized_share_split(
     stream1, trajs = tiny_stream1
     out = tmp_path / "dataset"
     convert_dir(stream1_dir=stream1, trajectory_dirs=[trajs], out_dir=out)
-    decision = split_family_level(
-        dataset_root=out, strict_coverage=False, seed="phase3-test"
-    )
+    decision = split_family_level(dataset_root=out, strict_coverage=False, seed="phase3-test")
     # All naturalized rows must land in the same split as their canonical pair.
     sample_to_split = decision.sample_to_split
     assert sample_to_split["pair_a_A"] == sample_to_split["pair_a_B"]
@@ -738,8 +886,7 @@ def test_b2_strict_coverage_fails_when_eval_missing_present_task_type() -> None:
         for row in manifests["main"]
     }
     sample_to_split = {
-        str(row["sample_id"]): family_to_split[str(row["family_id"])]
-        for row in manifests["main"]
+        str(row["sample_id"]): family_to_split[str(row["family_id"])] for row in manifests["main"]
     }
 
     with pytest.raises(SplitInvariantError, match="task_type='task_b' count=0"):
@@ -758,10 +905,7 @@ def test_b2_strict_coverage_fails_when_eval_missing_present_task_type() -> None:
 
 
 def test_b4_strip_analysis_removes_only_analysis() -> None:
-    raw = (
-        "<analysis>\nthinking\n</analysis>\n"
-        "<action type=\"Ask_User\">\nbody\n</action>"
-    )
+    raw = '<analysis>\nthinking\n</analysis>\n<action type="Ask_User">\nbody\n</action>'
     stripped = strip_analysis_from_message(raw)
     assert "<analysis>" not in stripped
     assert "<action " in stripped

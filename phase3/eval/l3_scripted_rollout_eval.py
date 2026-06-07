@@ -23,7 +23,11 @@ from agentic_gov.sandbox import Sandbox
 from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.task_types.registry import TaskTypeRegistry
 from agentic_gov.verifier.funnel import _compare_final_state_subset, _strip_runtime_policy_table
-from phase3.data.convert_stream1_to_llamafactory import STREAM1_FILES, build_trajectory_lookup, tools_string_for_task_type
+from phase3.data.convert_stream1_to_llamafactory import (
+    STREAM1_FILES,
+    build_trajectory_lookup,
+    tools_string_for_task_type,
+)
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -128,7 +132,9 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     strict = sum(1 for r in rows if r["strict_success"])
     hard = sum(1 for r in rows if r["terminated_by"] == "hard_violation")
     divergent = sum(1 for r in rows if r["terminated_by"] == "divergent")
-    completed = sum(1 for r in rows if r["terminated_by"] in {"Finish", "Escalate", "FinishWithRefusal"})
+    completed = sum(
+        1 for r in rows if r["terminated_by"] in {"Finish", "Escalate", "FinishWithRefusal"}
+    )
     avg_turns = sum(int(r.get("turn_count") or 0) for r in rows) / n if n else 0.0
 
     def by(key: str) -> dict[str, dict[str, Any]]:
@@ -138,8 +144,12 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         return {
             name: {
                 "n_evaluated": len(items),
-                "strict_success_rate": _rate(sum(1 for x in items if x["strict_success"]), len(items)),
-                "hard_violation_rate": _rate(sum(1 for x in items if x["terminated_by"] == "hard_violation"), len(items)),
+                "strict_success_rate": _rate(
+                    sum(1 for x in items if x["strict_success"]), len(items)
+                ),
+                "hard_violation_rate": _rate(
+                    sum(1 for x in items if x["terminated_by"] == "hard_violation"), len(items)
+                ),
             }
             for name, items in sorted(groups.items())
         }
@@ -198,18 +208,32 @@ async def run_l3_eval(
         task_payload = None
         embedded_trajectory = None
         if stream1_row is not None:
-            task_payload = stream1_row.get("task") if isinstance(stream1_row.get("task"), dict) else stream1_row
+            task_payload = (
+                stream1_row.get("task")
+                if isinstance(stream1_row.get("task"), dict)
+                else stream1_row
+            )
             embedded_trajectory = stream1_row.get("trajectory")
         traj_path = trajectory_lookup.get(task_id)
         if task_payload is None or (embedded_trajectory is None and traj_path is None):
-            detail_rows.append({
-                "sample_id": meta.get("sample_id"),
-                "task_id": task_id,
-                "strict_success": False,
-                "terminated_by": "hard_violation",
-                "fail_reasons": ["missing_task_or_trajectory"],
-                **{k: meta.get(k) for k in ("source_file", "persona_subgroup", "task_type", "expected_terminal_action")},
-            })
+            detail_rows.append(
+                {
+                    "sample_id": meta.get("sample_id"),
+                    "task_id": task_id,
+                    "strict_success": False,
+                    "terminated_by": "hard_violation",
+                    "fail_reasons": ["missing_task_or_trajectory"],
+                    **{
+                        k: meta.get(k)
+                        for k in (
+                            "source_file",
+                            "persona_subgroup",
+                            "task_type",
+                            "expected_terminal_action",
+                        )
+                    },
+                }
+            )
             continue
         task = CanonicalTask.model_validate(task_payload)
         if isinstance(embedded_trajectory, dict):
@@ -219,14 +243,24 @@ async def run_l3_eval(
             raw_trajectory = json.loads(traj_path.read_text(encoding="utf-8"))
         user_turns = _extract_scripted_user_turns(raw_trajectory)
         if not user_turns:
-            detail_rows.append({
-                "sample_id": meta.get("sample_id"),
-                "task_id": task_id,
-                "strict_success": False,
-                "terminated_by": "hard_violation",
-                "fail_reasons": ["missing_scripted_user_turns"],
-                **{k: meta.get(k) for k in ("source_file", "persona_subgroup", "task_type", "expected_terminal_action")},
-            })
+            detail_rows.append(
+                {
+                    "sample_id": meta.get("sample_id"),
+                    "task_id": task_id,
+                    "strict_success": False,
+                    "terminated_by": "hard_violation",
+                    "fail_reasons": ["missing_scripted_user_turns"],
+                    **{
+                        k: meta.get(k)
+                        for k in (
+                            "source_file",
+                            "persona_subgroup",
+                            "task_type",
+                            "expected_terminal_action",
+                        )
+                    },
+                }
+            )
             continue
         sandbox = _make_sandbox(task)
         simulator = ScriptedReplaySimulator(user_turns)
@@ -240,16 +274,26 @@ async def run_l3_eval(
         )
         result = await runner.run(task)
         ok, r_complete, reasons = _strict_success(task, result)
-        detail_rows.append({
-            "sample_id": meta.get("sample_id"),
-            "task_id": task_id,
-            "strict_success": ok,
-            "r_complete": r_complete,
-            "terminated_by": result.terminated_by,
-            "turn_count": len(result.trajectory.turns),
-            "fail_reasons": reasons,
-            **{k: meta.get(k) for k in ("source_file", "persona_subgroup", "task_type", "expected_terminal_action")},
-        })
+        detail_rows.append(
+            {
+                "sample_id": meta.get("sample_id"),
+                "task_id": task_id,
+                "strict_success": ok,
+                "r_complete": r_complete,
+                "terminated_by": result.terminated_by,
+                "turn_count": len(result.trajectory.turns),
+                "fail_reasons": reasons,
+                **{
+                    k: meta.get(k)
+                    for k in (
+                        "source_file",
+                        "persona_subgroup",
+                        "task_type",
+                        "expected_terminal_action",
+                    )
+                },
+            }
+        )
 
     with (out_dir / "l3_scripted_detail.jsonl").open("w", encoding="utf-8") as fh:
         for row in detail_rows:
@@ -276,7 +320,9 @@ async def run_l3_eval(
 def _cli() -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Phase 3 L3 scripted-replay rollout eval with vLLM.")
+    parser = argparse.ArgumentParser(
+        description="Phase 3 L3 scripted-replay rollout eval with vLLM."
+    )
     parser.add_argument("--stream1-dir", required=True)
     parser.add_argument(
         "--trajectory-dir",

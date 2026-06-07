@@ -12,13 +12,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 import yaml
 
 from agentic_gov.release import build_agent_fixed_eval_set, validate_agent_fixed_eval_split
-
 
 STREAM1_FILES = (
     "agent_sft_main.jsonl",
@@ -53,7 +52,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--eval-version", default="v1")
     p.add_argument("--retry-attempts", type=int, default=3)
     p.add_argument("--resume", action="store_true", default=True)
-    p.add_argument("--force", action="store_true", help="Delete existing final artifact before rebuild")
+    p.add_argument(
+        "--force", action="store_true", help="Delete existing final artifact before rebuild"
+    )
     p.add_argument("--status", action="store_true", help="Print current progress and exit")
     return p
 
@@ -107,7 +108,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.status:
         print(json.dumps(_progress_status(progress_dir), ensure_ascii=False, indent=2))
         if out_file.exists():
-            print(f"final_artifact: {out_file} ({sum(1 for _ in out_file.open(encoding='utf-8'))} rows)")
+            print(
+                f"final_artifact: {out_file} ({sum(1 for _ in out_file.open(encoding='utf-8'))} rows)"
+            )
         return 0
 
     if args.force and out_file.exists():

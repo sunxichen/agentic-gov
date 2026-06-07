@@ -68,6 +68,7 @@ vulnerable 用户对话模式更简单配合，模型容易成功；non_vulnerab
 1. **提高采样权重**（建议 2×），确保该 task_type 在 rollout batch 中有足够比例
 2. **监控 hard_violation_rate 下降曲线**，如果 GRPO 500 step 后仍无改善，再考虑数据侧干预
 3. **分层采样 persona_subgroup**，防止 GRPO 偏向"对 vulnerable 友好"的策略（因为 vulnerable 更容易拿高 reward）
+4. **挂载 simulator 泄漏率监控旁路**（已建好待接入，见 Note 005 / `phase6/MONITORING.md` §1）
 
 ## 决定
 

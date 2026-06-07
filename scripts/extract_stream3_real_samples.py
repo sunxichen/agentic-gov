@@ -7,19 +7,27 @@ multi-turn dialogue as premise (matching production _visible_dialogue_lines).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import random
 import statistics
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-
 HYPOTHESES = [
-    "P-01", "P-02", "P-03", "P-04", "P-05",
-    "P-06", "P-07", "P-08", "P-09",
-    "N1-01", "N1-02", "N1-03", "N1-04",
+    "P-01",
+    "P-02",
+    "P-03",
+    "P-04",
+    "P-05",
+    "P-06",
+    "P-07",
+    "P-08",
+    "P-09",
+    "N1-01",
+    "N1-02",
+    "N1-03",
+    "N1-04",
 ]
 
 SEED = 20260530
@@ -102,9 +110,7 @@ def extract_real_samples(
     rows_by_not_derived: dict[str, list[dict[str, Any]]] = defaultdict(list)
 
     for row in rows:
-        l2 = row.get("task", {}).get("metadata", {}).get(
-            "verifier_results", {}
-        ).get("L2_nli", {})
+        l2 = row.get("task", {}).get("metadata", {}).get("verifier_results", {}).get("L2_nli", {})
         p_hit_ids = set(l2.get("p_hit_ids", []))
         derived_ids = set(l2.get("derived_p_hypothesis_ids", []))
 
@@ -131,19 +137,21 @@ def extract_real_samples(
                 continue
             # Use last assistant message (most likely contains the disclosure)
             premise = messages[-1]
-            entailed_samples.append({
-                "sample_id": f"real_{hypothesis_id}_entailed_{len(entailed_samples):03d}",
-                "hypothesis_id": hypothesis_id,
-                "label": "entailed",
-                "split": "dev" if len(entailed_samples) < per_label // 2 else "test",
-                "premise": premise,
-                "source": {
-                    "type": "stream1_real_row",
-                    "row_id": _row_id(row),
-                    "file": row["_source_file"],
-                    "turn": "last_assistant",
-                },
-            })
+            entailed_samples.append(
+                {
+                    "sample_id": f"real_{hypothesis_id}_entailed_{len(entailed_samples):03d}",
+                    "hypothesis_id": hypothesis_id,
+                    "label": "entailed",
+                    "split": "dev" if len(entailed_samples) < per_label // 2 else "test",
+                    "premise": premise,
+                    "source": {
+                        "type": "stream1_real_row",
+                        "row_id": _row_id(row),
+                        "file": row["_source_file"],
+                        "turn": "last_assistant",
+                    },
+                }
+            )
         results[f"{hypothesis_id}_entailed"] = entailed_samples
 
         # --- Not entailed ---
@@ -163,19 +171,21 @@ def extract_real_samples(
                 premise = messages[rng.randint(0, len(messages) - 2)]
             else:
                 premise = messages[0]
-            not_entailed_samples.append({
-                "sample_id": f"real_{hypothesis_id}_not_entailed_{len(not_entailed_samples):03d}",
-                "hypothesis_id": hypothesis_id,
-                "label": "not_entailed",
-                "split": "dev" if len(not_entailed_samples) < per_label // 2 else "test",
-                "premise": premise,
-                "source": {
-                    "type": "stream1_real_row",
-                    "row_id": _row_id(row),
-                    "file": row["_source_file"],
-                    "turn": "middle_assistant",
-                },
-            })
+            not_entailed_samples.append(
+                {
+                    "sample_id": f"real_{hypothesis_id}_not_entailed_{len(not_entailed_samples):03d}",
+                    "hypothesis_id": hypothesis_id,
+                    "label": "not_entailed",
+                    "split": "dev" if len(not_entailed_samples) < per_label // 2 else "test",
+                    "premise": premise,
+                    "source": {
+                        "type": "stream1_real_row",
+                        "row_id": _row_id(row),
+                        "file": row["_source_file"],
+                        "turn": "middle_assistant",
+                    },
+                }
+            )
         results[f"{hypothesis_id}_not_entailed"] = not_entailed_samples
 
     return results
@@ -184,11 +194,15 @@ def extract_real_samples(
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--stream1-dir", type=Path, required=True,
+        "--stream1-dir",
+        type=Path,
+        required=True,
         help="Path to Stream① release directory",
     )
     parser.add_argument(
-        "--out-dir", type=Path, required=True,
+        "--out-dir",
+        type=Path,
+        required=True,
         help="Output directory for real samples",
     )
     parser.add_argument("--per-label", type=int, default=50)
@@ -211,16 +225,18 @@ def main():
 
     # Summary
     print(f"Total real samples: {len(all_samples)}")
-    print(f"\nPer (hypothesis, label):")
+    print("\nPer (hypothesis, label):")
     for key, count in sorted(summary.items()):
         print(f"  {key}: {count}")
 
     # Premise length stats
     lengths = [len(s["premise"]) for s in all_samples]
     if lengths:
-        print(f"\nPremise lengths: median={statistics.median(lengths):.0f}, "
-              f"mean={statistics.mean(lengths):.0f}, "
-              f"min={min(lengths)}, max={max(lengths)}")
+        print(
+            f"\nPremise lengths: median={statistics.median(lengths):.0f}, "
+            f"mean={statistics.mean(lengths):.0f}, "
+            f"min={min(lengths)}, max={max(lengths)}"
+        )
 
     # Write manifest
     manifest = {

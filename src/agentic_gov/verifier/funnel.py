@@ -749,7 +749,7 @@ def _compute_l2(
                 best_scores[row["id"]] = row["score"]
     # Build checker_results using best scores
     checker_results: dict[str, dict[str, Any]] = {}
-    for hid in (p_ids + n1_ids):
+    for hid in p_ids + n1_ids:
         score = best_scores[hid]
         threshold = l2_cfg["thresholds"][hid]
         checker_results[hid] = {

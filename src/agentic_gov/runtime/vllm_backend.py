@@ -8,8 +8,9 @@ CPU/Mac development machine does not require vLLM.  Instantiate
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from agentic_gov.schemas.trajectory import AssistantTurn
 
@@ -63,9 +64,7 @@ class VllmAgentBackend:
         self._SamplingParams = SamplingParams
         self._LoRARequest = LoRARequest
         self.generation_config = generation_config or VllmGenerationConfig()
-        self.lora_request = (
-            LoRARequest(lora_name, 1, lora_path) if lora_path is not None else None
-        )
+        self.lora_request = LoRARequest(lora_name, 1, lora_path) if lora_path is not None else None
         self.tokenizer = AutoTokenizer.from_pretrained(
             tokenizer_name_or_path or model_name_or_path,
             trust_remote_code=trust_remote_code,
@@ -81,15 +80,18 @@ class VllmAgentBackend:
         self.llm = LLM(**kwargs)
 
     def render_prompt(self, messages: list[dict[str, str]], tools: list[dict[str, Any]]) -> str:
+        template_tools = cast(list[dict[Any, Any] | Callable[..., Any]] | None, tools or None)
         candidates = [messages, _observation_as_tool(messages)]
         for candidate in candidates:
             try:
-                return str(self.tokenizer.apply_chat_template(
-                    candidate,
-                    tokenize=False,
-                    add_generation_prompt=True,
-                    tools=tools or None,
-                ))
+                return str(
+                    self.tokenizer.apply_chat_template(
+                        candidate,
+                        tokenize=False,
+                        add_generation_prompt=True,
+                        tools=template_tools,
+                    )
+                )
             except TypeError:
                 # Some tokenizer templates do not accept tools=; retry without it
                 # after injecting the schema as text.

@@ -286,9 +286,7 @@ def _cli() -> int:
         help="Source Phase 3 dataset root (produced by B1 + B2).",
     )
     parser.add_argument("--out-root", required=True, help="Destination root for the variant.")
-    parser.add_argument(
-        "--name", required=True, help="Variant name (used in reports + folder)."
-    )
+    parser.add_argument("--name", required=True, help="Variant name (used in reports + folder).")
     parser.add_argument(
         "--strip-analysis",
         action="store_true",
@@ -324,9 +322,7 @@ def _cli() -> int:
         exclude_buckets=frozenset(exclude),
         persona_subgroup=args.persona_subgroup,
     )
-    summary = materialize_variant(
-        parent_root=args.parent_root, out_root=args.out_root, spec=spec
-    )
+    summary = materialize_variant(parent_root=args.parent_root, out_root=args.out_root, spec=spec)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 

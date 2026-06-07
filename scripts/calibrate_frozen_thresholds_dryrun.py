@@ -10,13 +10,10 @@ import argparse
 import json
 import statistics
 import sys
-from collections import Counter
 from pathlib import Path
-from typing import Any
 
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
-
 
 MODEL_NAME = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
 MODEL_LOCAL_PATH = "models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli"
@@ -42,13 +39,19 @@ def _load_checker(project_root: Path | None = None):
 
 
 def _score_nli(
-    tokenizer, model, device,
-    premise: str, hypothesis: str,
+    tokenizer,
+    model,
+    device,
+    premise: str,
+    hypothesis: str,
 ) -> float:
     """Score a single (premise, hypothesis) pair. Returns entailment probability."""
     inputs = tokenizer(
-        premise, hypothesis,
-        return_tensors="pt", truncation=True, max_length=512,
+        premise,
+        hypothesis,
+        return_tensors="pt",
+        truncation=True,
+        max_length=512,
     ).to(device)
     with torch.no_grad():
         outputs = model(**inputs)
@@ -119,7 +122,12 @@ def _histogram(scores: list[float], bins: int = 10) -> str:
     return "\n".join(lines)
 
 
-def run_dryrun(build_dir: Path, hypotheses: list[str], max_per_label: int = 50, project_root: Path | None = None):
+def run_dryrun(
+    build_dir: Path,
+    hypotheses: list[str],
+    max_per_label: int = 50,
+    project_root: Path | None = None,
+):
     """Run mDeBERTa scoring and produce report."""
     tokenizer, model, device = _load_checker(project_root)
 
@@ -159,7 +167,7 @@ def run_dryrun(build_dir: Path, hypotheses: list[str], max_per_label: int = 50, 
             report_lines.append(f"### {label} (n={len(scores)})")
             report_lines.append(f"  median={med:.4f}, mean={mean:.4f}, std={std:.4f}")
             report_lines.append(f"  min={mn:.4f}, max={mx:.4f}")
-            report_lines.append(f"  Distribution:")
+            report_lines.append("  Distribution:")
             report_lines.append(_histogram(scores))
             report_lines.append("")
 
@@ -171,10 +179,9 @@ def run_dryrun(build_dir: Path, hypotheses: list[str], max_per_label: int = 50, 
             not_med = statistics.median(not_ent_scores)
             gap = ent_med - not_med
             degenerate = (
-                (statistics.stdev(ent_scores) < 0.01 if len(ent_scores) > 1 else False)
-                or (statistics.stdev(not_ent_scores) < 0.01 if len(not_ent_scores) > 1 else False)
-            )
-            report_lines.append(f"### Separability")
+                statistics.stdev(ent_scores) < 0.01 if len(ent_scores) > 1 else False
+            ) or (statistics.stdev(not_ent_scores) < 0.01 if len(not_ent_scores) > 1 else False)
+            report_lines.append("### Separability")
             report_lines.append(f"  Median gap (entailed - not_entailed): {gap:.4f}")
             report_lines.append(f"  Degenerate: {'YES ⚠️' if degenerate else 'NO ✓'}")
             report_lines.append("")
@@ -187,19 +194,27 @@ def run_dryrun(build_dir: Path, hypotheses: list[str], max_per_label: int = 50, 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--build-dir", type=Path, required=True,
+        "--build-dir",
+        type=Path,
+        required=True,
         help="Build directory with real_samples.jsonl and synthetic_progress.jsonl",
     )
     parser.add_argument(
-        "--hypothesis", nargs="*", default=None,
+        "--hypothesis",
+        nargs="*",
+        default=None,
         help="Specific hypotheses to test (default: all with samples)",
     )
     parser.add_argument(
-        "--max-per-label", type=int, default=50,
+        "--max-per-label",
+        type=int,
+        default=50,
         help="Max samples per label to score",
     )
     parser.add_argument(
-        "--out", type=Path, default=None,
+        "--out",
+        type=Path,
+        default=None,
         help="Output report file (default: stdout + build_dir/_dryrun_report.md)",
     )
     args = parser.parse_args()
@@ -222,7 +237,7 @@ def main():
         if (project_root / "pyproject.toml").exists():
             break
         project_root = project_root.parent
-    report, results = run_dryrun(args.build_dir, available, args.max_per_label, project_root)
+    report, _results = run_dryrun(args.build_dir, available, args.max_per_label, project_root)
 
     # Write report
     out_path = args.out or (args.build_dir / "_dryrun_report.md")

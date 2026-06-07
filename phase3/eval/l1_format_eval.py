@@ -97,8 +97,7 @@ def evaluate_l1_format(
             for key in sorted(by_persona_total)
         },
         "by_task_type": {
-            key: _rate(by_task_ok[key], by_task_total[key])
-            for key in sorted(by_task_total)
+            key: _rate(by_task_ok[key], by_task_total[key]) for key in sorted(by_task_total)
         },
     }
 

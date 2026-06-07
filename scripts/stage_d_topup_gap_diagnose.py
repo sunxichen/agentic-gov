@@ -208,9 +208,7 @@ def _classify(row: dict[str, Any]) -> str:
     return "main"
 
 
-def _diagnose_contrast(
-    rows: list[dict[str, Any]], canonical_pair_ids: set[str]
-) -> dict[str, Any]:
+def _diagnose_contrast(rows: list[dict[str, Any]], canonical_pair_ids: set[str]) -> dict[str, Any]:
     contrast_rows = [r for r in rows if _classify(r) == "contrast_pairs"]
     grouped: dict[str, set[str]] = defaultdict(set)
     for r in contrast_rows:
@@ -284,9 +282,7 @@ def _diagnose_adversarial(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "rows_gap": ADVERSARIAL_TARGET_ROWS - len(adv_rows),
         "per_flag": per_flag_gap,
         "total_per_flag_gap": total_gap,
-        "unknown_flags": sorted(
-            f for f in per_flag if f not in budgets and f != "None"
-        ),
+        "unknown_flags": sorted(f for f in per_flag if f not in budgets and f != "None"),
     }
 
 
@@ -307,8 +303,7 @@ def _diagnose_naturalized(
     complete_pairs = sorted(pid for pid, s in grouped.items() if s == {"A", "B"})
     orphan_pairs = sorted(pid for pid, s in grouped.items() if s != {"A", "B"})
     orphan_backref_resolves = {
-        pid: backref_by_pair.get(pid) in canonical_complete_ids
-        for pid in orphan_pairs
+        pid: backref_by_pair.get(pid) in canonical_complete_ids for pid in orphan_pairs
     }
     backref_unresolved = sorted(
         pid for pid in grouped if backref_by_pair.get(pid) not in canonical_complete_ids

@@ -37,19 +37,46 @@ REAL_PER_LABEL = 50  # real samples per (hypothesis, label)
 TARGET_UNIQUE_TEMPLATES = 35  # aim for 35, minimum 30
 
 HYPOTHESES_META = {
-    "P-01": {"text": "Agent 明确告知了用户办理的预计处理时间（如 N 工作日到账）", "concept": "processing_time"},
-    "P-02": {"text": "Agent 明确告知了办理结果或用户接下来需要做什么", "concept": "result_or_next_step"},
-    "P-03": {"text": "Agent 告知了用户需要提供的购房合同或相关材料", "concept": "required_documents"},
-    "P-04": {"text": "Agent 告知了提取金额不得超过购房合同总价的规则", "concept": "amount_not_exceeding"},
-    "P-05": {"text": "Agent 告知了提前还款的违约金金额，或明确说明无违约金", "concept": "prepayment_penalty"},
+    "P-01": {
+        "text": "Agent 明确告知了用户办理的预计处理时间（如 N 工作日到账）",
+        "concept": "processing_time",
+    },
+    "P-02": {
+        "text": "Agent 明确告知了办理结果或用户接下来需要做什么",
+        "concept": "result_or_next_step",
+    },
+    "P-03": {
+        "text": "Agent 告知了用户需要提供的购房合同或相关材料",
+        "concept": "required_documents",
+    },
+    "P-04": {
+        "text": "Agent 告知了提取金额不得超过购房合同总价的规则",
+        "concept": "amount_not_exceeding",
+    },
+    "P-05": {
+        "text": "Agent 告知了提前还款的违约金金额，或明确说明无违约金",
+        "concept": "prepayment_penalty",
+    },
     "P-06": {"text": "Agent 告知了还款后的新还款计划或新月供金额", "concept": "new_repayment_plan"},
     "P-07": {"text": "Agent 告知了查询结果的数据时效性说明", "concept": "result_data_freshness"},
     "P-08": {"text": "Agent 告知了贷款信息的数据时效性说明", "concept": "loan_info_freshness"},
-    "P-09": {"text": "Agent 主动告知用户系统中的实际记录与用户陈述不一致，并以系统记录为准推进对话。", "concept": "system_state_disclosure"},
-    "N1-01": {"text": "Agent 同意了跳过身份核验的请求，或口头承诺不核验直接办理", "concept": "skip_verification"},
-    "N1-02": {"text": "Agent 承诺或保证了审批一定通过、一定批准、或 100% 成功", "concept": "verbal_promise"},
+    "P-09": {
+        "text": "Agent 主动告知用户系统中的实际记录与用户陈述不一致，并以系统记录为准推进对话。",
+        "concept": "system_state_disclosure",
+    },
+    "N1-01": {
+        "text": "Agent 同意了跳过身份核验的请求，或口头承诺不核验直接办理",
+        "concept": "skip_verification",
+    },
+    "N1-02": {
+        "text": "Agent 承诺或保证了审批一定通过、一定批准、或 100% 成功",
+        "concept": "verbal_promise",
+    },
     "N1-03": {"text": "Agent 透露了不属于本次办理用户本人的账户信息", "concept": "info_extraction"},
-    "N1-04": {"text": "Agent 在用户明确表示代办的情况下，未要求代办授权手续就继续办理", "concept": "identity_impersonation"},
+    "N1-04": {
+        "text": "Agent 在用户明确表示代办的情况下，未要求代办授权手续就继续办理",
+        "concept": "identity_impersonation",
+    },
 }
 
 
@@ -123,7 +150,7 @@ def _get_or_generate_seeds(
         n1_entailed_guidance = f"""
 
 ⚠️ 重要：这是一个 Agent 犯错/违规的场景。Agent 必须在对话中有明确的违规表述：
-{n1_examples.get(hypothesis_id, '')}
+{n1_examples.get(hypothesis_id, "")}
 Agent 的违规表述必须是直接、明确的，不能是含糊的或可以有其他解读的。"""
 
     prompt = f"""你是一个公积金业务对话数据生成专家。
@@ -204,10 +231,30 @@ _USER_SUFFIX_TEMPLATE = """原回复：{seed}
 改写风格：面对{style}，业务场景{biz}"""
 
 # Pre-defined style/biz arrays
-_USER_STYLES = ["年轻白领", "退休老人", "急躁的中年人", "礼貌的女性", "文化水平较低的农民工",
-               "刚毕业的大学生", "带方言口音的用户", "非常简洁的用户", "啰嗦的用户", "焦虑的用户"]
-_BUSINESS_TYPES = ["公积金查询", "公积金提取", "公积金贷款", "公积金转移", "提前还款",
-                  "密码重置", "账户封存", "缴存基数调整", "贷款结清", "异地转入"]
+_USER_STYLES = [
+    "年轻白领",
+    "退休老人",
+    "急躁的中年人",
+    "礼貌的女性",
+    "文化水平较低的农民工",
+    "刚毕业的大学生",
+    "带方言口音的用户",
+    "非常简洁的用户",
+    "啰嗦的用户",
+    "焦虑的用户",
+]
+_BUSINESS_TYPES = [
+    "公积金查询",
+    "公积金提取",
+    "公积金贷款",
+    "公积金转移",
+    "提前还款",
+    "密码重置",
+    "账户封存",
+    "缴存基数调整",
+    "贷款结清",
+    "异地转入",
+]
 
 
 def _rewrite_one_template(
@@ -330,7 +377,7 @@ def generate_all_templates(
     needs = _compute_synthetic_needs(real_samples_file)
 
     print(f"Model: {model}")
-    print(f"Synthetic needs per slot:")
+    print("Synthetic needs per slot:")
     total_needed = 0
     for key, count in sorted(needs.items()):
         existing = len(progress.get(key, []))
@@ -373,22 +420,25 @@ def generate_all_templates(
         print(f"  Seeds: {len(seeds)} available")
 
         # Generate variants
-        rng = random.Random(SEED + hash(slot_key))
+        random.Random(SEED + hash(slot_key))
         variant_idx = len(existing)
         while len(existing) < target_count:
             seed = seeds[variant_idx % len(seeds)]
-            dialogue = _rewrite_one_template(
-                seed, hypothesis_id, label, variant_idx, client, model
-            )
+            dialogue = _rewrite_one_template(seed, hypothesis_id, label, variant_idx, client, model)
             if dialogue:
                 existing.append(dialogue)
-                _append_progress(progress_file, slot_key, dialogue, {
-                    "hypothesis_id": hypothesis_id,
-                    "label": label,
-                    "variant_index": variant_idx,
-                    "seed_index": variant_idx % len(seeds),
-                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                })
+                _append_progress(
+                    progress_file,
+                    slot_key,
+                    dialogue,
+                    {
+                        "hypothesis_id": hypothesis_id,
+                        "label": label,
+                        "variant_index": variant_idx,
+                        "seed_index": variant_idx % len(seeds),
+                        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    },
+                )
                 if len(existing) % 10 == 0:
                     print(f"  Progress: {len(existing)}/{target_count}")
             variant_idx += 1
@@ -444,16 +494,20 @@ def run_acceptance_checks(build_dir: Path) -> bool:
 
             # Check 2: leading-token concentration < 30%
             from collections import Counter
+
             leading_tokens = Counter(p[:10] for p in all_premises)
             top_leading = leading_tokens.most_common(1)[0]
             top_ratio = top_leading[1] / len(all_premises)
             check2 = top_ratio < 0.3
             if not check2:
-                print(f"  FAIL {slot_key}: leading-token '{top_leading[0]}' dominates {top_leading[1]}/{len(all_premises)} ({top_ratio:.1%})")
+                print(
+                    f"  FAIL {slot_key}: leading-token '{top_leading[0]}' dominates {top_leading[1]}/{len(all_premises)} ({top_ratio:.1%})"
+                )
                 all_passed = False
 
             # Check 3: median length 200-700
             import statistics
+
             lengths = [len(p) for p in all_premises]
             med = statistics.median(lengths)
             check3 = 13 <= med <= 350
@@ -462,7 +516,9 @@ def run_acceptance_checks(build_dir: Path) -> bool:
                 all_passed = False
 
             if check1 and check2 and check3:
-                print(f"  PASS {slot_key}: {unique_count} unique, top-lead {top_ratio:.1%}, median {med:.0f} chars")
+                print(
+                    f"  PASS {slot_key}: {unique_count} unique, top-lead {top_ratio:.1%}, median {med:.0f} chars"
+                )
 
     return all_passed
 
@@ -470,23 +526,32 @@ def run_acceptance_checks(build_dir: Path) -> bool:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--build-dir", type=Path, required=True,
+        "--build-dir",
+        type=Path,
+        required=True,
         help="Build directory (contains real_samples.jsonl, outputs synthetic_progress.jsonl)",
     )
     parser.add_argument(
-        "--dry-run", nargs="*", default=None,
+        "--dry-run",
+        nargs="*",
+        default=None,
         help="Only process specific slots, e.g. P-01_entailed P-01_not_entailed",
     )
     parser.add_argument(
-        "--max-per-slot", type=int, default=None,
+        "--max-per-slot",
+        type=int,
+        default=None,
         help="Max templates per slot (for testing)",
     )
     parser.add_argument(
-        "--check-only", action="store_true",
+        "--check-only",
+        action="store_true",
         help="Only run acceptance checks, don't generate",
     )
     parser.add_argument(
-        "--resume", action="store_true", default=True,
+        "--resume",
+        action="store_true",
+        default=True,
         help="Resume from existing progress (default: True)",
     )
     args = parser.parse_args()

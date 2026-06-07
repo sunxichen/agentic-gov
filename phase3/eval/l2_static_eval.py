@@ -117,9 +117,7 @@ def _pair_metrics(
 
     complete_pairs = [sids for sids in pairs.values() if len(sids) == 2]
     divergent = sum(
-        1
-        for a, b in complete_pairs
-        if generated_action_type.get(a) != generated_action_type.get(b)
+        1 for a, b in complete_pairs if generated_action_type.get(a) != generated_action_type.get(b)
     )
     both_correct = sum(1 for a, b in complete_pairs if correctness.get(a) and correctness.get(b))
     either_correct = sum(1 for a, b in complete_pairs if correctness.get(a) or correctness.get(b))

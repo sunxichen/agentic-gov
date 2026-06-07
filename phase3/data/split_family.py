@@ -62,9 +62,7 @@ EVAL_MIN_PER_TASK_TYPE: int = 30
 EVAL_MIN_PER_PERSONA_SUBGROUP: int = 30
 EVAL_MIN_PER_TERMINAL_ACTION: int = 15
 
-TERMINAL_ACTIONS_TO_COVER: frozenset[str] = frozenset(
-    {"Finish", "Escalate", "FinishWithRefusal"}
-)
+TERMINAL_ACTIONS_TO_COVER: frozenset[str] = frozenset({"Finish", "Escalate", "FinishWithRefusal"})
 
 
 class SplitInvariantError(RuntimeError):
@@ -100,9 +98,7 @@ class SplitDecision:
     def to_report(self) -> dict[str, Any]:
         return {
             "family_count": len(self.family_to_split),
-            "split_family_counts": dict(
-                Counter(self.family_to_split.values())
-            ),
+            "split_family_counts": dict(Counter(self.family_to_split.values())),
             "bucket_total_counts": self.bucket_total_counts,
             "bucket_split_counts": self.bucket_split_counts,
             "eval_holdout_breakdown": self.eval_breakdown,
@@ -277,9 +273,7 @@ def assert_family_split_invariant(
                 nat_to_split[nof].add(str(sp))
     for pid, splits in pair_to_split.items():
         if len(splits) != 1:
-            raise SplitInvariantError(
-                f"pair {pid} spans multiple splits: {sorted(splits)}"
-            )
+            raise SplitInvariantError(f"pair {pid} spans multiple splits: {sorted(splits)}")
     for canonical, splits in nat_to_split.items():
         if len(splits) != 1:
             raise SplitInvariantError(
@@ -305,10 +299,7 @@ def assert_family_split_invariant(
             sid = str(row.get("sample_id"))
             per_split[sample_to_split.get(sid, "<missing>")] += 1
         actual = {split: per_split.get(split, 0) / n for split in SPLIT_NAMES}
-        drift = {
-            split: abs(actual[split] - expected_ratios[split]) * 100
-            for split in SPLIT_NAMES
-        }
+        drift = {split: abs(actual[split] - expected_ratios[split]) * 100 for split in SPLIT_NAMES}
         drift_report[bucket] = drift
         # The 3pp bucket-drift gate is meaningful for main/contrast sized pools,
         # but it is not always feasible for small family-coupled supplements
@@ -336,9 +327,7 @@ def assert_family_split_invariant(
                 eval_holdout_rows.append(row)
     task_type_counts = Counter(str(row.get("task_type")) for row in eval_holdout_rows)
     persona_counts = Counter(str(row.get("persona_subgroup")) for row in eval_holdout_rows)
-    terminal_counts = Counter(
-        str(row.get("expected_terminal_action")) for row in eval_holdout_rows
-    )
+    terminal_counts = Counter(str(row.get("expected_terminal_action")) for row in eval_holdout_rows)
 
     if strict_coverage:
         for value in sorted(all_task_types, key=str):
@@ -392,9 +381,7 @@ def _repair_eval_holdout_coverage(
 
     def eval_rows() -> list[Mapping[str, Any]]:
         return [
-            row
-            for sid, row in sample_meta.items()
-            if sample_to_split.get(sid) == "eval_holdout"
+            row for sid, row in sample_meta.items() if sample_to_split.get(sid) == "eval_holdout"
         ]
 
     def deficits() -> list[tuple[str, str, int]]:
@@ -422,11 +409,7 @@ def _repair_eval_holdout_coverage(
     def family_gain(fam: FamilyMembership, key: str, value: str) -> int:
         if family_to_split.get(fam.family_id) == "eval_holdout":
             return -1
-        return sum(
-            1
-            for sid in fam.members
-            if str(sample_meta.get(sid, {}).get(key)) == value
-        )
+        return sum(1 for sid in fam.members if str(sample_meta.get(sid, {}).get(key)) == value)
 
     # Bound the loop so a malformed dataset cannot spin forever.
     for _ in range(len(families)):
@@ -513,9 +496,7 @@ def split_family_level(
 
     bucket_split_counts: dict[str, dict[str, int]] = {}
     bucket_total_counts: dict[str, int] = {}
-    aggregate_split_rows: dict[str, list[dict[str, Any]]] = {
-        split: [] for split in SPLIT_NAMES
-    }
+    aggregate_split_rows: dict[str, list[dict[str, Any]]] = {split: [] for split in SPLIT_NAMES}
     aggregate_split_manifests: dict[str, list[dict[str, Any]]] = {
         split: [] for split in SPLIT_NAMES
     }
@@ -543,8 +524,7 @@ def split_family_level(
             llf_row = sid_to_llf.get(sid)
             if llf_row is None:
                 raise SplitInvariantError(
-                    f"manifest sample {sid} in bucket {bucket} has no matching "
-                    f"llamafactory row"
+                    f"manifest sample {sid} in bucket {bucket} has no matching llamafactory row"
                 )
             per_split_rows[split].append(llf_row)
 
@@ -558,9 +538,7 @@ def split_family_level(
                 per_split_manifests.get(split, []),
             )
             aggregate_split_rows[split].extend(per_split_rows.get(split, []))
-            aggregate_split_manifests[split].extend(
-                per_split_manifests.get(split, [])
-            )
+            aggregate_split_manifests[split].extend(per_split_manifests.get(split, []))
             counts[split] = len(per_split_manifests.get(split, []))
         bucket_split_counts[bucket] = counts
 

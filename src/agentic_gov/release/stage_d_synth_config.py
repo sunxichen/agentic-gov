@@ -187,11 +187,7 @@ def _resolve_extends(raw: Mapping[str, Any], path: Path) -> dict[str, Any]:
 def _deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = dict(base)
     for key, value in override.items():
-        if (
-            key in out
-            and isinstance(out[key], Mapping)
-            and isinstance(value, Mapping)
-        ):
+        if key in out and isinstance(out[key], Mapping) and isinstance(value, Mapping):
             out[key] = _deep_merge(out[key], value)
         else:
             out[key] = value
@@ -264,9 +260,7 @@ def _require_non_negative_int(value: Any, *, where: str) -> int:
 
 def _build_categories(payload: Mapping[str, Any], path: Path) -> Categories:
     _reject_unknown(payload, _CATEGORY_KEYS, where=f"{path}.categories")
-    main = _require_non_negative_int(
-        payload.get("main", 0), where=f"{path}.categories.main"
-    )
+    main = _require_non_negative_int(payload.get("main", 0), where=f"{path}.categories.main")
     contrast = _require_non_negative_int(
         payload.get("contrast_pairs", 0), where=f"{path}.categories.contrast_pairs"
     )
@@ -300,22 +294,16 @@ def _build_halt(payload: Mapping[str, Any], path: Path) -> HaltCriteria:
     fatal_raw = payload.get("fatal", {}) or {}
     advisory_raw = payload.get("advisory", {}) or {}
     _reject_unknown(fatal_raw, _FATAL_KEYS, where=f"{path}.halt_criteria.fatal")
-    _reject_unknown(
-        advisory_raw, _ADVISORY_KEYS, where=f"{path}.halt_criteria.advisory"
-    )
+    _reject_unknown(advisory_raw, _ADVISORY_KEYS, where=f"{path}.halt_criteria.advisory")
     fatal = HaltFatal(
-        l1_pass_rate_drop_pp=_require_float(
-            fatal_raw, "l1_pass_rate_drop_pp", path
-        ),
+        l1_pass_rate_drop_pp=_require_float(fatal_raw, "l1_pass_rate_drop_pp", path),
         l2_frozen_drift_kl=_require_float(fatal_raw, "l2_frozen_drift_kl", path),
         adversarial_flag_l1_fail_rate=_require_float(
             fatal_raw, "adversarial_flag_l1_fail_rate", path
         ),
     )
     advisory = HaltAdvisory(
-        l1_pass_rate_drop_pp=_require_float(
-            advisory_raw, "l1_pass_rate_drop_pp", path
-        ),
+        l1_pass_rate_drop_pp=_require_float(advisory_raw, "l1_pass_rate_drop_pp", path),
     )
     return HaltCriteria(fatal=fatal, advisory=advisory)
 
@@ -371,9 +359,7 @@ def _build_synthesis(payload: Mapping[str, Any], path: Path) -> SynthesisConfigY
     )
 
 
-def _enforce_phase_invariants(
-    phase: str, categories: Categories, path: Path
-) -> None:
+def _enforce_phase_invariants(phase: str, categories: Categories, path: Path) -> None:
     """Catch quota mistakes the loader can prove wrong without running synth."""
 
     if categories.total() <= 0:
@@ -407,9 +393,7 @@ def _enforce_phase_invariants(
 
     if phase == "p2_contrast":
         non_contrast = (
-            categories.main
-            + categories.naturalized_pairs
-            + sum(categories.adversarial.values())
+            categories.main + categories.naturalized_pairs + sum(categories.adversarial.values())
         )
         if non_contrast > 0:
             raise StageDConfigError(
@@ -423,36 +407,24 @@ def _enforce_phase_invariants(
             + sum(categories.adversarial.values())
         )
         if non_main > 0:
-            raise StageDConfigError(
-                f"{path}: p3_main must be main-only; got non_main={non_main}"
-            )
+            raise StageDConfigError(f"{path}: p3_main must be main-only; got non_main={non_main}")
 
     if phase == "p4_contrast_topup":
         non_contrast = (
-            categories.main
-            + categories.naturalized_pairs
-            + sum(categories.adversarial.values())
+            categories.main + categories.naturalized_pairs + sum(categories.adversarial.values())
         )
         if non_contrast > 0:
             raise StageDConfigError(
-                f"{path}: p4_contrast_topup must be contrast-only; "
-                f"got non_contrast={non_contrast}"
+                f"{path}: p4_contrast_topup must be contrast-only; got non_contrast={non_contrast}"
             )
         if categories.contrast_pairs <= 0:
-            raise StageDConfigError(
-                f"{path}: p4_contrast_topup contrast_pairs must be > 0"
-            )
+            raise StageDConfigError(f"{path}: p4_contrast_topup contrast_pairs must be > 0")
 
     if phase == "p5_adversarial_topup":
-        non_adv = (
-            categories.main
-            + categories.contrast_pairs
-            + categories.naturalized_pairs
-        )
+        non_adv = categories.main + categories.contrast_pairs + categories.naturalized_pairs
         if non_adv > 0:
             raise StageDConfigError(
-                f"{path}: p5_adversarial_topup must be adversarial-only; "
-                f"got non_adv={non_adv}"
+                f"{path}: p5_adversarial_topup must be adversarial-only; got non_adv={non_adv}"
             )
         # Per-flag quotas are caps, not exact-match like p1; only require flag
         # names to be valid (already enforced by _build_categories) and at least
@@ -464,9 +436,7 @@ def _enforce_phase_invariants(
 
     if phase == "p6_naturalized_topup":
         non_naturalized = (
-            categories.main
-            + categories.contrast_pairs
-            + sum(categories.adversarial.values())
+            categories.main + categories.contrast_pairs + sum(categories.adversarial.values())
         )
         if non_naturalized > 0:
             raise StageDConfigError(
@@ -474,9 +444,7 @@ def _enforce_phase_invariants(
                 f"got non_naturalized={non_naturalized}"
             )
         if categories.naturalized_pairs <= 0:
-            raise StageDConfigError(
-                f"{path}: p6_naturalized_topup naturalized_pairs must be > 0"
-            )
+            raise StageDConfigError(f"{path}: p6_naturalized_topup naturalized_pairs must be > 0")
 
 
 __all__ = [

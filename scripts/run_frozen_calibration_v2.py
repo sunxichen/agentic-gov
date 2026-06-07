@@ -11,29 +11,36 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 # Project root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from agentic_gov.verifier.nli import (
-    ALL_HYPOTHESES_BY_ID,
+from agentic_gov.verifier.nli import (  # noqa: E402
     CalibrationSample,
     LocalTransformersNliChecker,
     calibrate_frozen_thresholds,
     write_frozen_threshold_bundle,
 )
 
-
 STREAM3_DIR = PROJECT_ROOT / "phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration"
 OUTPUT_PATH = PROJECT_ROOT / "phase2/verifier_config/nli_hypotheses.frozen_v2.yaml"
 
 HYPOTHESES = [
-    "P-01", "P-02", "P-03", "P-04", "P-05",
-    "P-06", "P-07", "P-08", "P-09",
-    "N1-01", "N1-02", "N1-03", "N1-04",
+    "P-01",
+    "P-02",
+    "P-03",
+    "P-04",
+    "P-05",
+    "P-06",
+    "P-07",
+    "P-08",
+    "P-09",
+    "N1-01",
+    "N1-02",
+    "N1-03",
+    "N1-04",
 ]
 
 
@@ -57,13 +64,15 @@ def load_calibration_samples() -> list[CalibrationSample]:
                     label = "not_entailment"
                 else:
                     label = raw_label
-                samples.append(CalibrationSample(
-                    sample_id=row["sample_id"],
-                    hypothesis_id=row["hypothesis_id"],
-                    premise=row["premise"],
-                    label=label,
-                    split=row["split"],
-                ))
+                samples.append(
+                    CalibrationSample(
+                        sample_id=row["sample_id"],
+                        hypothesis_id=row["hypothesis_id"],
+                        premise=row["premise"],
+                        label=label,
+                        split=row["split"],
+                    )
+                )
     return samples
 
 
@@ -76,6 +85,7 @@ def main():
 
     # Count per hypothesis
     from collections import Counter
+
     hyp_counts = Counter(s.hypothesis_id for s in samples)
     for h in HYPOTHESES:
         print(f"  {h}: {hyp_counts[h]} samples")
@@ -96,15 +106,19 @@ def main():
         hyp_samples = [s for s in samples if s.hypothesis_id == hyp_id]
         try:
             report = calibrate_frozen_thresholds(
-                hyp_samples, checker,
-                precision_target=0.9, recall_target=0.9,
+                hyp_samples,
+                checker,
+                precision_target=0.9,
+                recall_target=0.9,
             )
             t = report.thresholds[hyp_id]
             dm = report.dev_metrics[hyp_id]
             tm = report.test_metrics[hyp_id]
-            print(f"  {hyp_id}: threshold={t:.4f} | "
-                  f"dev P={dm.precision:.3f} R={dm.recall:.3f} F1={dm.f1:.3f} | "
-                  f"test P={tm.precision:.3f} R={tm.recall:.3f} F1={tm.f1:.3f}")
+            print(
+                f"  {hyp_id}: threshold={t:.4f} | "
+                f"dev P={dm.precision:.3f} R={dm.recall:.3f} F1={dm.f1:.3f} | "
+                f"test P={tm.precision:.3f} R={tm.recall:.3f} F1={tm.f1:.3f}"
+            )
             strict_ok.append((hyp_id, report))
         except ValueError as e:
             print(f"  {hyp_id}: FAILED at 0.9/0.9 — {e}")
@@ -121,15 +135,19 @@ def main():
             for pt, rt in [(0.7, 0.7), (0.6, 0.6), (0.5, 0.5)]:
                 try:
                     report = calibrate_frozen_thresholds(
-                        hyp_samples, checker,
-                        precision_target=pt, recall_target=rt,
+                        hyp_samples,
+                        checker,
+                        precision_target=pt,
+                        recall_target=rt,
                     )
                     t = report.thresholds[hyp_id]
                     dm = report.dev_metrics[hyp_id]
                     tm = report.test_metrics[hyp_id]
-                    print(f"  {hyp_id}: threshold={t:.4f} (at {pt}/{rt}) | "
-                          f"dev P={dm.precision:.3f} R={dm.recall:.3f} F1={dm.f1:.3f} | "
-                          f"test P={tm.precision:.3f} R={tm.recall:.3f} F1={tm.f1:.3f}")
+                    print(
+                        f"  {hyp_id}: threshold={t:.4f} (at {pt}/{rt}) | "
+                        f"dev P={dm.precision:.3f} R={dm.recall:.3f} F1={dm.f1:.3f} | "
+                        f"test P={tm.precision:.3f} R={tm.recall:.3f} F1={tm.f1:.3f}"
+                    )
                     relaxed_results.append((hyp_id, report, pt, rt))
                     found = True
                     break
@@ -166,9 +184,7 @@ def main():
             notes[hyp_id] = f"relaxed {pt}/{rt}"
         else:
             final_thresholds[hyp_id] = 0.0
-            final_dev[hyp_id] = CalibrationMetrics(
-                threshold=0.0, precision=0.0, recall=1.0, f1=0.0
-            )
+            final_dev[hyp_id] = CalibrationMetrics(threshold=0.0, precision=0.0, recall=1.0, f1=0.0)
             final_test[hyp_id] = CalibrationMetrics(
                 threshold=0.0, precision=0.0, recall=1.0, f1=0.0
             )
@@ -202,9 +218,16 @@ def main():
     # Also save notes as separate JSON for audit
     notes_path = OUTPUT_PATH.parent / "frozen_v2_calibration_notes.json"
     notes_path.write_text(
-        json.dumps({"notes": notes, "strict_pass": [h for h, _ in strict_ok],
-                    "relaxed": [h for h, *_ in relaxed_results]},
-                   ensure_ascii=False, indent=2) + "\n"
+        json.dumps(
+            {
+                "notes": notes,
+                "strict_pass": [h for h, _ in strict_ok],
+                "relaxed": [h for h, *_ in relaxed_results],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n"
     )
     print(f"✓ Notes written to: {notes_path}")
 

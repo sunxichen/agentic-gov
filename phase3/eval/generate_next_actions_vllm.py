@@ -93,7 +93,9 @@ def run_generation(
 ) -> dict[str, Any]:
     rows = _read_jsonl(dataset_path)
     manifest = _read_jsonl(manifest_path) if manifest_path else []
-    cases, gold, case_manifest = build_generation_cases(rows, manifest_rows=manifest, max_cases=max_cases)
+    cases, gold, case_manifest = build_generation_cases(
+        rows, manifest_rows=manifest, max_cases=max_cases
+    )
     backend = VllmAgentBackend(
         model_name_or_path=model_name_or_path,
         lora_path=lora_path,
@@ -135,8 +137,14 @@ def run_generation(
 def _cli() -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Generate Phase 3 L1/L2 next-action eval outputs with vLLM.")
-    parser.add_argument("--dataset", required=True, help="JSONL split, e.g. splits/eval_holdout/agent_sft_eval_holdout.jsonl")
+    parser = argparse.ArgumentParser(
+        description="Generate Phase 3 L1/L2 next-action eval outputs with vLLM."
+    )
+    parser.add_argument(
+        "--dataset",
+        required=True,
+        help="JSONL split, e.g. splits/eval_holdout/agent_sft_eval_holdout.jsonl",
+    )
     parser.add_argument("--manifest", help="Matching manifest JSONL for cohort breakdowns")
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--model", required=True, help="Base model path on the CUDA server")

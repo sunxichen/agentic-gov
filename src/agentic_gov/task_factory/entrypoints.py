@@ -514,8 +514,7 @@ def _enforce_pair_boundary_reveal_policy(
         }:
             out[field_path] = "reveal_when_requested"
         if (
-            field_path
-            in {"case_context.requested_amount", "case_context.prepayment_amount"}
+            field_path in {"case_context.requested_amount", "case_context.prepayment_amount"}
             and out.get(field_path) == "reveal_on_direct_question_only"
         ):
             out[field_path] = "reveal_when_requested"

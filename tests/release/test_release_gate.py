@@ -314,27 +314,27 @@ def _materialize_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
             {
                 "task_id": f"rpcr_B_{i:03d}",
                 "task_type": "account_balance_query",
-                    "metadata": {
-                        "rpcr_eval_phase": "B",
-                        "synthesis_stage": "rpcr_eval_independent",
-                        "rpcr_eval_tag": f"tag_B_{i:03d}",
-                        "opening_generation": live_opening_generation,
-                    },
-                }
-            )
+                "metadata": {
+                    "rpcr_eval_phase": "B",
+                    "synthesis_stage": "rpcr_eval_independent",
+                    "rpcr_eval_tag": f"tag_B_{i:03d}",
+                    "opening_generation": live_opening_generation,
+                },
+            }
+        )
     for i in range(200):
         rows.append(
             {
                 "task_id": f"rpcr_C_{i:03d}",
                 "task_type": "account_balance_query",
-                    "metadata": {
-                        "rpcr_eval_phase": "C",
-                        "synthesis_stage": "rpcr_eval_independent",
-                        "rpcr_eval_tag": f"tag_C_{i:03d}",
-                        "opening_generation": live_opening_generation,
-                    },
-                }
-            )
+                "metadata": {
+                    "rpcr_eval_phase": "C",
+                    "synthesis_stage": "rpcr_eval_independent",
+                    "rpcr_eval_tag": f"tag_C_{i:03d}",
+                    "opening_generation": live_opening_generation,
+                },
+            }
+        )
     for task_type in ("withdrawal_for_purchase", "loan_repayment_query"):
         for i in range(50):
             rows.append(

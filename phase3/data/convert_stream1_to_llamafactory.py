@@ -258,7 +258,8 @@ def build_rescan_drop_map_for_stream1(
     by_pair: dict[tuple[str, str], list[str]] = {}
     for file_name in STREAM1_FILES.values():
         for row in _read_jsonl(stream1_root / file_name):
-            task = row.get("task") if isinstance(row.get("task"), Mapping) else row
+            raw_task = row.get("task")
+            task: Mapping[str, Any] = raw_task if isinstance(raw_task, Mapping) else row
             concept = task.get("metadata", {}).get("concept_primary")
             if not isinstance(concept, str):
                 continue
@@ -356,7 +357,7 @@ def _allocate_rescan_drops(
         )
 
     allocation: dict[tuple[str, str], int] = {}
-    for (file_name, concept), cap in capacities.items():
+    for file_name, concept in capacities:
         file_node = f"file:{file_name}"
         concept_node = f"concept:{concept}"
         used = graph.get(concept_node, {}).get(file_node, 0)
@@ -563,15 +564,9 @@ def _recompose_assistant_text(analysis: str, action: Mapping[str, Any]) -> str:
         )
         message_block = f"<message>\n{body}\n</message>" if body else ""
         action_body = "\n".join(b for b in (args_block, message_block) if b)
-        return (
-            f"<analysis>\n{analysis}\n</analysis>\n"
-            f"<action{attrs}>\n{action_body}\n</action>"
-        )
+        return f"<analysis>\n{analysis}\n</analysis>\n<action{attrs}>\n{action_body}\n</action>"
     attrs = f' type="{action_type}"'
-    return (
-        f"<analysis>\n{analysis}\n</analysis>\n"
-        f"<action{attrs}>\n{body}\n</action>"
-    )
+    return f"<analysis>\n{analysis}\n</analysis>\n<action{attrs}>\n{body}\n</action>"
 
 
 # ---------------------------------------------------------------------------
@@ -712,9 +707,7 @@ def _assert_global_pair_family_contract(manifest_root: Path) -> None:
     rows: list[dict[str, Any]] = []
     for file_name in STREAM1_FILES.values():
         rows.extend(
-            _read_jsonl(
-                manifest_root / f"{file_name.removesuffix('.jsonl')}.manifest.jsonl"
-            )
+            _read_jsonl(manifest_root / f"{file_name.removesuffix('.jsonl')}.manifest.jsonl")
         )
     _assert_pair_family_contract(rows)
 
@@ -869,9 +862,7 @@ def _cli() -> int:
             "Not needed for rc4 release rows that already embed trajectory."
         ),
     )
-    parser.add_argument(
-        "--out-dir", required=True, help="Target Phase 3 dataset root."
-    )
+    parser.add_argument("--out-dir", required=True, help="Target Phase 3 dataset root.")
     parser.add_argument(
         "--upstream-version",
         default=None,
@@ -923,10 +914,10 @@ __all__ = [
     "STREAM1_FILES",
     "BucketStats",
     "ConversionReport",
-    "build_trajectory_lookup",
-    "load_rescan_drop_map",
     "build_rescan_drop_map_for_stream1",
+    "build_trajectory_lookup",
     "convert_dir",
+    "load_rescan_drop_map",
     "tools_string_for_task_type",
     "trajectory_turns_to_messages",
 ]

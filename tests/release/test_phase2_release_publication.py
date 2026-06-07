@@ -37,7 +37,7 @@ def _accepted_row(task_id: str, **metadata: Any) -> dict[str, Any]:
                     "role": "assistant",
                     "raw_output": (
                         "<analysis>\n先核验身份。\n</analysis>\n"
-                        "<action type=\"Ask_User\">\n请提供身份证号。\n</action>"
+                        '<action type="Ask_User">\n请提供身份证号。\n</action>'
                     ),
                     "parsed": {"action_type": "Ask_User", "body": "请提供身份证号。"},
                 },

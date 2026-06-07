@@ -51,6 +51,7 @@ from agentic_gov.verifier.nli import LocalTransformersNliChecker
 # Runtime configs — resolved by the caller (no env reads here).
 # -----------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class TeacherRuntime:
     """Resolved per-batch teacher / synthesis runtime."""
@@ -86,6 +87,7 @@ class VerifierRuntime:
 # Synthesis loop
 # -----------------------------------------------------------------------------
 
+
 def run_synthesis_batch(
     *,
     tasks: list[CanonicalTask],
@@ -118,9 +120,7 @@ def run_synthesis_batch(
     trajectories_dir.mkdir(parents=True, exist_ok=True)
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    completed = (
-        _completed_task_ids(progress_path, trajectories_dir) if resume else set()
-    )
+    completed = _completed_task_ids(progress_path, trajectories_dir) if resume else set()
     pending = [task for task in tasks if task.task_id not in completed]
 
     print(
@@ -379,6 +379,7 @@ def _write_json(path: Path, payload: Any) -> None:
 # Trajectory loader
 # -----------------------------------------------------------------------------
 
+
 def load_trajectory_records(
     out_dir: Path, tasks: list[CanonicalTask]
 ) -> list[tuple[CanonicalTask, Trajectory]]:
@@ -390,9 +391,7 @@ def load_trajectory_records(
         traj_path = out_dir / "trajectories" / f"{task.task_id}.json"
         if not traj_path.exists():
             continue
-        trajectory = Trajectory.model_validate(
-            json.loads(traj_path.read_text(encoding="utf-8"))
-        )
+        trajectory = Trajectory.model_validate(json.loads(traj_path.read_text(encoding="utf-8")))
         records.append((task, trajectory))
     return records
 
@@ -400,6 +399,7 @@ def load_trajectory_records(
 # -----------------------------------------------------------------------------
 # Verifier / L3 gates
 # -----------------------------------------------------------------------------
+
 
 def run_verifier_gate(
     *,

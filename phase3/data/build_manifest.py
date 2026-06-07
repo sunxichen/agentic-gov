@@ -79,7 +79,7 @@ def derive_family_id(
     else:
         pair_key = ""
     if pair_key:
-        digest = hashlib.sha1(f"pair_id={pair_key}".encode("utf-8")).hexdigest()
+        digest = hashlib.sha1(f"pair_id={pair_key}".encode()).hexdigest()
         return f"fam_{digest[: FAMILY_ID_HASH_BYTES * 2]}"
 
     persona_subgroup = str(metadata.get("persona_subgroup") or "unknown")

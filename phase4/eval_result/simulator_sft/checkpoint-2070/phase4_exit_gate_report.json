@@ -1,0 +1,24 @@
+{
+  "passed": true,
+  "fail_reasons": [],
+  "warnings": [
+    "rpcr phase B_5_000 leak_free 0.000 < 0.850",
+    "rpcr phase B_23_000 leak_free 0.000 < 0.850",
+    "rpcr phase B_47_000 leak_free 0.000 < 0.850",
+    "rpcr phase B_65_000 leak_free 0.000 < 0.850",
+    "rpcr phase B_95_000 leak_free 0.000 < 0.850",
+    "rpcr phase C_39_000 leak_free 0.000 < 0.850",
+    "rpcr phase D_withdrawal_for_purchase_0_000 leak_free 0.000 < 0.850",
+    "rpcr phase D_withdrawal_for_purchase_9_001 leak_free 0.000 < 0.850",
+    "rpcr phase D_withdrawal_for_purchase_22_001 leak_free 0.000 < 0.850",
+    "rpcr phase D_withdrawal_for_purchase_27_000 leak_free 0.000 < 0.850",
+    "rpcr phase D_withdrawal_for_purchase_43_000 leak_free 0.000 < 0.850"
+  ],
+  "metrics": {
+    "instruction_following_rate": 0.9892229154849688,
+    "rpcr_leak_free_rate": 0.9810344827586207,
+    "persona_consistency_rate": 0.9103800340328985,
+    "premature_termination_rate": 0.0,
+    "topic_drift_rate": 0.0
+  }
+}
