@@ -26,7 +26,7 @@ from typing import Any
 
 import yaml
 
-from phase3.data.build_manifest import derive_family_id, manifest_row_to_jsonl
+from phase3.data.build_manifest import derive_family_id
 
 CONVERTER_VERSION = "v1.0"
 
@@ -80,7 +80,9 @@ class ConversionReport:
                 "rows_in": sum(b.rows_in for b in self.buckets),
                 "rows_out": sum(b.rows_out for b in self.buckets),
                 "skipped_no_target": sum(b.skipped_no_target for b in self.buckets),
-                "skipped_invalid_role_order": sum(b.skipped_invalid_role_order for b in self.buckets),
+                "skipped_invalid_role_order": sum(
+                    b.skipped_invalid_role_order for b in self.buckets
+                ),
             },
             "buckets": [b.to_dict() for b in self.buckets],
         }
@@ -103,7 +105,9 @@ def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
 def _simulator_system(row: Mapping[str, Any]) -> str:
     persona = row.get("persona") if isinstance(row.get("persona"), Mapping) else {}
     hidden_truth = row.get("hidden_truth") if isinstance(row.get("hidden_truth"), Mapping) else {}
-    reveal_policy = row.get("reveal_policy") if isinstance(row.get("reveal_policy"), Mapping) else {}
+    reveal_policy = (
+        row.get("reveal_policy") if isinstance(row.get("reveal_policy"), Mapping) else {}
+    )
     payload = {
         "instruction": "你扮演政务服务对话中的办事群众。根据画像、真实信息和披露策略，只输出下一句用户话术。",
         "task_type": row.get("task_type"),
@@ -201,13 +205,20 @@ def has_valid_llamafactory_role_order(messages: Sequence[Mapping[str, str]]) -> 
     return True
 
 
-def build_manifest_row(*, sample_id: str, source_file: str, row: Mapping[str, Any]) -> dict[str, Any]:
-    md = row.get("metadata") if isinstance(row.get("metadata"), Mapping) else {}
+def build_manifest_row(
+    *, sample_id: str, source_file: str, row: Mapping[str, Any]
+) -> dict[str, Any]:
+    raw_md = row.get("metadata")
+    md: Mapping[str, Any] = raw_md if isinstance(raw_md, Mapping) else {}
+    raw_hidden_truth = row.get("hidden_truth")
+    hidden_truth: Mapping[str, Any] | None = (
+        raw_hidden_truth if isinstance(raw_hidden_truth, Mapping) else None
+    )
     family_id = derive_family_id(
         metadata=md,
         task_type=str(row.get("task_type") or ""),
         policy_id=str(row.get("task_schema", {}).get("policy_id") or row.get("policy_id") or ""),
-        hidden_truth=row.get("hidden_truth") if isinstance(row.get("hidden_truth"), Mapping) else None,
+        hidden_truth=hidden_truth,
     )
     return {
         "sample_id": sample_id,
@@ -269,21 +280,29 @@ def convert_dir(
             if not isinstance(target_text, str) or not target_text.strip():
                 bstats.skipped_no_target += 1
                 continue
-            sample_id = str(row.get("trajectory_id") or row.get("task_id") or f"{bucket}_{bstats.rows_out}")
+            sample_id = str(
+                row.get("trajectory_id") or row.get("task_id") or f"{bucket}_{bstats.rows_out}"
+            )
             messages = stream2_row_to_messages(row)
             if not has_valid_llamafactory_role_order(messages):
                 bstats.skipped_invalid_role_order += 1
                 continue
             bstats.bump_history_len(max(len(messages) - 1, 0))
-            lf_rows.append({
-                "sample_id": sample_id,
-                "system": _simulator_system(row),
-                "messages": messages,
-            })
-            manifest_rows.append(build_manifest_row(sample_id=sample_id, source_file=file_name, row=row))
+            lf_rows.append(
+                {
+                    "sample_id": sample_id,
+                    "system": _simulator_system(row),
+                    "messages": messages,
+                }
+            )
+            manifest_rows.append(
+                build_manifest_row(sample_id=sample_id, source_file=file_name, row=row)
+            )
             bstats.rows_out += 1
         _write_jsonl(lf_root / file_name, lf_rows)
-        _write_jsonl(manifest_root / f"{file_name.removesuffix('.jsonl')}.manifest.jsonl", manifest_rows)
+        _write_jsonl(
+            manifest_root / f"{file_name.removesuffix('.jsonl')}.manifest.jsonl", manifest_rows
+        )
         stats.append(bstats)
 
     (lf_root / "dataset_info.json").write_text(
@@ -313,7 +332,9 @@ def convert_dir(
 def _cli() -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Convert Stream ② into Simulator SFT ShareGPT JSONL.")
+    parser = argparse.ArgumentParser(
+        description="Convert Stream ② into Simulator SFT ShareGPT JSONL."
+    )
     parser.add_argument("--stream2-dir", required=True)
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--upstream-version")
@@ -332,9 +353,9 @@ if __name__ == "__main__":
 
 
 __all__ = [
+    "BOOTSTRAP_AGENT_PROMPT",
     "CONVERTER_VERSION",
     "STREAM2_FILES",
-    "BOOTSTRAP_AGENT_PROMPT",
     "convert_dir",
     "stream2_row_to_messages",
 ]

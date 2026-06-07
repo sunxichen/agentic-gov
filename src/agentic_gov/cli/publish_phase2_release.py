@@ -98,12 +98,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         release_id=args.release_id,
         audit_paths=args.audits,
     )
-    stream1_files = [args.out_dir / "stream1" / name for name in (
-        "agent_sft_main.jsonl",
-        "agent_sft_contrast_pairs.jsonl",
-        "agent_sft_naturalized_pairs.jsonl",
-        "agent_sft_adversarial.jsonl",
-    )]
+    stream1_files = [
+        args.out_dir / "stream1" / name
+        for name in (
+            "agent_sft_main.jsonl",
+            "agent_sft_contrast_pairs.jsonl",
+            "agent_sft_naturalized_pairs.jsonl",
+            "agent_sft_adversarial.jsonl",
+        )
+    ]
     if args.build_stream2:
         candidates = extract_stream2_candidates_from_stream1(
             stream1_dir=args.out_dir / "stream1",
@@ -122,9 +125,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             resume_work_dir=stream3_dir / ".build",
             resume=args.resume,
         )
-        validate_and_publish_nli_calibration(
-            artifacts=artifacts, out_dir=stream3_dir
-        )
+        validate_and_publish_nli_calibration(artifacts=artifacts, out_dir=stream3_dir)
     if args.build_stream4:
         stream4_dir = args.out_dir / "stream4_rpcr_eval"
         build_rpcr_eval_set(

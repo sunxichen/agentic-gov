@@ -21,7 +21,7 @@ _BASE: dict[str, Any] = {
             {
                 "turn_index": 1,
                 "role": "assistant",
-                "raw_output": "<analysis>\n需要先核验身份。\n</analysis>\n<action type=\"Ask_User\">\n请提供身份证号。\n</action>",
+                "raw_output": '<analysis>\n需要先核验身份。\n</analysis>\n<action type="Ask_User">\n请提供身份证号。\n</action>',
                 "parsed": {
                     "action_type": "Ask_User",
                     "body": "请提供身份证号。",

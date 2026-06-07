@@ -103,7 +103,7 @@ def monitor_rollout_leaks(
         reveal_policy = _read(task, "reveal_policy", {}) or {}
         try:
             result = run_rpcr_verifier(trajectory, task)
-        except Exception as exc:  # noqa: BLE001 - telemetry must not crash training
+        except Exception as exc:
             report.n_skipped += 1
             if len(report.warnings) < max_warnings:
                 task_id = str(_read(task, "task_id", "<unknown>"))

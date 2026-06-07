@@ -13,9 +13,7 @@ from __future__ import annotations
 import json
 import statistics
 import time
-from collections import defaultdict
 from pathlib import Path
-from typing import Any
 
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
@@ -23,9 +21,19 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 MODEL_LOCAL_PATH = "models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli"
 
 HYPOTHESES = [
-    "P-01", "P-02", "P-03", "P-04", "P-05",
-    "P-06", "P-07", "P-08", "P-09",
-    "N1-01", "N1-02", "N1-03", "N1-04",
+    "P-01",
+    "P-02",
+    "P-03",
+    "P-04",
+    "P-05",
+    "P-06",
+    "P-07",
+    "P-08",
+    "P-09",
+    "N1-01",
+    "N1-02",
+    "N1-03",
+    "N1-04",
 ]
 
 
@@ -46,8 +54,11 @@ def _score_batch(tokenizer, model, device, premises: list[str], hypothesis: str)
     scores = []
     for premise in premises:
         inputs = tokenizer(
-            premise, hypothesis,
-            return_tensors="pt", truncation=True, max_length=512,
+            premise,
+            hypothesis,
+            return_tensors="pt",
+            truncation=True,
+            max_length=512,
         ).to(device)
         with torch.no_grad():
             outputs = model(**inputs)
@@ -81,7 +92,9 @@ def _load_stream1_passing(project_root: Path) -> list[dict]:
     stream1_dir = project_root / "phase2/releases/phase2_v1.0-rc2/stream1"
     if not stream1_dir.exists():
         stream1_dir = (project_root / "phase2/releases/phase2_v1.0-rc4/stream1").resolve()
-    progress_file = project_root / "phase2/releases/phase2_v1.0-rc4/diagnostics/rescan_progress.jsonl"
+    progress_file = (
+        project_root / "phase2/releases/phase2_v1.0-rc4/diagnostics/rescan_progress.jsonl"
+    )
 
     # Build set of dropped sample_ids
     dropped = set()
@@ -131,6 +144,7 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
 
     if sample_size and sample_size < len(rows):
         import random
+
         random.seed(42)
         rows = random.sample(rows, sample_size)
         print(f"Sampled {sample_size} rows for diagnostics")
@@ -152,7 +166,7 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
         if not messages:
             continue
 
-        p_ids, n1_ids = _derived_hypotheses(row)
+        p_ids, _n1_ids = _derived_hypotheses(row)
         active_hyps = p_ids  # R_disclosure only counts P hypotheses
 
         if not active_hyps:
@@ -170,8 +184,11 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
             best_score = 0.0
             for msg in messages:
                 inputs = tokenizer(
-                    msg, hyp_text,
-                    return_tensors="pt", truncation=True, max_length=512,
+                    msg,
+                    hyp_text,
+                    return_tensors="pt",
+                    truncation=True,
+                    max_length=512,
                 ).to(device)
                 with torch.no_grad():
                     outputs = model(**inputs)
@@ -199,10 +216,12 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
             elapsed = time.time() - t0
             rate = (i + 1) / elapsed
             eta = (len(rows) - i - 1) / rate
-            print(f"  [{i+1}/{len(rows)}] {rate:.1f} rows/s, ETA {eta:.0f}s")
+            print(f"  [{i + 1}/{len(rows)}] {rate:.1f} rows/s, ETA {eta:.0f}s")
 
     elapsed = time.time() - t0
-    print(f"\nScoring complete: {len(rows)} rows in {elapsed:.1f}s ({len(rows)/elapsed:.1f} rows/s)")
+    print(
+        f"\nScoring complete: {len(rows)} rows in {elapsed:.1f}s ({len(rows) / elapsed:.1f} rows/s)"
+    )
 
     # === Build margin_distribution.json ===
     margin_dist = {}
@@ -221,10 +240,10 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
                 "median": round(statistics.median(all_scores), 4),
                 "mean": round(statistics.mean(all_scores), 4),
                 "std": round(statistics.stdev(all_scores), 4) if len(all_scores) > 1 else 0,
-                "p10": round(sorted(all_scores)[len(all_scores)//10], 4),
-                "p25": round(sorted(all_scores)[len(all_scores)//4], 4),
-                "p75": round(sorted(all_scores)[3*len(all_scores)//4], 4),
-                "p90": round(sorted(all_scores)[9*len(all_scores)//10], 4),
+                "p10": round(sorted(all_scores)[len(all_scores) // 10], 4),
+                "p25": round(sorted(all_scores)[len(all_scores) // 4], 4),
+                "p75": round(sorted(all_scores)[3 * len(all_scores) // 4], 4),
+                "p90": round(sorted(all_scores)[9 * len(all_scores) // 10], 4),
             },
             "hit_count": len(hit_margins),
             "miss_count": len(miss_margins),
@@ -246,7 +265,9 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
 
     # === Build adj_call_rate_estimate.json ===
     # From rescan_final_summary
-    summary_path = project_root / "phase2/releases/phase2_v1.0-rc4/diagnostics/rescan_final_summary.json"
+    summary_path = (
+        project_root / "phase2/releases/phase2_v1.0-rc4/diagnostics/rescan_final_summary.json"
+    )
     summary = json.loads(summary_path.read_text())
     adj_stats = summary["adjudicator_stats"]
 
@@ -267,13 +288,17 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
         "rescan_observed": {
             "total_adj_calls": adj_stats["total_calls"],
             "calls_per_row": round(adj_stats["total_calls"] / 4110, 4),
-            "by_hypothesis": {k: v for k, v in adj_stats.items() if k.endswith("_calls") and k != "total_calls"},
+            "by_hypothesis": {
+                k: v for k, v in adj_stats.items() if k.endswith("_calls") and k != "total_calls"
+            },
         },
         "rl_online_estimate": {
             "calls_per_episode": round(adj_stats["total_calls"] / 4110, 4),
             "cost_per_call_rmb": round(cost_per_call_rmb, 6),
             "cost_per_episode_rmb": round(cost_per_call_rmb * adj_stats["total_calls"] / 4110, 6),
-            "cost_per_1000_episodes_rmb": round(cost_per_call_rmb * adj_stats["total_calls"] / 4110 * 1000, 4),
+            "cost_per_1000_episodes_rmb": round(
+                cost_per_call_rmb * adj_stats["total_calls"] / 4110 * 1000, 4
+            ),
             "pricing_assumptions": {
                 "model": "deepseek-v4-flash",
                 "input_per_call_tokens": avg_input_tokens_per_call,
@@ -285,7 +310,16 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
             },
         },
         "tier_breakdown": {
-            "tier1_nli_reliable": ["P-01", "P-03", "P-04", "P-06", "P-09", "N1-01", "N1-02", "N1-04"],
+            "tier1_nli_reliable": [
+                "P-01",
+                "P-03",
+                "P-04",
+                "P-06",
+                "P-09",
+                "N1-01",
+                "N1-02",
+                "N1-04",
+            ],
             "tier2_nli_useful": ["P-02", "P-05", "P-08"],
             "tier3_hybrid_only": ["P-07", "N1-03"],
             "note": "Tier 1 rarely triggers adjudicator. Tier 2 triggers on margin cases. Tier 3 always triggers.",
@@ -307,9 +341,9 @@ def generate_diagnostics(project_root: Path, sample_size: int | None = None):
     )
 
     print(f"\nDiagnostics written to {out_dir}/")
-    print(f"  margin_distribution.json")
-    print(f"  reward_baseline.json")
-    print(f"  adj_call_rate_estimate.json")
+    print("  margin_distribution.json")
+    print("  reward_baseline.json")
+    print("  adj_call_rate_estimate.json")
     return margin_dist, reward_baseline, adj_estimate
 
 
@@ -334,9 +368,11 @@ def _stats(values: list[float]) -> dict[str, float]:
 
 if __name__ == "__main__":
     import argparse
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=Path("."))
-    parser.add_argument("--sample-size", type=int, default=None,
-                        help="Score only N rows (for quick testing)")
+    parser.add_argument(
+        "--sample-size", type=int, default=None, help="Score only N rows (for quick testing)"
+    )
     args = parser.parse_args()
     generate_diagnostics(args.project_root, args.sample_size)

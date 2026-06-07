@@ -45,9 +45,7 @@ class FrozenSimulatorBackend:
         self._SamplingParams = SamplingParams
         self._LoRARequest = LoRARequest
         self.generation_config = generation_config or SimulatorGenerationConfig()
-        self.lora_request = (
-            LoRARequest(lora_name, 1, lora_path) if lora_path is not None else None
-        )
+        self.lora_request = LoRARequest(lora_name, 1, lora_path) if lora_path is not None else None
         self.tokenizer = AutoTokenizer.from_pretrained(
             tokenizer_name_or_path or model_name_or_path,
             trust_remote_code=trust_remote_code,

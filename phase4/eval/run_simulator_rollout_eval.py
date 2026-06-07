@@ -15,6 +15,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
+
 # Side-effect registration for TaskTypeRegistry.
 import agentic_gov.task_types.housing_fund  # noqa: F401
 from agentic_gov.runtime.episode_runner import MultiTurnEpisodeRunner
@@ -27,7 +29,6 @@ from agentic_gov.sandbox import Sandbox
 from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.schemas.trajectory import AssistantTurn, ToolTurn, Trajectory, UserTurn
 from agentic_gov.task_types.registry import TaskTypeRegistry
-from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
 from phase4.eval.instruction_following_eval import evaluate_instruction_following_batch
 from phase4.eval.persona_consistency_eval import (
     HeuristicPersonaJudge,
@@ -280,11 +281,22 @@ async def run_phase4_rollout_eval(
                     "error": repr(exc),
                 }
             )
-            trajectories.append(Trajectory(trajectory_id=f"episode_{task.task_id}", task_id=task.task_id, source="sft_gen", turns=[]))
+            trajectories.append(
+                Trajectory(
+                    trajectory_id=f"episode_{task.task_id}",
+                    task_id=task.task_id,
+                    source="sft_gen",
+                    turns=[],
+                )
+            )
             continue
 
         trajectories.append(result.trajectory)
-        metadata = raw_task_payload.get("metadata") if isinstance(raw_task_payload.get("metadata"), dict) else {}
+        metadata = (
+            raw_task_payload.get("metadata")
+            if isinstance(raw_task_payload.get("metadata"), dict)
+            else {}
+        )
         detail_rows.append(
             {
                 "task_id": task.task_id,
@@ -297,7 +309,9 @@ async def run_phase4_rollout_eval(
                 "metrics": result.metrics,
             }
         )
-        turn_rows.extend(_simulator_turn_rows(task, raw_task_payload, result.trajectory, result.terminated_by))
+        turn_rows.extend(
+            _simulator_turn_rows(task, raw_task_payload, result.trajectory, result.terminated_by)
+        )
 
     _write_jsonl(out_dir / "rollout_detail.jsonl", detail_rows)
     _write_jsonl(out_dir / "simulator_turn_rows.jsonl", turn_rows)
@@ -335,8 +349,12 @@ async def run_phase4_rollout_eval(
 
 
 def _cli() -> int:
-    parser = argparse.ArgumentParser(description="Run Phase 4 simulator rollout eval on Stream④ tasks.")
-    parser.add_argument("--tasks", default="phase2/releases/phase2_v1.0-rc4/stream4_rpcr_eval/tasks.jsonl")
+    parser = argparse.ArgumentParser(
+        description="Run Phase 4 simulator rollout eval on Stream④ tasks."
+    )
+    parser.add_argument(
+        "--tasks", default="phase2/releases/phase2_v1.0-rc4/stream4_rpcr_eval/tasks.jsonl"
+    )
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--agent-model", required=True)
     parser.add_argument("--agent-lora-path")
@@ -394,7 +412,11 @@ def _cli() -> int:
             enforce_eager=args.enforce_eager,
         )
     )
-    print(json.dumps({"passed": report["passed"], "metrics": report["metrics"]}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {"passed": report["passed"], "metrics": report["metrics"]}, ensure_ascii=False, indent=2
+        )
+    )
     return 0 if report.get("passed") else 2
 
 

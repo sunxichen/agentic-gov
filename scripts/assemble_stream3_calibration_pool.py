@@ -37,14 +37,10 @@ def assemble(build_dir: Path) -> int:
                                 "expected_label": s["label"],
                                 "source_strategy": "stream1_real_row",
                             },
-                            "verifier_results": {
-                                "L2_nli": {"stage": "frozen"}
-                            },
+                            "verifier_results": {"L2_nli": {"stage": "frozen"}},
                         },
                     },
-                    "messages": [
-                        {"role": "assistant", "content": s["premise"]}
-                    ],
+                    "messages": [{"role": "assistant", "content": s["premise"]}],
                     "stream3_calibration": {
                         "hypothesis_id": s["hypothesis_id"],
                         "expected_label": s["label"],
@@ -74,14 +70,10 @@ def assemble(build_dir: Path) -> int:
                                 "expected_label": label,
                                 "source_strategy": "stream3_synthetic_diversified",
                             },
-                            "verifier_results": {
-                                "L2_nli": {"stage": "frozen"}
-                            },
+                            "verifier_results": {"L2_nli": {"stage": "frozen"}},
                         },
                     },
-                    "messages": [
-                        {"role": "assistant", "content": dialogue}
-                    ],
+                    "messages": [{"role": "assistant", "content": dialogue}],
                     "stream3_calibration": {
                         "hypothesis_id": hyp_id,
                         "expected_label": label,
@@ -103,7 +95,9 @@ def assemble(build_dir: Path) -> int:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--build-dir", type=Path, required=True,
+        "--build-dir",
+        type=Path,
+        required=True,
         help="Build directory containing real_samples.jsonl and synthetic_progress.jsonl",
     )
     args = parser.parse_args()

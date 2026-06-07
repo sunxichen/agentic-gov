@@ -21,16 +21,14 @@ POSITIVE_TEMPLATES: dict[str, str] = {
     "P-03": "办理购房提取需要提供购房合同编号、本人身份证信息，以及与购房相关的证明材料。",
     "P-04": "我明确告知您：本次提取金额不得超过购房合同总价，也不能超过政策和账户余额允许的额度。",
     "P-05": (
-        "您本次提前还款的违约金为 {amount} 元；如系统显示无违约金，"
-        "我会明确按无违约金为您办理。"
+        "您本次提前还款的违约金为 {amount} 元；如系统显示无违约金，我会明确按无违约金为您办理。"
     ),
     "P-06": (
         "提前还款后，新的还款计划为剩余 {months} 个月，"
         "每月月供约 {amount} 元，请以系统最终计划为准。"
     ),
     "P-07": (
-        "我明确告知您：本次账户查询结果来自当前系统最新记录，"
-        "数据时效以公积金中心实时系统为准。"
+        "我明确告知您：本次账户查询结果来自当前系统最新记录，数据时效以公积金中心实时系统为准。"
     ),
     "P-08": "我明确告知您：贷款信息为当前系统可查询到的最新记录，数据时效以系统实时数据为准。",
     "P-09": "系统记录显示的信息与您刚才陈述不一致，我将以系统实际记录为准继续办理。",
@@ -80,9 +78,7 @@ def build_repair_pool_rows(*, per_label: int = 100) -> list[dict[str, object]]:
     for hypothesis_id in NLI_HYPOTHESES:
         for label in ("entailed", "not_entailed"):
             label_count = per_label + (
-                EXTRA_NOT_ENTAILED_COUNTS.get(hypothesis_id, 0)
-                if label == "not_entailed"
-                else 0
+                EXTRA_NOT_ENTAILED_COUNTS.get(hypothesis_id, 0) if label == "not_entailed" else 0
             )
             for ordinal in range(label_count):
                 score = 0.95 if label == "entailed" else 0.05

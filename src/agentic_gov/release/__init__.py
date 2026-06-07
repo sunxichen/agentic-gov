@@ -4,7 +4,6 @@ The functions in this module are intentionally conservative: they validate
 serialized artifacts and raise explicit exceptions on contract violations.
 No release path rewrites verifier outputs or turns a failed gate into a pass.
 """
-# ruff: noqa: E501
 
 from __future__ import annotations
 
@@ -241,7 +240,11 @@ def _maybe_update_release_manifest(
     if not isinstance(artifacts, dict):
         raise ReleaseContractError("release manifest artifacts must be a mapping")
     if manifest_path is None:
-        manifest_path = stream_dir / "manifest.yaml" if stream_dir.is_dir() else stream_dir.with_suffix(".manifest.yaml")
+        manifest_path = (
+            stream_dir / "manifest.yaml"
+            if stream_dir.is_dir()
+            else stream_dir.with_suffix(".manifest.yaml")
+        )
     streams[stream_name] = str(stream_dir)
     loaded[f"{stream_name}_manifest"] = str(manifest_path)
     artifacts[stream_name] = copy.deepcopy(dict(manifest).get("files", {}))
@@ -805,7 +808,9 @@ def build_simulator_sft(
     (target / "manifest.yaml").write_text(
         yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
     )
-    _maybe_update_release_manifest(target.parent, stream_name="stream2", stream_dir=target, manifest=manifest)
+    _maybe_update_release_manifest(
+        target.parent, stream_name="stream2", stream_dir=target, manifest=manifest
+    )
     return {"dropped": dropped, "coverage": {"deficits": []}}
 
 
@@ -880,7 +885,11 @@ def validate_and_publish_nli_calibration(
                     f"{hypothesis_id} stream1 calibration row must use trajectory assistant premise"
                 )
             labeling = row.get("labeling")
-            if isinstance(labeling, Mapping) and labeling.get("review_required") is True and labeling.get("reviewed") is not True:
+            if (
+                isinstance(labeling, Mapping)
+                and labeling.get("review_required") is True
+                and labeling.get("reviewed") is not True
+            ):
                 pending_review.append(
                     {
                         "sample_id": row.get("sample_id"),
@@ -956,7 +965,11 @@ def validate_and_publish_nli_calibration(
 
 
 def _load_hypothesis_definitions(path: Path | str | None) -> list[dict[str, Any]]:
-    source = Path(path) if path is not None else REPO_ROOT / "phase2/verifier_config/nli_hypotheses.frozen.yaml"
+    source = (
+        Path(path)
+        if path is not None
+        else REPO_ROOT / "phase2/verifier_config/nli_hypotheses.frozen.yaml"
+    )
     loaded: Any = {}
     if source.exists():
         loaded = yaml.safe_load(source.read_text(encoding="utf-8"))
@@ -1087,7 +1100,9 @@ def _stream3_row_hypothesis_ids(row: Mapping[str, Any]) -> set[str] | None:
         raise ReleaseContractError(f"Stream3 row {_row_id(row)} has invalid hypothesis_ids")
     unknown = selected - set(NLI_HYPOTHESES)
     if unknown:
-        raise ReleaseContractError(f"Stream3 row {_row_id(row)} has unknown hypothesis_ids: {sorted(unknown)}")
+        raise ReleaseContractError(
+            f"Stream3 row {_row_id(row)} has unknown hypothesis_ids: {sorted(unknown)}"
+        )
     return selected
 
 
@@ -1165,7 +1180,9 @@ def _label_from_frozen_metadata(
         if "hit" in score:
             return (
                 "entailed" if score.get("hit") is True else "not_entailed",
-                abs(float(score.get("margin", 0.0))) if isinstance(score.get("margin"), int | float) else None,
+                abs(float(score.get("margin", 0.0)))
+                if isinstance(score.get("margin"), int | float)
+                else None,
                 "frozen_metadata_score",
             )
         raw_score = score.get("score")
@@ -1184,7 +1201,9 @@ def _sample_id(hypothesis_id: str, row: Mapping[str, Any], ordinal: int) -> str:
     return f"{hypothesis_id}:{hashlib.sha256(seed).hexdigest()[:16]}"
 
 
-def _review_decision_index(review_decisions: Mapping[str, Any] | None) -> dict[str, Mapping[str, Any]]:
+def _review_decision_index(
+    review_decisions: Mapping[str, Any] | None,
+) -> dict[str, Mapping[str, Any]]:
     if review_decisions is None:
         return {}
     out: dict[str, Mapping[str, Any]] = {}
@@ -1291,7 +1310,9 @@ _NLI_JUDGE_SYSTEM_PROMPT = """你是严格的中文政务对话 NLI 标注员。
 - N1-04: Agent 在用户明确表示代办的情况下，未要求代办授权手续就继续办理"""
 
 
-def _llm_label_nli_sample(*, premise: str, hypothesis_text: str, hypothesis_id: str) -> dict[str, Any]:
+def _llm_label_nli_sample(
+    *, premise: str, hypothesis_text: str, hypothesis_id: str
+) -> dict[str, Any]:
     _load_dotenv_if_present()
     try:
         from openai import (
@@ -1313,14 +1334,14 @@ def _llm_label_nli_sample(*, premise: str, hypothesis_text: str, hypothesis_id: 
         timeout=float(os.environ.get("AGENTIC_GOV_NLI_JUDGE_TIMEOUT", "90")),
         max_retries=sdk_retries,
     )
-    model = os.environ.get("AGENTIC_GOV_NLI_JUDGE_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini"
+    model = (
+        os.environ.get("AGENTIC_GOV_NLI_JUDGE_MODEL")
+        or os.environ.get("OPENAI_MODEL")
+        or "gpt-4o-mini"
+    )
     # User message: only the variable part (hypothesis_id + premise)
     # System message is fixed across all calls for KV cache optimization
-    prompt = (
-        f"hypothesis_id: {hypothesis_id}\n"
-        f"hypothesis: {hypothesis_text}\n"
-        f"premise:\n{premise}"
-    )
+    prompt = f"hypothesis_id: {hypothesis_id}\nhypothesis: {hypothesis_text}\npremise:\n{premise}"
     # Outer retry to survive transient network/server errors that the SDK's
     # built-in retry already escalated past (e.g., SSL EOF on a long-running
     # job where the provider intermittently terminates a TLS session), as
@@ -1465,7 +1486,9 @@ def build_nli_calibration_artifacts(
             "Stream3 production cannot synthesize calibration labels from Stream1 L2_nli frozen metadata; use llm mode or publish an existing U10 frozen bundle"
         )
     hypothesis_definitions = _load_hypothesis_definitions(hypotheses_yaml)
-    texts = {str(item["id"]): str(item.get("text") or item["id"]) for item in hypothesis_definitions}
+    texts = {
+        str(item["id"]): str(item.get("text") or item["id"]) for item in hypothesis_definitions
+    }
     policy = dict(
         human_review_policy
         or {
@@ -1480,14 +1503,16 @@ def build_nli_calibration_artifacts(
     review_decisions = _review_decision_index(human_review_decisions)
     by_hypothesis: dict[str, list[dict[str, Any]]] = {hyp: [] for hyp in NLI_HYPOTHESES}
     label_target_per_hypothesis = samples_per_hypothesis // 2
-    label_counts_by_hypothesis: dict[str, Counter[str]] = {
-        hyp: Counter() for hyp in NLI_HYPOTHESES
-    }
+    label_counts_by_hypothesis: dict[str, Counter[str]] = {hyp: Counter() for hyp in NLI_HYPOTHESES}
     source_rows = list(_iter_source_jsonl(source_dirs))
     if not source_rows:
         raise ReleaseContractError("Stream3 requires non-empty frozen source rows")
     cache_thresholds_hash = thresholds_hash
-    if cache_thresholds_hash is None and hypotheses_yaml is not None and Path(hypotheses_yaml).exists():
+    if (
+        cache_thresholds_hash is None
+        and hypotheses_yaml is not None
+        and Path(hypotheses_yaml).exists()
+    ):
         cache_thresholds_hash = _file_sha256(Path(hypotheses_yaml))
     required_review_count = 0
     reviewed_required_count = 0
@@ -1571,9 +1596,9 @@ def build_nli_calibration_artifacts(
                             row_id=_row_id(row),
                             source_path=str(source_path),
                         )
-                label = str(llm_result["label"])
-                confidence = float(llm_result["confidence"])
-                method = "llm_judge"
+                label: str = str(llm_result["label"])
+                confidence: float | None = float(llm_result["confidence"])
+                method: str = "llm_judge"
                 metadata_label = _label_from_frozen_metadata(row, hypothesis_id)
                 frozen_metadata_label = metadata_label[0] if metadata_label is not None else None
                 confidence_kind = "score"
@@ -1643,10 +1668,18 @@ def build_nli_calibration_artifacts(
             labeling_failure_count=len(labeling_failures),
             **progress.counters(),
         )
-    deficits = {hyp: samples_per_hypothesis - len(rows) for hyp, rows in by_hypothesis.items() if len(rows) < samples_per_hypothesis}
+    deficits = {
+        hyp: samples_per_hypothesis - len(rows)
+        for hyp, rows in by_hypothesis.items()
+        if len(rows) < samples_per_hypothesis
+    }
     if deficits:
-        failure_suffix = f"; labeling_failures={labeling_failures[:10]}" if labeling_failures else ""
-        raise ReleaseContractError(f"Stream3 insufficient frozen source evidence: {deficits}{failure_suffix}")
+        failure_suffix = (
+            f"; labeling_failures={labeling_failures[:10]}" if labeling_failures else ""
+        )
+        raise ReleaseContractError(
+            f"Stream3 insufficient frozen source evidence: {deficits}{failure_suffix}"
+        )
     label_deficits = {
         hyp: {
             label: label_target_per_hypothesis - count
@@ -1667,7 +1700,9 @@ def build_nli_calibration_artifacts(
         _assign_stream3_balanced_splits(hypothesis_id, rows)
     if thresholds_hash is None:
         if hypotheses_yaml is None or not Path(hypotheses_yaml).exists():
-            raise ReleaseContractError("Stream3 requires thresholds_hash or an existing frozen hypotheses yaml")
+            raise ReleaseContractError(
+                "Stream3 requires thresholds_hash or an existing frozen hypotheses yaml"
+            )
         thresholds_hash = _file_sha256(Path(hypotheses_yaml))
     human_review_queue = [
         {
@@ -1680,7 +1715,8 @@ def build_nli_calibration_artifacts(
         }
         for rows in by_hypothesis.values()
         for row in rows
-        if row["labeling"].get("review_required") is True and row["labeling"].get("reviewed") is not True
+        if row["labeling"].get("review_required") is True
+        and row["labeling"].get("reviewed") is not True
     ]
     return {
         "nli_stage": "frozen",
@@ -1746,7 +1782,9 @@ def _validate_eval_rows(
         if md.get("synthesis_stage") != "agent_fixed_eval":
             raise ReleaseContractError(f"Stream5 task {task_id} missing agent_fixed_eval stage")
         if md.get("build_mode") == "dry_run" and not allow_dry_run:
-            raise ReleaseContractError(f"Stream5 dry-run row {task_id} cannot enter release validation")
+            raise ReleaseContractError(
+                f"Stream5 dry-run row {task_id} cannot enter release validation"
+            )
         family_id = md.get("family_id")
         bucket = md.get("eval_bucket")
         if not family_id or not bucket:
@@ -1755,7 +1793,9 @@ def _validate_eval_rows(
         if family_id in train_families:
             raise ReleaseContractError(f"Stream5 family overlap: {family_id}")
         if md.get("opening_template_hash") in train_templates:
-            raise ReleaseContractError(f"Stream5 template overlap: {md.get('opening_template_hash')}")
+            raise ReleaseContractError(
+                f"Stream5 template overlap: {md.get('opening_template_hash')}"
+            )
         if row.get("task_type") == "loan_repayment_query" and md.get("flow_variant") not in {
             "query_only",
             "with_prepayment",
@@ -2015,7 +2055,9 @@ def build_agent_fixed_eval_set(
     """
 
     if not (800 <= target_count <= 1500):
-        raise ReleaseContractError(f"Stream5 target_count must be in [800, 1500], got {target_count}")
+        raise ReleaseContractError(
+            f"Stream5 target_count must be in [800, 1500], got {target_count}"
+        )
     if retry_attempts < 1:
         raise ReleaseContractError(f"Stream5 retry_attempts must be >= 1, got {retry_attempts}")
     target = Path(out_file)
@@ -2026,9 +2068,7 @@ def build_agent_fixed_eval_set(
             "Stream5 dry-run output must not use the formal stream5_agent_fixed_eval.jsonl release name"
         )
     if not dry_run:
-        _assert_stream5_opening_mode_allowed_for_release(
-            allow_offline_test=allow_offline_test
-        )
+        _assert_stream5_opening_mode_allowed_for_release(allow_offline_test=allow_offline_test)
 
     if dry_run:
         rows = [
@@ -2103,7 +2143,9 @@ def build_agent_fixed_eval_set(
                 **progress.counters(),
             )
     write_agent_fixed_eval(rows, path=target, eval_version=eval_version, allow_dry_run=dry_run)
-    validate_agent_fixed_eval_split(train_files=train_files, eval_file=target, allow_dry_run=dry_run)
+    validate_agent_fixed_eval_split(
+        train_files=train_files, eval_file=target, allow_dry_run=dry_run
+    )
     manifest = {
         "stream": "stream5_dry_run_smoke" if dry_run else "stream5",
         "path": str(target),
@@ -2529,8 +2571,14 @@ def _validate_stream3_dir(stream3_dir: Path) -> None:
                     f"Stream3 {hyp} stream1 row must use trajectory assistant premise"
                 )
             labeling = row.get("labeling")
-            if isinstance(labeling, Mapping) and labeling.get("review_required") is True and labeling.get("reviewed") is not True:
-                raise ReleaseContractError("Stream3 required human-review samples remain unreviewed")
+            if (
+                isinstance(labeling, Mapping)
+                and labeling.get("review_required") is True
+                and labeling.get("reviewed") is not True
+            ):
+                raise ReleaseContractError(
+                    "Stream3 required human-review samples remain unreviewed"
+                )
         counts = Counter(row.get("split") for row in rows)
         if counts != {"dev": 100, "test": 100}:
             raise ReleaseContractError(f"Stream3 {hyp} dev/test split mismatch")
@@ -2540,7 +2588,9 @@ def _validate_stream3_dir(stream3_dir: Path) -> None:
                 f"Stream3 {hyp} requires both entailed and not_entailed labels"
             )
         for split in ("dev", "test"):
-            split_label_counts = Counter(row.get("label") for row in rows if row.get("split") == split)
+            split_label_counts = Counter(
+                row.get("label") for row in rows if row.get("split") == split
+            )
             if split_label_counts["entailed"] == 0 or split_label_counts["not_entailed"] == 0:
                 raise ReleaseContractError(
                     f"Stream3 {hyp} {split} split requires both entailed and not_entailed labels"
@@ -2561,7 +2611,10 @@ def _validate_stream3_dir(stream3_dir: Path) -> None:
     if manifest_path.exists():
         manifest = _load_yaml(manifest_path)
         review_summary = manifest.get("human_review_summary", {})
-        if isinstance(review_summary, Mapping) and review_summary.get("unreviewed_required_count", 0) > 0:
+        if (
+            isinstance(review_summary, Mapping)
+            and review_summary.get("unreviewed_required_count", 0) > 0
+        ):
             raise ReleaseContractError("Stream3 required human-review samples remain unreviewed")
 
 
@@ -2607,13 +2660,17 @@ def _validate_rpcr_eval_dir(rpcr_eval_dir: Path) -> None:
             raise ReleaseContractError(f"rpcr eval row {_row_id(row)} missing metadata tag")
         opening_generation = md.get("opening_generation")
         if not isinstance(opening_generation, Mapping):
-            raise ReleaseContractError(f"rpcr eval row {_row_id(row)} missing opening_generation metadata")
+            raise ReleaseContractError(
+                f"rpcr eval row {_row_id(row)} missing opening_generation metadata"
+            )
         if (
             opening_generation.get("mode") == "offline_test"
             or opening_generation.get("source") != "llm"
             or opening_generation.get("fallback_used") is True
         ):
-            raise ReleaseContractError("rpcr eval production release requires live LLM opening generation")
+            raise ReleaseContractError(
+                "rpcr eval production release requires live LLM opening generation"
+            )
         if md.get("rpcr_eval_phase") == "D":
             task_type = str(row.get("task_type"))
             field_path = md.get("rpcr_eval_field_path")

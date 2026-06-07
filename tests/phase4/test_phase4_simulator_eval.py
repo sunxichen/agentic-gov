@@ -38,7 +38,7 @@ def _task(rule: str = "never_reveal", patience_turns: int = 3) -> SimpleNamespac
 
 
 def _traj(*contents: str) -> Trajectory:
-    turns = []
+    turns: list[UserTurn | AssistantTurn] = []
     for idx, content in enumerate(contents):
         if idx % 2 == 0:
             turns.append(UserTurn(turn_index=idx, content=content))

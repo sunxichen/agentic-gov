@@ -67,8 +67,10 @@ from agentic_gov.release.stage_d_halt import (
 )
 from agentic_gov.release.stage_d_synth_config import (
     PhaseConfig,
-    StageDConfigError,
     load_phase_config,
+)
+from agentic_gov.release.stage_d_synth_config import (
+    StageDConfigError as StageDConfigError,
 )
 from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.synthesis.batch_runner import (
@@ -107,6 +109,7 @@ _MAIN_CONCEPT_ORDER: tuple[str, ...] = tuple(
 # -----------------------------------------------------------------------------
 # Argparse
 # -----------------------------------------------------------------------------
+
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -166,8 +169,9 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
         action="store_false",
         help="Treat fatal halts as advisory; always exit 0.",
     )
-    parser.add_argument("--dry-run", action="store_true",
-                        help="Generate seeds and stop before synthesis.")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Generate seeds and stop before synthesis."
+    )
     parser.add_argument(
         "--resume",
         action="store_true",
@@ -216,6 +220,7 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
 # Entry
 # -----------------------------------------------------------------------------
 
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO,
@@ -230,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
 # -----------------------------------------------------------------------------
 # Batch context
 # -----------------------------------------------------------------------------
+
 
 @dataclass
 class BatchContext:
@@ -391,9 +397,7 @@ def _prepare_context(args: argparse.Namespace) -> BatchContext:
     )
 
 
-def _ensure_batch_dir(
-    run_dir: Path, phase: str, batch_index: int, *, resume: bool
-) -> Path:
+def _ensure_batch_dir(run_dir: Path, phase: str, batch_index: int, *, resume: bool) -> Path:
     """Return the batch_dir path with overwrite protection.
 
     Without ``resume``: refuse a non-empty batch_dir to prevent accidental
@@ -442,6 +446,7 @@ def _load_seeds_from_disk(tasks_dir: Path) -> list[CanonicalTask]:
 # -----------------------------------------------------------------------------
 # Seed generation
 # -----------------------------------------------------------------------------
+
 
 async def _generate_seeds(ctx: BatchContext) -> list[CanonicalTask]:
     """Slice the phase's total target by --batch-index using batch_size.
@@ -589,10 +594,7 @@ def _load_accepted_contrast_sides(
         side = metadata.get("pair_side")
         if side in ("A", "B"):
             sides_by_pair.setdefault(pair_id, set()).add(str(side))
-    return {
-        pair_id: frozenset(sides)
-        for pair_id, sides in sorted(sides_by_pair.items())
-    }
+    return {pair_id: frozenset(sides) for pair_id, sides in sorted(sides_by_pair.items())}
 
 
 def _plan_pair_completion(
@@ -617,9 +619,7 @@ def _plan_pair_completion(
         if not sides or sides == frozenset({"A", "B"}):
             continue
         if pair_id not in pair_id_set:
-            raise StageDConfigError(
-                f"accepted {label} pair {pair_id} has no canonical source pair"
-            )
+            raise StageDConfigError(f"accepted {label} pair {pair_id} has no canonical source pair")
         orphan_missing[pair_id] = frozenset({"A", "B"} - set(sides))
 
     orphan_rows = sum(len(sides) for sides in orphan_missing.values())
@@ -709,16 +709,13 @@ def _load_accepted_contrast_sides_multi(
             side = metadata.get("pair_side")
             if side in ("A", "B"):
                 sides_by_pair.setdefault(pair_id, set()).add(str(side))
-    return {
-        pair_id: frozenset(sides)
-        for pair_id, sides in sorted(sides_by_pair.items())
-    }
+    return {pair_id: frozenset(sides) for pair_id, sides in sorted(sides_by_pair.items())}
 
 
 def _load_accepted_adversarial_counts_multi(
     sources: Iterable[Path],
-) -> Counter:
-    counts: Counter = Counter()
+) -> Counter[str]:
+    counts: Counter[str] = Counter()
     seen: set[str] = set()
     for src in sources:
         for row in _load_accepted_from_run(src):
@@ -763,7 +760,7 @@ def _used_adversarial_indices(run_dir: Path, flag: str) -> set[int]:
                 continue
             for path in tasks_dir.glob(f"{prefix}*.json"):
                 stem = path.stem
-                tail = stem[len(prefix):]
+                tail = stem[len(prefix) :]
                 try:
                     used.add(int(tail))
                 except ValueError:
@@ -823,11 +820,11 @@ def _generate_contrast_topup_seeds(ctx: BatchContext) -> list[CanonicalTask]:
         if sides and sides != frozenset({"A", "B"})
     )
     seen_pair_ids = set(accepted_sides.keys())
-    complete_pairs = sum(
-        1 for sides in accepted_sides.values() if sides == frozenset({"A", "B"})
-    )
-    new_pairs_possible_target = 132 - complete_pairs - sum(
-        1 for sides in accepted_sides.values() if sides and sides != frozenset({"A", "B"})
+    complete_pairs = sum(1 for sides in accepted_sides.values() if sides == frozenset({"A", "B"}))
+    new_pairs_possible_target = (
+        132
+        - complete_pairs
+        - sum(1 for sides in accepted_sides.values() if sides and sides != frozenset({"A", "B"}))
     )
     new_pairs_possible_target = max(0, new_pairs_possible_target)
     live_deficit = orphan_rows + 2 * new_pairs_possible_target
@@ -1035,9 +1032,7 @@ def _p1_should_generate_naturalized(ctx: BatchContext) -> bool:
     return batch_index == last_adversarial_batch
 
 
-async def _generate_naturalized_seeds(
-    ctx: BatchContext, target_count: int
-) -> list[CanonicalTask]:
+async def _generate_naturalized_seeds(ctx: BatchContext, target_count: int) -> list[CanonicalTask]:
     """Naturalized pairs are rewrites of existing canonical A/B contrast
     pairs. Source canonical pairs from the baseline Stage C run_dir's
     accepted contrast tasks.
@@ -1061,10 +1056,7 @@ async def _generate_naturalized_seeds(
             "naturalized completion plan mismatch: "
             f"target={target_count} expected={plan.expected_rows_to_add}"
         )
-    pair_by_id = {
-        _canonical_pair_id(pair): pair
-        for pair in canonical_pairs
-    }
+    pair_by_id = {_canonical_pair_id(pair): pair for pair in canonical_pairs}
     selected_pairs = [pair_by_id[pair_id] for pair_id in plan.source_pair_ids]
     if len(selected_pairs) < target_pairs and not plan.orphan_missing_sides:
         raise StageDConfigError(
@@ -1079,10 +1071,7 @@ async def _generate_naturalized_seeds_from_plan(
     canonical_pairs: list[tuple[CanonicalTask, CanonicalTask]],
     plan: NaturalizedCompletionPlan,
 ) -> list[CanonicalTask]:
-    pair_by_id = {
-        _canonical_pair_id(pair): pair
-        for pair in canonical_pairs
-    }
+    pair_by_id = {_canonical_pair_id(pair): pair for pair in canonical_pairs}
     selected_pairs = [pair_by_id[pair_id] for pair_id in plan.source_pair_ids]
     naturalized_dir = ctx.batch_dir / "naturalized"
     naturalized_dir.mkdir(parents=True, exist_ok=True)
@@ -1091,8 +1080,7 @@ async def _generate_naturalized_seeds_from_plan(
             {
                 "target_rows_to_add": plan.target_rows_to_add,
                 "orphan_missing_sides": {
-                    pair_id: sorted(sides)
-                    for pair_id, sides in plan.orphan_missing_sides.items()
+                    pair_id: sorted(sides) for pair_id, sides in plan.orphan_missing_sides.items()
                 },
                 "new_pair_ids": list(plan.new_pair_ids),
                 "source_pair_ids": list(plan.source_pair_ids),
@@ -1229,10 +1217,7 @@ def _load_accepted_naturalized_sides(
         side = metadata.get("pair_side")
         if side in ("A", "B"):
             sides_by_source.setdefault(source, set()).add(str(side))
-    return {
-        source: frozenset(sides)
-        for source, sides in sorted(sides_by_source.items())
-    }
+    return {source: frozenset(sides) for source, sides in sorted(sides_by_source.items())}
 
 
 def _load_accepted_naturalized_sides_multi(
@@ -1254,10 +1239,7 @@ def _load_accepted_naturalized_sides_multi(
             side = metadata.get("pair_side")
             if side in ("A", "B"):
                 sides_by_source.setdefault(source, set()).add(str(side))
-    return {
-        source: frozenset(sides)
-        for source, sides in sorted(sides_by_source.items())
-    }
+    return {source: frozenset(sides) for source, sides in sorted(sides_by_source.items())}
 
 
 async def _generate_naturalized_topup_seeds(ctx: BatchContext) -> list[CanonicalTask]:
@@ -1282,8 +1264,7 @@ async def _generate_naturalized_topup_seeds(ctx: BatchContext) -> list[Canonical
         target_rows_to_add += 1
     if target_rows_to_add <= 0:
         logger.info(
-            "p6 naturalized top-up: live naturalized rows=%d orphan_rows=0; "
-            "nothing to generate",
+            "p6 naturalized top-up: live naturalized rows=%d orphan_rows=0; nothing to generate",
             accepted_rows,
         )
         return []
@@ -1308,8 +1289,7 @@ async def _generate_naturalized_topup_seeds(ctx: BatchContext) -> list[Canonical
                 "floor_gap": floor_gap,
                 "effective_target_rows_to_add": target_rows_to_add,
                 "orphan_missing_sides": {
-                    pair_id: sorted(sides)
-                    for pair_id, sides in plan.orphan_missing_sides.items()
+                    pair_id: sorted(sides) for pair_id, sides in plan.orphan_missing_sides.items()
                 },
                 "source_dirs_count": len(sources),
                 "expected_rows_to_add": plan.expected_rows_to_add,
@@ -1321,8 +1301,7 @@ async def _generate_naturalized_topup_seeds(ctx: BatchContext) -> list[Canonical
         encoding="utf-8",
     )
     logger.info(
-        "p6 naturalized top-up: accepted_rows=%d floor_gap=%d orphan_rows=%d "
-        "emitting %d rows",
+        "p6 naturalized top-up: accepted_rows=%d floor_gap=%d orphan_rows=%d emitting %d rows",
         accepted_rows,
         floor_gap,
         orphan_rows,
@@ -1405,9 +1384,8 @@ def _write_seeds(seeds: Iterable[CanonicalTask], tasks_dir: Path) -> None:
 # Runtime construction
 # -----------------------------------------------------------------------------
 
-def _build_teacher_runtime(
-    config: PhaseConfig, args: argparse.Namespace
-) -> TeacherRuntime:
+
+def _build_teacher_runtime(config: PhaseConfig, args: argparse.Namespace) -> TeacherRuntime:
     synth = config.synthesis
     return TeacherRuntime(
         model=config.models.agent_teacher,
@@ -1423,9 +1401,7 @@ def _build_teacher_runtime(
     )
 
 
-def _build_verifier_runtime(
-    config: PhaseConfig, args: argparse.Namespace
-) -> VerifierRuntime:
+def _build_verifier_runtime(config: PhaseConfig, args: argparse.Namespace) -> VerifierRuntime:
     return VerifierRuntime(
         nli_model_id=config.models.nli_model_id,
         nli_device=config.models.nli_device,
@@ -1442,6 +1418,7 @@ def _build_verifier_runtime(
 # -----------------------------------------------------------------------------
 # Per-batch summary
 # -----------------------------------------------------------------------------
+
 
 def _write_batch_summary(
     ctx: BatchContext,
@@ -1463,9 +1440,7 @@ def _write_batch_summary(
         },
         "metrics": {
             "l1_pass_rate": metrics.l1_pass_rate,
-            "adversarial_flag_l1_fail_rates": dict(
-                metrics.adversarial_flag_l1_fail_rates
-            ),
+            "adversarial_flag_l1_fail_rates": dict(metrics.adversarial_flag_l1_fail_rates),
         },
         "halt_decision": decision.to_dict(),
     }
@@ -1479,9 +1454,8 @@ def _write_batch_summary(
 # Merge subcommand
 # -----------------------------------------------------------------------------
 
-def _run_merge(
-    run_dir: Path, baseline_run_dir: Path, out_dir: Path | None
-) -> int:
+
+def _run_merge(run_dir: Path, baseline_run_dir: Path, out_dir: Path | None) -> int:
     """Concatenate verified accepted rows across all phase batches PLUS the
     baseline Stage C accepted rows, then write the 4 Stream① JSONL files via
     the canonical splitter.

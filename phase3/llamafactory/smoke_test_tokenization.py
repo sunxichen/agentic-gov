@@ -43,9 +43,11 @@ Portability notes (Qwen3 + transformers):
     ``apply_chat_template(tokenize=True)``.  We extract the plain
     ``List[int]`` before doing token-position arithmetic.
 """
+
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -108,7 +110,8 @@ def _apply_chat_template(
         kwargs["tools"] = tools
     try:
         result = tokenizer.apply_chat_template(
-            _remap_observation_to_tool(messages), **kwargs,
+            _remap_observation_to_tool(messages),
+            **kwargs,
         )
     except TypeError as exc:
         if tools is None:
@@ -124,10 +127,8 @@ def _apply_chat_template(
         if hasattr(result, "input_ids"):
             result = result.input_ids
         elif hasattr(result, "__getitem__"):
-            try:
+            with contextlib.suppress(KeyError, TypeError, IndexError):
                 result = result["input_ids"]
-            except (KeyError, TypeError, IndexError):
-                pass
     if tokenize and isinstance(result, list) and result and isinstance(result[0], list):
         result = result[0]
     return result
@@ -277,9 +278,7 @@ def smoke_test(*, dataset_path: Path, tokenizer_name: str) -> int:
         end = len(prefix_plus_ids)
         for pos in range(start, min(end, len(labels))):
             if labels[pos] != -100:
-                failures.append(
-                    f"  - turn {idx} role={turn.get('role')!r} pos={pos} label != -100"
-                )
+                failures.append(f"  - turn {idx} role={turn.get('role')!r} pos={pos} label != -100")
                 break
     if failures:
         print("FAIL: non-assistant turn contributes to loss (assertion #2 / #3):", file=sys.stderr)

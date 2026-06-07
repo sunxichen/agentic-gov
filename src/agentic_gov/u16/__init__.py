@@ -1,5 +1,4 @@
 """U16 RPCR eval independent-set builder."""
-# ruff: noqa: E501
 
 from __future__ import annotations
 
@@ -51,6 +50,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
+
 
 REVEALABLE_SLOTS_REGISTRY = TASK_TYPE_REVEALABLE_SLOTS
 TASK_TYPE_FIELD_REGISTRY: dict[str, set[str]] = {
@@ -499,7 +499,7 @@ def build_rpcr_eval_set(
                 "rows": len(rows),
                 "sha256": f"sha256:{alias_digest}",
                 "legacy_alias_for": "tasks.jsonl",
-            }
+            },
         },
         "formula": "30 * len(ALL_REVEALABLE_FIELD_PATHS) + 400",
         "all_revealable_field_paths": list(paths),

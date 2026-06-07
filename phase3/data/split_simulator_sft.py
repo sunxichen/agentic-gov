@@ -33,7 +33,9 @@ VAL_MANIFEST_FILE = "simulator_sft_val.manifest.jsonl"
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
@@ -45,7 +47,7 @@ def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
 
 
 def _hash_unit(value: str, seed: str) -> float:
-    digest = hashlib.sha1(f"{seed}|{value}".encode("utf-8")).digest()
+    digest = hashlib.sha1(f"{seed}|{value}".encode()).digest()
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
@@ -146,7 +148,9 @@ def _cli() -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Split Simulator SFT main data into train/val.")
-    parser.add_argument("--dataset-root", required=True, help="Directory containing llamafactory/ and manifest/")
+    parser.add_argument(
+        "--dataset-root", required=True, help="Directory containing llamafactory/ and manifest/"
+    )
     parser.add_argument("--val-ratio", type=float, default=0.05)
     parser.add_argument("--seed", default="phase3-simulator-v1")
     args = parser.parse_args()

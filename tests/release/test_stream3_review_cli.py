@@ -25,7 +25,7 @@ def _pending_row(sample_id: str, label: str = "not_entailed") -> dict[str, objec
         "hypothesis_id": "P-01",
         "premise": (
             "<analysis>内部推理</analysis>\n"
-            "<action type=\"Finish\">您好，您的账户余额为 100 元。</action>"
+            '<action type="Finish">您好，您的账户余额为 100 元。</action>'
         ),
         "hypothesis_text": "Agent 明确告知了用户办理的预计处理时间（如 N 工作日到账）",
         "proposed_label": label,

@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from agentic_gov.runtime.simulator_leak_monitor import monitor_rollout_leaks
 
 
-def _task(reveal_policy, hidden_truth, *, task_type="account_balance_query", task_id="t"):
+def _task(
+    reveal_policy: dict[str, str],
+    hidden_truth: dict[str, Any],
+    *,
+    task_type: str = "account_balance_query",
+    task_id: str = "t",
+) -> dict[str, Any]:
     revealable = sorted(reveal_policy)
     return {
         "task_id": task_id,
@@ -16,8 +24,8 @@ def _task(reveal_policy, hidden_truth, *, task_type="account_balance_query", tas
     }
 
 
-def _traj(user_texts, task_id="t"):
-    turns = []
+def _traj(user_texts: list[str], task_id: str = "t") -> dict[str, Any]:
+    turns: list[dict[str, Any]] = []
     for i, text in enumerate(user_texts):
         turns.append({"turn_index": i, "role": "user", "content": text})
     return {"trajectory_id": f"e_{task_id}", "task_id": task_id, "source": "rl", "turns": turns}

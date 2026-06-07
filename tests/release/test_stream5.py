@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -496,7 +496,10 @@ def test_build_agent_fixed_eval_set_retries_transient_row_failure(
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("temporary row build failure")
-        return release_mod._stream5_template_row(index, eval_version=eval_version, dry_run=False)
+        return cast(
+            dict[str, object],
+            release_mod._stream5_template_row(index, eval_version=eval_version, dry_run=False),
+        )
 
     monkeypatch.setattr(release_mod, "_stream5_task_factory_row", flaky_row)
 
@@ -526,7 +529,10 @@ def test_build_agent_fixed_eval_set_resume_reuses_cached_rows(
 
     def row_factory(index: int, *, eval_version: str) -> dict[str, object]:
         calls["n"] += 1
-        return release_mod._stream5_template_row(index, eval_version=eval_version, dry_run=False)
+        return cast(
+            dict[str, object],
+            release_mod._stream5_template_row(index, eval_version=eval_version, dry_run=False),
+        )
 
     monkeypatch.setattr(release_mod, "_stream5_task_factory_row", row_factory)
     work = tmp_path / ".build_stream5"

@@ -14,8 +14,7 @@ class PersonaJudge(Protocol):
         persona: Any,
         history: list[dict[str, str]],
         response: str,
-    ) -> dict[str, Any]:
-        ...
+    ) -> dict[str, Any]: ...
 
 
 @dataclass(slots=True)
@@ -145,8 +144,7 @@ def evaluate_persona_consistency(
         "n_evaluated": n,
         "persona_consistency_rate": consistent_n / n if n else 0.0,
         "by_subgroup": {
-            key: sum(values) / len(values) if values else 0.0
-            for key, values in by_subgroup.items()
+            key: sum(values) / len(values) if values else 0.0 for key, values in by_subgroup.items()
         },
         "judgments": judgments,
     }

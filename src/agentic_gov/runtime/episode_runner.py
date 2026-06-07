@@ -63,25 +63,21 @@ class AgentBackend(Protocol):
         self,
         messages: list[dict[str, str]],
         tools: list[dict[str, Any]],
-    ) -> AssistantTurn:
-        ...
+    ) -> AssistantTurn: ...
 
 
 class SimulatorBackend(Protocol):
     """Generate or replay the next user turn."""
 
-    async def respond(self, task: CanonicalTask, history: list[dict[str, str]]) -> str:
-        ...
+    async def respond(self, task: CanonicalTask, history: list[dict[str, str]]) -> str: ...
 
 
 class SandboxBackend(Protocol):
     """Execute tool calls and expose sandbox state."""
 
-    def execute(self, tool_name: str, args: dict[str, Any]) -> SandboxResult:
-        ...
+    def execute(self, tool_name: str, args: dict[str, Any]) -> SandboxResult: ...
 
-    def export_state(self) -> DbSnapshot:
-        ...
+    def export_state(self) -> DbSnapshot: ...
 
 
 @dataclass(slots=True)

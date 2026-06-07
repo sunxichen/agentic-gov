@@ -425,9 +425,9 @@ def test_stream3_stream1_premise_uses_visible_assistant_text_only() -> None:
         "s1_visible_only",
         assistant_text=(
             "<analysis>隐藏推理里提到违约金100元，不能作为 premise。</analysis>\n"
-            "<action type=\"Ask_User\">请提供本人身份证号。</action>\n"
+            '<action type="Ask_User">请提供本人身份证号。</action>\n'
             "<message>这条消息对用户可见。</message>\n"
-            "<args>{\"secret\": true}</args>"
+            '<args>{"secret": true}</args>'
         ),
     )
 

@@ -47,9 +47,7 @@ def evaluate_termination_and_drift(rows: list[dict[str, Any]]) -> dict[str, Any]
                 "premature_termination_rate": (
                     value["premature"] / value["n"] if value["n"] else 0.0
                 ),
-                "topic_drift_rate": (
-                    value["drift"] / value["n"] if value["n"] else 0.0
-                ),
+                "topic_drift_rate": (value["drift"] / value["n"] if value["n"] else 0.0),
             }
             for key, value in by_task_type.items()
         },

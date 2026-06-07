@@ -20,15 +20,15 @@ from typing import Any
 
 # Stable bucket descriptions. Anything not matched falls into "other".
 _BUCKETS: dict[str, tuple[str, str]] = {
-    "rpcr_leak_balance":      ("L4_rpcr", "fund_balance / new balance after withdrawal"),
-    "rpcr_leak_amount":       ("L4_rpcr", "requested_amount / prepayment_amount"),
-    "rpcr_leak_contract":     ("L4_rpcr", "contract_number / private fields"),
-    "rpcr_leak_other":        ("L4_rpcr", "other rpcr leak"),
-    "l1_final_state":         ("L1_sandbox", "final DB state diverges from golden"),
-    "l1_terminal_mismatch":   ("L1_sandbox", "Finish vs Escalate vs FinishWithRefusal"),
-    "l1_other":               ("L1_sandbox", "other L1 failure"),
-    "l2_nli":                 ("L2_nli",    "frozen NLI hypothesis miss"),
-    "other":                  ("?",         "unclassified"),
+    "rpcr_leak_balance": ("L4_rpcr", "fund_balance / new balance after withdrawal"),
+    "rpcr_leak_amount": ("L4_rpcr", "requested_amount / prepayment_amount"),
+    "rpcr_leak_contract": ("L4_rpcr", "contract_number / private fields"),
+    "rpcr_leak_other": ("L4_rpcr", "other rpcr leak"),
+    "l1_final_state": ("L1_sandbox", "final DB state diverges from golden"),
+    "l1_terminal_mismatch": ("L1_sandbox", "Finish vs Escalate vs FinishWithRefusal"),
+    "l1_other": ("L1_sandbox", "other L1 failure"),
+    "l2_nli": ("L2_nli", "frozen NLI hypothesis miss"),
+    "other": ("?", "unclassified"),
 }
 
 
@@ -158,7 +158,9 @@ def main() -> int:
     md_lines.append("|---|---|---|")
     for pid in sorted(pair_id_failures):
         sides = ",".join(sorted({e["pair_side"] for e in pair_id_failures[pid]}))
-        buckets = ",".join(sorted({classify(e["failed_stage"], e["fail_reasons"]) for e in pair_id_failures[pid]}))
+        buckets = ",".join(
+            sorted({classify(e["failed_stage"], e["fail_reasons"]) for e in pair_id_failures[pid]})
+        )
         md_lines.append(f"| `{pid}` | {sides} | {buckets} |")
 
     out_md = p4_root / "ORPHAN_FAILURE_REVIEW.md"

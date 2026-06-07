@@ -139,9 +139,7 @@ def load_baseline_metrics(baseline_run_dir: Path) -> BaselineMetrics:
     run_dir = Path(baseline_run_dir)
     gate_report_path = run_dir / "step7_minigate" / "mini_gate_report.json"
     if not gate_report_path.is_file():
-        raise FileNotFoundError(
-            f"baseline mini_gate_report.json not found at {gate_report_path}"
-        )
+        raise FileNotFoundError(f"baseline mini_gate_report.json not found at {gate_report_path}")
     gate_report = json.loads(gate_report_path.read_text(encoding="utf-8"))
     l1_pass_rate = _extract_l1_pass_rate(gate_report)
     l2_dist = _aggregate_l2_distribution(run_dir / "step7_minigate" / "verifier")
@@ -155,6 +153,7 @@ def load_baseline_metrics(baseline_run_dir: Path) -> BaselineMetrics:
 # -----------------------------------------------------------------------------
 # Internals
 # -----------------------------------------------------------------------------
+
 
 def _extract_l1_pass_rate(report: Mapping[str, Any]) -> float:
     """Read L1 sandbox pass rate from a mini_gate_report.json.
@@ -276,9 +275,7 @@ def collect_metrics_from_batch_dir(
 
     gate_path = batch_dir / "step7_minigate" / "mini_gate_report.json"
     if not gate_path.is_file():
-        raise FileNotFoundError(
-            f"batch missing mini_gate_report.json at {gate_path}"
-        )
+        raise FileNotFoundError(f"batch missing mini_gate_report.json at {gate_path}")
     gate_report = json.loads(gate_path.read_text(encoding="utf-8"))
     l1_pass = _extract_l1_pass_rate(gate_report)
     l2_dist = _aggregate_l2_distribution(batch_dir / "step7_minigate" / "verifier")
@@ -312,10 +309,7 @@ def _adversarial_flag_fail_rates(
         l1 = (task.get("verifier_results") or {}).get("L1_sandbox")
         if isinstance(l1, Mapping) and l1.get("passed") is not True:
             fails[flag] += 1
-    return {
-        flag: (fails[flag] / totals[flag]) if totals[flag] > 0 else 0.0
-        for flag in totals
-    }
+    return {flag: (fails[flag] / totals[flag]) if totals[flag] > 0 else 0.0 for flag in totals}
 
 
 __all__ = [

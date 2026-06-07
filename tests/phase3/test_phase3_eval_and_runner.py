@@ -40,14 +40,14 @@ class _Sandbox:
 
 
 def _finish(text: str = "完成") -> str:
-    return f"<analysis>done</analysis><action type=\"Finish\">{text}</action>"
+    return f'<analysis>done</analysis><action type="Finish">{text}</action>'
 
 
 def test_l1_format_eval_uses_shared_parser() -> None:
     report = evaluate_l1_format(
         [
             {"sample_id": "ok", "content": _finish()},
-            {"sample_id": "bad", "content": "<action type=\"Finish\">x</action>"},
+            {"sample_id": "bad", "content": '<action type="Finish">x</action>'},
         ],
         manifest_rows=[
             {"sample_id": "ok", "persona_subgroup": "p", "task_type": "t"},

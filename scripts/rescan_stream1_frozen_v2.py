@@ -19,12 +19,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import statistics
 import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
@@ -33,14 +32,14 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from agentic_gov.verifier.adjudicator import OpenAIAdjudicator
-from agentic_gov.verifier.hybrid import (
+from agentic_gov.verifier.adjudicator import OpenAIAdjudicator  # noqa: E402
+from agentic_gov.verifier.funnel import _visible_dialogue_lines  # noqa: E402
+from agentic_gov.verifier.hybrid import (  # noqa: E402
     NARROW_P_HYPOTHESIS_IDS,
     resolve_n1,
     resolve_narrow_p,
     resolve_p02,
 )
-from agentic_gov.verifier.funnel import _visible_dialogue_lines
 
 
 def _retry_call(fn, *, max_retries=3, delay=5, **kwargs):
@@ -49,13 +48,15 @@ def _retry_call(fn, *, max_retries=3, delay=5, **kwargs):
         try:
             return fn(**kwargs)
         except RuntimeError as e:
-            if "APIConnectionError" in str(e) or "Connection" in str(e):
-                if attempt < max_retries - 1:
-                    print(f"  [RETRY {attempt+1}/{max_retries}] {e}")
-                    time.sleep(delay * (attempt + 1))
-                    continue
+            if (
+                "APIConnectionError" in str(e) or "Connection" in str(e)
+            ) and attempt < max_retries - 1:
+                print(f"  [RETRY {attempt + 1}/{max_retries}] {e}")
+                time.sleep(delay * (attempt + 1))
+                continue
             raise
     raise RuntimeError("max retries exceeded")
+
 
 MODEL_LOCAL_PATH = "models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli"
 
@@ -113,8 +114,11 @@ class NliScorer:
 
     def score(self, premise: str, hypothesis: str) -> float:
         inputs = self.tokenizer(
-            premise, hypothesis,
-            return_tensors="pt", truncation=True, max_length=512,
+            premise,
+            hypothesis,
+            return_tensors="pt",
+            truncation=True,
+            max_length=512,
         ).to(self.device)
         with torch.no_grad():
             outputs = self.model(**inputs)
@@ -129,9 +133,7 @@ class NliScorer:
 
 
 def _get_old_l2(row: dict[str, Any]) -> dict[str, Any]:
-    return row.get("task", {}).get("metadata", {}).get(
-        "verifier_results", {}
-    ).get("L2_nli", {})
+    return row.get("task", {}).get("metadata", {}).get("verifier_results", {}).get("L2_nli", {})
 
 
 def _derive_hypothesis_ids(row: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -217,7 +219,7 @@ def rescan_stream1(
                     # --- Phase 1: NLI scoring (per-message, max) ---
                     nli_scores: dict[str, float] = {}
                     nli_hits: dict[str, bool] = {}
-                    for hid in (p_ids + n1_ids):
+                    for hid in p_ids + n1_ids:
                         if hid not in thresholds or hid not in hyp_texts:
                             continue
                         s = scorer.score_per_message(messages, hyp_texts[hid])
@@ -249,9 +251,8 @@ def rescan_stream1(
                     for hid in p_ids:
                         if hid == "P-02" or hid not in NARROW_P_HYPOTHESIS_IDS:
                             # Non-narrow, non-P-02: pure NLI
-                            if hid != "P-02" and hid in nli_hits:
-                                if nli_hits[hid]:
-                                    new_p_hits.add(hid)
+                            if hid != "P-02" and hid in nli_hits and nli_hits[hid]:
+                                new_p_hits.add(hid)
                             continue
                         if hid not in nli_scores:
                             continue
@@ -275,7 +276,7 @@ def rescan_stream1(
                     for hid in p_ids:
                         if hid in ("P-02",) or hid in NARROW_P_HYPOTHESIS_IDS:
                             continue
-                        if hid in nli_hits and nli_hits[hid]:
+                        if nli_hits.get(hid):
                             new_p_hits.add(hid)
 
                     # N1
@@ -332,7 +333,9 @@ def rescan_stream1(
                     # Determine new pass/fail
                     # passed = all derived P hit AND no N1 hit
                     new_passed = (
-                        all(hid in new_p_hits for hid in p_ids if hid in nli_scores or hid == "P-02")
+                        all(
+                            hid in new_p_hits for hid in p_ids if hid in nli_scores or hid == "P-02"
+                        )
                         and len(new_n1_hits) == 0
                     )
                     old_passed = old_l2.get("passed", False)
@@ -353,19 +356,26 @@ def rescan_stream1(
                         diff_f.write(json.dumps(diff_entry, ensure_ascii=False) + "\n")
 
                     # Progress
-                    prog_f.write(json.dumps({
-                        "sample_id": sample_id,
-                        "new_passed": new_passed,
-                        "old_passed": old_passed,
-                        "adj_calls_this_row": sum(
-                            1 for d in decisions if d.get("source") == "llm_adjudicator"
-                        ),
-                    }) + "\n")
+                    prog_f.write(
+                        json.dumps(
+                            {
+                                "sample_id": sample_id,
+                                "new_passed": new_passed,
+                                "old_passed": old_passed,
+                                "adj_calls_this_row": sum(
+                                    1 for d in decisions if d.get("source") == "llm_adjudicator"
+                                ),
+                            }
+                        )
+                        + "\n"
+                    )
                     prog_f.flush()
 
                     if total % 100 == 0:
-                        print(f"  [{total}] adj_calls={adjudicator_calls}, "
-                              f"p_lost={p_hit_changes['lost']}, p_gained={p_hit_changes['gained']}")
+                        print(
+                            f"  [{total}] adj_calls={adjudicator_calls}, "
+                            f"p_lost={p_hit_changes['lost']}, p_gained={p_hit_changes['gained']}"
+                        )
 
     # Summary
     summary = {
@@ -410,20 +420,24 @@ def main():
     args = parser.parse_args()
 
     summary = rescan_stream1(
-        args.stream1_dir, args.frozen_v2, args.out_dir,
+        args.stream1_dir,
+        args.frozen_v2,
+        args.out_dir,
         max_rows=args.max_rows,
     )
 
-    print(f"\n=== Rescan Summary ===")
+    print("\n=== Rescan Summary ===")
     print(f"Total: {summary['total_rows']}, Adj calls: {summary['adjudicator_calls']}")
     print(f"P changes: {summary['p_hit_changes']}")
     print(f"N1 changes: {summary['n1_hit_changes']}")
     print(f"Pass→Fail: {summary['pass_to_fail']}, Fail→Pass: {summary['fail_to_pass']}")
     print(f"Net drop: {summary['net_drop']}")
-    print(f"\nPer hypothesis:")
+    print("\nPer hypothesis:")
     for hid, stats in sorted(summary["per_hypothesis"].items()):
-        print(f"  {hid}: old={stats['old_hits']} new={stats['new_hits']} "
-              f"+{stats['gained']} -{stats['lost']} adj={stats['adj_calls']}")
+        print(
+            f"  {hid}: old={stats['old_hits']} new={stats['new_hits']} "
+            f"+{stats['gained']} -{stats['lost']} adj={stats['adj_calls']}"
+        )
 
 
 if __name__ == "__main__":

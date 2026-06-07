@@ -9,7 +9,7 @@ import traceback
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -425,8 +425,9 @@ def run_step7_mini_gate(
             }
         )
 
+    report_status = "passed" if not runtime_errors else "blocked"
     report = {
-        "status": "passed" if not runtime_errors else "blocked",
+        "status": report_status,
         "record_count": len(records),
         "candidate_eligible_count": eligible_count,
         "runtime_error_count": len(runtime_errors),
@@ -463,7 +464,7 @@ def run_step7_mini_gate(
         {
             "event": "gate_finished",
             "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "status": report["status"],
+            "status": report_status,
             "record_count": len(records),
             "completed_count": completed,
             "skipped_existing_count": skipped,
@@ -477,7 +478,7 @@ def run_step7_mini_gate(
         skipped=skipped,
         runtime_errors=len(runtime_errors),
         started_at=started_at,
-        status=report["status"],
+        status=report_status,
     )
     return report
 
@@ -493,7 +494,7 @@ def _load_resumable_verifier_run(path: Path, trajectory_id: str) -> dict[str, An
         return None
     if "task" not in payload or "candidate_eligible" not in payload:
         return None
-    return payload
+    return cast(dict[str, Any], payload)
 
 
 def _append_gate_progress(path: Path, row: dict[str, Any]) -> None:

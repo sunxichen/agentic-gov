@@ -61,9 +61,7 @@ def evaluate_phase4_exit_gate(eval_report: dict[str, Any]) -> GateDecision:
         for task_type, value in _items(breakdown.get("instruction_by_task_type")):
             rate = _as_float(value)
             if rate < 0.90:
-                warnings.append(
-                    f"task_type {task_type} instruction_following {rate:.3f} < 0.900"
-                )
+                warnings.append(f"task_type {task_type} instruction_following {rate:.3f} < 0.900")
 
     return GateDecision(passed=not fail_reasons, fail_reasons=fail_reasons, warnings=warnings)
 
