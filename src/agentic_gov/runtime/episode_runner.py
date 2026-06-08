@@ -86,6 +86,10 @@ class EpisodeResult:
     actual_final_state: DbSnapshot
     terminated_by: TerminatedBy
     metrics: dict[str, Any] = field(default_factory=dict)
+    # Phase 5 optional reward glue.  Stored as Any to avoid importing reward
+    # modules from the runner at import time; typed contract is
+    # agentic_gov.reward.schemas.RewardBreakdown.
+    reward_breakdown: Any | None = None
 
 
 class ReplayDiverged(RuntimeError):

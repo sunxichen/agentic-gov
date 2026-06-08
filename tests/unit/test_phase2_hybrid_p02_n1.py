@@ -131,20 +131,35 @@ def test_narrow_p_fallback_rejects_generic_result_only() -> None:
 # ---------------------------------------------------------------- P-02 resolver
 
 
-def test_resolve_p02_short_circuits_on_local_hit() -> None:
-    adj = _FakeAdjudicator({"final_hit": False, "reason_code": "should_not_be_called"})
+def test_resolve_p02_confirms_local_hit_with_adjudicator() -> None:
+    # New contract: a local NLI hit is only a candidate when an adjudicator is
+    # present; the adjudicator makes the final call to filter mDeBERTa
+    # over-acceptance on reassurance / material-prep utterances.
+    adj = _FakeAdjudicator({"final_hit": False, "reason_code": "no_result_or_next_step"})
+    decision = resolve_p02(
+        premise="您先别急，慢慢核对。",
+        terminal="Finish",
+        local_hit=True,
+        adjudicator=adj,
+    )
+    assert decision["source"] == "llm_adjudicator"
+    assert decision["final_hit"] is False
+    assert decision["reason_code"] == "no_result_or_next_step"
+    assert len(adj.calls) == 1
+
+
+def test_resolve_p02_local_hit_without_adjudicator_stays_hit() -> None:
     decision = resolve_p02(
         premise="已为您提交申请。",
         terminal="Finish",
         local_hit=True,
-        adjudicator=adj,
+        adjudicator=None,
     )
     assert decision == {
         "source": "local_nli",
         "final_hit": True,
         "reason_code": "local_nli_hit",
     }
-    assert adj.calls == []
 
 
 def test_resolve_p02_uses_fallback_rule_when_local_misses() -> None:
@@ -222,6 +237,24 @@ def test_resolve_narrow_p_uses_fallback_when_local_misses() -> None:
     assert decision["final_hit"] is True
     assert decision["reason_code"].startswith("narrow_p_fallback:P-07:")
     assert adj.calls == []
+
+
+def test_resolve_narrow_p_threshold_zero_forces_hybrid_instead_of_local_accept() -> None:
+    adj = _FakeAdjudicator(
+        {"hypothesis_id": "P-07", "final_hit": False, "reason_code": "not_freshness"}
+    )
+    decision = resolve_narrow_p(
+        premise="assistant: 这是账户余额，但没有说明数据时效性。",
+        hypothesis_id="P-07",
+        local_hit=True,
+        local_score=0.10,
+        threshold=0.0,
+        adjudicator=adj,
+    )
+    assert decision["source"] == "llm_adjudicator"
+    assert decision["final_hit"] is False
+    assert decision["reason_code"] == "not_freshness"
+    assert len(adj.calls) == 1
 
 
 def test_resolve_narrow_p_calls_adjudicator_after_local_and_rule_miss() -> None:

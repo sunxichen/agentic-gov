@@ -12,6 +12,12 @@ from pathlib import Path
 from typing import Any, cast
 
 from agentic_gov.constants import EXPECTED_TERMINAL_ACTION_SET, REVEAL_POLICY_DSL_RULE_SET
+from agentic_gov.reward.complete import (
+    compare_final_state_subset as _reward_compare_final_state_subset,
+)
+from agentic_gov.reward.complete import (
+    strip_runtime_policy_table as _reward_strip_runtime_policy_table,
+)
 from agentic_gov.synthesis.errors import ParseError
 from agentic_gov.synthesis.parser import parse_analysis_action
 from agentic_gov.task_factory.id_card import birth_year_from_id, birth_year_range_for_age_group
@@ -209,16 +215,7 @@ def _compare_field(actual: Any, expected: Any, operator: str) -> bool:
 def _compare_final_state_subset(
     actual_state: Any, golden_state: Any, subset: Mapping[str, str]
 ) -> list[str]:
-    mismatches: list[str] = []
-    for path, operator in subset.items():
-        actual_found, actual_value = _resolve_compare_path(actual_state, path)
-        expected_found, expected_value = _resolve_compare_path(golden_state, path)
-        if not actual_found or not expected_found:
-            mismatches.append(path)
-            continue
-        if not _compare_field(actual_value, expected_value, operator):
-            mismatches.append(path)
-    return sorted(mismatches)
+    return _reward_compare_final_state_subset(actual_state, golden_state, subset)
 
 
 def _compute_l0(task: dict[str, Any], trajectory: dict[str, Any]) -> dict[str, Any]:
@@ -317,11 +314,7 @@ def _policy_fail(task: dict[str, Any], config: dict[str, Any]) -> str | None:
 def _strip_runtime_policy_table(state: dict[str, Any]) -> dict[str, Any]:
     """Drop sandbox-only shadow tables before DB-contract comparisons."""
 
-    cloned = cast(dict[str, Any], json.loads(json.dumps(state, ensure_ascii=False)))
-    tables = cloned.get("tables")
-    if isinstance(tables, dict):
-        tables.pop("runtime_policy", None)
-    return cloned
+    return _reward_strip_runtime_policy_table(state)
 
 
 def _tool_observation_from_replay(obs: Any) -> dict[str, Any]:

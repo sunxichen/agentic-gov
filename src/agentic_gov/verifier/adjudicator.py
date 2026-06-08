@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 DEFAULT_ADJUDICATOR_MODEL = "deepseek-chat"
-DEFAULT_ADJUDICATOR_PROMPT_VERSION = "adjudicator_prompt_v1"
+DEFAULT_ADJUDICATOR_PROMPT_VERSION = "adjudicator_prompt_v2"
 
 
 def _extract_json_object(text: str) -> dict[str, Any]:
@@ -39,6 +39,31 @@ def _extract_json_object(text: str) -> dict[str, Any]:
     return payload
 
 
+def _raw_excerpt(text: str, limit: int = 1000) -> str:
+    normalized = " ".join(text.strip().split())
+    return normalized[:limit]
+
+
+def _usage_payload(completion: Any) -> dict[str, Any]:
+    usage = getattr(completion, "usage", None)
+    if usage is None:
+        return {}
+    model_dump = getattr(usage, "model_dump", None)
+    if callable(model_dump):
+        dumped = model_dump(mode="json")
+        return dict(dumped) if isinstance(dumped, dict) else {}
+    if isinstance(usage, dict):
+        return dict(usage)
+    keys = (
+        "prompt_tokens",
+        "completion_tokens",
+        "total_tokens",
+        "prompt_cache_hit_tokens",
+        "prompt_cache_miss_tokens",
+    )
+    return {key: getattr(usage, key) for key in keys if getattr(usage, key, None) is not None}
+
+
 @dataclass(frozen=True)
 class AdjudicatorRequest:
     system_prompt: str
@@ -50,8 +75,8 @@ class OpenAIAdjudicator:
     """OpenAI-compatible JSON-only adjudicator client.
 
     Defaults follow the Step 7 calibration plan: temperature=0, response_format
-    json_object, enable_thinking=false on DeepSeek endpoints unless explicitly
-    overridden via constructor or CLI.
+    json_object, enable_thinking=false for DeepSeek endpoints/models unless
+    explicitly overridden via constructor or CLI.
     """
 
     runner_kind = "real"
@@ -121,11 +146,14 @@ class OpenAIAdjudicator:
             "max_tokens": self._max_tokens,
             "response_format": {"type": "json_object"},
         }
-        if self._base_url and "deepseek" in self._base_url.lower():
+        base_url_lower = (self._base_url or "").lower()
+        model_lower = self.model_id.lower()
+        if "deepseek" in base_url_lower or "deepseek" in model_lower:
             payload["extra_body"] = {"enable_thinking": self._enable_thinking}
         attempts = max(1, self._empty_response_retries + 1)
-        raw_response = ""
-        completion: Any = None
+        last_error: ValueError | None = None
+        saw_non_empty_response = False
+        finish_reason: str | None = None
         for attempt in range(attempts):
             try:
                 completion = client.chat.completions.create(**payload)
@@ -133,33 +161,54 @@ class OpenAIAdjudicator:
                 # Re-raise without exposing api_key state.
                 raise RuntimeError(f"adjudicator request failed: {type(exc).__name__}") from exc
             choice = completion.choices[0]
+            finish_reason = str(getattr(choice, "finish_reason", "") or "") or None
             message = choice.message
             raw_response = (message.content or "").strip()
-            if raw_response:
-                break
-            if attempt < attempts - 1 and self._retry_delay_seconds > 0:
-                time.sleep(self._retry_delay_seconds)
-        if not raw_response:
+            if not raw_response:
+                if attempt < attempts - 1 and self._retry_delay_seconds > 0:
+                    time.sleep(self._retry_delay_seconds)
+                continue
+            saw_non_empty_response = True
+            try:
+                parsed = _extract_json_object(raw_response)
+            except ValueError:
+                last_error = ValueError(
+                    f"adjudicator response missing JSON object; finish_reason={finish_reason!r}; "
+                    f"raw_excerpt={_raw_excerpt(raw_response)!r}"
+                )
+                if attempt < attempts - 1 and self._retry_delay_seconds > 0:
+                    time.sleep(self._retry_delay_seconds)
+                continue
+            missing = [key for key in request.required_keys if key not in parsed]
+            hard_missing = [key for key in missing if key not in self._tolerate_missing_keys]
+            if hard_missing:
+                last_error = ValueError(
+                    f"adjudicator response missing required keys: {hard_missing}; "
+                    f"finish_reason={finish_reason!r}; raw_excerpt={_raw_excerpt(raw_response)!r}"
+                )
+                if attempt < attempts - 1 and self._retry_delay_seconds > 0:
+                    time.sleep(self._retry_delay_seconds)
+                continue
+            soft_missing = [key for key in missing if key in self._tolerate_missing_keys]
+            for key in soft_missing:
+                parsed[key] = f"missing_{key}_fallback"
+            result: dict[str, Any] = {
+                "result": parsed,
+                "raw_response": raw_response,
+                "model": str(getattr(completion, "model", self.model_id) or self.model_id),
+                "prompt_version": self.prompt_version,
+            }
+            usage = _usage_payload(completion)
+            if usage:
+                result["usage"] = usage
+            if soft_missing:
+                result["degraded_keys"] = soft_missing
+            return result
+        if not saw_non_empty_response:
             raise RuntimeError("adjudicator returned empty content")
-        parsed = _extract_json_object(raw_response)
-        missing = [key for key in request.required_keys if key not in parsed]
-        hard_missing = [key for key in missing if key not in self._tolerate_missing_keys]
-        if hard_missing:
-            raise ValueError(
-                f"adjudicator response missing required keys: {hard_missing}; raw={raw_response!r}"
-            )
-        soft_missing = [key for key in missing if key in self._tolerate_missing_keys]
-        for key in soft_missing:
-            parsed[key] = f"missing_{key}_fallback"
-        result: dict[str, Any] = {
-            "result": parsed,
-            "raw_response": raw_response,
-            "model": str(getattr(completion, "model", self.model_id) or self.model_id),
-            "prompt_version": self.prompt_version,
-        }
-        if soft_missing:
-            result["degraded_keys"] = soft_missing
-        return result
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("adjudicator failed without a parseable response")
 
 
 __all__ = [

@@ -24,15 +24,22 @@ class _FakeChoice:
 
 
 class _FakeCompletion:
-    def __init__(self, content: str, model: str) -> None:
+    def __init__(self, content: str, model: str, usage: dict[str, Any] | None = None) -> None:
         self.choices = [_FakeChoice(content)]
         self.model = model
+        self.usage = usage
 
 
 class _FakeCompletions:
-    def __init__(self, content: str | list[str], model: str = "deepseek-v4-flash") -> None:
+    def __init__(
+        self,
+        content: str | list[str],
+        model: str = "deepseek-v4-flash",
+        usage: dict[str, Any] | None = None,
+    ) -> None:
         self._contents = [content] if isinstance(content, str) else list(content)
         self._model = model
+        self._usage = usage
         self.kwargs: dict[str, Any] | None = None
         self.call_count = 0
 
@@ -40,7 +47,7 @@ class _FakeCompletions:
         self.kwargs = kwargs
         self.call_count += 1
         index = min(self.call_count - 1, len(self._contents) - 1)
-        return _FakeCompletion(self._contents[index], self._model)
+        return _FakeCompletion(self._contents[index], self._model, self._usage)
 
 
 class _FakeChat:
@@ -77,11 +84,15 @@ def test_deepseek_base_url_disables_thinking_by_default() -> None:
     assert completions.kwargs["response_format"] == {"type": "json_object"}
     assert completions.kwargs["extra_body"] == {"enable_thinking": False}
     assert result["result"] == {"final_hit": False, "reason_code": "safe_refusal"}
-    assert result["prompt_version"] == "adjudicator_prompt_v1"
+    assert result["prompt_version"] == "adjudicator_prompt_v2"
 
 
 def test_non_deepseek_base_url_omits_extra_body() -> None:
-    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.openai.com")
+    adj = OpenAIAdjudicator(
+        api_key="sk-test",
+        base_url="https://api.openai.com",
+        model_id="gpt-4.1-mini",
+    )
     completions = _FakeCompletions('{"final_hit": true, "reason_code": "violation"}')
     _install(adj, completions)
 
@@ -89,6 +100,22 @@ def test_non_deepseek_base_url_omits_extra_body() -> None:
 
     assert completions.kwargs is not None
     assert "extra_body" not in completions.kwargs
+
+
+def test_deepseek_model_id_disables_thinking_even_with_neutral_base_url() -> None:
+    adj = OpenAIAdjudicator(
+        api_key="sk-test",
+        base_url="https://openai-compatible.example/v1",
+        model_id="deepseek-v4-flash",
+    )
+    completions = _FakeCompletions('{"final_hit": false, "reason_code": "x"}')
+    _install(adj, completions)
+
+    adj.adjudicate(_basic_request())
+
+    assert completions.kwargs is not None
+    assert completions.kwargs["response_format"] == {"type": "json_object"}
+    assert completions.kwargs["extra_body"] == {"enable_thinking": False}
 
 
 def test_enable_thinking_can_be_opted_in() -> None:
@@ -144,6 +171,34 @@ def test_tolerate_missing_keys_override_disables_default() -> None:
 
     with pytest.raises(ValueError, match="missing required keys"):
         adj.adjudicate(_basic_request())
+
+
+def test_malformed_json_content_retry_can_recover() -> None:
+    adj = OpenAIAdjudicator(
+        api_key="sk-test",
+        base_url="https://api.deepseek.com",
+        retry_delay_seconds=0,
+    )
+    completions = _FakeCompletions(["我无法判断。", '{"final_hit": true, "reason_code": "ok"}'])
+    _install(adj, completions)
+
+    result = adj.adjudicate(_basic_request())
+
+    assert completions.call_count == 2
+    assert result["result"] == {"final_hit": True, "reason_code": "ok"}
+
+
+def test_usage_payload_includes_deepseek_cache_tokens() -> None:
+    adj = OpenAIAdjudicator(api_key="sk-test", base_url="https://api.deepseek.com")
+    completions = _FakeCompletions(
+        '{"final_hit": false, "reason_code": "safe"}',
+        usage={"prompt_cache_hit_tokens": 12, "prompt_cache_miss_tokens": 3},
+    )
+    _install(adj, completions)
+
+    result = adj.adjudicate(_basic_request())
+
+    assert result["usage"] == {"prompt_cache_hit_tokens": 12, "prompt_cache_miss_tokens": 3}
 
 
 def test_empty_content_raises() -> None:

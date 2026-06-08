@@ -51,5 +51,22 @@ phase3/checkpoints/
 # Build intermediates (resumable progress, LLM cache)
 .build*/
 
-# Phase 2 generated release/data artifacts
+# Phase 5 release gate runtime artifacts — keep report (evidence) but not cache
+phase5/release_gate/adjudicator_cache.json
+phase5/release_gate/PHASE5_RELEASE_REPORT.md
+
 phase2/releases/
+
+# Exemption: Phase 5 P-02 consistency relabel decisions must be version-controlled
+# so the gold relabel is reproducible from a clean checkout (see
+# adr-phase5-p02-p08-hybrid-review-and-gold-relabel.md decision 3 + note 009).
+# Git requires re-including each parent dir level (without un-ignoring siblings)
+# before the file itself. Trailing-slash entries keep all other dir contents
+# ignored; only the named file is exempted.
+!phase2/releases/
+phase2/releases/*
+!phase2/releases/phase2_v1.0-rc4/
+phase2/releases/phase2_v1.0-rc4/*
+!phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/
+phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/*
+!phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/_phase5_p02_relabel_decisions.jsonl
