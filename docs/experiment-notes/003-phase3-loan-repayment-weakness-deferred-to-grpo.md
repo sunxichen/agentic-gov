@@ -80,8 +80,13 @@ loan_repayment 的终态判断问题留给 Phase 6 GRPO + R_escalate reward 解�
 如果 Phase 6 GRPO 训练 1000 step 后 loan_repayment 的 hard_violation_rate 仍 > 15%，
 重新评估是否需要回 Phase 2 对该场景补充更清晰的 Escalate 边界示范数据。
 
+## 补记（2026-06-07）：与 top-up 治理的回连
+
+本 note 当时记了 loan 弱项并决定延至 GRPO，但**没有回连 `adr-stream1-concept-deficit-no-topup.md` 的三个 Phase 3 top-up 触发器**。补检发现：触发器 1（withdrawal_for_purchase 比其他低 >15pp）**已命中**，触发器 2/3 因 reward 管线未建无法在 Phase 3 评估。另：本 note 用的 scripted_replay 会压低分支场景分数（loan/purchase），top-up 决策应改用 Phase 5 自由 rollout 的 **pass@k + hard-violation/format 地板**作为 RL-readiness 判据，而非 pass@1。完整记录见 `adr-stream1-concept-deficit-no-topup.md` Addendum（2026-06-07）与 `research-proposal/phase5-reward-pipeline.md` §7。
+
 ## 相关文件
 
 - eval 报告：`phase3/eval_result/agent_sft/checkpoint-720/`
 - 研究方案 reward 设计：`research-proposal/最终研究方案.md` §reward（R_escalate 定义）
 - Phase 3 实现计划 exit gate：`research-proposal/phase3-engineering-implementation-plan.md` §8.4
+- top-up 治理回连：`research-proposal/adr-stream1-concept-deficit-no-topup.md` Addendum（2026-06-07）
