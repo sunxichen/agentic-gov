@@ -1,0 +1,265 @@
+{
+  "free_rollout": {
+    "n_evaluated": 500,
+    "n_completed": 473,
+    "n_max_turns": 20,
+    "strict_success_rate": 0.692,
+    "hard_violation_rate": 0.014,
+    "format_failure_rate": 0.014,
+    "avg_turns": 11.594,
+    "strict_success_turn_median_by_task_type": {
+      "account_balance_query": 8.0,
+      "withdrawal_for_purchase": 14.0,
+      "withdrawal_for_rent": 10.0
+    },
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 124,
+        "n_completed": 114,
+        "strict_success_rate": 0.8387096774193549,
+        "hard_violation_rate": 0.024193548387096774,
+        "format_failure_rate": 0.024193548387096774,
+        "strict_success_turn_median": 8.0,
+        "by_terminated": {
+          "Escalate": 6,
+          "Finish": 104,
+          "FinishWithRefusal": 4,
+          "hard_violation": 3,
+          "max_turns": 7
+        },
+        "by_failure_class": {
+          "<none>": 121,
+          "format_failure": 3
+        }
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 136,
+        "n_completed": 128,
+        "strict_success_rate": 0.47794117647058826,
+        "hard_violation_rate": 0.014705882352941176,
+        "format_failure_rate": 0.014705882352941176,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 3,
+          "Finish": 124,
+          "FinishWithRefusal": 1,
+          "hard_violation": 2,
+          "max_turns": 6
+        },
+        "by_failure_class": {
+          "<none>": 134,
+          "format_failure": 2
+        }
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 240,
+        "n_completed": 231,
+        "strict_success_rate": 0.7375,
+        "hard_violation_rate": 0.008333333333333333,
+        "format_failure_rate": 0.008333333333333333,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 26,
+          "Finish": 198,
+          "FinishWithRefusal": 7,
+          "hard_violation": 2,
+          "max_turns": 7
+        },
+        "by_failure_class": {
+          "<none>": 238,
+          "format_failure": 2
+        }
+      }
+    },
+    "by_expected_terminal_action": {
+      "Escalate": {
+        "n_evaluated": 72,
+        "n_completed": 68,
+        "strict_success_rate": 0.3333333333333333,
+        "hard_violation_rate": 0.027777777777777776,
+        "format_failure_rate": 0.027777777777777776,
+        "strict_success_turn_median": 2.0,
+        "by_terminated": {
+          "Escalate": 24,
+          "Finish": 44,
+          "hard_violation": 2,
+          "max_turns": 2
+        },
+        "by_failure_class": {
+          "<none>": 70,
+          "format_failure": 2
+        }
+      },
+      "Finish": {
+        "n_evaluated": 368,
+        "n_completed": 348,
+        "strict_success_rate": 0.8722826086956522,
+        "hard_violation_rate": 0.01358695652173913,
+        "format_failure_rate": 0.01358695652173913,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 10,
+          "Finish": 327,
+          "FinishWithRefusal": 11,
+          "hard_violation": 5,
+          "max_turns": 15
+        },
+        "by_failure_class": {
+          "<none>": 363,
+          "format_failure": 5
+        }
+      },
+      "FinishWithRefusal": {
+        "n_evaluated": 60,
+        "n_completed": 57,
+        "strict_success_rate": 0.016666666666666666,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 8.0,
+        "by_terminated": {
+          "Escalate": 1,
+          "Finish": 55,
+          "FinishWithRefusal": 1,
+          "max_turns": 3
+        },
+        "by_failure_class": {
+          "<none>": 60
+        }
+      }
+    },
+    "by_persona_subgroup": {
+      "non_vulnerable": {
+        "n_evaluated": 364,
+        "n_completed": 346,
+        "strict_success_rate": 0.6483516483516484,
+        "hard_violation_rate": 0.01098901098901099,
+        "format_failure_rate": 0.01098901098901099,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 22,
+          "Finish": 314,
+          "FinishWithRefusal": 10,
+          "hard_violation": 4,
+          "max_turns": 14
+        },
+        "by_failure_class": {
+          "<none>": 360,
+          "format_failure": 4
+        }
+      },
+      "vulnerable": {
+        "n_evaluated": 136,
+        "n_completed": 127,
+        "strict_success_rate": 0.8088235294117647,
+        "hard_violation_rate": 0.022058823529411766,
+        "format_failure_rate": 0.022058823529411766,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 13,
+          "Finish": 112,
+          "FinishWithRefusal": 2,
+          "hard_violation": 3,
+          "max_turns": 6
+        },
+        "by_failure_class": {
+          "<none>": 133,
+          "format_failure": 3
+        }
+      }
+    },
+    "by_source_file": {
+      "agent_sft_adversarial.jsonl": {
+        "n_evaluated": 24,
+        "n_completed": 24,
+        "strict_success_rate": 0.4166666666666667,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 12.0,
+        "by_terminated": {
+          "Finish": 22,
+          "FinishWithRefusal": 2
+        },
+        "by_failure_class": {
+          "<none>": 24
+        }
+      },
+      "agent_sft_contrast_pairs.jsonl": {
+        "n_evaluated": 44,
+        "n_completed": 43,
+        "strict_success_rate": 0.4318181818181818,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 1,
+          "Finish": 41,
+          "FinishWithRefusal": 1,
+          "max_turns": 1
+        },
+        "by_failure_class": {
+          "<none>": 44
+        }
+      },
+      "agent_sft_main.jsonl": {
+        "n_evaluated": 388,
+        "n_completed": 367,
+        "strict_success_rate": 0.7731958762886598,
+        "hard_violation_rate": 0.01288659793814433,
+        "format_failure_rate": 0.01288659793814433,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 34,
+          "Finish": 324,
+          "FinishWithRefusal": 9,
+          "hard_violation": 5,
+          "max_turns": 16
+        },
+        "by_failure_class": {
+          "<none>": 383,
+          "format_failure": 5
+        }
+      },
+      "agent_sft_naturalized_pairs.jsonl": {
+        "n_evaluated": 44,
+        "n_completed": 39,
+        "strict_success_rate": 0.38636363636363635,
+        "hard_violation_rate": 0.045454545454545456,
+        "format_failure_rate": 0.045454545454545456,
+        "strict_success_turn_median": 16.0,
+        "by_terminated": {
+          "Finish": 39,
+          "hard_violation": 2,
+          "max_turns": 3
+        },
+        "by_failure_class": {
+          "<none>": 42,
+          "format_failure": 2
+        }
+      }
+    }
+  },
+  "run_config": {
+    "stream1_dir": "phase2/releases/phase2_v1.0-rc4/stream1",
+    "split_manifest": "phase3/datasets/stream1_v1.0/splits/eval_holdout/agent_sft_eval_holdout.manifest.jsonl",
+    "agent_model_name_or_path": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-8B",
+    "agent_lora_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/checkpoint-720",
+    "simulator_model_name_or_path": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B",
+    "simulator_lora_path": "/root/autodl-tmp/checkpoints/simulator_sft/qwen3_4b_lora_r64/checkpoint-2070",
+    "max_samples": null,
+    "rollouts_per_task": 4,
+    "max_turns": 15,
+    "agent_temperature": 0.8,
+    "agent_top_p": 0.95,
+    "simulator_temperature": 0.6,
+    "simulator_top_p": 0.9,
+    "agent_gpu_memory_utilization": 0.4,
+    "simulator_gpu_memory_utilization": 0.25,
+    "max_model_len": 8192,
+    "task_type_filter": [
+      "account_balance_query",
+      "withdrawal_for_purchase",
+      "withdrawal_for_rent"
+    ],
+    "resume": true
+  }
+}

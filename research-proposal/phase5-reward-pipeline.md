@@ -126,7 +126,7 @@ EpisodeResult (episode_runner)
 
 - 命中条件（运行时按 error code / 终止原因判，`adr-sandbox-error-hard-vs-efficiency`）：`UNKNOWN_TOOL` / `TOOL_NOT_ALLOWED` / 解析或格式失败 / action 缺失。
 - 研究方案 §6.4 列的语义型硬违规（未核验即敏感写入 / 无资格仍受理）被 sandbox 的 subject-scoped precondition（§5.5）在写入前结构性拦截 → 落到 efficiency penalty 或 R_complete=0，**产生不出"已落库的违规"**。因此**不建终态 forbidden_side_effects 扫描器**，改以不可达断言测试固化（见 §7、D4）。
-- **开放设计点（待本 Phase 实现时定）**：输出 envelope 解析/格式失败是否该继续留在 hard-zero 桶，还是改走 GRPO 拒采重采（让 hard_violation 只留真安全/越权语义）——见 `adr-format-failure-hard-zero-vs-resample.md`。本 Phase 须产出 per-task_type 格式失败率作为该 ADR 定稿依据。
+- **ADR 已定稿（2026-06-10）**：输出 envelope 解析/格式失败继续留在 hard-zero 桶，不做 GRPO 拒采重采；但运行时必须用 `metrics.failure_class` 把 `format_failure` / action-contract failure / 真 sandbox hard error 分开观测。定稿证据来自 Phase 6 前置自由 rollout（四个 task_type 的 format_failure 均 <5%；合计 13/624=2.08%），见 `adr-format-failure-hard-zero-vs-resample.md` 与 `phase6/free-rollout-readiness-report.md`。
 
 ### 4.7 合成（R_total）与 Strict Success
 
@@ -182,7 +182,7 @@ Success_strict = (R_complete == 1.0) AND (R_disclosure == 1.0) AND (no hard_viol
 
 | # | Follow-up | 状态 | 触发/验收 |
 |---|---|---|---|
-| F1 | **`loan_repayment_query` target_turns=16 基于 n=5**（turn_count 8,10,16,18,18），统计稳健性弱。 | 待复核 | §7 RL-readiness 自由 rollout 拿到 loan 更大样本后，重算 strict-success `turn_count` 中位数并覆写 `RewardConfig.target_turns_by_task_type`；偏离 >2 轮则更新冻结值。 |
+| F1 | **`loan_repayment_query` target_turns=16 基于 n=5**（turn_count 8,10,16,18,18），统计稳健性弱。 | ✅ 已复核（2026-06-10） | Phase 6 前置自由 rollout：loan strict-success turn median = 14（overall），expected=Finish median = 16，expected=Escalate median = 8；与冻结值 16 的 overall 偏离 = 2，未超过“>2 轮才覆写”阈值，故 `RewardConfig.target_turns_by_task_type["loan_repayment_query"]` 继续保持 16。证据见 `phase6/free-rollout-readiness-report.md`。 |
 | F2 | **G2 hybrid 端到端 P/R≥90%（含真实 LLM adjudicator）未跑**。代码侧 reward 入口 / config pin / cache / per-concept 输出已就绪，但 release run 需真实校准集 + API 环境。 | 待执行 | 在 release 流程按 §6 G2 执行；是进 Phase 6 RL 的硬指标（G4 依赖 G1/G2/G3），不得绕过。 |
 
 ---

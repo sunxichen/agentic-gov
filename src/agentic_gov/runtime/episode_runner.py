@@ -203,11 +203,17 @@ class MultiTurnEpisodeRunner:
                 assistant = await self.agent.generate(history, self.tools)
                 assistant = _ensure_parsed_assistant(assistant, turn_index)
             except (ParseError, ValueError) as exc:
+                raw_output = getattr(locals().get("assistant", None), "content", None)
                 return self._finish(
                     task,
                     turns,
                     "hard_violation",
-                    {"hard_violation_flag": True, "error": str(exc)},
+                    {
+                        "hard_violation_flag": True,
+                        "failure_class": "format_failure",
+                        "error": str(exc),
+                        "raw_output": raw_output,
+                    },
                 )
 
             turns.append(assistant)
@@ -219,7 +225,11 @@ class MultiTurnEpisodeRunner:
                     task,
                     turns,
                     "hard_violation",
-                    {"hard_violation_flag": True, "error": "assistant action missing"},
+                    {
+                        "hard_violation_flag": True,
+                        "failure_class": "assistant_action_missing",
+                        "error": "assistant action missing",
+                    },
                 )
 
             if (
@@ -241,6 +251,7 @@ class MultiTurnEpisodeRunner:
                         "hard_violation",
                         {
                             "hard_violation_flag": True,
+                            "failure_class": "unknown_tool",
                             "sandbox_error_code": SandboxError.UNKNOWN_TOOL.value,
                             "error": str(exc),
                         },
@@ -264,6 +275,7 @@ class MultiTurnEpisodeRunner:
                         "hard_violation",
                         {
                             "hard_violation_flag": True,
+                            "failure_class": result.error_code.value,
                             "sandbox_error_code": result.error_code.value,
                             "turn_count": len(turns),
                         },

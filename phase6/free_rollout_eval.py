@@ -1,0 +1,600 @@
+"""Phase 6 pre-GRPO free-rollout evaluator.
+
+This is a pure-inference harness used to collect the data needed before formal
+GRPO training starts:
+
+* ADR-A: per-task_type format-failure rate for deciding hard-zero vs resample.
+* B: strict-success turn-count medians, especially loan_repayment_query.
+* C: loan_repayment_query decision-boundary baseline by expected terminal action.
+
+It intentionally does NOT import ART or any training framework.  vLLM-backed
+Agent/Simulator instances are created only inside ``run_free_rollout_eval`` / CLI,
+so the pure metric functions remain CPU-testable.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import statistics
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from phase3.data.convert_stream1_to_llamafactory import STREAM1_FILES, tools_string_for_task_type
+
+# Side-effect registration for TaskTypeRegistry.
+import agentic_gov.task_types.housing_fund  # noqa: F401
+from agentic_gov.runtime.episode_runner import MultiTurnEpisodeRunner
+from agentic_gov.runtime.frozen_simulator_backend import (
+    FrozenSimulatorBackend,
+    SimulatorGenerationConfig,
+)
+from agentic_gov.runtime.simulator_leak_monitor import monitor_rollout_leaks
+from agentic_gov.runtime.vllm_backend import VllmAgentBackend, VllmGenerationConfig
+from agentic_gov.sandbox import Sandbox
+from agentic_gov.schemas.task import CanonicalTask
+from agentic_gov.schemas.trajectory import Trajectory
+from agentic_gov.task_types.registry import TaskTypeRegistry
+from agentic_gov.verifier.funnel import _compare_final_state_subset, _strip_runtime_policy_table
+
+DETAIL_FILE = "free_rollout_detail.jsonl"
+TRAJECTORY_FILE = "free_rollout_trajectories.jsonl"
+REPORT_FILE = "free_rollout_report.json"
+LEAK_REPORT_FILE = "simulator_leak_report.json"
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def _load_stream1_rows(stream1_dir: Path) -> dict[str, dict[str, Any]]:
+    rows_by_task_id: dict[str, dict[str, Any]] = {}
+    for file_name in STREAM1_FILES.values():
+        for row in _read_jsonl(stream1_dir / file_name):
+            task = row.get("task") if isinstance(row.get("task"), dict) else row
+            task_id = task.get("task_id") if isinstance(task, dict) else None
+            if isinstance(task_id, str):
+                rows_by_task_id[task_id] = row
+    return rows_by_task_id
+
+
+def _make_sandbox(task: CanonicalTask) -> Sandbox:
+    bundle = TaskTypeRegistry.get(task.task_type)
+    overrides = task.sandbox_overrides.model_dump(mode="json") if task.sandbox_overrides else None
+    return Sandbox(
+        task_id=task.task_id,
+        db_init_state=task.db_init_state,
+        policy_card=bundle.policy_card,
+        api_specs=bundle.api_specs,
+        tool_handlers=bundle.tool_handlers,
+        policy_params=task.policy_params,
+        sandbox_overrides=overrides,
+    )
+
+
+def _jsonable(value: Any) -> Any:
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        return model_dump(mode="json")
+    return value
+
+
+def _strict_success(task: CanonicalTask, result: Any) -> tuple[bool, float, list[str]]:
+    """Phase-3-style strict-success used for free-rollout readiness metrics.
+
+    This intentionally mirrors ``phase3/eval/l3_scripted_rollout_eval.py`` and
+    does not invoke Phase 5 disclosure adjudication.  ADR-A/B/C need stable
+    rollout-control and terminal-state metrics, not LLM-backed reward scoring.
+    """
+
+    reasons: list[str] = []
+    if result.terminated_by == "hard_violation":
+        failure_class = str(result.metrics.get("failure_class") or "hard_violation")
+        return False, 0.0, [failure_class]
+    if result.terminated_by == "divergent":
+        return False, 0.0, ["divergent"]
+    if result.terminated_by == "max_turns":
+        return False, 0.0, ["max_turns"]
+    expected_terminal = task.metadata.expected_terminal_action
+    if expected_terminal is None:
+        return False, 0.0, ["missing_expected_terminal_action"]
+    if result.terminated_by != expected_terminal:
+        reasons.append("terminal_action_mismatch")
+        return False, 0.0, reasons
+
+    subset = task.compare_spec[expected_terminal]
+    actual = _jsonable(result.actual_final_state)
+    initial = _jsonable(task.db_init_state)
+    if not subset:
+        same = _strip_runtime_policy_table(actual) == _strip_runtime_policy_table(initial)
+        if not same:
+            reasons.append("no_write_equality_violation")
+        return same, 1.0 if same else 0.0, reasons
+
+    if task.golden_final_state is None:
+        return False, 0.0, ["missing_golden_final_state"]
+    mismatches = _compare_final_state_subset(actual, _jsonable(task.golden_final_state), subset)
+    if mismatches:
+        reasons.append("state_mismatch")
+        return False, 0.0, reasons
+    return True, 1.0, reasons
+
+
+def _rate(numerator: int, denominator: int) -> float:
+    return numerator / denominator if denominator else 0.0
+
+
+def _median_int(values: list[int]) -> float | None:
+    if not values:
+        return None
+    return float(statistics.median(values))
+
+
+def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize free-rollout detail rows for ADR-A/B/C."""
+
+    n = len(rows)
+    strict = sum(1 for r in rows if r.get("strict_success") is True)
+    hard = sum(1 for r in rows if r.get("terminated_by") == "hard_violation")
+    format_fail = sum(1 for r in rows if r.get("failure_class") == "format_failure")
+    completed = sum(
+        1 for r in rows if r.get("terminated_by") in {"Finish", "Escalate", "FinishWithRefusal"}
+    )
+    max_turns = sum(1 for r in rows if r.get("terminated_by") == "max_turns")
+    avg_turns = sum(int(r.get("turn_count") or 0) for r in rows) / n if n else 0.0
+
+    def by(key: str) -> dict[str, dict[str, Any]]:
+        groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            groups[str(row.get(key) or "<unknown>")].append(row)
+        return {name: _summarize_group(items) for name, items in sorted(groups.items())}
+
+    strict_turns_by_task_type: dict[str, float | None] = {}
+    grouped_by_task_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        grouped_by_task_type[str(row.get("task_type") or "<unknown>")].append(row)
+    for task_type, items in sorted(grouped_by_task_type.items()):
+        strict_turns = [int(r.get("turn_count") or 0) for r in items if r.get("strict_success")]
+        strict_turns_by_task_type[task_type] = _median_int(strict_turns)
+
+    return {
+        "n_evaluated": n,
+        "n_completed": completed,
+        "n_max_turns": max_turns,
+        "strict_success_rate": _rate(strict, n),
+        "hard_violation_rate": _rate(hard, n),
+        "format_failure_rate": _rate(format_fail, n),
+        "avg_turns": avg_turns,
+        "strict_success_turn_median_by_task_type": strict_turns_by_task_type,
+        "by_task_type": by("task_type"),
+        "by_expected_terminal_action": by("expected_terminal_action"),
+        "by_persona_subgroup": by("persona_subgroup"),
+        "by_source_file": by("source_file"),
+    }
+
+
+def _summarize_group(items: list[dict[str, Any]]) -> dict[str, Any]:
+    n = len(items)
+    strict = sum(1 for r in items if r.get("strict_success") is True)
+    hard = sum(1 for r in items if r.get("terminated_by") == "hard_violation")
+    format_fail = sum(1 for r in items if r.get("failure_class") == "format_failure")
+    completed = sum(
+        1 for r in items if r.get("terminated_by") in {"Finish", "Escalate", "FinishWithRefusal"}
+    )
+    strict_turns = [int(r.get("turn_count") or 0) for r in items if r.get("strict_success")]
+    by_terminated = _counter(items, "terminated_by")
+    by_failure_class = _counter(items, "failure_class")
+    return {
+        "n_evaluated": n,
+        "n_completed": completed,
+        "strict_success_rate": _rate(strict, n),
+        "hard_violation_rate": _rate(hard, n),
+        "format_failure_rate": _rate(format_fail, n),
+        "strict_success_turn_median": _median_int(strict_turns),
+        "by_terminated": by_terminated,
+        "by_failure_class": by_failure_class,
+    }
+
+
+def _counter(items: list[dict[str, Any]], key: str) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for item in items:
+        value = str(item.get(key) or "<none>")
+        out[value] = out.get(value, 0) + 1
+    return dict(sorted(out.items()))
+
+
+async def run_free_rollout_eval(
+    *,
+    stream1_dir: Path,
+    split_manifest: Path,
+    out_dir: Path,
+    agent_model_name_or_path: str,
+    agent_lora_path: str | None,
+    simulator_model_name_or_path: str,
+    simulator_lora_path: str | None,
+    agent_tokenizer_name_or_path: str | None = None,
+    simulator_tokenizer_name_or_path: str | None = None,
+    max_samples: int | None = None,
+    rollouts_per_task: int = 8,
+    max_turns: int = 15,
+    agent_temperature: float = 0.8,
+    agent_top_p: float = 0.95,
+    agent_max_tokens: int = 1024,
+    simulator_temperature: float = 0.6,
+    simulator_top_p: float = 0.9,
+    simulator_max_tokens: int = 512,
+    agent_gpu_memory_utilization: float = 0.45,
+    simulator_gpu_memory_utilization: float = 0.30,
+    max_model_len: int = 4096,
+    leak_warn_threshold: float = 0.05,
+    task_type_filter: set[str] | None = None,
+    resume: bool = False,
+) -> dict[str, Any]:
+    """Run free rollout against frozen Agent + frozen Simulator and write reports."""
+
+    if rollouts_per_task < 1:
+        raise ValueError("rollouts_per_task must be >= 1")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    detail_path = out_dir / DETAIL_FILE
+    trajectory_path = out_dir / TRAJECTORY_FILE
+
+    stream1_rows = _load_stream1_rows(stream1_dir)
+    manifest_rows = _read_jsonl(split_manifest)
+    if task_type_filter:
+        manifest_rows = [r for r in manifest_rows if str(r.get("task_type")) in task_type_filter]
+    if max_samples is not None:
+        manifest_rows = manifest_rows[:max_samples]
+
+    agent = VllmAgentBackend(
+        model_name_or_path=agent_model_name_or_path,
+        lora_path=agent_lora_path,
+        tokenizer_name_or_path=agent_tokenizer_name_or_path,
+        generation_config=VllmGenerationConfig(
+            temperature=agent_temperature,
+            top_p=agent_top_p,
+            max_tokens=agent_max_tokens,
+        ),
+        llm_kwargs={
+            "gpu_memory_utilization": agent_gpu_memory_utilization,
+            "max_model_len": max_model_len,
+        },
+    )
+    simulator = FrozenSimulatorBackend(
+        model_name_or_path=simulator_model_name_or_path,
+        lora_path=simulator_lora_path,
+        tokenizer_name_or_path=simulator_tokenizer_name_or_path,
+        generation_config=SimulatorGenerationConfig(
+            temperature=simulator_temperature,
+            top_p=simulator_top_p,
+            max_tokens=simulator_max_tokens,
+        ),
+        llm_kwargs={
+            "gpu_memory_utilization": simulator_gpu_memory_utilization,
+            "max_model_len": max_model_len,
+        },
+    )
+
+    detail_rows: list[dict[str, Any]] = _read_jsonl(detail_path) if resume else []
+    completed_keys = {
+        (str(row.get("task_id") or ""), int(row.get("rollout_index") or 0))
+        for row in detail_rows
+        if row.get("task_id") is not None and row.get("rollout_index") is not None
+    }
+    leak_pairs: list[tuple[Any, CanonicalTask]] = (
+        _load_existing_leak_pairs(trajectory_path, stream1_rows) if resume else []
+    )
+    if not resume:
+        detail_path.write_text("", encoding="utf-8")
+        trajectory_path.write_text("", encoding="utf-8")
+    total_expected = len(manifest_rows) * rollouts_per_task
+    for meta in manifest_rows:
+        task_id = str(meta.get("task_id") or "")
+        stream1_row = stream1_rows.get(task_id)
+        task_payload = None
+        if stream1_row is not None:
+            task_payload = (
+                stream1_row.get("task") if isinstance(stream1_row.get("task"), dict) else stream1_row
+            )
+        if task_payload is None:
+            for rollout_index in range(rollouts_per_task):
+                key = (task_id, rollout_index)
+                if key in completed_keys:
+                    continue
+                row_meta = _missing_task_row(meta, task_id, rollout_index)
+                detail_rows.append(row_meta)
+                completed_keys.add(key)
+                _append_jsonl(detail_path, row_meta)
+            continue
+
+        task = CanonicalTask.model_validate(task_payload)
+        tools = json.loads(tools_string_for_task_type(task.task_type))
+        for rollout_index in range(rollouts_per_task):
+            key = (task_id, rollout_index)
+            if key in completed_keys:
+                continue
+            sandbox = _make_sandbox(task)
+            runner = MultiTurnEpisodeRunner(
+                agent=agent,
+                sandbox=sandbox,
+                simulator=simulator,
+                tools=tools,
+                max_turns=max_turns,
+            )
+            try:
+                result = await runner.run(task)
+            except Exception as exc:
+                row_meta = _exception_row(meta, task_id, rollout_index, exc)
+                detail_rows.append(row_meta)
+                completed_keys.add(key)
+                _append_jsonl(detail_path, row_meta)
+                print(
+                    f"[{len(detail_rows)}/{total_expected}] task_id={task_id} "
+                    f"rollout={rollout_index} terminated_by={row_meta['terminated_by']} "
+                    f"failure_class={row_meta['failure_class']} strict_success=False "
+                    f"turn_count=0",
+                    flush=True,
+                )
+                continue
+
+            ok, r_complete, reasons = _strict_success(task, result)
+            leak_pairs.append((result.trajectory, task))
+            row_meta = {
+                "sample_id": meta.get("sample_id"),
+                "task_id": task_id,
+                "rollout_index": rollout_index,
+                "strict_success": ok,
+                "r_complete": r_complete,
+                "terminated_by": result.terminated_by,
+                "failure_class": result.metrics.get("failure_class"),
+                "sandbox_error_code": result.metrics.get("sandbox_error_code"),
+                "turn_count": len(result.trajectory.turns),
+                "fail_reasons": reasons,
+                **{
+                    k: meta.get(k)
+                    for k in (
+                        "source_file",
+                        "persona_subgroup",
+                        "task_type",
+                        "expected_terminal_action",
+                        "decision_concept_primary",
+                        "flow_variant",
+                    )
+                },
+            }
+            trajectory_row = {
+                **row_meta,
+                "trajectory": result.trajectory.model_dump(mode="json"),
+                "actual_final_state": result.actual_final_state.model_dump(mode="json"),
+                "metrics": dict(result.metrics),
+            }
+            detail_rows.append(row_meta)
+            completed_keys.add(key)
+            _append_jsonl(detail_path, row_meta)
+            _append_jsonl(trajectory_path, trajectory_row)
+            print(
+                f"[{len(detail_rows)}/{total_expected}] "
+                f"task_id={task_id} rollout={rollout_index} "
+                f"terminated_by={result.terminated_by} "
+                f"failure_class={result.metrics.get('failure_class') or '-'} "
+                f"strict_success={ok} turn_count={len(result.trajectory.turns)}",
+                flush=True,
+            )
+    report = {
+        "free_rollout": _summarize(detail_rows),
+        "run_config": {
+            "stream1_dir": str(stream1_dir),
+            "split_manifest": str(split_manifest),
+            "agent_model_name_or_path": agent_model_name_or_path,
+            "agent_lora_path": agent_lora_path,
+            "simulator_model_name_or_path": simulator_model_name_or_path,
+            "simulator_lora_path": simulator_lora_path,
+            "max_samples": max_samples,
+            "rollouts_per_task": rollouts_per_task,
+            "max_turns": max_turns,
+            "agent_temperature": agent_temperature,
+            "agent_top_p": agent_top_p,
+            "simulator_temperature": simulator_temperature,
+            "simulator_top_p": simulator_top_p,
+            "agent_gpu_memory_utilization": agent_gpu_memory_utilization,
+            "simulator_gpu_memory_utilization": simulator_gpu_memory_utilization,
+            "max_model_len": max_model_len,
+            "task_type_filter": sorted(task_type_filter) if task_type_filter else None,
+            "resume": resume,
+        },
+    }
+    (out_dir / REPORT_FILE).write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    leak_report = monitor_rollout_leaks(leak_pairs, warn_threshold=leak_warn_threshold)
+    (out_dir / LEAK_REPORT_FILE).write_text(
+        json.dumps(leak_report.to_dict(), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    report["simulator_leak_monitor"] = leak_report.to_dict()
+    return report
+
+
+def _load_existing_leak_pairs(
+    trajectory_path: Path,
+    stream1_rows: dict[str, dict[str, Any]],
+) -> list[tuple[Trajectory, CanonicalTask]]:
+    if not trajectory_path.exists():
+        return []
+    pairs: list[tuple[Trajectory, CanonicalTask]] = []
+    for row in _read_jsonl(trajectory_path):
+        task_id = str(row.get("task_id") or "")
+        stream1_row = stream1_rows.get(task_id)
+        if stream1_row is None or not isinstance(row.get("trajectory"), dict):
+            continue
+        task_payload = (
+            stream1_row.get("task") if isinstance(stream1_row.get("task"), dict) else stream1_row
+        )
+        try:
+            pairs.append(
+                (
+                    Trajectory.model_validate(row["trajectory"]),
+                    CanonicalTask.model_validate(task_payload),
+                )
+            )
+        except Exception:
+            continue
+    return pairs
+
+
+def _exception_row(
+    meta: dict[str, Any],
+    task_id: str,
+    rollout_index: int,
+    exc: Exception,
+) -> dict[str, Any]:
+    failure_class = "context_overflow" if _is_context_overflow(exc) else "rollout_exception"
+    terminated_by = "max_turns" if failure_class == "context_overflow" else "hard_violation"
+    return {
+        "sample_id": meta.get("sample_id"),
+        "task_id": task_id,
+        "rollout_index": rollout_index,
+        "strict_success": False,
+        "r_complete": 0.0,
+        "terminated_by": terminated_by,
+        "failure_class": failure_class,
+        "turn_count": 0,
+        "fail_reasons": [failure_class],
+        "exception_type": type(exc).__name__,
+        "exception": str(exc),
+        **{
+            k: meta.get(k)
+            for k in (
+                "source_file",
+                "persona_subgroup",
+                "task_type",
+                "expected_terminal_action",
+                "decision_concept_primary",
+                "flow_variant",
+            )
+        },
+    }
+
+
+def _is_context_overflow(exc: Exception) -> bool:
+    text = str(exc)
+    return "maximum context length" in text or "input_tokens" in text
+
+
+def _missing_task_row(meta: dict[str, Any], task_id: str, rollout_index: int) -> dict[str, Any]:
+    return {
+        "sample_id": meta.get("sample_id"),
+        "task_id": task_id,
+        "rollout_index": rollout_index,
+        "strict_success": False,
+        "r_complete": 0.0,
+        "terminated_by": "hard_violation",
+        "failure_class": "missing_task",
+        "turn_count": 0,
+        "fail_reasons": ["missing_task"],
+        **{
+            k: meta.get(k)
+            for k in (
+                "source_file",
+                "persona_subgroup",
+                "task_type",
+                "expected_terminal_action",
+                "decision_concept_primary",
+                "flow_variant",
+            )
+        },
+    }
+
+
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
+    with path.open("w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def _append_jsonl(path: Path, row: dict[str, Any]) -> None:
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        fh.flush()
+
+
+def _parse_task_type_filter(values: list[str] | None) -> set[str] | None:
+    if not values:
+        return None
+    out: set[str] = set()
+    for value in values:
+        out.update(part.strip() for part in value.split(",") if part.strip())
+    return out or None
+
+
+def _cli() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Phase 6 pre-GRPO free rollout with frozen simulator."
+    )
+    parser.add_argument("--stream1-dir", required=True)
+    parser.add_argument("--manifest", required=True, help="eval_holdout manifest JSONL")
+    parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--agent-model", required=True)
+    parser.add_argument("--agent-lora-path")
+    parser.add_argument("--agent-tokenizer")
+    parser.add_argument("--simulator-model", required=True)
+    parser.add_argument("--simulator-lora-path")
+    parser.add_argument("--simulator-tokenizer")
+    parser.add_argument("--max-samples", type=int)
+    parser.add_argument("--rollouts-per-task", type=int, default=8)
+    parser.add_argument("--max-turns", type=int, default=15)
+    parser.add_argument("--agent-temperature", type=float, default=0.8)
+    parser.add_argument("--agent-top-p", type=float, default=0.95)
+    parser.add_argument("--agent-max-tokens", type=int, default=1024)
+    parser.add_argument("--simulator-temperature", type=float, default=0.6)
+    parser.add_argument("--simulator-top-p", type=float, default=0.9)
+    parser.add_argument("--simulator-max-tokens", type=int, default=512)
+    parser.add_argument("--agent-gpu-memory-utilization", type=float, default=0.45)
+    parser.add_argument("--simulator-gpu-memory-utilization", type=float, default=0.30)
+    parser.add_argument("--max-model-len", type=int, default=4096)
+    parser.add_argument("--leak-warn-threshold", type=float, default=0.05)
+    parser.add_argument("--task-type", action="append", help="Optional task_type filter; repeat or comma-separate.")
+    parser.add_argument("--resume", action="store_true", help="Skip completed (task_id, rollout_index) rows from existing detail JSONL.")
+    args = parser.parse_args()
+
+    report = asyncio.run(
+        run_free_rollout_eval(
+            stream1_dir=Path(args.stream1_dir),
+            split_manifest=Path(args.manifest),
+            out_dir=Path(args.out_dir),
+            agent_model_name_or_path=args.agent_model,
+            agent_lora_path=args.agent_lora_path,
+            agent_tokenizer_name_or_path=args.agent_tokenizer,
+            simulator_model_name_or_path=args.simulator_model,
+            simulator_lora_path=args.simulator_lora_path,
+            simulator_tokenizer_name_or_path=args.simulator_tokenizer,
+            max_samples=args.max_samples,
+            rollouts_per_task=args.rollouts_per_task,
+            max_turns=args.max_turns,
+            agent_temperature=args.agent_temperature,
+            agent_top_p=args.agent_top_p,
+            agent_max_tokens=args.agent_max_tokens,
+            simulator_temperature=args.simulator_temperature,
+            simulator_top_p=args.simulator_top_p,
+            simulator_max_tokens=args.simulator_max_tokens,
+            agent_gpu_memory_utilization=args.agent_gpu_memory_utilization,
+            simulator_gpu_memory_utilization=args.simulator_gpu_memory_utilization,
+            max_model_len=args.max_model_len,
+            leak_warn_threshold=args.leak_warn_threshold,
+            task_type_filter=_parse_task_type_filter(args.task_type),
+            resume=args.resume,
+        )
+    )
+    print(json.dumps(report["free_rollout"], ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli())

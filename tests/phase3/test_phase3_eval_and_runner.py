@@ -93,3 +93,16 @@ def test_episode_runner_scripted_replay_finishes() -> None:
     assert result.terminated_by == "Finish"
     assert result.trajectory.task_id == "task_1"
     assert [turn.role for turn in result.trajectory.turns] == ["user", "assistant"]
+
+
+def test_episode_runner_labels_parse_failure_separately_from_hard_sandbox_errors() -> None:
+    runner = MultiTurnEpisodeRunner(
+        agent=_Agent(["not-an-action-envelope"]),
+        sandbox=_Sandbox(),
+        simulator=ScriptedReplaySimulator(["你好"]),
+    )
+    result = asyncio.run(runner.run(SimpleNamespace(task_id="task_1")))  # type: ignore[arg-type]
+    assert result.terminated_by == "hard_violation"
+    assert result.metrics["failure_class"] == "format_failure"
+    assert result.metrics["raw_output"] == "not-an-action-envelope"
+    assert "sandbox_error_code" not in result.metrics
