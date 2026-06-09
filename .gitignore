@@ -57,6 +57,16 @@ phase5/release_gate/PHASE5_RELEASE_REPORT.md
 
 phase2/releases/
 
+# Local large archives
+phase2.zip
+
+# Phase 6 rollout raw artifacts/logs — keep compact reports as evidence,
+# but do not version raw trajectories/details or smoke runs.
+phase6/runs/**/free_rollout_detail.jsonl
+phase6/runs/**/free_rollout_trajectories.jsonl
+phase6/runs/**/run.log
+phase6/runs/*smoke*/
+
 # Exemption: Phase 5 P-02 consistency relabel decisions must be version-controlled
 # so the gold relabel is reproducible from a clean checkout (see
 # adr-phase5-p02-p08-hybrid-review-and-gold-relabel.md decision 3 + note 009).
