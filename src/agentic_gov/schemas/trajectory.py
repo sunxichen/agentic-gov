@@ -117,3 +117,7 @@ class Trajectory(BaseModel):
     # U13: terminal sandbox snapshot + synthesis provenance.
     actual_final_state: DbSnapshot | None = None
     synthesis_metadata: SynthesisMetadata | None = None
+    # Phase 5: optional serialized RewardBreakdown.  Kept as a plain JSON
+    # object here to avoid a schema-level import cycle; the typed contract lives
+    # in agentic_gov.reward.schemas.RewardBreakdown.
+    reward_breakdown: dict[str, Any] | None = None

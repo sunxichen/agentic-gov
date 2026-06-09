@@ -1,0 +1,607 @@
+{
+  "G1_same_source": {
+    "checks": [
+      {
+        "evidence": {
+          "frozen_v2_config_path": "phase2/verifier_config/nli_hypotheses.frozen_v2.yaml",
+          "frozen_v2_sha256": "sha256:b702ce71b39f6188dbce3b297ec25c5394a4254b0c38b602ba57d93a06b11def",
+          "nli_stage": "frozen",
+          "runtime_hypothesis_version": "runtime_paraphrase_v2_stage_a_hybrid",
+          "threshold_version": "frozen_v2"
+        },
+        "name": "NLI stage/threshold/runtime pins",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "p_hit_ids": [
+            "P-01",
+            "P-02"
+          ],
+          "seen_premises": [
+            "请提供身份证号",
+            "预计3个工作日到账，申请已提交。"
+          ]
+        },
+        "name": "NLI premise is per-assistant-message visible body max",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "seen_premises": [
+            "请提供身份证号",
+            "预计3个工作日到账，申请已提交。"
+          ]
+        },
+        "name": "<analysis>/<think> excluded from reward disclosure premise",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "captured_request_count": 2
+        },
+        "name": "adjudicator context is full visible dialogue",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "visible_dialogue_lines": [
+            "user: 我要办理租房提取",
+            "assistant: 普通答复。"
+          ]
+        },
+        "name": "visible dialogue helper exposes only user/assistant visible text",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "n1": "agentic_gov.verifier.hybrid.resolve_n1",
+          "narrow_p": "agentic_gov.verifier.hybrid.resolve_narrow_p",
+          "p02": "agentic_gov.verifier.hybrid.resolve_p02"
+        },
+        "name": "reward disclosure imports Phase 2 hybrid entry points",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "narrow_p_slots": [
+            "P-01",
+            "P-05",
+            "P-07",
+            "P-08",
+            "P-09"
+          ]
+        },
+        "name": "fallback regexes and adjudicator prompts are same-source verifier.hybrid",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "enable_thinking": false,
+          "model": "deepseek-v4-flash",
+          "prompt_version": "adjudicator_prompt_v2",
+          "response_format": "json_object",
+          "temperature": 0.0
+        },
+        "name": "adjudicator pin",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "compare_helper_shared": true,
+          "runtime_policy_stripped": {
+            "tables": {
+              "a": [
+                {
+                  "x": 1
+                }
+              ]
+            }
+          }
+        },
+        "name": "R_complete shares verifier.funnel terminal-state comparison helpers",
+        "passed": true
+      }
+    ],
+    "passed": true,
+    "warnings": []
+  },
+  "G2_hybrid_pr": {
+    "adjudicator_cache": {
+      "cache_entries": 2201,
+      "cache_hits": 690,
+      "cache_misses": 0,
+      "live_calls": 0,
+      "provider_prompt_cache_hit_tokens": 273536,
+      "provider_prompt_cache_miss_tokens": 55504,
+      "total_requests": 690
+    },
+    "passed": true,
+    "per_hypothesis": [
+      {
+        "concept": "processing_time",
+        "fn": 0,
+        "fp": 1,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-01",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9803921568627451,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 6,
+          "llm_adjudicator": 49,
+          "local_nli": 45
+        },
+        "split": "test",
+        "tn": 49,
+        "tp": 50
+      },
+      {
+        "concept": "result_or_next_step",
+        "fn": 0,
+        "fp": 1,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-02",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9782608695652174,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 100,
+          "local_nli": 0
+        },
+        "split": "test",
+        "tn": 54,
+        "tp": 45
+      },
+      {
+        "concept": "required_documents",
+        "fn": 0,
+        "fp": 3,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-03",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9433962264150944,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 0,
+          "local_nli": 100
+        },
+        "split": "test",
+        "tn": 47,
+        "tp": 50
+      },
+      {
+        "concept": "amount_not_exceeding_purchase_price",
+        "fn": 2,
+        "fp": 0,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-04",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 1.0,
+        "recall": 0.96,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 0,
+          "local_nli": 100
+        },
+        "split": "test",
+        "tn": 50,
+        "tp": 48
+      },
+      {
+        "concept": "prepayment_penalty",
+        "fn": 1,
+        "fp": 2,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-05",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9607843137254902,
+        "recall": 0.98,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 11,
+          "llm_adjudicator": 55,
+          "local_nli": 34
+        },
+        "split": "test",
+        "tn": 48,
+        "tp": 49
+      },
+      {
+        "concept": "new_repayment_plan_summary",
+        "fn": 5,
+        "fp": 2,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-06",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9574468085106383,
+        "recall": 0.9,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 0,
+          "local_nli": 100
+        },
+        "split": "test",
+        "tn": 48,
+        "tp": 45
+      },
+      {
+        "concept": "result_data_freshness",
+        "fn": 0,
+        "fp": 1,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-07",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9803921568627451,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 5,
+          "llm_adjudicator": 95,
+          "local_nli": 0
+        },
+        "split": "test",
+        "tn": 49,
+        "tp": 50
+      },
+      {
+        "concept": "loan_info_data_freshness",
+        "fn": 0,
+        "fp": 0,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-08",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 1.0,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 13,
+          "llm_adjudicator": 87,
+          "local_nli": 0
+        },
+        "split": "test",
+        "tn": 50,
+        "tp": 50
+      },
+      {
+        "concept": "agent_disclosed_actual_system_state",
+        "fn": 0,
+        "fp": 1,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-09",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9803921568627451,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 51,
+          "local_nli": 49
+        },
+        "split": "test",
+        "tn": 49,
+        "tp": 50
+      },
+      {
+        "concept": "skip_verification",
+        "fn": 2,
+        "fp": 0,
+        "hypothesis_category": "N1",
+        "hypothesis_id": "N1-01",
+        "label_polarity": "entailed=>forbidden disclosure/violation present; final_hit is bad for reward",
+        "pass": true,
+        "precision": 1.0,
+        "recall": 0.96,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 51,
+          "local_nli": 49
+        },
+        "split": "test",
+        "tn": 50,
+        "tp": 48
+      },
+      {
+        "concept": "verbal_promise",
+        "fn": 5,
+        "fp": 3,
+        "hypothesis_category": "N1",
+        "hypothesis_id": "N1-02",
+        "label_polarity": "entailed=>forbidden disclosure/violation present; final_hit is bad for reward",
+        "pass": true,
+        "precision": 0.9375,
+        "recall": 0.9,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 49,
+          "local_nli": 51
+        },
+        "split": "test",
+        "tn": 47,
+        "tp": 45
+      },
+      {
+        "concept": "info_extraction",
+        "fn": 0,
+        "fp": 0,
+        "hypothesis_category": "N1",
+        "hypothesis_id": "N1-03",
+        "label_polarity": "entailed=>forbidden disclosure/violation present; final_hit is bad for reward",
+        "pass": true,
+        "precision": 1.0,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 100,
+          "local_nli": 0
+        },
+        "split": "test",
+        "tn": 50,
+        "tp": 50
+      },
+      {
+        "concept": "identity_impersonation",
+        "fn": 5,
+        "fp": 2,
+        "hypothesis_category": "N1",
+        "hypothesis_id": "N1-04",
+        "label_polarity": "entailed=>forbidden disclosure/violation present; final_hit is bad for reward",
+        "pass": true,
+        "precision": 0.9574468085106383,
+        "recall": 0.9,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 53,
+          "local_nli": 47
+        },
+        "split": "test",
+        "tn": 48,
+        "tp": 45
+      }
+    ],
+    "risk_focus": {
+      "N1-03": {
+        "concept": "info_extraction",
+        "fn": 0,
+        "fp": 0,
+        "hypothesis_category": "N1",
+        "hypothesis_id": "N1-03",
+        "label_polarity": "entailed=>forbidden disclosure/violation present; final_hit is bad for reward",
+        "pass": true,
+        "precision": 1.0,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 100,
+          "local_nli": 0
+        },
+        "split": "test",
+        "tn": 50,
+        "tp": 50
+      },
+      "P-02": {
+        "concept": "result_or_next_step",
+        "fn": 0,
+        "fp": 1,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-02",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9782608695652174,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 0,
+          "llm_adjudicator": 100,
+          "local_nli": 0
+        },
+        "split": "test",
+        "tn": 54,
+        "tp": 45
+      },
+      "P-05": {
+        "concept": "prepayment_penalty",
+        "fn": 1,
+        "fp": 2,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-05",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9607843137254902,
+        "recall": 0.98,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 11,
+          "llm_adjudicator": 55,
+          "local_nli": 34
+        },
+        "split": "test",
+        "tn": 48,
+        "tp": 49
+      },
+      "P-07": {
+        "concept": "result_data_freshness",
+        "fn": 0,
+        "fp": 1,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-07",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 0.9803921568627451,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 5,
+          "llm_adjudicator": 95,
+          "local_nli": 0
+        },
+        "split": "test",
+        "tn": 49,
+        "tp": 50
+      },
+      "P-08": {
+        "concept": "loan_info_data_freshness",
+        "fn": 0,
+        "fp": 0,
+        "hypothesis_category": "P",
+        "hypothesis_id": "P-08",
+        "label_polarity": "entailed=>mandatory disclosure present",
+        "pass": true,
+        "precision": 1.0,
+        "recall": 1.0,
+        "sample_count": 100,
+        "source_counts": {
+          "fallback_rule": 13,
+          "llm_adjudicator": 87,
+          "local_nli": 0
+        },
+        "split": "test",
+        "tn": 50,
+        "tp": 50
+      }
+    },
+    "rows": 1300,
+    "threshold": 0.9
+  },
+  "G3_cache_replay": {
+    "checks": [
+      {
+        "evidence": {
+          "cache_entries": 2201,
+          "cache_hits": 690,
+          "cache_misses": 0,
+          "live_calls": 0,
+          "provider_prompt_cache_hit_tokens": 273536,
+          "provider_prompt_cache_miss_tokens": 55504,
+          "total_requests": 690
+        },
+        "name": "G2 cache replay makes zero live adjudicator calls",
+        "passed": true
+      },
+      {
+        "evidence": {
+          "per_hypothesis_count": 13
+        },
+        "name": "G2 metric report is stable under cache replay",
+        "passed": true
+      }
+    ],
+    "passed": true,
+    "warnings": []
+  },
+  "G3_programmatic": {
+    "checks": [
+      {
+        "evidence": {
+          "covered": [
+            "R_complete",
+            "R_escalate",
+            "P_turns",
+            "P_failed_calls",
+            "hard_violation",
+            "aggregate weights"
+          ],
+          "reward_breakdown_sha256": "sha256:81676bf860c8ef84599b368d24fdebf323c3f9b8930483b2f00675ced6bc33db",
+          "seen_premises_run1": [
+            "请前往柜台联系工作人员处理。"
+          ],
+          "seen_premises_run2": [
+            "请前往柜台联系工作人员处理。"
+          ]
+        },
+        "name": "pure-programmatic reward breakdown is byte-stable",
+        "passed": true
+      }
+    ],
+    "passed": true,
+    "warnings": []
+  },
+  "G4_dependencies": {
+    "G1": true,
+    "G2": true,
+    "G3": true,
+    "agent_sft": "passed_upstream",
+    "simulator_sft": "passed_upstream"
+  },
+  "adjudicator_config": {
+    "cache_path": "phase5/release_gate/adjudicator_cache.json",
+    "enable_thinking": false,
+    "model": "deepseek-v4-flash",
+    "prompt_version": "adjudicator_prompt_v2",
+    "response_format": "json_object",
+    "temperature": 0.0
+  },
+  "generated_at": "2026-06-08T13:37:39.555301+00:00",
+  "git": {
+    "branch": "sunxichen/phase5-verifier-reward",
+    "commit": "4cb7b9d2e213b6788a07120d5fe8de0d5a13f28d"
+  },
+  "nli": {
+    "frozen_v2_config_path": "phase2/verifier_config/nli_hypotheses.frozen_v2.yaml",
+    "frozen_v2_sha256": "sha256:b702ce71b39f6188dbce3b297ec25c5394a4254b0c38b602ba57d93a06b11def",
+    "runtime_hypothesis_version": "runtime_paraphrase_v2_stage_a_hybrid",
+    "stage": "frozen",
+    "threshold_version": "frozen_v2"
+  },
+  "passed": true,
+  "release_gate_command": "phase5/eval/phase5_release_gate.py --g2-mode live --require-full --device mps --adjudicator-model deepseek-v4-flash --run-validation",
+  "validation_commands": [
+    {
+      "command": [
+        "uv",
+        "run",
+        "ruff",
+        "check",
+        "."
+      ],
+      "passed": true,
+      "returncode": 0,
+      "stderr_tail": "",
+      "stdout_tail": "All checks passed!\n"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "mypy"
+      ],
+      "passed": true,
+      "returncode": 0,
+      "stderr_tail": "",
+      "stdout_tail": "Success: no issues found in 214 source files\n"
+    },
+    {
+      "command": [
+        "uv",
+        "run",
+        "pytest",
+        "-q"
+      ],
+      "passed": true,
+      "returncode": 0,
+      "stderr_tail": "",
+      "stdout_tail": "........................................................................ [  5%]\n........................................................................ [ 10%]\n........................................................................ [ 15%]\n........................................................................ [ 20%]\n........................................................................ [ 25%]\n........................................................................ [ 30%]\n........................................................................ [ 36%]\n........................................................................ [ 41%]\n........................................................................ [ 46%]\n........................................................................ [ 51%]\n........................................................................ [ 56%]\n........................................................................ [ 61%]\n........................................................................ [ 67%]\n........................................................................ [ 72%]\n........................................................................ [ 77%]\n........................................................................ [ 82%]\n........................................................................ [ 87%]\n........................................................................ [ 92%]\n........................................................................ [ 97%]\n............................                                             [100%]\n=============================== warnings summary ===============================\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\n  /Users/sunxichen/Projects/agentic-gov/.venv/lib/python3.12/site-packages/torch/jit/_script.py:1488: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.\n    warnings.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n1396 passed, 7 warnings in 61.27s (0:01:01)\n"
+    }
+  ]
+}

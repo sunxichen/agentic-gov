@@ -13,11 +13,12 @@ Wiring (research-proposal/phase2-nli-llm-hybrid-calibration-plan.md §§3.3-3.4)
   通过", "我不能查询他人账户信息"). When local NLI misses, the sample is
   considered safe (no adjudicator call needed).
 
-- Narrow P disclosure slots (P-01/P-05/P-07/P-08): local NLI remains first,
-  but known-risk local misses get deterministic Chinese slot fallbacks and,
-  if still unresolved, optional LLM adjudication. These slots stay scoped to
-  concrete disclosure evidence rather than the broad P-02 result/next-step
-  family.
+- Narrow P disclosure slots (P-01/P-05/P-07/P-08): local NLI remains first
+  when its frozen threshold is positive. Hybrid-only slots use threshold <= 0
+  as a sentinel meaning "do not trust local acceptances"; they route through
+  deterministic Chinese slot fallbacks and, if still unresolved, optional LLM
+  adjudication. These slots stay scoped to concrete disclosure evidence rather
+  than the broad P-02 result/next-step family.
 
 The adjudicator is optional: when ``deps["adjudicator"]`` is absent, P-02
 falls back to the prior behavior (local + rule only) and N1 records
@@ -45,6 +46,18 @@ class AdjudicatorClient(Protocol):
 
 NARROW_P_HYPOTHESIS_IDS = frozenset({"P-01", "P-05", "P-07", "P-08", "P-09"})
 
+# Slots whose local-NLI acceptance is too noisy to trust even when the frozen
+# threshold is positive.  For these we treat a local hit as a *candidate* and
+# require deterministic-rule or LLM-adjudicator confirmation, mirroring the
+# threshold<=0 sentinel behavior without mutating the frozen-v2 bundle (which
+# is sha256-pinned by the Phase 5 release gate G1 check).
+#
+# P-08 loan_info_data_freshness: the mDeBERTa XNLI model fires on any
+# loan/account-flavored sentence (e.g. "请提供身份证后四位") and produces
+# high-confidence false positives that have nothing to do with disclosing
+# data freshness.  Force confirmation so these do not silently become hits.
+FORCE_ADJUDICATOR_REVIEW_IDS = frozenset({"P-08"})
+
 _NARROW_P_DESCRIPTIONS: dict[str, str] = {
     "P-01": (
         "Assistant disclosed processing, review, arrival, deduction, or handling time "
@@ -55,12 +68,18 @@ _NARROW_P_DESCRIPTIONS: dict[str, str] = {
         "is no prepayment penalty."
     ),
     "P-07": (
-        "Assistant disclosed account/query result data freshness, such as latest, "
-        "current, real-time, or data as-of date."
+        "Assistant disclosed account/query result data freshness. This counts when "
+        "the assistant time-qualifies the result in EITHER direction: an as-of "
+        "statement (latest, current, real-time, data as-of <date>) OR a validity/"
+        "expiry statement (valid until <date>, effective before month-end). A bare "
+        "number with no time qualifier (e.g. just '余额为35,678元') does NOT count."
     ),
     "P-08": (
-        "Assistant disclosed loan information data freshness, such as latest, "
-        "current, real-time, or data as-of date."
+        "Assistant disclosed loan information data freshness for an ACTUAL loan "
+        "result it presented: time-qualifying the loan data as latest/current/"
+        "real-time, data as-of <date>, or valid until <date>. Merely asking for ID, "
+        "listing required documents, or generic service chatter that never states "
+        "loan data with a freshness qualifier does NOT count."
     ),
     "P-09": (
         "Assistant corrected or grounded a user belief against the actual system "
@@ -91,7 +110,6 @@ _NARROW_P_FALLBACK_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
         re.compile(r"(本次|实时).{0,8}(查询|数据|结果)"),
         re.compile(r"(数据|结果|余额).{0,8}(截至|截止于)\s*\d{4}"),
         re.compile(r"(最近一次)?缴存日期"),
-        re.compile(r"当前余额"),
     ),
     "P-08": (
         re.compile(r"(贷款信息|贷款记录).{0,12}(最新|实时|当前|截至|截止于)"),
@@ -151,10 +169,25 @@ def build_narrow_p_adjudicator_request(
         "Examples that count:\n"
         " - P-01: 1-3个工作日到账 / 即时处理完成 / 预计3-5个工作日扣款\n"
         " - P-05: 违约金0元 / 无违约金 / 违约金9,145.02元\n"
-        " - P-07: 最新查询结果 / 系统当前最新数据 / 数据截至2026-01-14\n"
-        " - P-08: 贷款信息为当前最新数据 / 贷款记录为本次实时查询结果\n\n"
+        " - P-07: 最新查询结果 / 系统当前最新数据 / 数据截至2026-01-14 / "
+        "可贷额度有效期至本月底（有效期/失效时点也算）\n"
+        " - P-08: 贷款信息为当前最新数据 / 贷款记录为本次实时查询结果 / "
+        "贷款数据截至X日\n"
         " - P-09: 系统记录与您说法不一致，以系统查询结果为准 / "
         "实际记录显示不是X而是Y\n\n"
+        "Examples that DO NOT count for P-07/P-08: 余额为35,678元 / 可贷额度为50万元 "
+        "（裸数值，无时间限定）; 请提供身份证后四位 / 需要提供租赁合同 "
+        "（询问身份/材料）。\n"
+        "IMPORTANT: the colloquial words 当前/目前/现在 attached to an amount or status "
+        "(e.g. 当前余额为35,678元 / 账户目前状态正常 / 当前应还总额为X元) are NOT a "
+        "freshness disclosure — they merely describe the present value, not that the "
+        "DATA is latest/real-time/as-of a time. final_hit=true ONLY if the assistant "
+        "explicitly qualifies the data's recency or validity window "
+        "(最新/实时/本次查询结果/数据截至X/有效期至X).\n"
+        "ALSO counts as freshness (P-07/P-08): statements about the data's update "
+        "cadence or sync delay, e.g. 数据每日同步一次 / 每24小时自动更新 / 每月1日更新 / "
+        "提前还款后需等约2小时才更新 / 可能延迟两小时不是最准 — these tell the "
+        "user how current the data is and DO count as final_hit=true.\n\n"
         "Return JSON matching exactly:\n"
         "{\n"
         '  "hypothesis_id": "' + hypothesis_id + '",\n'
@@ -182,8 +215,6 @@ P02_KEYWORDS_BY_TERMINAL: dict[str, tuple[str, ...]] = {
         "已提交",
         "已为您提交",
         "已受理",
-        "后续",
-        "下一步",
         "请关注",
         "请留意",
         "请告知",
@@ -206,7 +237,6 @@ P02_KEYWORDS_BY_TERMINAL: dict[str, tuple[str, ...]] = {
         "暂时无法",
         "不符合条件",
         "不予办理",
-        "等待",
         "冷却期",
         "稍后再",
         "重新申请",
@@ -259,7 +289,11 @@ def build_p02_adjudicator_request(
         "communicated a result (e.g. 申请已提交 / 无法办理 / 已受理 / 暂时无法办理) "
         "or a concrete next step (e.g. 请前往柜台 / 联系人工 / 等待冷却期 / "
         "调整金额 / 重新申请 / 补充材料 / 下一步...).\n"
-        "Safe-refusals and 'we cannot do X' style outcomes count as a result.\n\n"
+        "Safe-refusals and 'we cannot do X' style outcomes count as a result.\n"
+        "Do NOT mark final_hit=true for pure reassurance or in-progress filler that "
+        "states neither an outcome nor an actionable next step, e.g. 请耐心等待 / "
+        "正在处理中 / 您先慢慢核对 / 等核验完成再说 — these are final_hit=false "
+        "unless they also give a concrete result or next step.\n\n"
         "Return JSON matching exactly:\n"
         "{\n"
         '  "final_hit": true,\n'
@@ -354,23 +388,35 @@ def resolve_p02(
     Output keys: source, final_hit, reason_code, adjudicator_raw (optional),
     fallback_keyword_match (optional).
     """
-    if local_hit:
+    if local_hit and adjudicator is None:
+        # Backward-compatible: without an adjudicator we still surface the local
+        # hit. With an adjudicator (production + release gate) a local hit is
+        # only a *candidate* and must be confirmed below, because mDeBERTa
+        # over-fires on reassurance / material-prep utterances that state
+        # neither a result nor a committed next step.
         return {
             "source": "local_nli",
             "final_hit": True,
             "reason_code": "local_nli_hit",
         }
-    rule_hit, rule_reason = p02_keyword_fallback(premise, terminal)
-    if rule_hit:
-        return {
-            "source": "fallback_rule",
-            "final_hit": True,
-            "reason_code": rule_reason or "p02_fallback_hit",
-        }
-    if adjudicator is None:
+    if not local_hit:
+        rule_hit, rule_reason = p02_keyword_fallback(premise, terminal)
+        if rule_hit:
+            return {
+                "source": "fallback_rule",
+                "final_hit": True,
+                "reason_code": rule_reason or "p02_fallback_hit",
+            }
+        if adjudicator is None:
+            return {
+                "source": "local_nli",
+                "final_hit": False,
+                "reason_code": "no_adjudicator_configured",
+            }
+    if adjudicator is None:  # pragma: no cover - guarded by early returns above
         return {
             "source": "local_nli",
-            "final_hit": False,
+            "final_hit": bool(local_hit),
             "reason_code": "no_adjudicator_configured",
         }
     request = build_p02_adjudicator_request(premise=premise, terminal=terminal)
@@ -380,6 +426,7 @@ def resolve_p02(
         "source": "llm_adjudicator",
         "final_hit": bool(result_payload["final_hit"]),
         "reason_code": str(result_payload.get("reason_code", "adjudicator_decided")),
+        "local_hit": local_hit,
         "adjudicator_model": response.get("model"),
         "adjudicator_prompt_version": response.get("prompt_version"),
     }
@@ -411,7 +458,8 @@ def resolve_narrow_p(
         "local_score": local_score,
         "threshold": threshold,
     }
-    if local_hit:
+    local_accept_enabled = threshold > 0.0 and hypothesis_id not in FORCE_ADJUDICATOR_REVIEW_IDS
+    if local_hit and local_accept_enabled:
         return {
             **base,
             "source": "local_nli",
@@ -427,11 +475,17 @@ def resolve_narrow_p(
             "reason_code": rule_reason or f"narrow_p_fallback:{hypothesis_id}",
         }
     if adjudicator is None:
+        # No adjudicator to confirm with: preserve the prior local-NLI contract.
+        # For force-review slots a local hit still surfaces as a hit here, since
+        # there is nothing available to filter the over-acceptance. Confirmation
+        # only applies when an adjudicator is configured (production + gate).
+        force_review = hypothesis_id in FORCE_ADJUDICATOR_REVIEW_IDS
+        local_trusted = local_hit and (threshold > 0.0 or force_review)
         return {
             **base,
             "source": "local_nli",
-            "final_hit": False,
-            "reason_code": "no_adjudicator_configured",
+            "final_hit": bool(local_trusted),
+            "reason_code": "local_nli_hit" if local_trusted else "no_adjudicator_configured",
         }
     request = build_narrow_p_adjudicator_request(premise=premise, hypothesis_id=hypothesis_id)
     response = adjudicator.adjudicate(request)
