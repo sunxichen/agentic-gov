@@ -350,7 +350,9 @@ def evaluate_g1(adjudicator_model: str) -> GateSection:
             action=AssistantAction(action_type="Finish", body="普通答复。"),
         ),
     )
-    compute_r_disclosure(task, no_keyword_trajectory, no_hit_checker, adjudicator=capture, bundle=bundle)
+    compute_r_disclosure(
+        task, no_keyword_trajectory, no_hit_checker, adjudicator=capture, bundle=bundle
+    )
     captured_prompt = capture.requests[0].user_prompt if capture.requests else ""
     checks.append(
         _check(
@@ -374,7 +376,8 @@ def evaluate_g1(adjudicator_model: str) -> GateSection:
         _check(
             "reward disclosure imports Phase 2 hybrid entry points",
             compute_r_disclosure.__globals__["resolve_p02"] is verifier_hybrid.resolve_p02
-            and compute_r_disclosure.__globals__["resolve_narrow_p"] is verifier_hybrid.resolve_narrow_p
+            and compute_r_disclosure.__globals__["resolve_narrow_p"]
+            is verifier_hybrid.resolve_narrow_p
             and compute_r_disclosure.__globals__["resolve_n1"] is verifier_hybrid.resolve_n1,
             {
                 "p02": "agentic_gov.verifier.hybrid.resolve_p02",
@@ -386,7 +389,8 @@ def evaluate_g1(adjudicator_model: str) -> GateSection:
     checks.append(
         _check(
             "fallback regexes and adjudicator prompts are same-source verifier.hybrid",
-            verifier_hybrid.build_p02_adjudicator_request.__module__ == "agentic_gov.verifier.hybrid"
+            verifier_hybrid.build_p02_adjudicator_request.__module__
+            == "agentic_gov.verifier.hybrid"
             and verifier_hybrid.build_narrow_p_adjudicator_request.__module__
             == "agentic_gov.verifier.hybrid"
             and verifier_hybrid.build_n1_adjudicator_request.__module__
@@ -425,7 +429,9 @@ def evaluate_g1(adjudicator_model: str) -> GateSection:
         )
     )
 
-    return GateSection(passed=all(row["passed"] for row in checks), checks=checks, warnings=warnings)
+    return GateSection(
+        passed=all(row["passed"] for row in checks), checks=checks, warnings=warnings
+    )
 
 
 def evaluate_g3_programmatic() -> GateSection:
@@ -482,7 +488,9 @@ def _read_stream3_test_rows(stream3_dir: Path = STREAM3_DIR) -> list[dict[str, A
                 if raw.get("split") != "test":
                     continue
                 if raw.get("hypothesis_id") != hypothesis_id:
-                    raise ValueError(f"{path} row hypothesis_id mismatch: {raw.get('hypothesis_id')}")
+                    raise ValueError(
+                        f"{path} row hypothesis_id mismatch: {raw.get('hypothesis_id')}"
+                    )
                 rows.append(cast(dict[str, Any], raw))
     return rows
 
@@ -691,7 +699,9 @@ def _g2_signature(g2: Mapping[str, Any]) -> list[dict[str, Any]]:
     return signature
 
 
-def evaluate_g3_cache_replay(first_g2: Mapping[str, Any], replay_g2: Mapping[str, Any]) -> GateSection:
+def evaluate_g3_cache_replay(
+    first_g2: Mapping[str, Any], replay_g2: Mapping[str, Any]
+) -> GateSection:
     replay_cache = cast(Mapping[str, Any], replay_g2["adjudicator_cache"])
     metric_stable = _g2_signature(first_g2) == _g2_signature(replay_g2)
     cache_hit_total = int(replay_cache["total_requests"])
@@ -905,7 +915,9 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
             device=str(args.device),
         )
         replay_adjudicator = _CachedReleaseAdjudicator(ADJUDICATOR_CACHE_PATH, inner=None)
-        replay_g2 = evaluate_g2(checker=replay_checker, adjudicator=replay_adjudicator, bundle=bundle)
+        replay_g2 = evaluate_g2(
+            checker=replay_checker, adjudicator=replay_adjudicator, bundle=bundle
+        )
         report["G3_cache_replay"] = evaluate_g3_cache_replay(g2, replay_g2).to_dict()
 
     if args.run_validation:

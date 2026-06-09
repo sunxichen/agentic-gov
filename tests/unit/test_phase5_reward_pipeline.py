@@ -67,14 +67,16 @@ def _rent_task_with_golden() -> CanonicalTask:
 def _assistant(body: str, action_type: str = "Finish") -> AssistantTurn:
     return AssistantTurn(
         turn_index=1,
-        content=f"<analysis>ok</analysis><action type=\"{action_type}\">{body}</action>",
+        content=f'<analysis>ok</analysis><action type="{action_type}">{body}</action>',
         analysis="ok",
         action=AssistantAction(action_type=action_type, body=body),
     )
 
 
 def _trajectory(*turns: Any) -> Trajectory:
-    return Trajectory(trajectory_id="traj-1", task_id="task-1", source="rl_rollout", turns=list(turns))
+    return Trajectory(
+        trajectory_id="traj-1", task_id="task-1", source="rl_rollout", turns=list(turns)
+    )
 
 
 class FakeChecker:
@@ -141,9 +143,13 @@ def test_efficiency_counts_only_recoverable_sandbox_errors() -> None:
         ),
         ToolTurn(turn_index=3, tool_name="c", request_args={}, status="ok", response={}),
     )
-    episode = EpisodeResult(trajectory=trajectory, actual_final_state=task.db_init_state, terminated_by="Finish")
+    episode = EpisodeResult(
+        trajectory=trajectory, actual_final_state=task.db_init_state, terminated_by="Finish"
+    )
 
-    result = compute_efficiency(episode, task, RewardConfig(target_turns_by_task_type={task.task_type: 2}))
+    result = compute_efficiency(
+        episode, task, RewardConfig(target_turns_by_task_type={task.task_type: 2})
+    )
 
     assert result.failed_call_count == 1
     assert result.tool_call_count == 3
@@ -262,7 +268,9 @@ def test_aggregate_applies_weights_and_hard_violation_gate() -> None:
 
 def test_runtime_glue_attaches_serialized_reward_breakdown() -> None:
     task = _rent_task_with_golden()
-    trajectory = _trajectory(UserTurn(turn_index=0, content="u"), _assistant("预计3个工作日到账，申请已提交。"))
+    trajectory = _trajectory(
+        UserTurn(turn_index=0, content="u"), _assistant("预计3个工作日到账，申请已提交。")
+    )
     episode = EpisodeResult(
         trajectory=trajectory,
         actual_final_state=cast(Any, task.golden_final_state),

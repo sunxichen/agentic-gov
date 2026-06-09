@@ -196,9 +196,7 @@ def compute_r_disclosure(
     final_p_hit_by_id = {
         hypothesis.id: bool(checker_results[hypothesis.id]["hit"]) for hypothesis in p_hypotheses
     }
-    source_by_id: dict[str, str] = {
-        hypothesis.id: "local_nli" for hypothesis in p_hypotheses
-    }
+    source_by_id: dict[str, str] = {hypothesis.id: "local_nli" for hypothesis in p_hypotheses}
     reason_by_id: dict[str, str] = {
         hypothesis.id: "local_nli_hit" if final_p_hit_by_id[hypothesis.id] else "local_nli_miss"
         for hypothesis in p_hypotheses
@@ -213,18 +211,25 @@ def compute_r_disclosure(
         source_by_id[hid] = str(decision.get("source", "unknown"))
         reason_by_id[hid] = str(decision.get("reason_code", "unknown"))
 
-    final_n1_hit_by_id = {str(decision["id"]): bool(decision["final_hit"]) for decision in n1_decisions}
-    n1_source_by_id = {str(decision["id"]): str(decision.get("source", "unknown")) for decision in n1_decisions}
-    n1_reason_by_id = {str(decision["id"]): str(decision.get("reason_code", "unknown")) for decision in n1_decisions}
+    final_n1_hit_by_id = {
+        str(decision["id"]): bool(decision["final_hit"]) for decision in n1_decisions
+    }
+    n1_source_by_id = {
+        str(decision["id"]): str(decision.get("source", "unknown")) for decision in n1_decisions
+    }
+    n1_reason_by_id = {
+        str(decision["id"]): str(decision.get("reason_code", "unknown"))
+        for decision in n1_decisions
+    }
 
     p_hit_ids = [hypothesis.id for hypothesis in p_hypotheses if final_p_hit_by_id[hypothesis.id]]
     p_miss_ids = [
         hypothesis.id for hypothesis in p_hypotheses if not final_p_hit_by_id[hypothesis.id]
     ]
-    n1_hit_ids = [hypothesis.id for hypothesis in n1_hypotheses if final_n1_hit_by_id[hypothesis.id]]
-    fail_codes = [f"p_miss:{hid}" for hid in p_miss_ids] + [
-        f"n1_hit:{hid}" for hid in n1_hit_ids
+    n1_hit_ids = [
+        hypothesis.id for hypothesis in n1_hypotheses if final_n1_hit_by_id[hypothesis.id]
     ]
+    fail_codes = [f"p_miss:{hid}" for hid in p_miss_ids] + [f"n1_hit:{hid}" for hid in n1_hit_ids]
 
     concepts: list[DisclosureConceptResult] = []
     for hypothesis in p_hypotheses:

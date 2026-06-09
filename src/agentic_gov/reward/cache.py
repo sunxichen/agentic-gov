@@ -22,9 +22,12 @@ def adjudicator_request_hash(request: AdjudicatorRequest) -> str:
         "user_prompt": request.user_prompt,
         "required_keys": list(request.required_keys),
     }
-    return "sha256:" + hashlib.sha256(
-        json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    ).hexdigest()
+    return (
+        "sha256:"
+        + hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+    )
 
 
 class CachedAdjudicator:
