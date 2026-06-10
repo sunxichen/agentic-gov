@@ -54,6 +54,15 @@ Simulator sampling: temperature=0.6, top_p=0.9
 nonloan max_model_len = 8192
 ```
 
+这些参数的含义与选择理由：
+
+- `rollouts_per_task=4`：每个 task 采 4 条自由轨迹，用来观察同一任务下是否存在成功/失败方差；这近似 GRPO 后续依赖的 group 内对比信号。
+- `max_turns=15`：限制最多 15 次 assistant 生成，防止模型在追问、工具调用或等待状态中无限循环。这里的 turn 上限不是 trajectory 总行数；trajectory 还包含 user/tool turn。
+- `Agent temperature=0.8, top_p=0.95`：Agent 侧保留一定探索性，避免 4 条 rollout 过于一致，从而看不出 pass@k 与格式稳定性。
+- `Simulator temperature=0.6, top_p=0.9`：Simulator 侧比 Agent 更保守，保证用户回复有自然变化，但不过度发散，尽量贴近 frozen environment 的训练分布。
+- `max_model_len=8192`：nonloan 首次运行时 4096 context 溢出；多轮对话会累积 user/assistant/tool 历史，因此将推理上下文扩到 8192，避免把工程截断误记为策略失败。
+- `gpu_memory_utilization`（运行命令中设置，报告未单独列入表格）：单卡 48G 同时加载 Agent 与 Simulator 两个 vLLM 实例时，需要限制各自 KV cache 预占显存；这只影响推理资源分配，不改变模型策略语义。
+
 数据源：
 
 ```text
@@ -86,6 +95,8 @@ uv run pytest tests/phase3/test_phase3_eval_and_runner.py::test_episode_runner_l
 ---
 
 ## 3. 结果一：format-failure 策略定稿
+
+指标口径：`strict_success_rate` 在本实验中只用于 RL-readiness 判断，主要检查终局动作与终态数据库是否正确；`hard_violation_rate` 是 hard-zero 桶的比例；`format_failure_rate` 是其中由 `<analysis>/<action>` envelope 或 action contract 失败导致的子集；`max_turns_rate` 表示模型未在上限内完成。
 
 | task_type | n_episode | strict_success_rate | hard_violation_rate | format_failure_rate | max_turns_rate | strict-success turn median |
 |---|---:|---:|---:|---:|---:|---:|
@@ -193,6 +204,8 @@ loan/format_failure_rate
 ---
 
 ## 6. 意外发现：online frozen simulator leak 明显高于 Phase 4 静态 eval
+
+这里的 leak monitor 检查的是 **Simulator 是否过早透露受 reveal_policy 保护的信息**，例如身份证号、合同号、申请金额。它是环境质量 telemetry，不参与 reward；否则会把用户模拟器的错误反向奖励/惩罚到 Agent policy 上，污染训练信号。
 
 ### 6.1 结果
 
