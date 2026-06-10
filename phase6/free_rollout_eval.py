@@ -323,6 +323,7 @@ async def run_free_rollout_eval(
                 simulator=simulator,
                 tools=tools,
                 max_turns=max_turns,
+                initial_user_source="task_opening_message",
             )
             try:
                 result = await runner.run(task)
@@ -395,6 +396,7 @@ async def run_free_rollout_eval(
             "max_samples": max_samples,
             "rollouts_per_task": rollouts_per_task,
             "max_turns": max_turns,
+            "initial_user_source": "task_opening_message",
             "agent_temperature": agent_temperature,
             "agent_top_p": agent_top_p,
             "simulator_temperature": simulator_temperature,

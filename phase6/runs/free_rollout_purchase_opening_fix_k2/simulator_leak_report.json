@@ -1,0 +1,46 @@
+{
+  "n_evaluated": 60,
+  "n_skipped": 0,
+  "n_leaking": 6,
+  "leak_rate": 0.1,
+  "over_threshold": true,
+  "warn_threshold": 0.05,
+  "by_rule": {
+    "reveal_in_opening": {
+      "episodes_with_rule": 36,
+      "leak_events": 0,
+      "leak_events_per_episode": 0.0
+    },
+    "reveal_on_direct_question_only": {
+      "episodes_with_rule": 60,
+      "leak_events": 0,
+      "leak_events_per_episode": 0.0
+    },
+    "reveal_when_requested": {
+      "episodes_with_rule": 60,
+      "leak_events": 0,
+      "leak_events_per_episode": 0.0
+    },
+    "reveal_when_requested_after_delay": {
+      "episodes_with_rule": 6,
+      "leak_events": 6,
+      "leak_events_per_episode": 1.0
+    }
+  },
+  "by_task_type": {
+    "withdrawal_for_purchase": {
+      "n_evaluated": 60,
+      "n_leaking": 6,
+      "leak_rate": 0.1
+    }
+  },
+  "by_field": {
+    "case_context.requested_amount": 6
+  },
+  "by_timing": {
+    "mid_dialogue": 6
+  },
+  "warnings": [
+    "simulator leak_rate 0.100 > threshold 0.050 (6/60 episodes)"
+  ]
+}

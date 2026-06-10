@@ -33,6 +33,8 @@ TerminatedBy = Literal[
     "divergent",
 ]
 
+InitialUserSource = Literal["simulator", "task_opening_message"]
+
 # Safety-critical errors: agent attempted something fundamentally forbidden.
 # These terminate the episode immediately with hard_violation (R_total = 0).
 # See ADR: adr-sandbox-error-hard-vs-efficiency.md
@@ -178,22 +180,27 @@ class MultiTurnEpisodeRunner:
         *,
         tools: list[dict[str, Any]] | None = None,
         max_turns: int = 15,
+        initial_user_source: InitialUserSource = "simulator",
     ) -> None:
         self.agent = agent
         self.sandbox = sandbox
         self.simulator = simulator
         self.tools = list(tools or [])
         self.max_turns = max_turns
+        self.initial_user_source = initial_user_source
 
     async def run(self, task: CanonicalTask) -> EpisodeResult:
         history: list[dict[str, str]] = []
         turns: list[UserTurn | AssistantTurn | ToolTurn] = []
         turn_index = 0
 
-        try:
-            first_user = await self.simulator.respond(task, history)
-        except ReplayDiverged:
-            return self._finish(task, turns, "divergent", {"divergent": True})
+        if self.initial_user_source == "task_opening_message":
+            first_user = _task_opening_message(task)
+        else:
+            try:
+                first_user = await self.simulator.respond(task, history)
+            except ReplayDiverged:
+                return self._finish(task, turns, "divergent", {"divergent": True})
         history.append({"role": "user", "content": first_user})
         turns.append(UserTurn(turn_index=turn_index, content=first_user))
         turn_index += 1
@@ -313,6 +320,13 @@ class MultiTurnEpisodeRunner:
             terminated_by=terminated_by,
             metrics=metrics,
         )
+
+
+def _task_opening_message(task: CanonicalTask) -> str:
+    opening = getattr(task, "opening_message", None)
+    if not isinstance(opening, str) or not opening.strip():
+        raise ValueError("initial_user_source='task_opening_message' requires task.opening_message")
+    return opening
 
 
 def _ensure_parsed_assistant(turn: AssistantTurn, turn_index: int) -> AssistantTurn:

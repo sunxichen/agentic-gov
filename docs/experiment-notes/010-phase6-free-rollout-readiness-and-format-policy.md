@@ -247,20 +247,38 @@ case_context.requested_amount: 13
 user_profile.fund_balance: 1
 ```
 
-### 6.2 解释
+### 6.2 后续诊断（2026-06-10）
 
-Phase 4 静态 eval 的 simulator leak baseline 为 1.9%，但自由 rollout 在线分布达到 9.8%。这说明静态 simulator eval 不能完全覆盖真实 Agent 施压、长对话、复杂流程中的信息释放风险。
+复核 raw trajectory 后，9.8% 不能直接解读为 frozen simulator 本身退化。nonloan 49 个 leaking episode 可拆成：
 
-这个信号不进入 reward（遵守 `adr-simulator-information-boundary.md`），但它是 RL 环境质量风险：如果 simulator 过早吐露合同号、身份证号或金额，Agent 可能学会依赖环境泄漏，而不是学会正确追问。
+| 类别 | leak records | 判断 |
+|---|---:|---|
+| opening 泄漏（`t_reveal=0`） | 27 | 主要来自 free-rollout harness 让 simulator 在空 history 下重写首句用户话；其中 25 条是 simulator 把 canonical `opening_message` 原本没有的身份证号/合同号等字段主动加进开场。 |
+| mid-dialogue 泄漏（`t_reveal>0`） | 26 | 这才是后续需要继续诊断的 simulator 在线信息释放问题，集中在 delayed reveal / 金额类字段。 |
 
-### 6.3 后续动作
+这说明首要问题不是立刻调 simulator temperature，而是修正 rollout 环境播种：Phase 2 已经为每条 task 生成并校验 canonical `opening_message`，首轮用户话应直接使用该 seed；simulator 只负责 Agent 发问后的后续响应。
 
-正式 GRPO 前建议先做 simulator leak 诊断：
+已落地修正：`phase6/free_rollout_eval.py` 通过 `MultiTurnEpisodeRunner(initial_user_source="task_opening_message")` 使用静态 opening；`simulator_leak_monitor` 增加 `by_timing`，后续报告能区分 opening vs mid-dialogue 泄漏。
 
-1. 抽 `withdrawal_for_purchase` 泄漏样本；
-2. 区分真实 simulator 违规 vs RPCR monitor 误报 vs task opening 合法披露但 reveal_policy 标注冲突；
-3. 若真实违规为主，优先尝试降低 simulator temperature 或增加 inference prompt guard；
-4. 重跑 purchase leak pilot，目标恢复到 <=5%。
+### 6.3 后续动作与复测结果（2026-06-10，已完成）
+
+用修正后的 harness（canonical `opening_message` 播种首轮）+ frozen Agent checkpoint-720 + frozen Simulator checkpoint-2070 复测：
+
+| run | n | leak rate | opening leak |
+|---|---:|---:|---:|
+| `free_rollout_nonloan_k4_ctx8192`（旧） | 500 | 9.80% | 有（27） |
+| `free_rollout_nonloan_opening_fix_k2`（新） | 180 | **2.78%** | **0** |
+| `free_rollout_purchase_opening_fix_k2`（新） | 60 | 10.0% | **0** |
+
+结论：
+
+1. opening 播种问题已消除（两个新 run `by_timing` 无 `opening`），nonloan 在线 leak 从 9.80% 降至 2.78%，低于 5% 阈值。
+2. 剩余泄漏**全部集中在 `reveal_when_requested_after_delay`**（purchase 6/6、nonloan 5 events，主体是 `requested_amount`）；其余 reveal 规则 leak 均为 0。
+3. 逐条复核显示是“Agent 已正确发问、用户当轮即答”，属于 simulator 对延迟披露偏急，而非 unprompted 泄漏。
+
+**决策**：该剩余问题不阻断 Phase 6（不进 reward / 非 unprompted / 占比约 10–14% / simulator 一致低方差秒答对 P_turns 污染有限），降为训练期监控项 + 可选并行缓解。完整理由与反转条件见 `research-proposal/adr-simulator-delayed-reveal-not-blocking-phase6.md`。
+
+训练期监控项（已有钩子）：`simulator/leak_opening_events`（必须恒为 0，>0 即工程回归）、`leak_by_rule.reveal_when_requested_after_delay`、`leak_by_task_type.withdrawal_for_purchase`。
 
 ---
 
@@ -273,7 +291,7 @@ Phase 4 静态 eval 的 simulator leak baseline 为 1.9%，但自由 rollout 在
 - 没有直接开 GRPO，而是先用 frozen simulator 做自由 rollout 估计训练分布；
 - 用数据定稿一个 reward semantics 争议（format failure hard-zero vs resample）；
 - 用同一批数据复核 reward 超参（loan target_turns）；
-- 同时暴露出静态 eval 没发现的 online simulator leak 风险。
+- 同时暴露出 rollout harness 的环境播种问题，以及仍需复测的 mid-dialogue simulator leak 风险。
 
 一句话表达：
 
@@ -285,14 +303,14 @@ Phase 4 静态 eval 的 simulator leak baseline 为 1.9%，但自由 rollout 在
 
 1. **多轮 Agent RL 的训练前需要 online rollout readiness，而不是只看 SFT eval。** scripted replay 与 frozen simulator free rollout 的失败形态不同。
 2. **格式契约可以作为 hard-zero rule-based reward 处理。** 当 SFT 格式地板足够高（本实验总 format failure 2.08%）时，不必引入拒采重采。
-3. **environment fidelity 是 Agentic RL 的独立风险源。** simulator 静态 eval 通过不代表在线 rollout 分布无泄漏；需要 side-channel monitor。
+3. **environment fidelity 是 Agentic RL 的独立风险源。** simulator 静态 eval 通过不代表 rollout harness 就没有信息边界问题；需要 side-channel monitor，并把 opening 播种问题和 mid-dialogue 泄漏分开看。
 
 ### 7.3 威胁有效性（Threats to Validity）
 
 - rollout 采样参数固定为 Agent temp=0.8 / Simulator temp=0.6；其他温度下 format/leak 率可能变化。
 - 每 task 仅 4 次 rollout，足以定 format 策略，但对 subgroup 细粒度统计仍偏小。
 - strict success 这里复用 Phase 3 风格终态比对，未引入 Phase 5 `R_disclosure` hybrid 判定；因此它是 RL-readiness 指标，不等同最终 Strict Success。
-- simulator leak monitor 可能含 RPCR 误报，需要后续人工抽样诊断。
+- 原始 leak 率混合了 opening 播种问题与 mid-dialogue 泄漏；修正 harness 后的 pilot（nonloan n=180 / purchase n=60）样本仍偏小，delayed-reveal 分桶尤其小（nonloan 26 / purchase 6 episodes），比例估计有不确定性。
 
 ---
 
@@ -301,7 +319,8 @@ Phase 4 静态 eval 的 simulator leak baseline 为 1.9%，但自由 rollout 在
 1. `adr-format-failure-hard-zero-vs-resample.md` 定稿为 **Accepted: hard-zero**。
 2. `loan_repayment_query target_turns` 保持 **16**。
 3. loan 作为 Phase 6 GRPO 重点桶继续推进，不回退 Phase 2 top-up。
-4. 正式 GRPO 前新增一个 simulator leak 诊断/缓解步骤，优先处理 `withdrawal_for_purchase`。
+4. free rollout 首轮用户话使用 canonical `opening_message` 播种（harness 修正已落地并复测：opening leak 归零，nonloan leak 2.78%）。
+5. 剩余 `reveal_when_requested_after_delay` 偏急问题**不阻断 Phase 6**，降为训练期监控项 + 可选并行缓解；决策记录于 `adr-simulator-delayed-reveal-not-blocking-phase6.md`。
 
 ---
 
@@ -309,8 +328,10 @@ Phase 4 静态 eval 的 simulator leak baseline 为 1.9%，但自由 rollout 在
 
 - 实验汇总：`phase6/free-rollout-readiness-report.md`
 - loan rollout：`phase6/runs/free_rollout_loan_k4/`
-- nonloan rollout：`phase6/runs/free_rollout_nonloan_k4_ctx8192/`
+- nonloan rollout（修正前）：`phase6/runs/free_rollout_nonloan_k4_ctx8192/`
+- 修正后复测 pilot：`phase6/runs/free_rollout_purchase_opening_fix_k2/`、`phase6/runs/free_rollout_nonloan_opening_fix_k2/`
 - ADR 定稿：`research-proposal/adr-format-failure-hard-zero-vs-resample.md`
+- delayed-reveal 不阻断决策：`research-proposal/adr-simulator-delayed-reveal-not-blocking-phase6.md`
 - Phase 5 spec 回填：`research-proposal/phase5-reward-pipeline.md`
 - simulator 监控设计：`phase6/MONITORING.md`
 - Phase 3 loan 弱项背景：`docs/experiment-notes/003-phase3-loan-repayment-weakness-deferred-to-grpo.md`

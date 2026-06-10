@@ -156,17 +156,48 @@ over_threshold=true
 - `case_context.requested_amount`: 13
 - `user_profile.fund_balance`: 1
 
-### 5.3 判断
+### 5.3 复盘诊断与修正（2026-06-10）
 
-这不是 reward 信号，不能进入 reward；但它是 Phase 6 训练质量风险。相比 Phase 4 静态 eval 的 1.9%，自由 rollout online 分布出现明显 simulator 泄漏放大，尤其 `withdrawal_for_purchase` 和 delayed reveal 规则。
+这不是 reward 信号，不能进入 reward；但它暴露了 Phase 6 自由 rollout harness 的一个环境播种问题。
 
-**结论**：format-failure ADR 不被 leak 结果阻断；但正式 GRPO 前应先做 simulator leak 诊断/缓解，否则 Agent 可能从过早泄漏的信息中获益，污染训练分布。
+对 nonloan 49 个 leaking episode 逐条复核后，发现泄漏可拆成两类：
 
-建议下一步：
+| 类别 | leak records | 判断 |
+|---|---:|---|
+| `t_reveal=0` opening 泄漏 | 27 | 主要由 harness 让 frozen simulator 在空 history 下重新生成首句用户话导致；其中 25 条是 simulator 把 canonical `opening_message` 原本没有的受保护字段主动加进了开场。 |
+| `t_reveal>0` 对话中泄漏 | 26 | 才是真正需要继续诊断的 simulator 在线信息释放问题，集中在 `reveal_when_requested_after_delay` / 金额类字段。 |
 
-1. 抽取 `withdrawal_for_purchase` 泄漏样本，区分真实 simulator 违规 vs RPCR 误报。
-2. 若真实违规为主：降低 simulator temperature 或补一个 simulator inference prompt guard，要求严格按 reveal_policy；重新跑 purchase leak pilot。
-3. 若 RPCR 误报为主：修正 monitor 口径，但仍保持其不进 reward。
+根因：自由 rollout 最初把首轮用户话也交给 `FrozenSimulatorBackend.respond(task, [])` 生成；但 Phase 2 已经为每条 task 生成并校验了 canonical `opening_message`，首轮应使用该静态开场作为环境 seed，simulator 只负责后续 turn。否则同一 task 的信息披露条件会在 rollout 时被环境随机改写，污染 GRPO credit assignment。
+
+已修正：`phase6/free_rollout_eval.py` 现在通过 `MultiTurnEpisodeRunner(initial_user_source="task_opening_message")` 播种首轮用户话；`simulator_leak_monitor` 增加 `by_timing={opening, mid_dialogue}`，后续报告可直接区分 opening 播种问题与真实对话中泄漏。
+
+下一步：
+
+1. ~~用修正后的 harness 重跑一个 purchase/nonloan leak pilot~~ ✅ 已完成（2026-06-10），见 §5.4。
+2. ~~对剩余 `mid_dialogue` 泄漏继续抽样~~ ✅ 已完成：剩余泄漏全部集中在 `reveal_when_requested_after_delay`，性质是“问后未延迟一轮”，非 unprompted 泄漏。
+3. 是否因此阻断 Phase 6 的决策见 `research-proposal/adr-simulator-delayed-reveal-not-blocking-phase6.md`（结论：不阻断）。
+
+### 5.4 修正后复测结果（2026-06-10）
+
+用修正后的 harness（canonical `opening_message` 播种首轮）+ frozen Agent checkpoint-720 + frozen Simulator checkpoint-2070 复测：
+
+| run | n | leak rate | opening leak | 关键观察 |
+|---|---:|---:|---:|---|
+| `free_rollout_nonloan_k4_ctx8192`（旧） | 500 | 9.80% | 有（27） | 修正前基线 |
+| `free_rollout_nonloan_opening_fix_k2`（新） | 180 | **2.78%** | **0** | 低于 5% 阈值 |
+| `free_rollout_purchase_opening_fix_k2`（新） | 60 | 10.0% | **0** | 全部 mid-dialogue |
+
+两个新 run 的 `run_config.initial_user_source` 均为 `task_opening_message`，`by_timing` 中无 `opening` 泄漏，证明 opening 播种问题已消除。
+
+剩余泄漏全部集中在 `reveal_when_requested_after_delay`：
+
+- purchase pilot：6/6 episodes，字段全为 `case_context.requested_amount`。
+- nonloan pilot：5 events（4× `requested_amount`、1× `id_number`）。
+- 其余 reveal 规则 leak 均为 0。
+
+逐条复核 trajectory 显示模式一致：Agent **已正确发问**金额/身份证后，用户当轮即答，违反 `after_delay`“被问后再拖一轮”的语义。属于 simulator 对延迟披露规则执行偏急，而非“没问就吐”。
+
+**判定**：原 opening harness blocker 已解除；剩余 delayed-reveal 弱项**不阻断 Phase 6**，降级为训练期监控项 + 可选并行缓解。完整决策与反转条件见 `research-proposal/adr-simulator-delayed-reveal-not-blocking-phase6.md`。
 
 ---
 
@@ -175,4 +206,5 @@ over_threshold=true
 - ✅ ADR-A 已可定稿：格式/解析失败继续 hard-zero，不做拒采重采。
 - ✅ B 已闭环：loan target_turns 保持 16。
 - ✅ C 已建立基线：loan 决策边界仍弱，是 GRPO 重点监控桶。
-- ⚠️ 新风险：online frozen simulator leak rate nonloan=9.8%，purchase=19.85%，超过 `phase6/MONITORING.md` 初始阈值 5%。正式 GRPO 前建议先诊断/缓解。
+- ⚠️ 已定位并修正一个 free-rollout harness 问题：首轮用户话不应由 simulator 空 history 自由生成，而应使用 canonical `task.opening_message`。修正后复测：nonloan leak 9.80% → 2.78%（< 5%），opening 泄漏归零。
+- ✅ 剩余 `reveal_when_requested_after_delay` 偏急问题**不阻断 Phase 6**（不进 reward / 非 unprompted / 占比小 / 一致低方差），降为训练期监控项 + 可选并行缓解。决策与反转条件见 `research-proposal/adr-simulator-delayed-reveal-not-blocking-phase6.md`。
