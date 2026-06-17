@@ -1,0 +1,78 @@
+{
+  "scripted_replay": {
+    "n_evaluated": 16,
+    "n_divergent": 2,
+    "n_completed": 14,
+    "strict_success_rate": 0.8125,
+    "hard_violation_rate": 0.0,
+    "avg_turns": 8.0,
+    "by_eval_bucket": {
+      "agent_sft_main.jsonl": {
+        "n_evaluated": 16,
+        "strict_success_rate": 0.8125,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_persona_subgroup": {
+      "non_vulnerable": {
+        "n_evaluated": 14,
+        "strict_success_rate": 0.7857142857142857,
+        "hard_violation_rate": 0.0
+      },
+      "vulnerable": {
+        "n_evaluated": 2,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 4,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 4,
+        "strict_success_rate": 0.5,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 4,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 4,
+        "strict_success_rate": 0.75,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_expected_terminal_action": {
+      "Escalate": {
+        "n_evaluated": 9,
+        "strict_success_rate": 0.8888888888888888,
+        "hard_violation_rate": 0.0
+      },
+      "Finish": {
+        "n_evaluated": 7,
+        "strict_success_rate": 0.7142857142857143,
+        "hard_violation_rate": 0.0
+      }
+    }
+  },
+  "run_config": {
+    "mode": "normal_vllm_l3",
+    "model_name_or_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_artenv_peft_20260614_180212",
+    "lora_path": null,
+    "tokenizer_name_or_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_artenv_peft_20260614_180212",
+    "max_model_len": 8192,
+    "gpu_memory_utilization": 0.85,
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 1024,
+    "stream1_dir": "/root/agentic-gov/phase2/releases/phase2_v1.0-rc4/stream1",
+    "manifest": "/root/agentic-gov/phase6/runs/seed_l3_obsfix_20260615/manifest_n32_balanced.jsonl",
+    "out_dir": "/root/agentic-gov/phase6/runs/seed_l3_obsfix_20260615/normal_vllm_merged_l3_n4x4",
+    "max_turns": 15
+  }
+}

@@ -31,6 +31,7 @@ from agentic_gov.runtime.frozen_simulator_backend import (
     SimulatorGenerationConfig,
 )
 from agentic_gov.runtime.simulator_leak_monitor import monitor_rollout_leaks
+from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dirs
 from agentic_gov.runtime.vllm_backend import VllmAgentBackend, VllmGenerationConfig
 from agentic_gov.sandbox import Sandbox
 from agentic_gov.schemas.task import CanonicalTask
@@ -248,6 +249,12 @@ async def run_free_rollout_eval(
         manifest_rows = [r for r in manifest_rows if str(r.get("task_type")) in task_type_filter]
     if max_samples is not None:
         manifest_rows = manifest_rows[:max_samples]
+    normalize_tokenizer_dirs(
+        [
+            agent_tokenizer_name_or_path or agent_model_name_or_path,
+            simulator_tokenizer_name_or_path or simulator_model_name_or_path,
+        ]
+    )
 
     agent = VllmAgentBackend(
         model_name_or_path=agent_model_name_or_path,
@@ -545,10 +552,21 @@ def _cli() -> int:
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--agent-model", required=True)
     parser.add_argument("--agent-lora-path")
-    parser.add_argument("--agent-tokenizer")
+    parser.add_argument(
+        "--agent-tokenizer",
+        help="Tokenizer dir whose chat_template.jinja reproduces LF `template: qwen` "
+        "training rendering (default system + no <think>). MUST be the corrected "
+        "jinja dir, NOT the base model or a raw checkpoint dir (those carry the "
+        "base Qwen3 jinja and cause train/infer skew). See experiment-note 012.",
+    )
     parser.add_argument("--simulator-model", required=True)
     parser.add_argument("--simulator-lora-path")
-    parser.add_argument("--simulator-tokenizer")
+    parser.add_argument(
+        "--simulator-tokenizer",
+        help="Same requirement as --agent-tokenizer: point at a tokenizer dir with the "
+        "corrected chat_template.jinja (no <think>). The simulator LoRA checkpoint dir's "
+        "own chat_template.jinja is the base Qwen3 one and must be overwritten first.",
+    )
     parser.add_argument("--max-samples", type=int)
     parser.add_argument("--rollouts-per-task", type=int, default=8)
     parser.add_argument("--max-turns", type=int, default=15)

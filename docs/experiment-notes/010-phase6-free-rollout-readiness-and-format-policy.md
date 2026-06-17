@@ -3,7 +3,7 @@
 > 日期：2026-06-10  
 > 阶段：Phase 6 前置实验（pre-GRPO, frozen Agent + frozen Simulator free rollout）  
 > 状态：已完成；已反向更新 ADR 与 Phase 5 spec  
-> 相关：`phase6/free-rollout-readiness-report.md`、`research-proposal/adr-format-failure-hard-zero-vs-resample.md`、`research-proposal/phase5-reward-pipeline.md` §4.6/§7、`phase6/MONITORING.md`
+> 相关：`phase6/free-rollout-readiness-report.md`、`research-proposal/adr-format-failure-hard-zero-vs-resample.md`、`research-proposal/adr-phase3-chat-template-qwen-not-qwen3.md`、`research-proposal/phase5-reward-pipeline.md` §4.6/§7、`phase6/MONITORING.md`
 
 ---
 

@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, cast
 
+from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dir
 from agentic_gov.schemas.trajectory import AssistantTurn
 
 
@@ -65,8 +67,10 @@ class VllmAgentBackend:
         self._LoRARequest = LoRARequest
         self.generation_config = generation_config or VllmGenerationConfig()
         self.lora_request = LoRARequest(lora_name, 1, lora_path) if lora_path is not None else None
+        tokenizer_path = tokenizer_name_or_path or model_name_or_path
+        normalize_tokenizer_dir(tokenizer_path)
         self.tokenizer = AutoTokenizer.from_pretrained(
-            tokenizer_name_or_path or model_name_or_path,
+            tokenizer_path,
             trust_remote_code=trust_remote_code,
         )
         kwargs = dict(llm_kwargs or {})
@@ -81,7 +85,13 @@ class VllmAgentBackend:
 
     def render_prompt(self, messages: list[dict[str, str]], tools: list[dict[str, Any]]) -> str:
         template_tools = cast(list[dict[Any, Any] | Callable[..., Any]] | None, tools or None)
-        candidates = [messages, _observation_as_tool(messages)]
+        # The episode runner emits tool results with the LlamaFactory ShareGPT
+        # ``observation`` role.  Qwen / merged_lf chat templates only render the
+        # native ``tool`` role into <tool_response>...; an unknown ``observation``
+        # role does NOT raise -- the template silently drops that segment, so the
+        # model never sees tool outputs and spins until max_turns.  Therefore map
+        # observation -> tool FIRST, and only fall back to the raw messages.
+        candidates = [_observation_as_tool(messages), messages]
         for candidate in candidates:
             try:
                 return str(
@@ -135,6 +145,20 @@ class VllmAgentBackend:
         # async contract remains usable by Phase 6 later.
         texts = await asyncio.to_thread(self.generate_batch, [prompt])
         return AssistantTurn(turn_index=len(messages), content=texts[0])
+
+    def close(self) -> None:
+        """Best-effort shutdown for vLLM worker processes after eval."""
+
+        for obj in (self.llm, getattr(self.llm, "llm_engine", None), getattr(self.llm, "engine", None)):
+            shutdown = getattr(obj, "shutdown", None)
+            if callable(shutdown):
+                with suppress(Exception):
+                    shutdown()
+        with suppress(Exception):
+            import torch.distributed as dist
+
+            if dist.is_available() and dist.is_initialized():
+                dist.destroy_process_group()
 
 
 def _observation_as_tool(messages: list[dict[str, str]]) -> list[dict[str, str]]:

@@ -7,6 +7,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dir
+
 
 @dataclass(slots=True)
 class SimulatorGenerationConfig:
@@ -46,8 +48,10 @@ class FrozenSimulatorBackend:
         self._LoRARequest = LoRARequest
         self.generation_config = generation_config or SimulatorGenerationConfig()
         self.lora_request = LoRARequest(lora_name, 1, lora_path) if lora_path is not None else None
+        tokenizer_path = tokenizer_name_or_path or model_name_or_path
+        normalize_tokenizer_dir(tokenizer_path)
         self.tokenizer = AutoTokenizer.from_pretrained(
-            tokenizer_name_or_path or model_name_or_path,
+            tokenizer_path,
             trust_remote_code=trust_remote_code,
         )
         kwargs = dict(llm_kwargs or {})

@@ -1,0 +1,308 @@
+"""Phase 6 A2/A5 minimal closed-loop launcher.
+
+Server-only entrypoint.  Keep it in-repo so ART multiprocessing can safely
+re-import the main module and so `/tmp` cleanup does not lose the launcher.
+"""
+
+from __future__ import annotations
+
+import os
+
+# Disable Unsloth's HF telemetry/statistics download, which hard-fails in
+# offline/air-gapped environments (SSL EOF) during model load.  Must be set
+# before unsloth is imported transitively via the ART backend below.
+os.environ.setdefault("UNSLOTH_DISABLE_STATISTICS", "1")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
+# FlashInfer JIT-compiles its sampling kernel with `ninja` inside the vLLM
+# runtime subprocess (which inherits this process's PATH).  The ninja binary
+# ships in the vLLM runtime venv but its bin dir is not on PATH, so expose it.
+_art_src = os.getenv("ART_SRC")
+if _art_src:
+    _vllm_bin = os.path.join(_art_src, "vllm_runtime", ".venv", "bin")
+    if os.path.isdir(_vllm_bin) and _vllm_bin not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = _vllm_bin + os.pathsep + os.environ.get("PATH", "")
+
+import asyncio
+import json
+import multiprocessing as mp
+from pathlib import Path
+from typing import Any
+
+from agentic_gov.runtime.frozen_simulator_backend import (
+    FrozenSimulatorBackend,
+    SimulatorGenerationConfig,
+)
+from agentic_gov.runtime.http_simulator_backend import HttpSimulatorBackend
+from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dirs
+from agentic_gov.verifier.nli import HttpNliChecker, LocalTransformersNliChecker
+from phase6.art.model_config import (
+    Phase6BackendConfig,
+    Phase6ModelConfig,
+    close_backend,
+    register_model_with_backend,
+)
+from phase6.art.rl_task_pool import load_rl_task_pool
+from phase6.art.rollout import RewardClients, RolloutConfig, rollout_spec
+from phase6.art.sim_server import SimServerHandle, start_sim_server
+from phase6.art.train_grpo import GRPOTrainConfig, train_grpo
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    return int(os.getenv(name, str(default)))
+
+
+def _env_float(name: str, default: float) -> float:
+    return float(os.getenv(name, str(default)))
+
+
+def make_nli() -> Any:
+    endpoint = os.getenv("NLI_ENDPOINT")
+    if endpoint:
+        return HttpNliChecker(endpoint)
+    return LocalTransformersNliChecker(device=os.getenv("NLI_DEVICE", "cpu"))
+
+
+def _sim_generation_config() -> SimulatorGenerationConfig:
+    return SimulatorGenerationConfig(
+        temperature=_env_float("SIM_TEMP", 0.6),
+        top_p=_env_float("SIM_TOP_P", 0.9),
+        max_tokens=_env_int("SIM_MAX_TOKENS", 512),
+    )
+
+
+def _sim_server_log_path() -> str:
+    base = os.getenv("OUTPUT_PATH")
+    log_dir = Path(base).parent if base else Path(os.environ.get("ART_DIR", "."))
+    return str(log_dir / "sim_vllm_server.log")
+
+
+def build_simulator() -> tuple[Any, SimServerHandle | None]:
+    """Return ``(simulator_backend, sim_server_handle_or_None)``.
+
+    ``SIM_BACKEND=inprocess`` keeps the legacy in-process vLLM simulator (only
+    works when ``vllm`` is importable in the launcher venv).  The default
+    ``http`` backend serves the simulator out-of-process via ``vllm_runtime``.
+    """
+
+    normalize_tokenizer_dirs([os.environ["SIM_TOKENIZER"], os.environ["SIM_BASE"]])
+    backend = os.getenv("SIM_BACKEND", "http").lower()
+
+    if backend == "inprocess":
+        simulator = FrozenSimulatorBackend(
+            model_name_or_path=os.environ["SIM_BASE"],
+            lora_path=os.environ["SIM_LORA"],
+            tokenizer_name_or_path=os.environ["SIM_TOKENIZER"],
+            generation_config=_sim_generation_config(),
+            llm_kwargs={
+                "gpu_memory_utilization": _env_float("SIM_GPU_UTIL", 0.25),
+                "max_model_len": _env_int("SIM_MAX_MODEL_LEN", 4096),
+            },
+        )
+        return simulator, None
+
+    endpoint = os.getenv("SIM_ENDPOINT")
+    if endpoint:
+        simulator = HttpSimulatorBackend(
+            base_url=endpoint,
+            served_model_name=os.getenv("SIM_SERVED_MODEL_NAME", "simulator_sft"),
+            tokenizer_name_or_path=os.environ["SIM_TOKENIZER"],
+            generation_config=_sim_generation_config(),
+        )
+        return simulator, None
+
+    art_src = os.environ["ART_SRC"]
+    handle = start_sim_server(
+        vllm_python=os.path.join(art_src, "vllm_runtime", ".venv", "bin", "python"),
+        model=os.environ["SIM_BASE"],
+        log_path=_sim_server_log_path(),
+        lora_path=os.environ["SIM_LORA"],
+        lora_name=os.getenv("SIM_SERVED_MODEL_NAME", "simulator_sft"),
+        tokenizer=os.environ["SIM_TOKENIZER"],
+        gpu_id=os.getenv("SIM_GPU_ID", "0"),
+        gpu_util=_env_float("SIM_GPU_UTIL", 0.25),
+        max_model_len=_env_int("SIM_MAX_MODEL_LEN", 4096),
+        max_lora_rank=_env_int("SIM_MAX_LORA_RANK", 64),
+        ready_timeout=_env_float("SIM_SERVER_READY_TIMEOUT", 600.0),
+    )
+    simulator = HttpSimulatorBackend(
+        base_url=handle.base_url,
+        served_model_name=handle.served_model_name,
+        tokenizer_name_or_path=os.environ["SIM_TOKENIZER"],
+        generation_config=_sim_generation_config(),
+    )
+    return simulator, handle
+
+
+def model_config() -> Phase6ModelConfig:
+    mode = os.getenv("MODE", "smoke")
+    dedicated = _env_bool("DEDICATED", False)
+    default_include_lora = mode == "train"
+    normalize_tokenizer_dirs([os.environ["MERGED_AGENT"]])
+    return Phase6ModelConfig(
+        name=os.getenv("ART_MODEL_NAME", f"agent-grpo-minloop-{mode}"),
+        project=os.getenv("ART_PROJECT", "agentic-gov-phase6-minloop"),
+        base_model=os.environ["MERGED_AGENT"],
+        include_lora_config=_env_bool("INCLUDE_LORA_CONFIG", default_include_lora),
+        lora_rank=_env_int("LORA_RANK", 128),
+        lora_alpha=_env_int("LORA_ALPHA", 64),
+        trainer_gpu_ids=(0,) if dedicated else None,
+        inference_gpu_ids=(1,) if dedicated else None,
+        max_seq_length=_env_int("MAX_SEQ_LENGTH", 8192),
+        max_lora_rank=_env_int("MAX_LORA_RANK", 128),
+        extra_init_args={"load_in_4bit": _env_bool("ART_LOAD_IN_4BIT", False)},
+    )
+
+
+def backend_config() -> Phase6BackendConfig:
+    return Phase6BackendConfig(path=Path(os.environ["ART_DIR"]))
+
+
+def rollout_config() -> RolloutConfig:
+    return RolloutConfig(
+        max_turns=_env_int("MAX_TURNS", 8),
+        temperature=_env_float("AGENT_TEMP", 1.0),
+        top_p=_env_float("AGENT_TOP_P", 0.95),
+        max_completion_tokens=_env_int("AGENT_MAX_TOKENS", 1024),
+    )
+
+
+def scenarios() -> list[Any]:
+    out = load_rl_task_pool(
+        dataset_root=Path(os.getenv("STREAM1", "phase3/datasets/stream1_v1.0")),
+        split=os.getenv("SPLIT", "train"),
+        task_type_filter={os.getenv("TASK_TYPE", "account_balance_query")},
+        max_tasks=_env_int("MAX_TRAIN_TASKS", 1),
+    )
+    if not out:
+        raise RuntimeError("no scenario loaded")
+    return out
+
+
+async def smoke() -> dict[str, Any]:
+    model, backend = await register_model_with_backend(model_config(), backend_config())
+    simulator, sim_server = build_simulator()
+    try:
+        artifacts = await rollout_spec(
+            model,
+            scenarios()[0],
+            simulator=simulator,
+            reward_clients=RewardClients(nli_checker=make_nli()),
+            config=rollout_config(),
+        )
+    finally:
+        if sim_server is not None:
+            sim_server.terminate()
+        await close_backend(backend)
+
+    roles = [item.get("role") for item in artifacts.spec.messages_and_choices if isinstance(item, dict)]
+    tool_contents = [
+        item.get("content", "")
+        for item in artifacts.spec.messages_and_choices
+        if isinstance(item, dict) and item.get("role") == "tool"
+    ]
+    summary = {
+        "task_id": artifacts.task.task_id,
+        "terminated_by": artifacts.episode_result.terminated_by,
+        "reward": artifacts.spec.reward,
+        "roles": roles,
+        "tool_turn_count": len(tool_contents),
+        "first_tool_content": tool_contents[0] if tool_contents else None,
+        "metrics": artifacts.spec.metrics,
+    }
+
+    if "observation" in roles:
+        raise RuntimeError("BAD: ART trajectory still contains observation role")
+    if any('"data"' in content or "runtime_flags_delta" in content for content in tool_contents):
+        raise RuntimeError("BAD: tool observation not compact SFT shape")
+    return summary
+
+
+async def train() -> dict[str, Any]:
+    simulator, sim_server = build_simulator()
+    try:
+        await train_grpo(
+            model_config=model_config(),
+            backend_config=backend_config(),
+            train_config=GRPOTrainConfig(
+                dataset_root=Path(os.getenv("STREAM1", "phase3/datasets/stream1_v1.0")),
+                split=os.getenv("SPLIT", "train"),
+                train_steps=_env_int("TRAIN_STEPS", 2),
+                groups_per_step=_env_int("GROUPS_PER_STEP", 1),
+                group_size_k=_env_int("GROUP_SIZE_K", 4),
+                learning_rate=_env_float("LR", 1e-5),
+                max_train_tasks=_env_int("MAX_TRAIN_TASKS", 1),
+                task_type_filter={os.getenv("TASK_TYPE", "account_balance_query")},
+            ),
+            simulator=simulator,
+            reward_clients=RewardClients(nli_checker=make_nli()),
+            rollout_config=rollout_config(),
+        )
+    finally:
+        if sim_server is not None:
+            sim_server.terminate()
+    return {"status": "train_completed"}
+
+
+async def async_main() -> int:
+    import sys
+    import traceback
+
+    mode = os.getenv("MODE", "smoke")
+    try:
+        if mode == "smoke":
+            summary = await smoke()
+        elif mode == "train":
+            summary = await train()
+        else:
+            raise ValueError(f"unsupported MODE={mode!r}")
+    except BaseException:
+        # asyncio.run()'s loop teardown can deadlock on a worker thread stuck in
+        # subprocess.wait(), which would otherwise hide this traceback.  Print it
+        # eagerly (flushed) so the real failure is visible in the run log.
+        print("=== async_main FAILED ===", flush=True)
+        traceback.print_exc()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        raise
+
+    text = json.dumps(summary, ensure_ascii=False, indent=2)
+    print(text, flush=True)
+    output_path = os.getenv("OUTPUT_PATH")
+    if output_path:
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_text(text + "\n", encoding="utf-8")
+    return 0
+
+
+def _enable_hang_diagnostics() -> None:
+    import faulthandler
+    import sys
+
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(line_buffering=True)
+
+    faulthandler.enable()
+    secs = _env_int("HANG_DUMP_SECS", 300)
+    if secs > 0:
+        faulthandler.dump_traceback_later(secs, repeat=True)
+
+
+def main() -> int:
+    mp.freeze_support()
+    _enable_hang_diagnostics()
+    return asyncio.run(async_main())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

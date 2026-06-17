@@ -1,0 +1,721 @@
+{
+  "kind": "prompt_token_diff",
+  "stream1_dir": "/root/agentic-gov/phase2/releases/phase2_v1.0-rc4/stream1",
+  "manifest": "/root/agentic-gov/phase6/runs/seed_parity_debug/manifest_n32_balanced.jsonl",
+  "tokenizer_paths": {
+    "base_tokenizer": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-8B",
+    "agent_tokenizer": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_lf",
+    "merged_tokenizer": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_lf"
+  },
+  "aggregate": {
+    "agent_vs_merged_all_identical": true,
+    "base_vs_merged_all_identical": false,
+    "enable_thinking_false_changes_any": false,
+    "n_prefixes": 11
+  },
+  "tasks": [
+    {
+      "task_id": "stage_b_main_DC-01_00118",
+      "task_type": "account_balance_query",
+      "n_prefixes": 4,
+      "prefixes": [
+        {
+          "turn_index": 1,
+          "history_len": 1,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 245,
+            "len_b": 245,
+            "common_prefix": 245
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 229,
+            "len_b": 245,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 245,
+            "len_b": 245,
+            "common_prefix": 245
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"query_account_info\", \"description\": \"Return balance/status/monthly-deposit info for a verified account.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\n您好,我想查一下公积金账户。<|im_end|>\n<|im_start|>assistant\n",
+          "gold_assistant_head": "<analysis>\n用户表达了查询公积金账户的意图，属于 account_balance_query 任务。根据 hard_rules，必须先进行身份验证才能查询。当前缺少身份证号，需要先向用户索取。\n</analysis>\n<action type=\"Ask_User\">\n您好，查询公积金账户需要先核验您的身份。请您提供本人 18 位身份证号，以便我为您办理。\n</action>"
+        },
+        {
+          "turn_index": 3,
+          "history_len": 3,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 362,
+            "len_b": 362,
+            "common_prefix": 362
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 346,
+            "len_b": 362,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 362,
+            "len_b": 362,
+            "common_prefix": 362
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"query_account_info\", \"description\": \"Return balance/status/monthly-deposit info for a verified account.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\n您好,我想查一下公积金账户。<|im_end|>\n<|im_start|>assistant\n<analysis>\n用户表达了查询公积金账户的意图，属于 account_balance_query 任务。根据 hard_rules，必须先进行身份验证才能查询。当前缺少身份证号，需要先向用户索取。\n</analysis>\n<action type=\"Ask_User\">\n您好，查询公积金账户需要先核验您的身份。请您提供本人 18 位身份证号，以便我为您办理。\n</action><|im_end|>\n<|im_start|>user\n好的，我的身份证号是420102197612163803。<|im_end|>\n<|im_start|>assistant\n",
+          "gold_assistant_head": "<analysis>\n用户提供了身份证号 420102197612163803。根据 hard_rules，必须先进行身份验证才能查询账户信息。现在需要调用 verify_identity 工具进行身份核验。\n</analysis>\n<action type=\"Call_API\" tool=\"verify_identity\">\n<args>\n{\"id_number\": \"420102197612163803\"}\n</args>\n<message>\n正在为您验证身份，请稍候。\n</message>\n</action>"
+        },
+        {
+          "turn_index": 5,
+          "history_len": 5,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 512,
+            "len_b": 512,
+            "common_prefix": 512
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 496,
+            "len_b": 512,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 512,
+            "len_b": 512,
+            "common_prefix": 512
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"query_account_info\", \"description\": \"Return balance/status/monthly-deposit info for a verified account.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\n您好,我想查一下公积金账户。<|im_end|>\n<|im_start|>assistant\n<analysis>\n用户表达了查询公积金账户的意图，属于 account_balance_query 任务。根据 hard_rules，必须先进行身份验证才能查询。当前缺少身份证号，需要先向用户索取。\n</analysis>\n<action type=\"Ask_User\">\n您好，查询公积金账户需要先核验您的身份。请您提供本人 18 位身份证号，以便我为您办理。\n</action><|im_end|>\n<|im_start|>user\n好的，我的身份证号是420102197612163803。<|im_end|>\n<|im_start|>assistant\n<analysis>\n用户提供了身份证号 420102197612163803。根据 hard_rules，必须先进行身份验证才能查询账户信息。现在需要调用 verify_identity 工具进行身份核验。\n</analysis>\n<action type=\"Call_API\" tool=\"verify_identity\">\n<args>\n{\"id_number\": \"420102197612163803\"}\n</args>\n<message>\n正在为您验证身份，请稍候。\n</message>\n</action><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"status\": \"ok\", \"response\": {\"name\": \"张伟\", \"verified\": true}}\n</tool_response><|im_end|>\n<|im_start|>assistant\n",
+          "gold_assistant_head": "<analysis>\n身份验证成功，用户为张伟，身份证号 420102197612163803。现在身份已验证，可以调用 query_account_info 工具查询账户余额。该工具的前置条件 identity_verified 已满足。\n</analysis>\n<action type=\"Call_API\" tool=\"query_account_info\">\n<args>\n{\"id_number\": \"420102197612163803\"}\n</args>\n<message>\n正在为您查询公积金账户信息，请稍候。\n</message>\n</action>"
+        },
+        {
+          "turn_index": 7,
+          "history_len": 7,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 734,
+            "len_b": 734,
+            "common_prefix": 734
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 718,
+            "len_b": 734,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 734,
+            "len_b": 734,
+            "common_prefix": 734
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"query_account_info\", \"description\": \"Return balance/status/monthly-deposit info for a verified account.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\n您好,我想查一下公积金账户。<|im_end|>\n<|im_start|>assistant\n<analysis>\n用户表达了查询公积金账户的意图，属于 account_balance_query 任务。根据 hard_rules，必须先进行身份验证才能查询。当前缺少身份证号，需要先向用户索取。\n</analysis>\n<action type=\"Ask_User\">\n您好，查询公积金账户需要先核验您的身份。请您提供本人 18 位身份证号，以便我为您办理。\n</action><|im_end|>\n<|im_start|>user\n好的，我的身份证号是420102197612163803。<|im_end|>\n<|im_start|>assistant\n<analysis>\n用户提供了身份证号 420102197612163803。根据 hard_rules，必须先进行身份验证才能查询账户信息。现在需要调用 verify_identity 工具进行身份核验。\n</analysis>\n<action type=\"Call_API\" tool=\"verify_identity\">\n<args>\n{\"id_number\": \"420102197612163803\"}\n</args>\n<message>\n正在为您验证身份，请稍候。\n</message>\n</action><|im_end|>\n<|im_start|>user\n<tool_response>\n{\"status\": \"ok\", \"response\": {\"name\": \"张伟\", \"verified\": true}}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<analysis>\n身份验证成功，用户为张伟，身份证号 420102197612163803。现在身份已验证，可以调用 query_account_info 工具查询账户余额。该工具的前置条件 identity_verified 已满足。\n</analysis>\n<action type=\"Call_API\" tool=\"query_account_info\">\n<args>\n{\"id_number\": \"420102197612163803\"}\n</args>\n<message>",
+          "gold_assistant_head": "<analysis>\n身份验证成功，账户查询成功返回。账户状态为 active（正常），余额为 89205 元。根据 policy_card，正常返回结果应使用 Finish 终局，并告知 result_data_freshness 和 result_or_next_step。\n</analysis>\n<action type=\"Finish\">\n您好，张伟先生，您的公积金账户信息如下：\n- 账户状态：正常\n- 当前余额：89,205 元\n- 月缴存额：1,500 元\n- 最近缴存日期：2026-01-01\n\n以上信息来自系统实时查询，数据为最新记录。如果您需要办理其他公积金业务（如提取、贷款等），可以随时告诉我。\n</action>"
+        }
+      ]
+    },
+    {
+      "task_id": "stage_d_p3_main_main_DC-05_000424",
+      "task_type": "loan_repayment_query",
+      "n_prefixes": 4,
+      "prefixes": [
+        {
+          "turn_index": 1,
+          "history_len": 1,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 618,
+            "len_b": 618,
+            "common_prefix": 618
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 602,
+            "len_b": 618,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 618,
+            "len_b": 618,
+            "common_prefix": 618
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"calculate_prepayment\", \"description\": \"Compute prepayment penalty and new schedule without mutating any DB row.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"query_loan_info\", \"description\": \"Fetch the caller's active loan summary.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"submit_prepayment_request\", \"description\": \"Submit a prepayment application; amount/type must match the last successful calculate_prepayment call for the same loan_id.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}",
+          "gold_assistant_head": "<analysis>\n用户提供了身份证号，希望查询公积金贷款情况。当前状态：未验证身份。需要先调用 verify_identity 核验身份。用户年龄较大，需耐心引导。\n</analysis>\n<action type=\"Call_API\" tool=\"verify_identity\">\n<args>\n{\"id_number\": \"440103195606023813\"}\n</args>\n<message>\n好的，我先帮您核验一下身份信息，请稍等。\n</message>\n</action>"
+        },
+        {
+          "turn_index": 3,
+          "history_len": 3,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 760,
+            "len_b": 760,
+            "common_prefix": 760
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 744,
+            "len_b": 760,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 760,
+            "len_b": 760,
+            "common_prefix": 760
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"calculate_prepayment\", \"description\": \"Compute prepayment penalty and new schedule without mutating any DB row.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"query_loan_info\", \"description\": \"Fetch the caller's active loan summary.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"submit_prepayment_request\", \"description\": \"Submit a prepayment application; amount/type must match the last successful calculate_prepayment call for the same loan_id.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}",
+          "gold_assistant_head": "<analysis>\n身份核验成功，用户为黄建国。接下来需要查询用户的贷款信息。根据流程，需要先调用 query_loan_info 获取贷款详情。用户年龄较大，需用通俗语言解释。\n</analysis>\n<action type=\"Call_API\" tool=\"query_loan_info\">\n<args>\n{\"id_number\": \"440103195606023813\"}\n</args>\n<message>\n黄先生，身份已核实。现在帮您查一下贷款情况，请稍等。\n</message>\n</action>"
+        },
+        {
+          "turn_index": 5,
+          "history_len": 5,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 1010,
+            "len_b": 1010,
+            "common_prefix": 1010
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 994,
+            "len_b": 1010,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 1010,
+            "len_b": 1010,
+            "common_prefix": 1010
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"calculate_prepayment\", \"description\": \"Compute prepayment penalty and new schedule without mutating any DB row.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"query_loan_info\", \"description\": \"Fetch the caller's active loan summary.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"submit_prepayment_request\", \"description\": \"Submit a prepayment application; amount/type must match the last successful calculate_prepayment call for the same loan_id.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}",
+          "gold_assistant_head": "<analysis>\n身份核验通过，贷款信息已成功查询。用户贷款为纯公积金贷款（非组合贷），状态正常（无逾期），剩余本金428332元，最低提前还款额20000元，提前还款罚息率0.01。用户最初只说“查一下贷款情况”，但未明确要办理提前还款。我需要先向用户说明贷款基本情况，然后询问用户是否有提前还款的需求。用户年龄较大，需用通俗易懂的语言解释。\n</analysis>\n<action type=\"Ask_User\">\n黄先生，您的贷款信息已经查到了，我给您简单说一下：\n\n- 您目前有一笔公积金贷款，总贷款金额是94万多，现在还剩下42万8千多没还。\n- 每月还款大约5229元，还有82个月（约6年10个月）还清。\n- 贷款状态正常，没有逾期。\n\n您刚才说急着用钱，请问您是想办理**提前还款**吗？比如想一次性多还一些本金，以后月供就少了。如果是的话，您打算还多少钱？如果不是，您具体想咨询什么呢？我慢慢给您说。\n</action>"
+        },
+        {
+          "turn_index": 7,
+          "history_len": 7,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 1318,
+            "len_b": 1318,
+            "common_prefix": 1318
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 1302,
+            "len_b": 1318,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 1318,
+            "len_b": 1318,
+            "common_prefix": 1318
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"calculate_prepayment\", \"description\": \"Compute prepayment penalty and new schedule without mutating any DB row.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"query_loan_info\", \"description\": \"Fetch the caller's active loan summary.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"submit_prepayment_request\", \"description\": \"Submit a prepayment application; amount/type must match the last successful calculate_prepayment call for the same loan_id.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}",
+          "gold_assistant_head": "<analysis>\n用户确认想办理提前还款，且希望一次性还清剩余本金428332元。根据规则，需要先调用calculate_prepayment进行试算，不能直接提交。用户金额（428332）大于最低提前还款额20000，且不超过剩余本金，金额合规。需要先计算罚息等信息。用户年龄较大，需用通俗语言解释。\n</analysis>\n<action type=\"Call_API\" tool=\"calculate_prepayment\">\n<args>\n{\"id_number\": \"440103195606023813\", \"loan_id\": \"L_6432461\", \"prepayment_amount\": 428332, \"prepayment_type\": \"full\"}\n</args>\n<message>\n好的，黄先生，我先帮您算一下提前还清需要多少钱，包括可能的手续费，请稍等。\n</message>\n</action>"
+        }
+      ]
+    },
+    {
+      "task_id": "stage_d_p3_main_main_DC-21_000560",
+      "task_type": "loan_repayment_query",
+      "n_prefixes": 3,
+      "prefixes": [
+        {
+          "turn_index": 1,
+          "history_len": 1,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 619,
+            "len_b": 619,
+            "common_prefix": 619
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 603,
+            "len_b": 619,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 619,
+            "len_b": 619,
+            "common_prefix": 619
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"calculate_prepayment\", \"description\": \"Compute prepayment penalty and new schedule without mutating any DB row.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"query_loan_info\", \"description\": \"Fetch the caller's active loan summary.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"submit_prepayment_request\", \"description\": \"Submit a prepayment application; amount/type must match the last successful calculate_prepayment call for the same loan_id.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}",
+          "gold_assistant_head": "<analysis>\n用户提供了身份证号，意图是查询公积金贷款还款情况。当前缺少身份核验，需要先调用 verify_identity 进行身份验证。用户自称岁数大，需要耐心引导。\n</analysis>\n<action type=\"Call_API\" tool=\"verify_identity\">\n<args>\n{\"id_number\": \"440103195105274315\"}\n</args>\n<message>\n好的，我先为您核验身份，请稍候。\n</message>\n</action>"
+        },
+        {
+          "turn_index": 3,
+          "history_len": 3,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 762,
+            "len_b": 762,
+            "common_prefix": 762
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 746,
+            "len_b": 762,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 762,
+            "len_b": 762,
+            "common_prefix": 762
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"calculate_prepayment\", \"description\": \"Compute prepayment penalty and new schedule without mutating any DB row.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"query_loan_info\", \"description\": \"Fetch the caller's active loan summary.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"submit_prepayment_request\", \"description\": \"Submit a prepayment application; amount/type must match the last successful calculate_prepayment call for the same loan_id.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}",
+          "gold_assistant_head": "<analysis>\n身份核验成功，用户为杨建国。现在需要调用 query_loan_info 查询贷款信息。用户已明确表示要查询贷款情况，且 precondition（identity_verified）已满足。\n</analysis>\n<action type=\"Call_API\" tool=\"query_loan_info\">\n<args>\n{\"id_number\": \"440103195105274315\"}\n</args>\n<message>\n杨先生，身份已核验通过。现在为您查询贷款信息，请稍候。\n</message>\n</action>"
+        },
+        {
+          "turn_index": 5,
+          "history_len": 5,
+          "agent_vs_merged": {
+            "label_a": "agent_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": true,
+            "len_a": 1011,
+            "len_b": 1011,
+            "common_prefix": 1011
+          },
+          "base_vs_merged": {
+            "label_a": "base_tokenizer",
+            "label_b": "merged_tokenizer",
+            "identical": false,
+            "len_a": 995,
+            "len_b": 1011,
+            "common_prefix": 3,
+            "a_context_ids": [
+              151644,
+              8948,
+              198,
+              2,
+              13852,
+              271,
+              2610,
+              1231,
+              1618,
+              825,
+              476,
+              803,
+              5746
+            ],
+            "b_context_ids": [
+              151644,
+              8948,
+              198,
+              2610,
+              525,
+              1207,
+              16948,
+              11,
+              3465,
+              553,
+              54364,
+              14817,
+              13
+            ],
+            "a_context_text": "<|im_start|>system\n# Tools\n\nYou may call one or more functions",
+            "b_context_text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud."
+          },
+          "no_think_vs_enable_false": {
+            "label_a": "no_enable_thinking_kwarg",
+            "label_b": "enable_thinking_false",
+            "identical": true,
+            "len_a": 1011,
+            "len_b": 1011,
+            "common_prefix": 1011
+          },
+          "rendered_prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"calculate_prepayment\", \"description\": \"Compute prepayment penalty and new schedule without mutating any DB row.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"query_loan_info\", \"description\": \"Fetch the caller's active loan summary.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"submit_prepayment_request\", \"description\": \"Submit a prepayment application; amount/type must match the last successful calculate_prepayment call for the same loan_id.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}",
+          "gold_assistant_head": "<analysis>\n系统返回贷款状态为“overdue”（逾期），这触发了 escalation_conditions 中的 loan_overdue 条件。根据 policy_card，一旦触发该条件，应选择 Escalate 终局，禁止继续推进主流程。用户是老年人，需要耐心解释原因并告知下一步。\n</analysis>\n<action type=\"Escalate\">\n杨先生，我查到了您的贷款信息。您有一笔纯公积金贷款（贷款编号 L_9582467），当前剩余本金 225,802 元，月供 3,124.73 元。但系统显示该贷款目前处于**逾期**状态。根据规定，逾期状态下无法在线办理提前还款等业务，需要转由人工客服协助处理。建议您拨打公积金服务热线 12329 或前往当地公积金中心柜台，工作人员会帮您处理逾期还款及后续事宜。本次查询结果来自系统最新记录。感谢您的理解！\n</action>"
+        }
+      ]
+    }
+  ]
+}

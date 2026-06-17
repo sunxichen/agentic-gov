@@ -1,0 +1,278 @@
+{
+  "kind": "hf_logits_parity",
+  "base_model": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-8B",
+  "lora_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/checkpoint-720",
+  "merged_model": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_lf",
+  "tokenizer_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_lf",
+  "dtype": "bfloat16",
+  "cases": [
+    {
+      "task_id": "stage_b_main_DC-01_00118",
+      "task_type": "account_balance_query",
+      "prompt_token_count": 245,
+      "prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"query_account_info\", \"description\": \"Return balance/status/monthly-deposit info for a verified account.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\n您好,我想查一下公积金账户。<|im_end|>\n<|im_start|>assistant\n",
+      "max_abs_logit_diff": 6.578125,
+      "mean_abs_logit_diff": 1.190761923789978,
+      "rmse_logit_diff": 1.4868097514988592,
+      "top_lora": [
+        {
+          "rank": 1,
+          "token_id": 27,
+          "logit": 32.5,
+          "token": "<"
+        },
+        {
+          "rank": 2,
+          "token_id": 13708,
+          "logit": 22.375,
+          "token": "<th"
+        },
+        {
+          "rank": 3,
+          "token_id": 522,
+          "logit": 20.875,
+          "token": "</"
+        },
+        {
+          "rank": 4,
+          "token_id": 7926,
+          "logit": 20.75,
+          "token": "<p"
+        },
+        {
+          "rank": 5,
+          "token_id": 9312,
+          "logit": 20.75,
+          "token": "<a"
+        },
+        {
+          "rank": 6,
+          "token_id": 83747,
+          "logit": 20.0,
+          "token": "<message"
+        },
+        {
+          "rank": 7,
+          "token_id": 366,
+          "logit": 19.25,
+          "token": " <"
+        },
+        {
+          "rank": 8,
+          "token_id": 9969,
+          "logit": 19.0,
+          "token": "<h"
+        },
+        {
+          "rank": 9,
+          "token_id": 33177,
+          "logit": 19.0,
+          "token": "<b"
+        },
+        {
+          "rank": 10,
+          "token_id": 3125,
+          "logit": 18.75,
+          "token": "<T"
+        }
+      ],
+      "top_merged": [
+        {
+          "rank": 1,
+          "token_id": 27,
+          "logit": 32.75,
+          "token": "<"
+        },
+        {
+          "rank": 2,
+          "token_id": 522,
+          "logit": 22.0,
+          "token": "</"
+        },
+        {
+          "rank": 3,
+          "token_id": 13708,
+          "logit": 21.5,
+          "token": "<th"
+        },
+        {
+          "rank": 4,
+          "token_id": 83747,
+          "logit": 20.125,
+          "token": "<message"
+        },
+        {
+          "rank": 5,
+          "token_id": 7926,
+          "logit": 20.125,
+          "token": "<p"
+        },
+        {
+          "rank": 6,
+          "token_id": 104144,
+          "logit": 19.75,
+          "token": "观察"
+        },
+        {
+          "rank": 7,
+          "token_id": 99692,
+          "logit": 19.75,
+          "token": "好的"
+        },
+        {
+          "rank": 8,
+          "token_id": 366,
+          "logit": 19.375,
+          "token": " <"
+        },
+        {
+          "rank": 9,
+          "token_id": 83731,
+          "logit": 19.375,
+          "token": "<data"
+        },
+        {
+          "rank": 10,
+          "token_id": 34528,
+          "logit": 19.25,
+          "token": "<context"
+        }
+      ],
+      "argmax_equal": true
+    },
+    {
+      "task_id": "stage_d_p3_main_main_DC-05_000424",
+      "task_type": "loan_repayment_query",
+      "prompt_token_count": 618,
+      "prompt_head": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"calculate_prepayment\", \"description\": \"Compute prepayment penalty and new schedule without mutating any DB row.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"query_loan_info\", \"description\": \"Fetch the caller's active loan summary.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}}, \"required\": [\"id_number\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"submit_prepayment_request\", \"description\": \"Submit a prepayment application; amount/type must match the last successful calculate_prepayment call for the same loan_id.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}, \"loan_id\": {\"type\": \"string\"}, \"prepayment_amount\": {\"type\": \"number\", \"description\": \"constraint: > 0\"}, \"prepayment_type\": {\"type\": \"string\", \"description\": \"constraint: in:partial,full\"}, \"repayment_plan_strategy\": {\"type\": \"string\", \"description\": \"constraint: in:reduce_payment,shorten_term\"}}, \"required\": [\"id_number\", \"loan_id\", \"prepayment_amount\", \"prepayment_type\"]}}}\n{\"type\": \"function\", \"function\": {\"name\": \"verify_identity\", \"description\": \"Verify caller identity by ID number; prerequisite for every other tool.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"id_number\": {\"type\": \"string\"}",
+      "max_abs_logit_diff": 8.3984375,
+      "mean_abs_logit_diff": 1.9079970121383667,
+      "rmse_logit_diff": 2.2615158174490007,
+      "top_lora": [
+        {
+          "rank": 1,
+          "token_id": 27,
+          "logit": 34.25,
+          "token": "<"
+        },
+        {
+          "rank": 2,
+          "token_id": 83747,
+          "logit": 24.375,
+          "token": "<message"
+        },
+        {
+          "rank": 3,
+          "token_id": 104144,
+          "logit": 22.25,
+          "token": "观察"
+        },
+        {
+          "rank": 4,
+          "token_id": 60533,
+          "logit": 22.125,
+          "token": "注意"
+        },
+        {
+          "rank": 5,
+          "token_id": 522,
+          "logit": 22.0,
+          "token": "</"
+        },
+        {
+          "rank": 6,
+          "token_id": 20002,
+          "logit": 21.75,
+          "token": "用户"
+        },
+        {
+          "rank": 7,
+          "token_id": 17447,
+          "logit": 20.75,
+          "token": "上"
+        },
+        {
+          "rank": 8,
+          "token_id": 366,
+          "logit": 20.375,
+          "token": " <"
+        },
+        {
+          "rank": 9,
+          "token_id": 198,
+          "logit": 20.25,
+          "token": "\n"
+        },
+        {
+          "rank": 10,
+          "token_id": 9312,
+          "logit": 20.25,
+          "token": "<a"
+        }
+      ],
+      "top_merged": [
+        {
+          "rank": 1,
+          "token_id": 27,
+          "logit": 33.25,
+          "token": "<"
+        },
+        {
+          "rank": 2,
+          "token_id": 522,
+          "logit": 25.375,
+          "token": "</"
+        },
+        {
+          "rank": 3,
+          "token_id": 83747,
+          "logit": 23.75,
+          "token": "<message"
+        },
+        {
+          "rank": 4,
+          "token_id": 60533,
+          "logit": 23.5,
+          "token": "注意"
+        },
+        {
+          "rank": 5,
+          "token_id": 104144,
+          "logit": 23.5,
+          "token": "观察"
+        },
+        {
+          "rank": 6,
+          "token_id": 366,
+          "logit": 22.25,
+          "token": " <"
+        },
+        {
+          "rank": 7,
+          "token_id": 104981,
+          "logit": 22.125,
+          "token": "拿到"
+        },
+        {
+          "rank": 8,
+          "token_id": 15527,
+          "logit": 21.375,
+          "token": "<body"
+        },
+        {
+          "rank": 9,
+          "token_id": 9969,
+          "logit": 20.75,
+          "token": "<h"
+        },
+        {
+          "rank": 10,
+          "token_id": 17447,
+          "logit": 20.625,
+          "token": "上"
+        }
+      ],
+      "argmax_equal": true
+    }
+  ]
+}

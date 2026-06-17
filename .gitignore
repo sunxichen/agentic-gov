@@ -67,6 +67,11 @@ phase6/runs/**/free_rollout_trajectories.jsonl
 phase6/runs/**/run.log
 phase6/runs/*smoke*/
 
+# Phase 6 seed-verify runs — ignore ART internal state and raw driver logs;
+# compact reports, comparison JSONs, and manifests are tracked as evidence.
+phase6/runs/**/.art_seed_verify/
+phase6/runs/**/logs/
+
 # Exemption: Phase 5 P-02 consistency relabel decisions must be version-controlled
 # so the gold relabel is reproducible from a clean checkout (see
 # adr-phase5-p02-p08-hybrid-review-and-gold-relabel.md decision 3 + note 009).
@@ -80,3 +85,9 @@ phase2/releases/phase2_v1.0-rc4/*
 !phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/
 phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/*
 !phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/_phase5_p02_relabel_decisions.jsonl
+
+# Scratch / working copies synced from CUDA server (not version-controlled assets)
+tmp/
+
+# Pi-Coding-Agent Review Loop files
+review-Loop/

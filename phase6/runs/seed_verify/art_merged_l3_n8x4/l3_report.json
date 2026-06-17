@@ -1,0 +1,78 @@
+{
+  "scripted_replay": {
+    "n_evaluated": 32,
+    "n_divergent": 2,
+    "n_completed": 22,
+    "strict_success_rate": 0.65625,
+    "hard_violation_rate": 0.25,
+    "avg_turns": 8.5,
+    "by_eval_bucket": {
+      "agent_sft_main.jsonl": {
+        "n_evaluated": 32,
+        "strict_success_rate": 0.65625,
+        "hard_violation_rate": 0.25
+      }
+    },
+    "by_persona_subgroup": {
+      "non_vulnerable": {
+        "n_evaluated": 25,
+        "strict_success_rate": 0.76,
+        "hard_violation_rate": 0.16
+      },
+      "vulnerable": {
+        "n_evaluated": 7,
+        "strict_success_rate": 0.2857142857142857,
+        "hard_violation_rate": 0.5714285714285714
+      }
+    },
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.75,
+        "hard_violation_rate": 0.125
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.5,
+        "hard_violation_rate": 0.5
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.5,
+        "hard_violation_rate": 0.375
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_expected_terminal_action": {
+      "Escalate": {
+        "n_evaluated": 12,
+        "strict_success_rate": 0.6666666666666666,
+        "hard_violation_rate": 0.25
+      },
+      "Finish": {
+        "n_evaluated": 20,
+        "strict_success_rate": 0.65,
+        "hard_violation_rate": 0.25
+      }
+    }
+  },
+  "run_config": {
+    "mode": "art_vllm_merged_seed_verify",
+    "merged_model": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged",
+    "art_backend_dir": "/root/autodl-tmp/art_seed_verify",
+    "art_model_name": "agent-grpo-seed-verify",
+    "art_project": "agentic-gov-phase6-seed-verify",
+    "max_seq_length": 8192,
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 1024,
+    "stream1_dir": "/root/agentic-gov/phase2/releases/phase2_v1.0-rc4/stream1",
+    "manifest": "/root/agentic-gov/phase6/runs/seed_verify/manifest_n32_balanced.jsonl",
+    "out_dir": "/root/agentic-gov/phase6/runs/seed_verify/art_merged_l3_n8x4",
+    "max_turns": 15
+  }
+}

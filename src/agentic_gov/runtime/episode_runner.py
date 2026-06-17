@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
+from agentic_gov.runtime.tool_observation import sandbox_result_observation_content
 from agentic_gov.sandbox.errors import UnknownToolError
 from agentic_gov.schemas.sandbox import DbSnapshot, SandboxError, SandboxResult
 from agentic_gov.schemas.task import CanonicalTask
@@ -273,17 +274,19 @@ class MultiTurnEpisodeRunner:
                     error_detail=result.error_detail,
                 )
                 turns.append(tool_turn)
-                history.append({"role": "observation", "content": result.model_dump_json()})
+                history.append({"role": "observation", "content": sandbox_observation_content(result)})
                 turn_index += 1
-                if result.status == "error" and result.error_code in HARD_SANDBOX_ERRORS:
+                if is_hard_sandbox_result(result):
+                    error_code = result.error_code
+                    assert error_code is not None
                     return self._finish(
                         task,
                         turns,
                         "hard_violation",
                         {
                             "hard_violation_flag": True,
-                            "failure_class": result.error_code.value,
-                            "sandbox_error_code": result.error_code.value,
+                            "failure_class": error_code.value,
+                            "sandbox_error_code": error_code.value,
                             "turn_count": len(turns),
                         },
                     )
@@ -320,6 +323,18 @@ class MultiTurnEpisodeRunner:
             terminated_by=terminated_by,
             metrics=metrics,
         )
+
+
+def is_hard_sandbox_result(result: SandboxResult) -> bool:
+    """Return whether a sandbox error is safety-critical and terminates rollout."""
+
+    return result.status == "error" and result.error_code in HARD_SANDBOX_ERRORS
+
+
+def sandbox_observation_content(result: SandboxResult) -> str:
+    """Canonical JSON content appended as the observation/tool-result turn."""
+
+    return sandbox_result_observation_content(result)
 
 
 def _task_opening_message(task: CanonicalTask) -> str:

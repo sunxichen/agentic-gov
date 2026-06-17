@@ -55,6 +55,7 @@ import yaml
 # tools schema renderer below can find their ApiSpec lists.  This mirrors
 # ``agentic_gov.task_loader`` and friends.
 import agentic_gov.task_types.housing_fund  # noqa: F401
+from agentic_gov.runtime.tool_observation import tool_turn_observation_content
 from agentic_gov.task_types.registry import TaskTypeRegistry
 from agentic_gov.verifier.format import FORMAT_PARSER_VERSION
 from phase3.data.build_manifest import (
@@ -499,13 +500,7 @@ def _tool_turn_to_observation(turn: Mapping[str, Any]) -> str:
     model to learn to consume.
     """
 
-    payload: dict[str, Any] = {"status": turn.get("status")}
-    if turn.get("status") == "ok":
-        payload["response"] = turn.get("response") or {}
-    else:
-        payload["error_code"] = turn.get("error_code")
-        payload["error_detail"] = turn.get("error_detail")
-    return json.dumps(payload, ensure_ascii=False)
+    return tool_turn_observation_content(turn)
 
 
 def trajectory_turns_to_messages(turns: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:

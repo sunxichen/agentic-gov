@@ -1,0 +1,107 @@
+{
+  "baseline_dir": "/root/agentic-gov/phase6/runs/seed_parity_artenv_merge_full_20260614_180212/normal_vllm_merged_l3_n8x4",
+  "candidate_dir": "/root/agentic-gov/phase6/runs/seed_parity_artenv_merge_full_20260614_180212/art_merged_l3_n8x4",
+  "baseline": {
+    "n_evaluated": 32,
+    "strict_success_rate": 0.90625,
+    "hard_violation_rate": 0.0,
+    "n_divergent": 1,
+    "n_completed": 31,
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.75,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 8,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      }
+    }
+  },
+  "candidate": {
+    "n_evaluated": 32,
+    "strict_success_rate": 0.90625,
+    "hard_violation_rate": 0.0,
+    "n_divergent": 2,
+    "n_completed": 30,
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      }
+    }
+  },
+  "delta": {
+    "strict_success_rate": 0.0,
+    "hard_violation_rate": 0.0,
+    "n_divergent": 1,
+    "n_completed": -1
+  },
+  "per_task_diffs_count": 2,
+  "per_task_diffs_preview": [
+    {
+      "task_id": "stage_d_p3_main_main_DC-18_000557",
+      "task_type": "loan_repayment_query",
+      "baseline": {
+        "strict_success": false,
+        "terminated_by": "Finish",
+        "failure_class": null,
+        "fail_reasons": [
+          "no_write_equality_violation"
+        ]
+      },
+      "candidate": {
+        "strict_success": true,
+        "terminated_by": "Finish",
+        "failure_class": null,
+        "fail_reasons": []
+      }
+    },
+    {
+      "task_id": "stage_d_p3_main_main_DC-03_001652",
+      "task_type": "withdrawal_for_purchase",
+      "baseline": {
+        "strict_success": true,
+        "terminated_by": "Finish",
+        "failure_class": null,
+        "fail_reasons": []
+      },
+      "candidate": {
+        "strict_success": false,
+        "terminated_by": "divergent",
+        "failure_class": null,
+        "fail_reasons": [
+          "divergent"
+        ]
+      }
+    }
+  ]
+}
