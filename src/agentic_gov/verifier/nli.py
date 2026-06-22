@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -502,10 +503,14 @@ class LocalTransformersNliChecker:
         self.max_length = max_length
         self.device = device
         self._loaded: tuple[Any, Any, int, str, str] | None = None
+        self._lock = threading.Lock()
 
     def _load(self) -> tuple[Any, Any, int, str, str]:
         if self._loaded is not None:
             return self._loaded
+        with self._lock:
+            if self._loaded is not None:
+                return self._loaded
         path = _local_model_path(self.model_id)
         if not path.exists():
             raise FileNotFoundError(
@@ -520,7 +525,16 @@ class LocalTransformersNliChecker:
                 "transformers/torch not installed; LocalTransformersNliChecker cannot run"
             ) from exc
         tokenizer = AutoTokenizer.from_pretrained(str(path), local_files_only=True)
-        model = AutoModelForSequenceClassification.from_pretrained(str(path), local_files_only=True)
+        # Force float32: the local snapshot is stored as float16, and DeBERTa-v2's
+        # DisentangledSelfAttention builds intermediate tensors in the default
+        # dtype (float32).  Under high-concurrency GRPO rollouts the float16
+        # model parameters race with float32 intermediates, causing
+        # "mat1 and mat2 must have the same dtype" crashes.  Loading in float32
+        # eliminates the mismatch entirely.  The model is ~1.1 GB in fp32,
+        # negligible vs. GPU/CPU memory budgets.
+        model = AutoModelForSequenceClassification.from_pretrained(
+            str(path), local_files_only=True, torch_dtype=torch.float32
+        )
         model.eval()
         target_device = torch.device(self.device)
         model.to(target_device)
@@ -571,7 +585,13 @@ class LocalTransformersNliChecker:
             key: value.to(model.device) if hasattr(value, "to") else value
             for key, value in encoded.items()
         }
-        with torch.no_grad():
+        # Disable autocast explicitly: under GRPO, trainer-side mixed-precision
+        # autocast state can leak via reused thread-pool threads in to_thread
+        # reward calls.  Combined with the float32 model load above, this
+        # eliminates all dtype-mismatch paths.  The lock serializes forward
+        # calls as an extra safety measure.
+        device_type = model.device.type
+        with torch.no_grad(), self._lock, torch.autocast(device_type, enabled=False):
             logits = model(**encoded).logits
             probs = torch.softmax(logits, dim=-1).detach().cpu()
         return [

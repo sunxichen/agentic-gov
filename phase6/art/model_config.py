@@ -10,6 +10,7 @@ import importlib
 import os
 import sys
 import types
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,13 @@ class Phase6ModelConfig:
     trainer_gpu_ids: tuple[int, ...] | None = (0,)
     inference_gpu_ids: tuple[int, ...] | None = (1,)
     extra_init_args: dict[str, Any] = field(default_factory=dict)
+    # Override TRL GRPOTrainer defaults. ART's get_model_config sets
+    # report_to="none" by default; we enable wandb completion logging for
+    # reward-hacking / mode-collapse visibility during full runs.
+    extra_trainer_args: dict[str, Any] = field(default_factory=lambda: {
+        "report_to": "wandb",
+        "log_completions": True,
+    })
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +201,8 @@ def create_trainable_model(config: Phase6ModelConfig) -> Any:
         if config.trainer_gpu_ids is not None and config.inference_gpu_ids is not None:
             internal_kwargs["trainer_gpu_ids"] = list(config.trainer_gpu_ids)
             internal_kwargs["inference_gpu_ids"] = list(config.inference_gpu_ids)
+        if config.extra_trainer_args:
+            internal_kwargs["trainer_args"] = dict(config.extra_trainer_args)
         kwargs["_internal_config"] = dev.InternalModelConfig(**internal_kwargs)
 
     return art.TrainableModel(**kwargs)
@@ -228,7 +238,14 @@ async def register_model_with_backend(model_config: Phase6ModelConfig, backend_c
             # http://0.0.0.0:<port>/v1, which can fail even when uvicorn is
             # listening correctly.  Bind and probe localhost explicitly.
             "host": "127.0.0.1",
-        }
+        },
+        # The split vLLM runtime serves the agent LoRA through a dedicated
+        # subprocess whose default max_lora_rank is 16.  InitArgs.max_lora_rank
+        # only sizes the trainer, so the inference server must be told the LoRA
+        # rank explicitly or it rejects rank-128 adapters at load time.
+        "engine_args": {
+            "max_lora_rank": model_config.max_lora_rank,
+        },
     }
     try:
         await model.register(backend, _openai_client_config=openai_server_config)
@@ -251,10 +268,8 @@ async def close_backend(backend: Any) -> None:
     close = getattr(backend, "close", None)
     if close is None:
         return
-    try:
+    with suppress(Exception):
         await close()
-    except Exception:
-        pass
 
 
 __all__ = [

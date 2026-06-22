@@ -4,6 +4,8 @@ Server-only entrypoint.  Keep it in-repo so ART multiprocessing can safely
 re-import the main module and so `/tmp` cleanup does not lose the launcher.
 """
 
+# ruff: noqa: E402
+
 from __future__ import annotations
 
 import os
@@ -30,12 +32,14 @@ import multiprocessing as mp
 from pathlib import Path
 from typing import Any
 
+from agentic_gov.reward.cache import CachedAdjudicator
 from agentic_gov.runtime.frozen_simulator_backend import (
     FrozenSimulatorBackend,
     SimulatorGenerationConfig,
 )
 from agentic_gov.runtime.http_simulator_backend import HttpSimulatorBackend
 from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dirs
+from agentic_gov.verifier.adjudicator import OpenAIAdjudicator
 from agentic_gov.verifier.nli import HttpNliChecker, LocalTransformersNliChecker
 from phase6.art.model_config import (
     Phase6BackendConfig,
@@ -60,8 +64,26 @@ def _env_int(name: str, default: int) -> int:
     return int(os.getenv(name, str(default)))
 
 
+def _env_optional_int(name: str, default: int | None = None) -> int | None:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    value = value.strip()
+    if value == "" or value.lower() in {"none", "null", "all"}:
+        return None
+    return int(value)
+
+
 def _env_float(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
+
+
+def _env_task_type_filter() -> set[str] | None:
+    value = os.getenv("TASK_TYPE", "account_balance_query").strip()
+    if value == "" or value.lower() in {"all", "none", "null"}:
+        return None
+    out = {part.strip() for part in value.split(",") if part.strip()}
+    return out or None
 
 
 def make_nli() -> Any:
@@ -69,6 +91,39 @@ def make_nli() -> Any:
     if endpoint:
         return HttpNliChecker(endpoint)
     return LocalTransformersNliChecker(device=os.getenv("NLI_DEVICE", "cpu"))
+
+
+def make_adjudicator() -> Any | None:
+    """Build the optional Phase 5 hybrid LLM adjudicator from env only."""
+
+    if not _env_bool("USE_ADJUDICATOR", False):
+        return None
+    cache_env = os.getenv("ADJUDICATOR_CACHE_PATH")
+    if cache_env is not None and cache_env.strip().lower() in {"", "none", "null", "off"}:
+        cache_path = None
+    elif cache_env:
+        cache_path = Path(cache_env)
+    else:
+        art_dir = os.getenv("ART_DIR")
+        cache_path = Path(art_dir) / "adjudicator_cache.json" if art_dir else None
+
+    inner = OpenAIAdjudicator(
+        model_id=os.getenv("AGENTIC_GOV_ADJUDICATOR_MODEL") or "deepseek-v4-flash",
+        base_url=os.getenv("OPENAI_BASE_URL"),
+        enable_thinking=_env_bool("ADJUDICATOR_ENABLE_THINKING", False),
+        timeout=_env_float("ADJUDICATOR_TIMEOUT", 30.0),
+        max_tokens=_env_int("ADJUDICATOR_MAX_TOKENS", 800),
+        empty_response_retries=_env_int("ADJUDICATOR_EMPTY_RESPONSE_RETRIES", 2),
+        request_retries=_env_int("ADJUDICATOR_REQUEST_RETRIES", 3),
+        retry_delay_seconds=_env_float("ADJUDICATOR_RETRY_DELAY_SECONDS", 0.5),
+    )
+    return CachedAdjudicator(
+        inner,
+        cache_path=cache_path,
+        # Default to exit-time flush: reward calls are mostly cache misses during RL,
+        # so rewriting the whole JSON file on every miss becomes pure barrier overhead.
+        flush_every=_env_int("ADJUDICATOR_CACHE_FLUSH_EVERY", 0),
+    )
 
 
 def _sim_generation_config() -> SimulatorGenerationConfig:
@@ -97,7 +152,7 @@ def build_simulator() -> tuple[Any, SimServerHandle | None]:
     backend = os.getenv("SIM_BACKEND", "http").lower()
 
     if backend == "inprocess":
-        simulator = FrozenSimulatorBackend(
+        simulator: Any = FrozenSimulatorBackend(
             model_name_or_path=os.environ["SIM_BASE"],
             lora_path=os.environ["SIM_LORA"],
             tokenizer_name_or_path=os.environ["SIM_TOKENIZER"],
@@ -167,11 +222,15 @@ def backend_config() -> Phase6BackendConfig:
 
 
 def rollout_config() -> RolloutConfig:
+    reward_limit = _env_int("ADJUDICATOR_MAX_CONCURRENCY", 0)
+    if reward_limit <= 0:
+        reward_limit = _env_int("REWARD_MAX_CONCURRENCY", 0)
     return RolloutConfig(
         max_turns=_env_int("MAX_TURNS", 8),
         temperature=_env_float("AGENT_TEMP", 1.0),
         top_p=_env_float("AGENT_TOP_P", 0.95),
         max_completion_tokens=_env_int("AGENT_MAX_TOKENS", 1024),
+        reward_limiter=asyncio.Semaphore(reward_limit) if reward_limit > 0 else None,
     )
 
 
@@ -179,8 +238,8 @@ def scenarios() -> list[Any]:
     out = load_rl_task_pool(
         dataset_root=Path(os.getenv("STREAM1", "phase3/datasets/stream1_v1.0")),
         split=os.getenv("SPLIT", "train"),
-        task_type_filter={os.getenv("TASK_TYPE", "account_balance_query")},
-        max_tasks=_env_int("MAX_TRAIN_TASKS", 1),
+        task_type_filter=_env_task_type_filter(),
+        max_tasks=_env_optional_int("MAX_TRAIN_TASKS", 1),
     )
     if not out:
         raise RuntimeError("no scenario loaded")
@@ -195,7 +254,7 @@ async def smoke() -> dict[str, Any]:
             model,
             scenarios()[0],
             simulator=simulator,
-            reward_clients=RewardClients(nli_checker=make_nli()),
+            reward_clients=RewardClients(nli_checker=make_nli(), adjudicator=make_adjudicator()),
             config=rollout_config(),
         )
     finally:
@@ -239,11 +298,20 @@ async def train() -> dict[str, Any]:
                 groups_per_step=_env_int("GROUPS_PER_STEP", 1),
                 group_size_k=_env_int("GROUP_SIZE_K", 4),
                 learning_rate=_env_float("LR", 1e-5),
-                max_train_tasks=_env_int("MAX_TRAIN_TASKS", 1),
-                task_type_filter={os.getenv("TASK_TYPE", "account_balance_query")},
+                max_train_tasks=_env_optional_int("MAX_TRAIN_TASKS", 1),
+                max_val_tasks=_env_optional_int("MAX_VAL_TASKS"),
+                val_interval_steps=_env_int("VAL_INTERVAL_STEPS", 1),
+                val_groups_per_step=_env_int("VAL_GROUPS_PER_STEP", 4),
+                seed=_env_int("SEED", 20260609),
+                task_type_filter=_env_task_type_filter(),
+                checkpoint_cleanup_interval_steps=_env_int("CHECKPOINT_CLEANUP_INTERVAL_STEPS", 1),
+                checkpoint_cleanup_metric=os.getenv(
+                    "CHECKPOINT_CLEANUP_METRIC", "val/strict_success"
+                ),
+                kl_penalty_coef=_env_float("KL_PENALTY_COEF", 0.04),
             ),
             simulator=simulator,
-            reward_clients=RewardClients(nli_checker=make_nli()),
+            reward_clients=RewardClients(nli_checker=make_nli(), adjudicator=make_adjudicator()),
             rollout_config=rollout_config(),
         )
     finally:

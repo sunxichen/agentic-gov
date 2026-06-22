@@ -14,7 +14,9 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from contextlib import suppress
 from dataclasses import dataclass
+from typing import Any
 
 
 def find_free_port(host: str = "127.0.0.1") -> int:
@@ -27,7 +29,7 @@ def find_free_port(host: str = "127.0.0.1") -> int:
 class SimServerHandle:
     base_url: str
     served_model_name: str
-    process: subprocess.Popen
+    process: subprocess.Popen[Any]
     log_path: str
 
     def terminate(self, timeout: float = 20.0) -> None:
@@ -41,10 +43,8 @@ class SimServerHandle:
         try:
             proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            try:
+            with suppress(ProcessLookupError):
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
 
 def start_sim_server(
@@ -103,7 +103,7 @@ def start_sim_server(
     env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
 
     os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
-    log_file = open(log_path, "w", buffering=1)
+    log_file = open(log_path, "w", buffering=1)  # noqa: SIM115 - kept open by child process
     process = subprocess.Popen(
         cmd,
         env=env,
@@ -122,7 +122,13 @@ def start_sim_server(
     return handle
 
 
-def _wait_ready(host: str, port: int, process: subprocess.Popen, timeout: float, log_path: str) -> None:
+def _wait_ready(
+    host: str,
+    port: int,
+    process: subprocess.Popen[Any],
+    timeout: float,
+    log_path: str,
+) -> None:
     health_url = f"http://{host}:{port}/health"
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -143,4 +149,4 @@ def _wait_ready(host: str, port: int, process: subprocess.Popen, timeout: float,
     )
 
 
-__all__ = ["SimServerHandle", "start_sim_server", "find_free_port"]
+__all__ = ["SimServerHandle", "find_free_port", "start_sim_server"]

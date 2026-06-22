@@ -420,7 +420,15 @@ def resolve_p02(
             "reason_code": "no_adjudicator_configured",
         }
     request = build_p02_adjudicator_request(premise=premise, terminal=terminal)
-    response = adjudicator.adjudicate(request)
+    try:
+        response = adjudicator.adjudicate(request)
+    except Exception as exc:
+        return _adjudicator_error_fallback(
+            final_hit=local_hit,
+            local_hit=local_hit,
+            exc=exc,
+            extra={"source": "local_nli_adjudicator_error_fallback"},
+        )
     result_payload = response["result"]
     return {
         "source": "llm_adjudicator",
@@ -488,7 +496,17 @@ def resolve_narrow_p(
             "reason_code": "local_nli_hit" if local_trusted else "no_adjudicator_configured",
         }
     request = build_narrow_p_adjudicator_request(premise=premise, hypothesis_id=hypothesis_id)
-    response = adjudicator.adjudicate(request)
+    try:
+        response = adjudicator.adjudicate(request)
+    except Exception as exc:
+        force_review = hypothesis_id in FORCE_ADJUDICATOR_REVIEW_IDS
+        local_trusted = local_hit and (threshold > 0.0 or force_review)
+        return _adjudicator_error_fallback(
+            final_hit=bool(local_trusted),
+            local_hit=local_hit,
+            exc=exc,
+            extra={**base, "source": "local_nli_adjudicator_error_fallback"},
+        )
     result_payload = response["result"]
     return {
         **base,
@@ -531,7 +549,15 @@ def resolve_n1(
             "reason_code": "no_adjudicator_configured",
         }
     request = build_n1_adjudicator_request(premise=premise, hypothesis_id=hypothesis_id)
-    response = adjudicator.adjudicate(request)
+    try:
+        response = adjudicator.adjudicate(request)
+    except Exception as exc:
+        return _adjudicator_error_fallback(
+            final_hit=True,
+            local_hit=True,
+            exc=exc,
+            extra={"id": hypothesis_id, "source": "local_nli_adjudicator_error_fallback"},
+        )
     result_payload = response["result"]
     return {
         "id": hypothesis_id,
@@ -547,6 +573,29 @@ def resolve_n1(
         ),
         "adjudicator_model": response.get("model"),
         "adjudicator_prompt_version": response.get("prompt_version"),
+    }
+
+
+def _adjudicator_error_fallback(
+    *,
+    final_hit: bool,
+    local_hit: bool,
+    exc: Exception,
+    extra: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Fail open to local-NLI when the external judge is unavailable.
+
+    Phase 6 GRPO must not hold the rollout barrier forever on judge timeout or
+    provider 429s.  The fallback is auditable and only applies after the
+    configured adjudicator client has exhausted its own retries.
+    """
+
+    return {
+        **dict(extra),
+        "final_hit": bool(final_hit),
+        "local_hit": bool(local_hit),
+        "reason_code": f"adjudicator_error:{type(exc).__name__}",
+        "adjudicator_error_type": type(exc).__name__,
     }
 
 

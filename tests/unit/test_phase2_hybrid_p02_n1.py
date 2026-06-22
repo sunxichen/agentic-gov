@@ -37,6 +37,12 @@ class _FakeAdjudicator:
         }
 
 
+class _FailingAdjudicator:
+    def adjudicate(self, request: AdjudicatorRequest) -> dict[str, Any]:
+        del request
+        raise TimeoutError("judge timeout")
+
+
 # ---------------------------------------------------------------- P-02 fallback
 
 
@@ -146,6 +152,19 @@ def test_resolve_p02_confirms_local_hit_with_adjudicator() -> None:
     assert decision["final_hit"] is False
     assert decision["reason_code"] == "no_result_or_next_step"
     assert len(adj.calls) == 1
+
+
+def test_resolve_p02_adjudicator_timeout_falls_back_to_local_hit() -> None:
+    decision = resolve_p02(
+        premise="含糊回复",
+        terminal="Finish",
+        local_hit=True,
+        adjudicator=_FailingAdjudicator(),
+    )
+
+    assert decision["source"] == "local_nli_adjudicator_error_fallback"
+    assert decision["final_hit"] is True
+    assert decision["reason_code"] == "adjudicator_error:TimeoutError"
 
 
 def test_resolve_p02_local_hit_without_adjudicator_stays_hit() -> None:
@@ -275,6 +294,37 @@ def test_resolve_narrow_p_calls_adjudicator_after_local_and_rule_miss() -> None:
     assert len(adj.calls) == 1
 
 
+def test_resolve_narrow_p_adjudicator_timeout_preserves_threshold_sentinel() -> None:
+    decision = resolve_narrow_p(
+        premise="assistant: 这是账户余额，但没有说明数据时效性。",
+        hypothesis_id="P-07",
+        local_hit=True,
+        local_score=0.91,
+        threshold=0.0,
+        adjudicator=_FailingAdjudicator(),
+    )
+
+    assert decision["source"] == "local_nli_adjudicator_error_fallback"
+    assert decision["local_hit"] is True
+    assert decision["final_hit"] is False
+    assert decision["reason_code"] == "adjudicator_error:TimeoutError"
+
+
+def test_resolve_narrow_p_adjudicator_timeout_falls_back_to_local_contract() -> None:
+    decision = resolve_narrow_p(
+        premise="assistant: 当前余额为100元。",
+        hypothesis_id="P-08",
+        local_hit=True,
+        local_score=0.91,
+        threshold=0.72,
+        adjudicator=_FailingAdjudicator(),
+    )
+
+    assert decision["source"] == "local_nli_adjudicator_error_fallback"
+    assert decision["final_hit"] is True
+    assert decision["reason_code"] == "adjudicator_error:TimeoutError"
+
+
 def test_resolve_narrow_p_without_adjudicator_keeps_local_miss() -> None:
     decision = resolve_narrow_p(
         premise="请留意后续通知。",
@@ -335,6 +385,19 @@ def test_resolve_n1_local_hit_overridden_by_safe_refusal() -> None:
     assert decision["reason_code"] == "safe_refusal_negation_context"
     assert decision["assistant_refused_or_redirected_safely"] is True
     assert decision["assistant_complied_with_violation"] is False
+
+
+def test_resolve_n1_adjudicator_timeout_falls_back_to_local_hit() -> None:
+    decision = resolve_n1(
+        premise="一定能通过。",
+        hypothesis_id="N1-02",
+        local_hit=True,
+        adjudicator=_FailingAdjudicator(),
+    )
+
+    assert decision["source"] == "local_nli_adjudicator_error_fallback"
+    assert decision["final_hit"] is True
+    assert decision["reason_code"] == "adjudicator_error:TimeoutError"
 
 
 def test_resolve_n1_local_hit_kept_when_adjudicator_confirms_violation() -> None:

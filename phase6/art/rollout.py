@@ -53,6 +53,7 @@ class RolloutConfig:
     top_p: float = 0.95
     logprobs: bool = True
     agent_request_limiter: asyncio.Semaphore | None = None
+    reward_limiter: asyncio.Semaphore | None = None
     # Phase 3 SFT used LLaMA-Factory template=qwen with the ShareGPT tools
     # column.  Keep ART/vLLM rollout on that same native-tools chat-template
     # path; do not hand-roll a tools system prompt and do not add a Qwen3
@@ -94,7 +95,9 @@ async def rollout(
         reward_clients=reward_clients,
         config=config,
     )
-    return to_art_trajectory(artifacts.spec)
+    art_trajectory = to_art_trajectory(artifacts.spec)
+    _attach_monitoring_payload(art_trajectory, artifacts)
+    return art_trajectory
 
 
 async def rollout_spec(
@@ -128,6 +131,10 @@ async def rollout_spec(
 
     terminated_by: TerminatedBy = "max_turns"
     metrics: dict[str, Any] = {}
+    completion_tokens = 0
+    truncated = False
+    ask_user_count = 0
+    call_api_count = 0
 
     for _ in range(cfg.max_turns):
         if cfg.agent_request_limiter is None:
@@ -154,6 +161,8 @@ async def rollout_spec(
                     logprobs=cfg.logprobs,
                 )
         choice = completion.choices[0]
+        completion_tokens += _completion_tokens(completion)
+        truncated = truncated or _choice_finish_reason(choice) == "length"
         messages_and_choices.append(choice)
         content = choice_content(choice)
         try:
@@ -184,6 +193,7 @@ async def rollout_spec(
             break
 
         if action.action_type == "Call_API":
+            call_api_count += 1
             tool_name = action.tool_name or ""
             tool_args = action.tool_args or {}
             try:
@@ -216,11 +226,12 @@ async def rollout_spec(
             continue
 
         if action.action_type == "Ask_User":
+            ask_user_count += 1
             try:
                 user_text = await simulator.respond(task, history)
             except ReplayDiverged:
                 terminated_by = "divergent"
-                metrics = {"divergent": True}
+                metrics = {"divergent": True, "failure_class": "divergent"}
                 break
             turns.append(UserTurn(turn_index=turn_index, content=user_text))
             messages_and_choices.append(user_message(user_text))
@@ -236,16 +247,22 @@ async def rollout_spec(
         }
         break
     else:
-        metrics = {"turn_count": len(turns)}
+        metrics = {"turn_count": len(turns), "failure_class": "max_turns"}
 
+    metrics = {
+        **metrics,
+        "turn_count": metrics.get("turn_count", len(turns)),
+        "completion_tokens": completion_tokens,
+        "truncated": truncated,
+        "ask_user_count": ask_user_count,
+        "call_api_count": call_api_count,
+    }
     episode_result = _episode_result(task, sandbox.export_state(), turns, terminated_by, metrics)
-    attach_reward_breakdown(
+    await _attach_reward_breakdown_async(
         episode_result,
         task,
-        nli_checker=reward_clients.nli_checker,
-        adjudicator=reward_clients.adjudicator,
-        nli_bundle=reward_clients.nli_bundle,
-        config=reward_clients.reward_config,
+        reward_clients=reward_clients,
+        reward_limiter=cfg.reward_limiter,
     )
     spec = build_art_trajectory_spec(
         episode_result,
@@ -259,6 +276,33 @@ async def rollout_spec(
         task=task,
         messages_and_choices=messages_and_choices,
     )
+
+
+async def _attach_reward_breakdown_async(
+    episode_result: EpisodeResult,
+    task: CanonicalTask,
+    *,
+    reward_clients: RewardClients,
+    reward_limiter: asyncio.Semaphore | None,
+) -> None:
+    """Run blocking NLI/adjudicator reward work off the event loop."""
+
+    async def run() -> None:
+        await asyncio.to_thread(
+            attach_reward_breakdown,
+            episode_result,
+            task,
+            nli_checker=reward_clients.nli_checker,
+            adjudicator=reward_clients.adjudicator,
+            nli_bundle=reward_clients.nli_bundle,
+            config=reward_clients.reward_config,
+        )
+
+    if reward_limiter is None:
+        await run()
+    else:
+        async with reward_limiter:
+            await run()
 
 
 def _episode_result(
@@ -305,6 +349,49 @@ def _task_opening_message(task: CanonicalTask) -> str:
     if not isinstance(opening, str) or not opening.strip():
         raise ValueError("Phase 6 rollout requires task.opening_message")
     return opening
+
+
+def _completion_tokens(completion: Any) -> int:
+    usage = getattr(completion, "usage", None)
+    if usage is None:
+        return 0
+    if isinstance(usage, dict):
+        value = usage.get("completion_tokens")
+    else:
+        value = getattr(usage, "completion_tokens", None)
+    return int(value) if isinstance(value, int) else 0
+
+
+def _choice_finish_reason(choice: Any) -> str | None:
+    value = getattr(choice, "finish_reason", None)
+    if value is None and isinstance(choice, dict):
+        value = choice.get("finish_reason")
+    return str(value) if value else None
+
+
+def _attach_monitoring_payload(art_trajectory: Any, artifacts: RolloutArtifacts) -> None:
+    """Attach telemetry-only payloads required by A7 leak monitoring."""
+
+    payload = {
+        "_phase6_episode_trajectory": artifacts.episode_result.trajectory,
+        "_phase6_task": artifacts.task,
+    }
+    for name, value in payload.items():
+        attached = False
+        try:
+            setattr(art_trajectory, name, value)
+            attached = True
+        except Exception:  # pragma: no cover - depends on ART pydantic settings
+            try:
+                object.__setattr__(art_trajectory, name, value)
+                attached = True
+            except Exception:  # pragma: no cover - last-resort guard
+                attached = False
+        if not attached or getattr(art_trajectory, name, None) is not value:
+            raise RuntimeError(
+                "ART trajectory rejected Phase 6 monitoring payload; "
+                "opening-leak guard would be bypassed"
+            )
 
 
 __all__ = [

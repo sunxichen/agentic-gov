@@ -105,7 +105,7 @@ def build_art_trajectory_spec(
 def reward_metrics(breakdown: RewardBreakdown, episode_result: EpisodeResult) -> dict[str, Any]:
     """Flatten Phase 5 reward fields into ART metrics."""
 
-    return {
+    metrics: dict[str, Any] = {
         "r_total": breakdown.r_total,
         "r_complete": breakdown.r_complete,
         "r_disclosure": breakdown.r_disclosure,
@@ -120,6 +120,10 @@ def reward_metrics(breakdown: RewardBreakdown, episode_result: EpisodeResult) ->
         "failure_class": episode_result.metrics.get("failure_class"),
         "sandbox_error_code": episode_result.metrics.get("sandbox_error_code"),
     }
+    for key in ("completion_tokens", "truncated", "ask_user_count", "call_api_count"):
+        if key in episode_result.metrics:
+            metrics[key] = episode_result.metrics[key]
+    return metrics
 
 
 def task_metadata(task: CanonicalTask, episode_result: EpisodeResult | None = None) -> dict[str, Any]:

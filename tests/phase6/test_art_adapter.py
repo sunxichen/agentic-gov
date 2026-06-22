@@ -1,17 +1,35 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import pytest
+from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
+from phase6.art import minloop_launcher as phase6_minloop_launcher
+from phase6.art import monitoring as phase6_monitoring
+from phase6.art import rollout as phase6_rollout
+from phase6.art import train_grpo as phase6_train_grpo
+from phase6.art.monitoring import (
+    log_training_monitoring,
+    monitor_simulator_leaks_for_rollouts,
+    summarize_art_trajectories,
+)
 from phase6.art.rl_task_pool import (
     RLTaskScenario,
+    assert_val_covers_phase6_buckets,
+    load_rl_task_pool,
     sibling_group_key,
     stratified_sample_for_phase6,
 )
 from phase6.art.rollout import RolloutConfig
 from phase6.art.train_grpo import (
+    GRPOTrainConfig,
+    _dynamic_filter_metrics,
+    _log_and_guard_monitoring,
+    _maybe_log_val_rollouts,
     configure_agent_request_limiter,
     filter_zero_variance_groups,
     should_keep_group,
@@ -25,7 +43,9 @@ from phase6.art.trajectory_adapter import (
     tool_observation_content,
     turn_to_message,
 )
+from phase6.free_rollout_eval import _make_sandbox
 
+from agentic_gov.reward.cache import CachedAdjudicator
 from agentic_gov.reward.schemas import (
     CompleteRewardResult,
     DisclosureRewardResult,
@@ -34,7 +54,12 @@ from agentic_gov.reward.schemas import (
     HardViolationResult,
     RewardBreakdown,
 )
-from agentic_gov.runtime.episode_runner import EpisodeResult, sandbox_observation_content
+from agentic_gov.runtime.episode_runner import (
+    EpisodeResult,
+    MultiTurnEpisodeRunner,
+    sandbox_observation_content,
+)
+from agentic_gov.runtime.simulator_leak_monitor import LeakMonitorReport
 from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dir
 from agentic_gov.schemas.sandbox import SandboxError, SandboxResult
 from agentic_gov.schemas.task import CanonicalTask
@@ -45,6 +70,7 @@ from agentic_gov.schemas.trajectory import (
     Trajectory,
     UserTurn,
 )
+from agentic_gov.verifier.adjudicator import OpenAIAdjudicator
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "tasks"
 
@@ -64,11 +90,32 @@ class FakeChoice:
 @dataclass(slots=True)
 class FakeArtTrajectory:
     reward: float
+    metrics: dict[str, Any] | None = None
+    metadata: dict[str, Any] | None = None
+    _phase6_episode_trajectory: Trajectory | None = None
+    _phase6_task: CanonicalTask | None = None
 
 
 @dataclass(slots=True)
 class FakeGroup:
     trajectories: list[FakeArtTrajectory]
+
+
+@dataclass(slots=True)
+class FakeModel:
+    logs: list[dict[str, Any]]
+
+    async def log(self, groups: Any, metrics: dict[str, Any], step: int, split: str) -> None:
+        self.logs.append({"groups": groups, "metrics": metrics, "step": step, "split": split})
+
+
+class FakeAdjudicator:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def adjudicate(self, request: Any) -> dict[str, Any]:
+        self.calls += 1
+        return {"result": {"final_hit": True, "reason_code": "ok"}}
 
 
 def _task(name: str = "hf_balance_happy.json") -> CanonicalTask:
@@ -289,6 +336,54 @@ def test_dynamic_filter_drops_zero_variance_groups() -> None:
     assert filter_zero_variance_groups(groups) == [groups[1]]
 
 
+def test_cached_adjudicator_is_thread_safe_and_persists_json(tmp_path: Path) -> None:
+    from agentic_gov.verifier.adjudicator import AdjudicatorRequest
+
+    cache_path = tmp_path / "adj_cache.json"
+    inner = FakeAdjudicator()
+    cached = CachedAdjudicator(inner, cache_path=cache_path)
+    request = AdjudicatorRequest(system_prompt="s", user_prompt="u", required_keys=["final_hit"])
+
+    async def call_many() -> None:
+        await asyncio.gather(*(asyncio.to_thread(cached.adjudicate, request) for _ in range(8)))
+
+    asyncio.run(call_many())
+
+    payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert len(payload) == 1
+    assert cached.adjudicate(request)["result"]["final_hit"] is True
+
+
+def test_rollout_reward_attach_runs_off_event_loop(monkeypatch: Any) -> None:
+    task = _task()
+    episode = _episode(task)
+    calls: list[str] = []
+
+    def fake_attach(*_args: Any, **_kwargs: Any) -> None:
+        calls.append("attached")
+
+    monkeypatch.setattr(phase6_rollout, "attach_reward_breakdown", fake_attach)
+
+    asyncio.run(
+        phase6_rollout._attach_reward_breakdown_async(
+            episode,
+            task,
+            reward_clients=phase6_rollout.RewardClients(nli_checker=cast(Any, object())),
+            reward_limiter=asyncio.Semaphore(1),
+        )
+    )
+
+    assert calls == ["attached"]
+
+
+def test_minloop_parses_all_task_type_and_unbounded_train_tasks(monkeypatch: Any) -> None:
+    monkeypatch.setenv("TASK_TYPE", "all")
+    monkeypatch.setenv("MAX_TRAIN_TASKS", "")
+
+    assert phase6_minloop_launcher._env_task_type_filter() is None
+    assert phase6_minloop_launcher._env_optional_int("MAX_TRAIN_TASKS", 1) is None
+
+
 def test_train_rollout_config_does_not_limit_agent_requests_by_default(
     monkeypatch: Any,
 ) -> None:
@@ -402,6 +497,632 @@ def test_stratified_sample_handles_duplicate_sample_ids_without_underfilling() -
     assert len(sample) == 4
     assert sum(s.sample_id == "duplicate-sample-id" for s in sample) == 4
     assert sum(_is_loan_escalate(s) for s in sample) == 1
+
+
+def test_stratified_sample_does_not_split_pair_when_budget_too_small() -> None:
+    scenarios = [
+        RLTaskScenario(
+            task={"task_id": "canon-a"},
+            sample_id="canon-a",
+            task_id="canon-a",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Finish",
+            pair_id="pair-1",
+            pair_side="A",
+        ),
+        RLTaskScenario(
+            task={"task_id": "canon-b"},
+            sample_id="canon-b",
+            task_id="canon-b",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Escalate",
+            pair_id="pair-1",
+            pair_side="B",
+        ),
+    ]
+
+    assert stratified_sample_for_phase6(
+        scenarios,
+        max_tasks=1,
+        seed=3,
+        loan_escalate_min_fraction=0.0,
+    ) == []
+
+
+def test_stratified_sample_keeps_contrast_pairs_together() -> None:
+    scenarios = [
+        RLTaskScenario(
+            task={"task_id": "canon-a"},
+            sample_id="canon-a",
+            task_id="canon-a",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Finish",
+            pair_id="pair-1",
+            pair_side="A",
+        ),
+        RLTaskScenario(
+            task={"task_id": "canon-b"},
+            sample_id="canon-b",
+            task_id="canon-b",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Escalate",
+            pair_id="pair-1",
+            pair_side="B",
+        ),
+        RLTaskScenario(
+            task={"task_id": "nat-a"},
+            sample_id="nat-a",
+            task_id="nat-a",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Finish",
+            pair_id="pair-1__nat",
+            pair_side="A",
+            naturalization_of="pair-1",
+        ),
+        RLTaskScenario(
+            task={"task_id": "nat-b"},
+            sample_id="nat-b",
+            task_id="nat-b",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Escalate",
+            pair_id="pair-1__nat",
+            pair_side="B",
+            naturalization_of="pair-1",
+        ),
+        *[
+            RLTaskScenario(
+                task={"task_id": f"main-{idx}"},
+                sample_id=f"main-{idx}",
+                task_id=f"main-{idx}",
+                task_type="account_balance_query",
+                expected_terminal_action="Finish",
+            )
+            for idx in range(10)
+        ],
+    ]
+
+    sample = stratified_sample_for_phase6(
+        scenarios,
+        max_tasks=6,
+        seed=3,
+        loan_escalate_min_fraction=0.0,
+    )
+
+    selected_ids = {scenario.task_id for scenario in sample}
+    assert {"canon-a", "canon-b"}.issubset(selected_ids) or selected_ids.isdisjoint(
+        {"canon-a", "canon-b"}
+    )
+    assert {"nat-a", "nat-b"}.issubset(selected_ids) or selected_ids.isdisjoint(
+        {"nat-a", "nat-b"}
+    )
+    assert len(sample) <= 6
+
+
+def test_load_rl_task_pool_joins_manifest_to_task_and_drops_gold(tmp_path: Path) -> None:
+    dataset_root = tmp_path / "dataset"
+    manifest_dir = dataset_root / "splits" / "train"
+    manifest_dir.mkdir(parents=True)
+    task_dir = tmp_path / "stream1"
+    task_dir.mkdir()
+    (task_dir / "agent_sft_main.jsonl").write_text(
+        json.dumps(
+            {
+                "task": {
+                    "task_id": "task-1",
+                    "task_type": "loan_repayment_query",
+                    "opening_message": "hi",
+                },
+                "trajectory": {"turns": ["gold must not be used"]},
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (manifest_dir / "agent_sft_train.manifest.jsonl").write_text(
+        json.dumps(
+            {
+                "sample_id": "sample-1",
+                "task_id": "task-1",
+                "task_type": "loan_repayment_query",
+                "split": "train",
+                "expected_terminal_action": "Escalate",
+                "persona_subgroup": "p01",
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    scenarios = load_rl_task_pool(
+        dataset_root=dataset_root,
+        split="train",
+        stream1_task_dir=task_dir,
+    )
+
+    assert len(scenarios) == 1
+    assert scenarios[0].sample_id == "sample-1"
+    assert scenarios[0].task["task_id"] == "task-1"
+    assert scenarios[0].expected_terminal_action == "Escalate"
+    assert "trajectory" not in scenarios[0].task
+
+
+def test_assert_val_covers_phase6_buckets_requires_loan_escalate_bucket() -> None:
+    valid = [
+        RLTaskScenario(
+            task={"task_id": task_type},
+            sample_id=task_type,
+            task_id=task_type,
+            task_type=task_type,
+            expected_terminal_action="Escalate" if task_type == "loan_repayment_query" else "Finish",
+        )
+        for task_type in (
+            "account_balance_query",
+            "withdrawal_for_rent",
+            "withdrawal_for_purchase",
+            "loan_repayment_query",
+        )
+    ]
+    assert_val_covers_phase6_buckets(valid)
+
+    invalid = [
+        RLTaskScenario(
+            task=item.task,
+            sample_id=item.sample_id,
+            task_id=item.task_id,
+            task_type=item.task_type,
+            expected_terminal_action="Finish",
+        )
+        for item in valid
+    ]
+
+    try:
+        assert_val_covers_phase6_buckets(invalid)
+    except ValueError as exc:
+        assert "loan_repayment_query expected=Escalate" in str(exc)
+    else:  # pragma: no cover - assertion clarity
+        raise AssertionError("expected val coverage failure")
+
+
+def test_monitoring_summarizes_phase6_failure_modes_without_mutating_rewards() -> None:
+    trajectories = [
+        FakeArtTrajectory(
+            0.2,
+            metrics={
+                "strict_success": 0,
+                "hard_violation": 1,
+                "format_failure": 1,
+                "r_total": 0.2,
+                "r_complete": 0.0,
+                "r_disclosure": 1.0,
+                "r_escalate": 0.0,
+                "p_turns": 0.2,
+                "p_failed_calls": 0.0,
+                "completion_tokens": 1024,
+                "truncated": 1,
+                "ask_user_count": 2,
+                "call_api_count": 1,
+            },
+            metadata={
+                "task_type": "loan_repayment_query",
+                "expected_terminal_action": "Escalate",
+                "failure_class": "format_failure",
+            },
+        ),
+        FakeArtTrajectory(
+            0.8,
+            metrics={
+                "strict_success": 1,
+                "hard_violation": 0,
+                "format_failure": 0,
+                "r_total": 0.8,
+                "r_complete": 1.0,
+                "r_disclosure": 1.0,
+                "r_escalate": 1.0,
+                "p_turns": 0.8,
+                "p_failed_calls": 0.0,
+                "completion_tokens": 256,
+                "truncated": 0,
+                "ask_user_count": 0,
+                "call_api_count": 2,
+            },
+            metadata={
+                "task_type": "account_balance_query",
+                "expected_terminal_action": "Finish",
+            },
+        ),
+    ]
+
+    metrics = summarize_art_trajectories(trajectories)
+
+    assert [traj.reward for traj in trajectories] == [0.2, 0.8]
+    assert metrics["rollout/strict_success_rate"] == 0.5
+    assert metrics["task_expected/loan_repayment_query/Escalate/strict_success_rate"] == 0.0
+    assert metrics["task_type/loan_repayment_query/r_escalate_mean"] == 0.0
+    assert metrics["failure_class/format_failure/count"] == 1.0
+    assert metrics["rollout/completion_tokens_mean"] == 640.0
+    assert metrics["rollout/truncated_rate"] == 0.5
+    assert metrics["task_type/loan_repayment_query/call_api_to_ask_user_ratio"] == 0.5
+
+
+def test_monitor_simulator_leaks_maps_real_report_contract(monkeypatch: Any) -> None:
+    report = LeakMonitorReport(
+        n_evaluated=4,
+        n_leaking=2,
+        leak_rate=0.5,
+        by_rule={
+            "reveal_when_requested_after_delay": {
+                "episodes_with_rule": 4,
+                "leak_events": 3,
+                "leak_events_per_episode": 0.75,
+            }
+        },
+        by_task_type={
+            "withdrawal_for_purchase": {"n_evaluated": 4, "n_leaking": 2, "leak_rate": 0.5}
+        },
+        by_timing={"opening": 1, "mid_dialogue": 1},
+    )
+    monkeypatch.setattr(
+        phase6_monitoring, "monitor_rollout_leaks", lambda *_args, **_kwargs: report
+    )
+
+    metrics = monitor_simulator_leaks_for_rollouts([], wandb_run=None)
+
+    assert metrics["simulator/leak_rate"] == 0.5
+    assert metrics["simulator/leak_events"] == 2.0
+    # Opening leak count is an int under ``by_timing``; reading it must not raise.
+    assert metrics["simulator/leak_opening_events"] == 1.0
+    assert metrics["simulator/leak_by_rule/reveal_when_requested_after_delay"] == 0.75
+    assert metrics["simulator/leak_by_task_type/withdrawal_for_purchase"] == 0.5
+
+
+def test_monitor_simulator_leaks_logs_split_prefixed_wandb_keys(monkeypatch: Any) -> None:
+    report = LeakMonitorReport(n_evaluated=4, n_leaking=0, leak_rate=0.0)
+    monkeypatch.setattr(
+        phase6_monitoring, "monitor_rollout_leaks", lambda *_args, **_kwargs: report
+    )
+
+    class FakeRun:
+        def __init__(self) -> None:
+            self.logs: list[tuple[dict[str, float], int | None]] = []
+
+        def log(self, metrics: dict[str, float], step: int | None = None) -> None:
+            self.logs.append((metrics, step))
+
+    run = FakeRun()
+
+    metrics = monitor_simulator_leaks_for_rollouts([], step=9, split="train", wandb_run=run)
+
+    assert metrics["simulator/leak_opening_events"] == 0.0
+    assert len(run.logs) == 1
+    logged, logged_step = run.logs[0]
+    assert logged_step == 9
+    assert logged["train/simulator/leak_rate"] == 0.0
+    assert logged["train/simulator/leak_events"] == 0.0
+    assert logged["train/simulator/leak_opening_events"] == 0.0
+
+
+def test_monitor_simulator_leaks_opening_clean_when_no_leak(monkeypatch: Any) -> None:
+    report = LeakMonitorReport(n_evaluated=4, n_leaking=0, leak_rate=0.0)
+    monkeypatch.setattr(
+        phase6_monitoring, "monitor_rollout_leaks", lambda *_args, **_kwargs: report
+    )
+
+    metrics = monitor_simulator_leaks_for_rollouts([], wandb_run=None)
+
+    assert metrics["simulator/leak_opening_events"] == 0.0
+    assert metrics["simulator/leak_events"] == 0.0
+
+
+def test_log_training_monitoring_adds_group_reward_std() -> None:
+    groups = [
+        FakeGroup([FakeArtTrajectory(1.0), FakeArtTrajectory(1.0)]),
+        FakeGroup([FakeArtTrajectory(0.0), FakeArtTrajectory(1.0)]),
+    ]
+
+    metrics = log_training_monitoring(groups=groups, step=3, split="train", wandb_run=None)
+
+    assert metrics["train/group/reward_std_mean"] == 0.25
+    assert metrics["train/group/reward_std_max"] == 0.5
+
+
+def test_training_monitoring_guard_raises_on_missing_payload() -> None:
+    groups = [FakeGroup([FakeArtTrajectory(1.0)])]
+
+    with pytest.raises(RuntimeError, match="monitoring payload missing"):
+        asyncio.run(
+            _log_and_guard_monitoring(
+                groups=groups,
+                step=1,
+                split="train",
+                leak_warn_threshold=0.05,
+            )
+        )
+
+
+def test_training_monitoring_guard_raises_on_opening_leak(monkeypatch: Any) -> None:
+    task = _task()
+    groups = [
+        FakeGroup(
+            [
+                FakeArtTrajectory(
+                    1.0,
+                    metrics={"strict_success": 1},
+                    metadata={"task_type": task.task_type},
+                    _phase6_episode_trajectory=_episode(task).trajectory,
+                    _phase6_task=task,
+                )
+            ]
+        )
+    ]
+
+    def fake_monitor(*_args: Any, **_kwargs: Any) -> dict[str, float]:
+        return {"simulator/leak_opening_events": 1.0}
+
+    monkeypatch.setattr(phase6_train_grpo, "monitor_simulator_leaks_for_rollouts", fake_monitor)
+
+    with pytest.raises(RuntimeError, match="opening leak detected"):
+        asyncio.run(
+            _log_and_guard_monitoring(
+                groups=groups,
+                step=1,
+                split="train",
+                leak_warn_threshold=0.05,
+            )
+        )
+
+
+def test_dynamic_filter_metrics_are_logged_when_all_groups_drop() -> None:
+    groups = [
+        FakeGroup([FakeArtTrajectory(1.0), FakeArtTrajectory(1.0)]),
+        FakeGroup([FakeArtTrajectory(0.0), FakeArtTrajectory(0.0)]),
+    ]
+
+    assert _dynamic_filter_metrics(groups, []) == {
+        "dynamic_filter/kept_groups": 0.0,
+        "dynamic_filter/dropped_groups": 2.0,
+        "dynamic_filter/drop_rate": 1.0,
+    }
+
+
+def test_val_rollouts_log_val_strict_success_metric(monkeypatch: Any) -> None:
+    task = _task()
+    val_scenario = RLTaskScenario(
+        task=task.model_dump(mode="json"),
+        sample_id="val-1",
+        task_id=task.task_id,
+        task_type=task.task_type,
+        expected_terminal_action=task.metadata.expected_terminal_action,
+    )
+    val_group = FakeGroup(
+        [
+            FakeArtTrajectory(
+                0.8,
+                metrics={
+                    "strict_success": 1,
+                    "hard_violation": 0,
+                    "format_failure": 0,
+                },
+                metadata={
+                    "task_type": task.task_type,
+                    "expected_terminal_action": task.metadata.expected_terminal_action,
+                },
+                _phase6_episode_trajectory=_episode(task).trajectory,
+                _phase6_task=task,
+            )
+        ]
+    )
+
+    async def fake_collect_train_groups(*_args: Any, **_kwargs: Any) -> list[FakeGroup]:
+        return [val_group]
+
+    def fake_monitor(*_args: Any, **_kwargs: Any) -> dict[str, float]:
+        return {"simulator/leak_opening_events": 0.0}
+
+    monkeypatch.setattr(phase6_train_grpo, "collect_train_groups", fake_collect_train_groups)
+    monkeypatch.setattr(phase6_train_grpo, "monitor_simulator_leaks_for_rollouts", fake_monitor)
+    model = FakeModel(logs=[])
+    reward_clients: Any = object()
+
+    asyncio.run(
+        _maybe_log_val_rollouts(
+            model=model,
+            step=2,
+            scenarios=[val_scenario],
+            simulator=object(),
+            reward_clients=reward_clients,
+            rollout_config=RolloutConfig(),
+            train_config=GRPOTrainConfig(val_interval_steps=1, val_groups_per_step=1),
+        )
+    )
+
+    assert model.logs == [
+        {
+            "groups": [val_group],
+            "metrics": {"strict_success": 1.0, "hard_violation": 0.0, "format_failure": 0.0},
+            "step": 2,
+            "split": "val",
+        }
+    ]
+
+
+def test_make_adjudicator_returns_none_when_disabled(monkeypatch: Any) -> None:
+    monkeypatch.delenv("USE_ADJUDICATOR", raising=False)
+
+    assert phase6_minloop_launcher.make_adjudicator() is None
+
+
+def test_make_adjudicator_builds_cached_openai_client_without_requiring_key(
+    monkeypatch: Any,
+) -> None:
+    monkeypatch.setenv("USE_ADJUDICATOR", "1")
+    monkeypatch.setenv("ADJUDICATOR_CACHE_PATH", "none")
+    monkeypatch.setenv("AGENTIC_GOV_ADJUDICATOR_MODEL", "deepseek-v4-flash")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    adjudicator = phase6_minloop_launcher.make_adjudicator()
+
+    assert isinstance(adjudicator, CachedAdjudicator)
+    # ``ADJUDICATOR_CACHE_PATH=none`` keeps the cache purely in-memory.
+    assert adjudicator.cache_path is None
+    # Construction must not require a key (lazy client); a missing key degrades to
+    # the hybrid adjudicator-error fallback only at call time.
+    assert isinstance(adjudicator.inner, OpenAIAdjudicator)
+    assert adjudicator.inner.model_id == "deepseek-v4-flash"
+
+
+def test_make_adjudicator_defaults_to_deepseek_v4_flash_not_chat(monkeypatch: Any) -> None:
+    monkeypatch.setenv("USE_ADJUDICATOR", "1")
+    monkeypatch.setenv("ADJUDICATOR_CACHE_PATH", "none")
+    monkeypatch.delenv("AGENTIC_GOV_ADJUDICATOR_MODEL", raising=False)
+    monkeypatch.delenv("AGENTIC_GOV_JUDGE_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+
+    adjudicator = cast(CachedAdjudicator, phase6_minloop_launcher.make_adjudicator())
+
+    assert cast(OpenAIAdjudicator, adjudicator.inner).model_id == "deepseek-v4-flash"
+
+
+def test_minloop_exposes_val_and_checkpoint_params(monkeypatch: Any) -> None:
+    monkeypatch.setenv("MAX_VAL_TASKS", "")
+    monkeypatch.setenv("VAL_INTERVAL_STEPS", "5")
+    monkeypatch.setenv("VAL_GROUPS_PER_STEP", "16")
+    monkeypatch.setenv("SEED", "123")
+
+    assert phase6_minloop_launcher._env_optional_int("MAX_VAL_TASKS") is None
+    assert phase6_minloop_launcher._env_int("VAL_INTERVAL_STEPS", 1) == 5
+    assert phase6_minloop_launcher._env_int("VAL_GROUPS_PER_STEP", 4) == 16
+    assert phase6_minloop_launcher._env_int("SEED", 1) == 123
+
+
+class _ScriptedCompletion:
+    def __init__(self, content: str) -> None:
+        self.choices = [FakeChoice(FakeMessage(content))]
+        self.usage = {"completion_tokens": 1}
+
+
+class _ScriptedCompletions:
+    def __init__(self, contents: list[str]) -> None:
+        self._contents = list(contents)
+        self._idx = 0
+
+    async def create(self, **_kwargs: Any) -> _ScriptedCompletion:
+        content = self._contents[self._idx]
+        self._idx += 1
+        return _ScriptedCompletion(content)
+
+
+class _ScriptedChat:
+    def __init__(self, contents: list[str]) -> None:
+        self.completions = _ScriptedCompletions(contents)
+
+
+class _ScriptedClient:
+    def __init__(self, contents: list[str]) -> None:
+        self.chat = _ScriptedChat(contents)
+
+
+class _ScriptedModel:
+    def __init__(self, contents: list[str]) -> None:
+        self._client = _ScriptedClient(contents)
+
+    def openai_client(self) -> _ScriptedClient:
+        return self._client
+
+    def get_inference_name(self) -> str:
+        return "fake-inference"
+
+
+class _ScriptedAgent:
+    def __init__(self, contents: list[str]) -> None:
+        self._contents = list(contents)
+        self._idx = 0
+
+    async def generate(self, messages: Any, tools: Any) -> AssistantTurn:
+        del messages, tools
+        content = self._contents[self._idx]
+        self._idx += 1
+        return AssistantTurn(turn_index=0, content=content)
+
+
+class _NoSimulator:
+    async def respond(self, task: Any, history: Any) -> str:
+        raise AssertionError("simulator must not be called for these parity cases")
+
+
+_PARITY_CASES: dict[str, tuple[list[str], str, str | None]] = {
+    "finish": (
+        ['<analysis>done</analysis><action type="Finish">已为您办好</action>'],
+        "Finish",
+        None,
+    ),
+    "escalate": (
+        ['<analysis>human</analysis><action type="Escalate">请前往柜台</action>'],
+        "Escalate",
+        None,
+    ),
+    "format_failure": (
+        ["这是没有任何标签的乱码输出"],
+        "hard_violation",
+        "format_failure",
+    ),
+    "unknown_tool": (
+        [
+            '<analysis>call</analysis>'
+            '<action type="Call_API" tool="definitely_not_a_real_tool"><args>{}</args></action>',
+            '<analysis>fallback</analysis><action type="Finish">兜底</action>',
+        ],
+        "hard_violation",
+        "unknown_tool",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_PARITY_CASES))
+def test_rollout_matches_episode_runner_terminal_classification(
+    case: str, monkeypatch: Any
+) -> None:
+    """rollout.py reimplements the episode_runner terminal/failure decision table.
+
+    Guard against drift: for identical scripted assistant outputs over a shared
+    task/sandbox, ``rollout_spec`` and ``MultiTurnEpisodeRunner`` must agree on
+    ``terminated_by`` and the hard-violation ``failure_class`` (the fields the
+    Phase 5 reward口径 keys off).
+    """
+
+    contents, expected_terminal, expected_failure = _PARITY_CASES[case]
+    task = _task()
+
+    def fake_attach(episode_result: EpisodeResult, *_args: Any, **_kwargs: Any) -> None:
+        episode_result.reward_breakdown = _reward()
+
+    monkeypatch.setattr(phase6_rollout, "attach_reward_breakdown", fake_attach)
+
+    artifacts = asyncio.run(
+        phase6_rollout.rollout_spec(
+            cast(Any, _ScriptedModel(contents)),
+            task.model_dump(mode="json"),
+            simulator=cast(Any, _NoSimulator()),
+            reward_clients=phase6_rollout.RewardClients(nli_checker=cast(Any, object())),
+            config=RolloutConfig(max_turns=8),
+        )
+    )
+    rollout_terminal = artifacts.episode_result.terminated_by
+    rollout_failure = artifacts.episode_result.metrics.get("failure_class")
+
+    runner = MultiTurnEpisodeRunner(
+        cast(Any, _ScriptedAgent(contents)),
+        _make_sandbox(task),
+        cast(Any, _NoSimulator()),
+        tools=json.loads(tools_string_for_task_type(task.task_type)),
+        max_turns=8,
+        initial_user_source="task_opening_message",
+    )
+    episode = asyncio.run(runner.run(task))
+
+    assert rollout_terminal == episode.terminated_by == expected_terminal
+    assert rollout_failure == episode.metrics.get("failure_class") == expected_failure
 
 
 def _is_loan_escalate(scenario: RLTaskScenario) -> bool:

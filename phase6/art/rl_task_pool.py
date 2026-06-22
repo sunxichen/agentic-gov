@@ -171,7 +171,13 @@ def stratified_sample_for_phase6(
     seed: int,
     loan_escalate_min_fraction: float = 0.20,
 ) -> list[RLTaskScenario]:
-    """Subsample while protecting the loan+Escalate repair bucket."""
+    """Subsample while protecting loan+Escalate and contrast-pair integrity.
+
+    Canonical contrast A/B scenarios, and their naturalized A/B counterparts,
+    are sampling units: either all scenarios for that pair unit are kept or all
+    are dropped.  This avoids small validation/ablation subsets that only keep
+    one side of a decision boundary.
+    """
 
     if max_tasks < 1:
         raise ValueError("max_tasks must be >= 1")
@@ -180,27 +186,73 @@ def stratified_sample_for_phase6(
     if len(items) <= max_tasks:
         return items
 
-    priority_with_indices = [
-        (idx, item)
-        for idx, item in enumerate(items)
-        if item.task_type == "loan_repayment_query" and item.expected_terminal_action == "Escalate"
-    ]
-    rng.shuffle(priority_with_indices)
-    floor = 0
-    if priority_with_indices and loan_escalate_min_fraction > 0:
-        floor = min(
-            len(priority_with_indices),
-            max_tasks,
+    units = _sampling_units(items)
+    priority_units = [unit for unit in units if any(_is_loan_escalate(item) for item in unit)]
+    rng.shuffle(priority_units)
+    floor_units = 0
+    if priority_units and loan_escalate_min_fraction > 0:
+        floor_units = min(
+            len(priority_units),
             max(1, math.ceil(max_tasks * loan_escalate_min_fraction)),
         )
-    selected_priority = priority_with_indices[:floor]
-    selected_indices = {idx for idx, _item in selected_priority}
-    selected = [item for _idx, item in selected_priority]
 
-    remaining = [item for idx, item in enumerate(items) if idx not in selected_indices]
-    rng.shuffle(remaining)
-    selected.extend(remaining[: max_tasks - len(selected)])
+    selected_units: list[list[RLTaskScenario]] = []
+    selected_unit_ids: set[int] = set()
+    selected_count = 0
+    for unit in priority_units:
+        if len(selected_units) >= floor_units:
+            break
+        if selected_count + len(unit) > max_tasks:
+            continue
+        selected_units.append(unit)
+        selected_unit_ids.add(id(unit))
+        selected_count += len(unit)
+
+    remaining_units = [unit for unit in units if id(unit) not in selected_unit_ids]
+    rng.shuffle(remaining_units)
+    for unit in remaining_units:
+        if selected_count + len(unit) > max_tasks:
+            continue
+        selected_units.append(unit)
+        selected_count += len(unit)
+        if selected_count == max_tasks:
+            break
+
+    selected = [item for unit in selected_units for item in unit]
+    if not selected:
+        # Degenerate case: max_tasks is smaller than every contrast-pair unit.
+        # Do not split an A/B pair just to avoid an empty subset; callers can
+        # raise on an empty pool, but a half-pair silently corrupts boundary eval.
+        singleton = next((unit for unit in units if len(unit) <= max_tasks), None)
+        return list(singleton or [])
     return selected
+
+
+def _sampling_units(scenarios: Sequence[RLTaskScenario]) -> list[list[RLTaskScenario]]:
+    buckets: dict[str, list[tuple[int, RLTaskScenario]]] = defaultdict(list)
+    for idx, scenario in enumerate(scenarios):
+        buckets[_sampling_unit_key(scenario)].append((idx, scenario))
+    ordered: list[list[RLTaskScenario]] = []
+    for entries in buckets.values():
+        entries.sort(key=lambda pair: pair[0])
+        ordered.append([scenario for _idx, scenario in entries])
+    return ordered
+
+
+def _sampling_unit_key(scenario: RLTaskScenario) -> str:
+    if scenario.pair_id:
+        if scenario.pair_id.endswith("__nat"):
+            canonical = scenario.naturalization_of or scenario.pair_id.removesuffix("__nat")
+            return f"naturalized:{canonical}"
+        return f"canonical:{scenario.pair_id}"
+    return f"task:{scenario.task_id}"
+
+
+def _is_loan_escalate(scenario: RLTaskScenario) -> bool:
+    return (
+        scenario.task_type == "loan_repayment_query"
+        and scenario.expected_terminal_action == "Escalate"
+    )
 
 
 def assert_val_covers_phase6_buckets(scenarios: Sequence[RLTaskScenario]) -> None:

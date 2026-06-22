@@ -1,14 +1,16 @@
 """Adjudicator cache keyed by request hash.
 
-The wrapper is intentionally tiny: it preserves the Phase 2 adjudicator API and
-only memoizes JSON-serializable responses.  A disk path may be supplied for RL
-rollout reuse; tests can use the in-memory default.
+The wrapper preserves the Phase 2 adjudicator API while making the cache safe
+for Phase 6 async rollout reward calls that run in worker threads.
 """
 
 from __future__ import annotations
 
+import atexit
+import copy
 import hashlib
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -31,27 +33,73 @@ def adjudicator_request_hash(request: AdjudicatorRequest) -> str:
 
 
 class CachedAdjudicator:
-    """Memoizing adapter for any Phase 2-compatible adjudicator."""
+    """Thread-safe memoizing adapter for any Phase 2-compatible adjudicator.
 
-    def __init__(self, inner: AdjudicatorClient, cache_path: Path | None = None) -> None:
+    ``rollout_spec`` moves reward computation into ``asyncio.to_thread``.  That
+    means multiple trajectories can share one adjudicator wrapper concurrently.
+    Guard both the in-memory dict and on-disk flushes so cache files cannot be
+    corrupted by racing whole-file writes.
+    """
+
+    def __init__(
+        self,
+        inner: AdjudicatorClient,
+        cache_path: Path | None = None,
+        *,
+        flush_every: int = 1,
+    ) -> None:
         self.inner = inner
         self.cache_path = cache_path
+        self.flush_every = max(0, flush_every)
         self._cache: dict[str, dict[str, Any]] = {}
+        self._dirty_writes = 0
+        self._lock = threading.RLock()
         if cache_path is not None and cache_path.exists():
             raw = json.loads(cache_path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 self._cache = {str(key): dict(value) for key, value in raw.items()}
+        if cache_path is not None and self.flush_every != 1:
+            atexit.register(self.flush)
 
     def adjudicate(self, request: AdjudicatorRequest) -> dict[str, Any]:
         key = adjudicator_request_hash(request)
-        if key in self._cache:
-            return self._cache[key]
-        response = self.inner.adjudicate(request)
-        self._cache[key] = response
-        if self.cache_path is not None:
-            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-            self.cache_path.write_text(
-                json.dumps(self._cache, ensure_ascii=False, indent=2, sort_keys=True),
-                encoding="utf-8",
-            )
-        return response
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                return copy.deepcopy(cached)
+
+        # Do the external LLM call outside the lock so other cache hits are not
+        # blocked behind a slow network request.  A duplicate concurrent miss is
+        # acceptable; the last identical key write wins.
+        response = dict(self.inner.adjudicate(request))
+
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                return copy.deepcopy(cached)
+            self._cache[key] = copy.deepcopy(response)
+            self._dirty_writes += 1
+            if self.cache_path is not None and (
+                self.flush_every == 1
+                or (self.flush_every > 1 and self._dirty_writes >= self.flush_every)
+            ):
+                self._flush_locked()
+            return copy.deepcopy(response)
+
+    def flush(self) -> None:
+        """Persist pending cache entries with an atomic replace."""
+
+        with self._lock:
+            self._flush_locked()
+
+    def _flush_locked(self) -> None:
+        if self.cache_path is None or self._dirty_writes == 0:
+            return
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = self.cache_path.with_name(f"{self.cache_path.name}.tmp")
+        tmp_path.write_text(
+            json.dumps(self._cache, ensure_ascii=False, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        tmp_path.replace(self.cache_path)
+        self._dirty_writes = 0

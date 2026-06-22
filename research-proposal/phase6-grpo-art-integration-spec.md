@@ -330,4 +330,24 @@ Phase 3 checkpoint-720（86/85/41/16）基本一致 → 用路线 0（证明 mer
 | O3 | K / groups_per_step / lr | 从 K=4, lr=1e-5 起，看 reward 曲线与显存 |
 | O4 | tool turn role 命名（observation vs tool） | 与 Phase 3 SFT 渲染一致为准 |
 | O5 | ART 版本钉选 | 选 client API 稳定的 release tag，backend 独立 venv |
+
+### O5 定稿（2026-06-22 CUDA server 实测钉选）
+
+server 侧 `OpenPipe-ART-main` split-venv，正式训练用以下精确版本（`pip show` 实测）：
+
+**训练栈 `OpenPipe-ART-main/.venv`**：openpipe-art==0.5.18、trl==0.20.0、
+transformers==5.2.0、unsloth==2026.3.3、torch==2.11.0+cu128、peft==0.19.1、
+accelerate==1.7.0、wandb==0.25.0、openai==2.38.0。
+
+**vLLM 运行时 `OpenPipe-ART-main/vllm_runtime/.venv`**：
+vllm==0.20.2rc1.dev168+gecd0b60aa.cu129、torch==2.11.0+cu128、
+transformers==5.6.2、flashinfer-python==0.6.8.post1。
+
+CUDA driver 580.105.08；GPU = 3× NVIDIA RTX 4090 48G。
+
+**约束**：正式训练**不得**开 `ART_ALLOW_OPTIONAL_IMPORT_SHIMS=1`（A4 seed 验证专用，
+会装假 Megatron 符号）。`model_config.py` 的 vLLM/TRL compat shim（`GuidedDecodingParams`
+别名）与 `max_lora_rank` engine_args 透传须在换版本前复核仍适用。
+本版本 GRPO 不暴露 `kl/approx_kl/policy_loss/clip_ratio`（见 note 016 §2、note 017 附录），
+靠 `loss/entropy`+`loss/grad_norm`+val 兜底监控策略漂移。
 ```
