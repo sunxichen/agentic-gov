@@ -77,7 +77,7 @@ def load_rl_task_pool(
     task_type_filter: set[str] | None = None,
     max_tasks: int | None = None,
     seed: int = 20260609,
-    loan_escalate_min_fraction: float = 0.20,
+    loan_escalate_min_fraction: float = 0.0,
 ) -> list[RLTaskScenario]:
     """Load task-only scenarios for one split.
 
@@ -88,8 +88,9 @@ def load_rl_task_pool(
     split:
         ``train``, ``val`` or ``eval_holdout``.
     loan_escalate_min_fraction:
-        When subsampling, preserve a floor for the loan + expected Escalate
-        repair bucket called out by ADR-C.
+        When subsampling, optionally preserve a floor for loan + expected
+        Escalate scenarios. Defaults to 0.0 because that bucket is saturated
+        post-SFT; nonzero values preserve presence without controlling order.
     """
 
     tasks_by_id = load_stream1_tasks(dataset_root, stream1_task_dir=stream1_task_dir)
@@ -169,7 +170,7 @@ def stratified_sample_for_phase6(
     *,
     max_tasks: int,
     seed: int,
-    loan_escalate_min_fraction: float = 0.20,
+    loan_escalate_min_fraction: float = 0.0,
 ) -> list[RLTaskScenario]:
     """Subsample while protecting loan+Escalate and contrast-pair integrity.
 
@@ -218,6 +219,9 @@ def stratified_sample_for_phase6(
         if selected_count == max_tasks:
             break
 
+    # A nonzero floor chooses priority units first; shuffle the combined unit
+    # list before flattening so the floor controls presence, not head position.
+    rng.shuffle(selected_units)
     selected = [item for unit in selected_units for item in unit]
     if not selected:
         # Degenerate case: max_tasks is smaller than every contrast-pair unit.

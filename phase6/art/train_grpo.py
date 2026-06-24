@@ -54,6 +54,7 @@ class GRPOTrainConfig:
     val_groups_per_step: int = 4
     task_type_filter: set[str] | None = None
     dynamic_filter_epsilon: float = 1e-12
+    loan_escalate_min_fraction: float = 0.0
     leak_warn_threshold: float = 0.05
     checkpoint_cleanup_interval_steps: int = 1
     checkpoint_cleanup_metric: str = "val/strict_success"
@@ -170,6 +171,7 @@ async def train_grpo(
             task_type_filter=train_config.task_type_filter,
             max_tasks=train_config.max_train_tasks,
             seed=train_config.seed,
+            loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
         )
         if not scenarios:
             raise ValueError("no RL training scenarios loaded")

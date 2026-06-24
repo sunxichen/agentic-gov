@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -473,6 +474,114 @@ def test_stratified_sample_reserves_one_loan_escalate_for_small_max_tasks() -> N
 
     assert len(sample) == 4
     assert sum(_is_loan_escalate(s) for s in sample) == 1
+
+
+def test_stratified_sample_floor_zero_mixes_head_despite_ordered_dominant_block() -> None:
+    scenarios = _frontloading_regression_scenarios(loan_escalate_count=24, per_other_type=8)
+
+    sample = stratified_sample_for_phase6(
+        scenarios,
+        max_tasks=32,
+        seed=20260609,
+        loan_escalate_min_fraction=0.0,
+    )
+
+    head_task_types = {scenario.task_type for scenario in sample[:8]}
+    assert len(sample) == 32
+    assert len(head_task_types) > 1
+
+
+def test_stratified_sample_floor_controls_presence_not_head_position() -> None:
+    scenarios = _frontloading_regression_scenarios(loan_escalate_count=4, per_other_type=16)
+
+    sample = stratified_sample_for_phase6(
+        scenarios,
+        max_tasks=20,
+        seed=20260609,
+        loan_escalate_min_fraction=0.20,
+    )
+
+    assert len(sample) == 20
+    assert sum(_is_loan_escalate(s) for s in sample) == 4
+    assert sum(_is_loan_escalate(s) for s in sample[:4]) < 4
+    assert len({scenario.task_type for scenario in sample[:8]}) > 1
+
+
+def test_stratified_sample_shuffle_keeps_canonical_pairs_whole() -> None:
+    scenarios = [
+        RLTaskScenario(
+            task={"task_id": "pair-1-a"},
+            sample_id="pair-1-a",
+            task_id="pair-1-a",
+            task_type="loan_repayment_query",
+            expected_terminal_action="Finish",
+            pair_id="pair-1",
+            pair_side="A",
+        ),
+        RLTaskScenario(
+            task={"task_id": "pair-1-b"},
+            sample_id="pair-1-b",
+            task_id="pair-1-b",
+            task_type="loan_repayment_query",
+            expected_terminal_action="Escalate",
+            pair_id="pair-1",
+            pair_side="B",
+        ),
+        RLTaskScenario(
+            task={"task_id": "pair-2-a"},
+            sample_id="pair-2-a",
+            task_id="pair-2-a",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Finish",
+            pair_id="pair-2",
+            pair_side="A",
+        ),
+        RLTaskScenario(
+            task={"task_id": "pair-2-b"},
+            sample_id="pair-2-b",
+            task_id="pair-2-b",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Escalate",
+            pair_id="pair-2",
+            pair_side="B",
+        ),
+        *[
+            RLTaskScenario(
+                task={"task_id": f"main-{idx}"},
+                sample_id=f"main-{idx}",
+                task_id=f"main-{idx}",
+                task_type="account_balance_query",
+                expected_terminal_action="Finish",
+            )
+            for idx in range(12)
+        ],
+    ]
+
+    sample = stratified_sample_for_phase6(
+        scenarios,
+        max_tasks=8,
+        seed=20260609,
+        loan_escalate_min_fraction=0.20,
+    )
+
+    assert len(sample) == 8
+    for pair_id in {"pair-1", "pair-2"}:
+        selected_sides = {scenario.pair_side for scenario in sample if scenario.pair_id == pair_id}
+        assert selected_sides in (set(), {"A", "B"})
+
+
+def test_loan_escalate_floor_defaults_to_zero() -> None:
+    assert GRPOTrainConfig().loan_escalate_min_fraction == 0.0
+    assert (
+        inspect.signature(load_rl_task_pool).parameters["loan_escalate_min_fraction"].default
+        == 0.0
+    )
+    assert (
+        inspect.signature(stratified_sample_for_phase6)
+        .parameters["loan_escalate_min_fraction"]
+        .default
+        == 0.0
+    )
 
 
 def test_stratified_sample_handles_duplicate_sample_ids_without_underfilling() -> None:
@@ -1130,6 +1239,38 @@ def _is_loan_escalate(scenario: RLTaskScenario) -> bool:
         scenario.task_type == "loan_repayment_query"
         and scenario.expected_terminal_action == "Escalate"
     )
+
+
+def _frontloading_regression_scenarios(
+    *,
+    loan_escalate_count: int,
+    per_other_type: int,
+) -> list[RLTaskScenario]:
+    other_specs = (
+        ("withdrawal_for_rent", "rent"),
+        ("withdrawal_for_purchase", "purchase"),
+        ("account_balance_query", "balance"),
+    )
+    return [
+        RLTaskScenario(
+            task={"task_id": f"loan-escalate-{idx}"},
+            sample_id=f"loan-escalate-{idx}",
+            task_id=f"loan-escalate-{idx}",
+            task_type="loan_repayment_query",
+            expected_terminal_action="Escalate",
+        )
+        for idx in range(loan_escalate_count)
+    ] + [
+        RLTaskScenario(
+            task={"task_id": f"{prefix}-{idx}"},
+            sample_id=f"{prefix}-{idx}",
+            task_id=f"{prefix}-{idx}",
+            task_type=task_type,
+            expected_terminal_action="Finish",
+        )
+        for task_type, prefix in other_specs
+        for idx in range(per_other_type)
+    ]
 
 
 def _loan_escalate_scenarios(

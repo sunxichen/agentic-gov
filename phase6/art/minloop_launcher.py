@@ -303,6 +303,7 @@ async def train() -> dict[str, Any]:
                 val_interval_steps=_env_int("VAL_INTERVAL_STEPS", 1),
                 val_groups_per_step=_env_int("VAL_GROUPS_PER_STEP", 4),
                 seed=_env_int("SEED", 20260609),
+                loan_escalate_min_fraction=_env_float("LOAN_ESCALATE_MIN_FRACTION", 0.0),
                 task_type_filter=_env_task_type_filter(),
                 checkpoint_cleanup_interval_steps=_env_int("CHECKPOINT_CLEANUP_INTERVAL_STEPS", 1),
                 checkpoint_cleanup_metric=os.getenv(

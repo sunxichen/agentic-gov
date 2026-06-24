@@ -279,6 +279,20 @@ Phase 3 checkpoint-720（86/85/41/16）基本一致 → 用路线 0（证明 mer
 - **loan 采样权重**：loan 是 GRPO 重点修复桶（ADR-C），train 池中保证 loan（尤其
   expected=Escalate）有足够样本，不被 main 稀释。
 
+> **⚠️ 上面这条 loan 采样权重已被 2026-06-23 的发现推翻，实现时以新 ADR 为准。**
+> 全量 run `phase6_full_grpo_20260622_202357` 暴露:`loan_escalate_min_fraction=0.20` 把 loan+Escalate
+> 单元前置 + `select_step_scenarios` 顺序消费 → 36 步只采到 loan+Escalate 这**唯一饱和**的角落,drop≈0.94。
+> 分桶 val 显示 **loan/Escalate 已 strict=1.0 饱和(零 GRPO 信号)**,真正带信号的是 **loan/Finish(strict 0.25)**
+> 和 purchase/Finish(0.735)。因此:
+> - **`loan_escalate_min_fraction` 默认改 0.0** + flatten 前对 unit 洗牌(presence ≠ position);
+> - GRPO 重点修复桶从 "loan+Escalate" 改为 **loan/Finish + purchase/Finish**(variance-aware 过采样,按实测 K=8 drop 加权,非按难度);
+> - ADR-C "保护 loan+Escalate 配额" 的理由已过时(它在拿到 SFT 分桶数据前的对冲)。
+>
+> 权威记录:`research-proposal/adr-phase6-grpo-sampling-frontloading-and-loan-escalate-floor.md`、
+> `docs/experiment-notes/021-...md` Problem 3(重写版)、执行计划
+> `handoff/handoff-phase6-grpo-sampler-frontloading-fix-20260623.md`。
+> 另注:本节"来源 = eval_holdout manifest" 与现行实现(`rl_task_pool.py` 读 `splits/train`+`splits/val`)不符,以代码为准。
+
 ### 4.7 A7 monitoring（readiness 阶段点名，必挂）
 
 只读 telemetry，**绝不进 reward / advantage / 终止**：
@@ -330,6 +344,7 @@ Phase 3 checkpoint-720（86/85/41/16）基本一致 → 用路线 0（证明 mer
 | O3 | K / groups_per_step / lr | 从 K=4, lr=1e-5 起，看 reward 曲线与显存 |
 | O4 | tool turn role 命名（observation vs tool） | 与 Phase 3 SFT 渲染一致为准 |
 | O5 | ART 版本钉选 | 选 client API 稳定的 release tag，backend 独立 venv |
+| O6 | loan/Escalate 训练饱和盲区是否需 curriculum/top-up | **延至采样修复后的 RL run + 干净 eval_holdout free-rollout 读数**；按 regime A/B 判（见下方 2026-06-23 addendum），现阶段**不碰** |
 
 ### O5 定稿（2026-06-22 CUDA server 实测钉选）
 
@@ -351,3 +366,26 @@ CUDA driver 580.105.08；GPU = 3× NVIDIA RTX 4090 48G。
 本版本 GRPO 不暴露 `kl/approx_kl/policy_loss/clip_ratio`（见 note 016 §2、note 017 附录），
 靠 `loss/entropy`+`loss/grad_norm`+val 兜底监控策略漂移。
 ```
+
+### O6 定稿（2026-06-23：loan/Escalate 训练饱和盲区 —— 现阶段不碰，定明确重启闸门）
+
+**发现**：`loan/Escalate`（DC-19/20/21）在 train 上已饱和（val strict=1.0、全量 run rollout 91% 钉在 0.8 天花板），
+但 holdout 弱（0.29、hard_violation 12.9%）。GRPO 的 dynamic filter 丢零方差组 → **当前 train 池碰不到它的 OOD 弱点**。
+`adr-stream1-concept-deficit-no-topup.md` 当初"loan 弱点交 RL"的假设,对高方差的 **loan/Finish（DC-06/DC-15）成立**,
+对 train 饱和的 **loan/Escalate 不成立** —— 这是数据**覆盖**问题,不是采样能修的。
+
+**为什么现阶段不碰**（早动是错的）：
+1. 不卡当前路径（卡的是 0.94 drop，与此正交）；
+2. 现有 0.29/hv 12.9% 来自 **scripted_replay**（21% divergent，`no-topup` ADR addendum 明示会人为压低），可能高估问题；
+3. 过采 loan/Finish 练的是 escalate↔finish 边界的 Finish 侧,**可能通过边界判别迁移**改善 loan/Escalate —— 跑完才知道,现在断言"必须 curriculum"超前。
+
+**重启闸门**：在**采样修复后的 RL run（step1+2）跑完、并在 `eval_holdout` 上做一次 free-rollout（非 scripted）干净读数**之后,
+按 **RL-readiness 判据**（per-bucket **pass@k + hard-violation/format 地板**，**不看 pass@1**）评 Escalate 终局桶,沿用
+`adr-stream1-concept-deficit-no-topup.md` 2026-06-07 addendum 的 regime：
+
+- **A 档**（pass@k 不低 + hv 降到地板）→ RL（含边界迁移）够用，**关闭，不做 curriculum**；
+- **B 档**（pass@k≈0 或 hv 地板仍高）→ 确认覆盖盲区 → 做**外科手术式小 top-up**（仅补 DC-15/DC-06 precondition/分支骨架 +
+  更难/更泛化的 train Escalate 场景，非补满）。
+
+**治理归属**：该闸门复用 `no-topup` ADR addendum 的 regime A/B + `phase5-reward-pipeline.md` §7 的 RL-readiness 诊断,
+不新开 workstream;盲区已在 note 021、handoff §4、`adr-phase6-grpo-sampling-frontloading-...` §4.5 登记为已知限制。

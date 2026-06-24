@@ -40,12 +40,12 @@ class Phase6ModelConfig:
     trainer_gpu_ids: tuple[int, ...] | None = (0,)
     inference_gpu_ids: tuple[int, ...] | None = (1,)
     extra_init_args: dict[str, Any] = field(default_factory=dict)
-    # Override TRL GRPOTrainer defaults. ART's get_model_config sets
-    # report_to="none" by default; we enable wandb completion logging for
-    # reward-hacking / mode-collapse visibility during full runs.
+    # Keep ART's get_model_config default of report_to="none". The HF Trainer's
+    # WandbCallback crashes here (wandb.config.update before an active run exists
+    # in the dedicated unsloth train context); ART already logs all step metrics
+    # via model.log(), so the HF wandb integration is redundant.
     extra_trainer_args: dict[str, Any] = field(default_factory=lambda: {
-        "report_to": "wandb",
-        "log_completions": True,
+        "report_to": "none",
     })
 
 

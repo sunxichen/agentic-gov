@@ -67,6 +67,13 @@ phase6/runs/**/free_rollout_trajectories.jsonl
 phase6/runs/**/run.log
 phase6/runs/*smoke*/
 
+# Phase 6 full GRPO run artifacts — large ephemeral run directories synced
+# from the CUDA server.  Adjudicator caches, wandb logs, triton caches,
+# vLLM logs, and ART internal state are derived runtime artifacts, not
+# source code.
+phase6/runs/phase6_full_grpo_*/
+phase6/runs/phase6_grpo_shuffle_diag_*/
+
 # Phase 6 seed-verify runs — ignore ART internal state and raw driver logs;
 # compact reports, comparison JSONs, and manifests are tracked as evidence.
 phase6/runs/**/.art_seed_verify/
@@ -88,6 +95,10 @@ phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/*
 
 # Scratch / working copies synced from CUDA server (not version-controlled assets)
 tmp/
+
+# Agent-generated session scratch files
+context.md
+progress.md
 
 # Pi-Coding-Agent Review Loop files
 review-Loop/
