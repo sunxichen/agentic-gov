@@ -361,6 +361,11 @@ async def _create_agent_completion(
 ) -> Any:
     """Call ART/OpenAI agent generation and record additive diagnostics only."""
 
+    # Preserve the pre-existing StageBreakdown semantics: the coarse ``agent``
+    # bucket includes local message conversion and any wait on
+    # AGENT_MAX_CONCURRENT_REQUESTS.  The new per-call latency/inflight metrics
+    # below intentionally wrap only the actual OpenAI/vLLM create() await.
+    stage_start = time.perf_counter()
     model_messages = messages_for_model(messages_and_choices)
 
     async def _call() -> Any:
@@ -387,20 +392,32 @@ async def _create_agent_completion(
             cfg.stage_breakdown.end_agent_call(
                 latency=latency,
                 prompt_tokens=_prompt_tokens(completion, model_messages),
-                completion_tokens=_completion_tokens(completion),
+                completion_tokens=_agent_completion_tokens(completion),
             )
-            cfg.stage_breakdown.add("agent", latency)
         return completion
 
     if cfg.agent_request_limiter is None:
-        return await _call()
-    async with cfg.agent_request_limiter:
-        return await _call()
+        completion = await _call()
+    else:
+        async with cfg.agent_request_limiter:
+            completion = await _call()
+    if cfg.stage_breakdown is not None:
+        cfg.stage_breakdown.add("agent", time.perf_counter() - stage_start)
+    return completion
 
 
 def _completion_tokens(completion: Any) -> int:
-    value = _usage_int(completion, "completion_tokens")
-    if value:
+    """Original rollout completion-token metric: provider usage only."""
+
+    value = _usage_int_or_none(completion, "completion_tokens")
+    return value if value is not None else 0
+
+
+def _agent_completion_tokens(completion: Any) -> int:
+    """Diagnostic completion-token count with fallbacks for agent-call stats."""
+
+    value = _usage_int_or_none(completion, "completion_tokens")
+    if value is not None:
         return value
     choices = getattr(completion, "choices", None)
     if not choices:
@@ -414,18 +431,18 @@ def _completion_tokens(completion: Any) -> int:
 
 
 def _prompt_tokens(completion: Any, messages: list[dict[str, Any]]) -> int:
-    value = _usage_int(completion, "prompt_tokens")
-    if value:
+    value = _usage_int_or_none(completion, "prompt_tokens")
+    if value is not None:
         return value
     return _rough_token_estimate(json.dumps(messages, ensure_ascii=False, separators=(",", ":")))
 
 
-def _usage_int(completion: Any, key: str) -> int:
+def _usage_int_or_none(completion: Any, key: str) -> int | None:
     usage = getattr(completion, "usage", None)
     if usage is None:
-        return 0
+        return None
     value = usage.get(key) if isinstance(usage, dict) else getattr(usage, key, None)
-    return int(value) if isinstance(value, int) else 0
+    return int(value) if isinstance(value, int) else None
 
 
 def _rough_token_estimate(text: str) -> int:

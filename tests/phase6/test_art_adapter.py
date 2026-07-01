@@ -1267,6 +1267,42 @@ def test_rollout_agent_call_wrapper_records_metrics_without_rebuilding_choice(mo
     assert artifacts.spec.messages_and_choices[1] is model._client.chat.completions._last_choice
 
 
+def test_rollout_agent_token_fallback_is_diagnostic_only(monkeypatch: Any) -> None:
+    task = _task()
+
+    def fake_attach(episode_result: EpisodeResult, *_args: Any, **_kwargs: Any) -> None:
+        episode_result.reward_breakdown = _reward()
+
+    monkeypatch.setattr(phase6_rollout, "attach_reward_breakdown", fake_attach)
+    model = _ScriptedModel(['<analysis>done</analysis><action type="Finish">已为您办好</action>'])
+    # Simulate an OpenAI-compatible response without usage: the new per-call
+    # stats should use a fallback estimate, but the pre-existing episode metric
+    # remains usage-only rather than silently changing historical monitoring.
+    original_create = model._client.chat.completions.create
+
+    async def create_without_usage(**kwargs: Any) -> Any:
+        completion = await original_create(**kwargs)
+        delattr(completion, "usage")
+        return completion
+
+    model._client.chat.completions.create = create_without_usage  # type: ignore[method-assign]
+    breakdown = StageBreakdown()
+
+    artifacts = asyncio.run(
+        phase6_rollout.rollout_spec(
+            cast(Any, model),
+            task.model_dump(mode="json"),
+            simulator=cast(Any, _NoSimulator()),
+            reward_clients=phase6_rollout.RewardClients(nli_checker=cast(Any, object())),
+            config=RolloutConfig(max_turns=8, stage_breakdown=breakdown),
+        )
+    )
+
+    assert artifacts.episode_result.metrics["completion_tokens"] == 0
+    assert breakdown.agent_calls.prompt_tokens_sum > 0
+    assert breakdown.agent_calls.completion_tokens_sum > 0
+
+
 _PARITY_CASES: dict[str, tuple[list[str], str, str | None]] = {
     "finish": (
         ['<analysis>done</analysis><action type="Finish">已为您办好</action>'],

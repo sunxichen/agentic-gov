@@ -298,19 +298,26 @@ def _install_agent_vllm_log_alias_patch() -> None:
 
 def _alias_log_file(src: Path, dst: Path) -> None:
     try:
+        src_abs = src.resolve()
         dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.exists() or dst.is_symlink():
+            try:
+                if dst.resolve() == src_abs:
+                    print(f"[phase6] agent vLLM server log: {dst} -> {src_abs}", flush=True)
+                    return
+            except OSError:
+                pass
             dst.unlink()
         try:
-            dst.symlink_to(src)
+            dst.symlink_to(src_abs)
         except OSError:
             try:
-                os.link(src, dst)
+                os.link(src_abs, dst)
             except OSError:
                 import shutil
 
-                shutil.copy2(src, dst)
-        print(f"[phase6] agent vLLM server log: {dst} -> {src}", flush=True)
+                shutil.copy2(src_abs, dst)
+        print(f"[phase6] agent vLLM server log: {dst} -> {src_abs}", flush=True)
     except Exception as exc:  # pragma: no cover - diagnostics must not break training
         print(f"[phase6] failed to alias agent vLLM server log {dst}: {exc}", flush=True)
 
