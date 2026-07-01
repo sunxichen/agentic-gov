@@ -10,6 +10,7 @@ from typing import Any, cast
 import pytest
 from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
 from phase6.art import minloop_launcher as phase6_minloop_launcher
+from phase6.art import model_config as phase6_model_config
 from phase6.art import monitoring as phase6_monitoring
 from phase6.art import rollout as phase6_rollout
 from phase6.art import train_grpo as phase6_train_grpo
@@ -26,6 +27,7 @@ from phase6.art.rl_task_pool import (
     stratified_sample_for_phase6,
 )
 from phase6.art.rollout import RolloutConfig
+from phase6.art.stage_timing import StageBreakdown
 from phase6.art.train_grpo import (
     GRPOTrainConfig,
     _dynamic_filter_metrics,
@@ -1151,6 +1153,18 @@ def test_make_adjudicator_defaults_to_deepseek_v4_flash_not_chat(monkeypatch: An
     assert cast(OpenAIAdjudicator, adjudicator.inner).model_id == "deepseek-v4-flash"
 
 
+def test_agent_vllm_log_alias_writes_run_dir_path(tmp_path: Path) -> None:
+    src = tmp_path / "art-model" / "logs" / "vllm-runtime.log"
+    dst = tmp_path / "run" / "logs" / "agent_vllm_server.log"
+    src.parent.mkdir(parents=True)
+    src.write_text("Running reqs: 1\n", encoding="utf-8")
+
+    phase6_model_config._alias_log_file(src, dst)
+
+    assert dst.exists()
+    assert dst.read_text(encoding="utf-8") == "Running reqs: 1\n"
+
+
 def test_minloop_exposes_val_and_checkpoint_params(monkeypatch: Any) -> None:
     monkeypatch.setenv("MAX_VAL_TASKS", "")
     monkeypatch.setenv("VAL_INTERVAL_STEPS", "5")
@@ -1166,18 +1180,21 @@ def test_minloop_exposes_val_and_checkpoint_params(monkeypatch: Any) -> None:
 class _ScriptedCompletion:
     def __init__(self, content: str) -> None:
         self.choices = [FakeChoice(FakeMessage(content))]
-        self.usage = {"completion_tokens": 1}
+        self.usage = {"prompt_tokens": 11, "completion_tokens": 1}
 
 
 class _ScriptedCompletions:
     def __init__(self, contents: list[str]) -> None:
         self._contents = list(contents)
         self._idx = 0
+        self._last_choice: Any | None = None
 
     async def create(self, **_kwargs: Any) -> _ScriptedCompletion:
         content = self._contents[self._idx]
         self._idx += 1
-        return _ScriptedCompletion(content)
+        completion = _ScriptedCompletion(content)
+        self._last_choice = completion.choices[0]
+        return completion
 
 
 class _ScriptedChat:
@@ -1216,6 +1233,38 @@ class _ScriptedAgent:
 class _NoSimulator:
     async def respond(self, task: Any, history: Any) -> str:
         raise AssertionError("simulator must not be called for these parity cases")
+
+
+def test_rollout_agent_call_wrapper_records_metrics_without_rebuilding_choice(monkeypatch: Any) -> None:
+    task = _task()
+
+    def fake_attach(episode_result: EpisodeResult, *_args: Any, **_kwargs: Any) -> None:
+        episode_result.reward_breakdown = _reward()
+
+    monkeypatch.setattr(phase6_rollout, "attach_reward_breakdown", fake_attach)
+    model = _ScriptedModel(['<analysis>done</analysis><action type="Finish">已为您办好</action>'])
+    breakdown = StageBreakdown()
+
+    artifacts = asyncio.run(
+        phase6_rollout.rollout_spec(
+            cast(Any, model),
+            task.model_dump(mode="json"),
+            simulator=cast(Any, _NoSimulator()),
+            reward_clients=phase6_rollout.RewardClients(nli_checker=cast(Any, object())),
+            config=RolloutConfig(max_turns=8, stage_breakdown=breakdown),
+        )
+    )
+
+    assert model._client.chat.completions._idx == 1
+    assert breakdown.counts["agent"] == 1
+    assert breakdown.agent_calls.call_count == 1
+    assert breakdown.agent_calls.prompt_tokens_sum == 11
+    assert breakdown.agent_calls.completion_tokens_sum == 1
+    assert breakdown.agent_calls.inflight_at_submit == [1]
+    assert breakdown.agent_calls.inflight_at_return == [0]
+    assert artifacts.messages_and_choices[1] is artifacts.spec.messages_and_choices[1]
+    assert isinstance(artifacts.messages_and_choices[1], FakeChoice)
+    assert artifacts.spec.messages_and_choices[1] is model._client.chat.completions._last_choice
 
 
 _PARITY_CASES: dict[str, tuple[list[str], str, str | None]] = {

@@ -236,6 +236,7 @@ def create_local_backend(config: Phase6BackendConfig | None = None) -> Any:
     cfg = config or Phase6BackendConfig()
     _install_art_optional_import_stubs()
     _install_vllm_trl_compat_shim()
+    _install_agent_vllm_log_alias_patch()
     try:
         local_module = importlib.import_module("art.local")
     except ImportError:
@@ -246,6 +247,72 @@ def create_local_backend(config: Phase6BackendConfig | None = None) -> Any:
     local_backend_attr = "LocalBackend"
     LocalBackend = getattr(local_module, local_backend_attr)
     return LocalBackend(path=str(cfg.path))
+
+
+def _agent_vllm_log_path() -> Path | None:
+    explicit = os.getenv("AGENT_VLLM_LOG_PATH")
+    if explicit:
+        return Path(explicit)
+    run_dir = os.getenv("RUN_DIR")
+    if run_dir:
+        return Path(run_dir) / "logs" / "agent_vllm_server.log"
+    output_path = os.getenv("OUTPUT_PATH")
+    if output_path:
+        return Path(output_path).parent / "logs" / "agent_vllm_server.log"
+    return None
+
+
+def _install_agent_vllm_log_alias_patch() -> None:
+    """Expose ART's managed agent vLLM stdout/stderr log at the run-dir path.
+
+    ART already redirects the dedicated vLLM runtime subprocess to
+    ``<model-output-dir>/logs/vllm-runtime.log``.  Phase 6 needs a stable,
+    launcher-visible path under ``$RUN_DIR/logs`` for Role B.  Rather than
+    changing the served model or process lifecycle, patch the runtime start hook
+    to create a live symlink (hardlink/copy fallback) named
+    ``agent_vllm_server.log`` after ART opens the real file.
+    """
+
+    try:
+        runtime_module = importlib.import_module("art.vllm_runtime")
+    except ImportError:  # pragma: no cover - ART not installed on dev machines
+        return
+    runtime_cls = getattr(runtime_module, "ManagedVllmRuntime", None)
+    if runtime_cls is None or getattr(runtime_cls, "_phase6_agent_log_patch", False):
+        return
+    original_start = getattr(runtime_cls, "start", None)
+    if not callable(original_start):
+        return
+
+    async def patched_start(self: Any, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover - server integration
+        result = await original_start(self, *args, **kwargs)
+        src = getattr(self, "log_path", None)
+        dst = _agent_vllm_log_path()
+        if src and dst is not None:
+            _alias_log_file(Path(src), dst)
+        return result
+
+    runtime_cls.start = patched_start
+    runtime_cls._phase6_agent_log_patch = True
+
+
+def _alias_log_file(src: Path, dst: Path) -> None:
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        try:
+            dst.symlink_to(src)
+        except OSError:
+            try:
+                os.link(src, dst)
+            except OSError:
+                import shutil
+
+                shutil.copy2(src, dst)
+        print(f"[phase6] agent vLLM server log: {dst} -> {src}", flush=True)
+    except Exception as exc:  # pragma: no cover - diagnostics must not break training
+        print(f"[phase6] failed to alias agent vLLM server log {dst}: {exc}", flush=True)
 
 
 async def register_model_with_backend(model_config: Phase6ModelConfig, backend_config: Phase6BackendConfig | None = None) -> tuple[Any, Any]:

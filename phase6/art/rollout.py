@@ -149,31 +149,12 @@ async def rollout_spec(
     call_api_count = 0
 
     for _ in range(cfg.max_turns):
-        _agent_t0 = time.perf_counter()
-        if cfg.agent_request_limiter is None:
-            client = model.openai_client()
-            completion = await client.chat.completions.create(
-                model=model.get_inference_name(),
-                messages=messages_for_model(messages_and_choices),
-                tools=tools,
-                max_completion_tokens=cfg.max_completion_tokens,
-                temperature=cfg.temperature,
-                top_p=cfg.top_p,
-                logprobs=cfg.logprobs,
-            )
-        else:
-            async with cfg.agent_request_limiter:
-                client = model.openai_client()
-                completion = await client.chat.completions.create(
-                    model=model.get_inference_name(),
-                    messages=messages_for_model(messages_and_choices),
-                    tools=tools,
-                    max_completion_tokens=cfg.max_completion_tokens,
-                    temperature=cfg.temperature,
-                    top_p=cfg.top_p,
-                    logprobs=cfg.logprobs,
-                )
-        _record_stage(cfg, "agent", _agent_t0)
+        completion = await _create_agent_completion(
+            cfg,
+            model=model,
+            messages_and_choices=messages_and_choices,
+            tools=tools,
+        )
         choice = completion.choices[0]
         completion_tokens += _completion_tokens(completion)
         truncated = truncated or _choice_finish_reason(choice) == "length"
@@ -371,15 +352,86 @@ def _task_opening_message(task: CanonicalTask) -> str:
     return opening
 
 
+async def _create_agent_completion(
+    cfg: RolloutConfig,
+    *,
+    model: Any,
+    messages_and_choices: list[Any],
+    tools: list[Any],
+) -> Any:
+    """Call ART/OpenAI agent generation and record additive diagnostics only."""
+
+    model_messages = messages_for_model(messages_and_choices)
+
+    async def _call() -> Any:
+        client = model.openai_client()
+        if cfg.stage_breakdown is not None:
+            cfg.stage_breakdown.begin_agent_call()
+        start = time.perf_counter()
+        try:
+            completion = await client.chat.completions.create(
+                model=model.get_inference_name(),
+                messages=model_messages,
+                tools=tools,
+                max_completion_tokens=cfg.max_completion_tokens,
+                temperature=cfg.temperature,
+                top_p=cfg.top_p,
+                logprobs=cfg.logprobs,
+            )
+        except Exception:
+            if cfg.stage_breakdown is not None:
+                cfg.stage_breakdown.end_agent_call(latency=time.perf_counter() - start)
+            raise
+        latency = time.perf_counter() - start
+        if cfg.stage_breakdown is not None:
+            cfg.stage_breakdown.end_agent_call(
+                latency=latency,
+                prompt_tokens=_prompt_tokens(completion, model_messages),
+                completion_tokens=_completion_tokens(completion),
+            )
+            cfg.stage_breakdown.add("agent", latency)
+        return completion
+
+    if cfg.agent_request_limiter is None:
+        return await _call()
+    async with cfg.agent_request_limiter:
+        return await _call()
+
+
 def _completion_tokens(completion: Any) -> int:
+    value = _usage_int(completion, "completion_tokens")
+    if value:
+        return value
+    choices = getattr(completion, "choices", None)
+    if not choices:
+        return 0
+    choice = choices[0]
+    logprobs = getattr(choice, "logprobs", None)
+    token_logprobs = getattr(logprobs, "content", None) or getattr(logprobs, "refusal", None) or []
+    if token_logprobs:
+        return len(token_logprobs)
+    return _rough_token_estimate(choice_content(choice))
+
+
+def _prompt_tokens(completion: Any, messages: list[dict[str, Any]]) -> int:
+    value = _usage_int(completion, "prompt_tokens")
+    if value:
+        return value
+    return _rough_token_estimate(json.dumps(messages, ensure_ascii=False, separators=(",", ":")))
+
+
+def _usage_int(completion: Any, key: str) -> int:
     usage = getattr(completion, "usage", None)
     if usage is None:
         return 0
-    if isinstance(usage, dict):
-        value = usage.get("completion_tokens")
-    else:
-        value = getattr(usage, "completion_tokens", None)
+    value = usage.get(key) if isinstance(usage, dict) else getattr(usage, key, None)
     return int(value) if isinstance(value, int) else 0
+
+
+def _rough_token_estimate(text: str) -> int:
+    # Last-resort diagnostic fallback only.  Prefer provider usage; otherwise
+    # approximate mixed Chinese/JSON prompts at roughly four chars per token.
+    return max(1, (len(text) + 3) // 4) if text else 0
 
 
 def _choice_finish_reason(choice: Any) -> str | None:
