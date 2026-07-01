@@ -139,6 +139,28 @@ def _install_art_optional_import_stubs() -> None:
     setattr(ssm_pkg, gated_delta_net_module_attr, gated_delta_net)
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    return int(os.getenv(name, str(default)))
+
+
+def _agent_vllm_engine_args(config: Phase6ModelConfig) -> dict[str, Any]:
+    """Explicit agent vLLM batching knobs for 64-rollout Phase 6 waves."""
+
+    return {
+        "max_lora_rank": config.max_lora_rank,
+        "enable_prefix_caching": _env_bool("AGENT_VLLM_ENABLE_PREFIX_CACHING", True),
+        "max_num_seqs": _env_int("AGENT_VLLM_MAX_NUM_SEQS", 64),
+        "max_num_batched_tokens": _env_int("AGENT_VLLM_MAX_NUM_BATCHED_TOKENS", 32768),
+    }
+
+
 def _install_vllm_trl_compat_shim() -> None:
     """Bridge TRL 0.20's old vLLM guided-decoding import on newer vLLM.
 
@@ -243,14 +265,17 @@ async def register_model_with_backend(model_config: Phase6ModelConfig, backend_c
         # subprocess whose default max_lora_rank is 16.  InitArgs.max_lora_rank
         # only sizes the trainer, so the inference server must be told the LoRA
         # rank explicitly or it rejects rank-128 adapters at load time.
-        "engine_args": {
-            "max_lora_rank": model_config.max_lora_rank,
-        },
+        "engine_args": _agent_vllm_engine_args(model_config),
     }
     try:
         await model.register(backend, _openai_client_config=openai_server_config)
-    except TypeError:
-        # Older ART releases did not expose _openai_client_config.
+    except TypeError as exc:
+        if not _env_bool("ALLOW_AGENT_VLLM_CONFIG_FALLBACK", False):
+            raise RuntimeError(
+                "ART model.register does not accept _openai_client_config, so required "
+                "Phase 6 agent vLLM batching args would be dropped. Upgrade ART or set "
+                "ALLOW_AGENT_VLLM_CONFIG_FALLBACK=1 only for explicit local/dev fallback."
+            ) from exc
         await model.register(backend)
     return model, backend
 

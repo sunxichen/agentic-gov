@@ -53,6 +53,12 @@ class CachedAdjudicator:
         self.flush_every = max(0, flush_every)
         self._cache: dict[str, dict[str, Any]] = {}
         self._dirty_writes = 0
+        self._requests_total = 0
+        self._cache_hits = 0
+        self._cache_misses = 0
+        self._live_calls = 0
+        self._failures = 0
+        self._local_fallback_after_error = 0
         self._lock = threading.RLock()
         if cache_path is not None and cache_path.exists():
             raw = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -64,19 +70,29 @@ class CachedAdjudicator:
     def adjudicate(self, request: AdjudicatorRequest) -> dict[str, Any]:
         key = adjudicator_request_hash(request)
         with self._lock:
+            self._requests_total += 1
             cached = self._cache.get(key)
             if cached is not None:
+                self._cache_hits += 1
                 return copy.deepcopy(cached)
+            self._cache_misses += 1
 
         # Do the external LLM call outside the lock so other cache hits are not
         # blocked behind a slow network request.  A duplicate concurrent miss is
         # acceptable; the last identical key write wins.
-        response = dict(self.inner.adjudicate(request))
+        try:
+            response = dict(self.inner.adjudicate(request))
+        except Exception:
+            with self._lock:
+                self._failures += 1
+                self._local_fallback_after_error += 1
+            raise
 
         with self._lock:
             cached = self._cache.get(key)
             if cached is not None:
                 return copy.deepcopy(cached)
+            self._live_calls += 1
             self._cache[key] = copy.deepcopy(response)
             self._dirty_writes += 1
             if self.cache_path is not None and (
@@ -91,6 +107,48 @@ class CachedAdjudicator:
 
         with self._lock:
             self._flush_locked()
+
+    def stats(self) -> dict[str, Any]:
+        """Return run-local cache and provider-usage telemetry."""
+
+        with self._lock:
+            usage_totals: dict[str, int] = {}
+            by_hypothesis: dict[str, int] = {}
+            by_result_shape: dict[str, int] = {}
+            failures = self._failures
+            local_fallback_after_error = self._local_fallback_after_error
+            for response in self._cache.values():
+                usage = response.get("usage")
+                if isinstance(usage, dict):
+                    for key, value in usage.items():
+                        if isinstance(value, int):
+                            usage_totals[key] = usage_totals.get(key, 0) + value
+                result = response.get("result")
+                if isinstance(result, dict):
+                    hyp = result.get("hypothesis_id") or result.get("slot_id")
+                    if isinstance(hyp, str) and hyp:
+                        by_hypothesis[hyp] = by_hypothesis.get(hyp, 0) + 1
+                    if "final_hit" in result and not (
+                        result.get("hypothesis_id") or result.get("slot_id")
+                    ):
+                        by_result_shape["p02_like"] = by_result_shape.get("p02_like", 0) + 1
+                    if result.get("local_fallback_after_error"):
+                        local_fallback_after_error += 1
+                if response.get("error") or response.get("failure"):
+                    failures += 1
+            return {
+                "requests_total": self._requests_total,
+                "cache_entries": len(self._cache),
+                "cache_hits": self._cache_hits,
+                "cache_misses": self._cache_misses,
+                "live_calls": self._live_calls,
+                "usage": usage_totals,
+                "by_hypothesis": by_hypothesis,
+                "by_result_shape": by_result_shape,
+                "failures": failures,
+                "local_fallback_after_error": local_fallback_after_error,
+                "cache_path": str(self.cache_path) if self.cache_path is not None else None,
+            }
 
     def _flush_locked(self) -> None:
         if self.cache_path is None or self._dirty_writes == 0:

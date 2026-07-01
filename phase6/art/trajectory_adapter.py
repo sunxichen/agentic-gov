@@ -123,6 +123,14 @@ def reward_metrics(breakdown: RewardBreakdown, episode_result: EpisodeResult) ->
     for key in ("completion_tokens", "truncated", "ask_user_count", "call_api_count"):
         if key in episode_result.metrics:
             metrics[key] = episode_result.metrics[key]
+    for key in (
+        "reward_formula_version",
+        "reward_v1_shadow_total",
+        "reward_v2_total",
+        "reward_delta_v2_minus_v1",
+    ):
+        if key in breakdown.diagnostics:
+            metrics[key] = breakdown.diagnostics[key]
     return metrics
 
 

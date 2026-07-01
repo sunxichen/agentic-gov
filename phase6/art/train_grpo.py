@@ -10,10 +10,11 @@ import argparse
 import asyncio
 import os
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
+from phase6.art.batched_rollout import collect_batched_rollout_groups
 from phase6.art.model_config import (
     Phase6BackendConfig,
     Phase6ModelConfig,
@@ -33,6 +34,15 @@ from phase6.art.rl_task_pool import (
     load_rl_task_pool,
 )
 from phase6.art.rollout import RewardClients, RolloutConfig, rollout
+from phase6.art.stage_timing import StageBreakdown
+from phase6.art.scenario_sampler import (
+    BucketKey,
+    ScenarioSamplerConfig,
+    natural_cyclic_select,
+    sampler_config_metrics,
+    select_train_step_scenarios,
+    selected_bucket_metrics,
+)
 
 RolloutFactory = Callable[[Any, RLTaskScenario], Any]
 
@@ -59,6 +69,13 @@ class GRPOTrainConfig:
     checkpoint_cleanup_interval_steps: int = 1
     checkpoint_cleanup_metric: str = "val/strict_success"
     kl_penalty_coef: float = 0.04
+    variance_aware_sampling: bool = False
+    variance_aware_target_fraction: float = 0.0
+    variance_aware_baseline_mode: str = "natural"
+    variance_aware_bucket_weights: dict[BucketKey, float] | None = None
+    variance_aware_baseline_excluded_buckets: frozenset[BucketKey] = frozenset()
+    variance_aware_boundary_canary_interval_steps: int = 0
+    variance_aware_boundary_canary_buckets: tuple[BucketKey, ...] = ()
 
 
 def reward_variance(rewards: Sequence[float]) -> float:
@@ -98,10 +115,7 @@ def select_step_scenarios(
 ) -> list[RLTaskScenario]:
     """Deterministically cycle through scenarios while preserving sibling keys."""
 
-    if not scenarios:
-        return []
-    start = (step * groups_per_step) % len(scenarios)
-    return [scenarios[(start + idx) % len(scenarios)] for idx in range(groups_per_step)]
+    return natural_cyclic_select(scenarios, step=step, groups_per_step=groups_per_step)
 
 
 def configure_agent_request_limiter(config: RolloutConfig) -> RolloutConfig:
@@ -113,6 +127,23 @@ def configure_agent_request_limiter(config: RolloutConfig) -> RolloutConfig:
     return config
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.lower() in {"1", "true", "yes", "on"}
+
+
+def _use_batched_rollout_runner() -> bool:
+    """Default train/val collection to the Phase 6 turn-boundary scheduler.
+
+    ``PHASE6_LEGACY_ROLLOUT=1`` keeps the old ART gather path available for
+    smoke/debug parity checks while throughput runs use the batched path.
+    """
+
+    return not _env_bool("PHASE6_LEGACY_ROLLOUT", False)
+
+
 async def collect_train_groups(
     *,
     model: Any,
@@ -121,8 +152,13 @@ async def collect_train_groups(
     reward_clients: RewardClients,
     rollout_config: RolloutConfig,
     group_size_k: int,
+    stage_breakdown: StageBreakdown | None = None,
 ) -> list[Any]:
-    """Collect ART trajectory groups for selected scenarios."""
+    """Collect ART trajectory groups for selected scenarios.
+
+    ``stage_breakdown`` is populated only by the legacy per-rollout path
+    (``rollout_spec``); the deprecated batched runner is not instrumented.
+    """
 
     try:
         import art  # type: ignore[import-not-found]
@@ -133,6 +169,21 @@ async def collect_train_groups(
     # A/B and naturalized siblings are already isolated across groups.  Do not
     # add pair-aware co-scheduling unless contrast-set eval shows boundary collapse.
     rollout_config = configure_agent_request_limiter(rollout_config)
+    if stage_breakdown is not None:
+        # Per-call copy so concurrent train/val collections never share an
+        # accumulator; the agent-request semaphore is shared by reference.
+        rollout_config = replace(rollout_config, stage_breakdown=stage_breakdown)
+
+    if _use_batched_rollout_runner():
+        result = await collect_batched_rollout_groups(
+            model=model,
+            scenarios=tuple(scenarios),
+            simulator=simulator,
+            reward_clients=reward_clients,
+            config=rollout_config,
+            group_size_k=group_size_k,
+        )
+        return [art.TrajectoryGroup(trajectories) for trajectories in result.trajectories_by_group]
 
     groups = await art.gather_trajectory_groups(
         art.TrajectoryGroup(
@@ -190,12 +241,17 @@ async def train_grpo(
         ):
             assert_val_covers_phase6_buckets(val_scenarios)
 
+        sampler_config = _scenario_sampler_config(train_config)
         start_step = await model.get_step()
         for step in range(start_step, train_config.train_steps):
-            batch = select_step_scenarios(
+            batch = select_train_step_scenarios(
                 scenarios,
                 step=step,
                 groups_per_step=train_config.groups_per_step,
+                config=sampler_config,
+            )
+            stage_breakdown = (
+                StageBreakdown() if _env_bool("PHASE6_STAGE_BREAKDOWN", True) else None
             )
             groups = await collect_train_groups(
                 model=model,
@@ -204,7 +260,10 @@ async def train_grpo(
                 reward_clients=reward_clients,
                 rollout_config=rollout_cfg,
                 group_size_k=train_config.group_size_k,
+                stage_breakdown=stage_breakdown,
             )
+            if stage_breakdown is not None and stage_breakdown.total > 0:
+                print(f"[step {step}] {stage_breakdown.summary_line()}", flush=True)
             await _log_and_guard_monitoring(
                 groups=groups,
                 step=step,
@@ -217,8 +276,17 @@ async def train_grpo(
                 epsilon=train_config.dynamic_filter_epsilon,
             )
             if not train_groups:
-                dynamic_metrics = _dynamic_filter_metrics(groups, train_groups)
+                dynamic_metrics = _train_step_metrics(
+                    groups=groups,
+                    train_groups=train_groups,
+                    batch=batch,
+                    sampler_config=sampler_config,
+                    epsilon=train_config.dynamic_filter_epsilon,
+                )
+                dynamic_metrics["training_step"] = float(step)
                 dynamic_metrics["dynamic_filter/skipped_all_groups"] = 1.0
+                if stage_breakdown is not None and stage_breakdown.total > 0:
+                    dynamic_metrics.update(stage_breakdown.metrics())
                 await model.log(
                     groups,
                     metrics=dynamic_metrics,
@@ -243,7 +311,18 @@ async def train_grpo(
                 kl_penalty_coef=train_config.kl_penalty_coef,
             )
             metrics = dict(getattr(result, "metrics", {}) or {})
-            metrics.update(_dynamic_filter_metrics(groups, train_groups))
+            metrics.update(
+                _train_step_metrics(
+                    groups=groups,
+                    train_groups=train_groups,
+                    batch=batch,
+                    sampler_config=sampler_config,
+                    epsilon=train_config.dynamic_filter_epsilon,
+                )
+            )
+            metrics["training_step"] = float(result.step)
+            if stage_breakdown is not None and stage_breakdown.total > 0:
+                metrics.update(stage_breakdown.metrics())
             await model.log(train_groups, metrics=metrics, step=result.step, split="train")
             await _maybe_log_val_rollouts(
                 model=model,
@@ -298,6 +377,19 @@ async def _log_and_guard_monitoring(
         raise RuntimeError("simulator opening leak detected; stopping Phase 6 training")
 
 
+def _scenario_sampler_config(train_config: GRPOTrainConfig) -> ScenarioSamplerConfig:
+    return ScenarioSamplerConfig(
+        variance_aware=train_config.variance_aware_sampling,
+        target_fraction=train_config.variance_aware_target_fraction,
+        baseline_mode=train_config.variance_aware_baseline_mode,
+        bucket_weights=train_config.variance_aware_bucket_weights or {},
+        baseline_excluded_buckets=train_config.variance_aware_baseline_excluded_buckets,
+        boundary_canary_interval_steps=train_config.variance_aware_boundary_canary_interval_steps,
+        boundary_canary_buckets=train_config.variance_aware_boundary_canary_buckets,
+        seed=train_config.seed,
+    )
+
+
 def _dynamic_filter_metrics(groups: Sequence[Any], train_groups: Sequence[Any]) -> dict[str, float]:
     total = len(groups)
     kept = len(train_groups)
@@ -307,6 +399,138 @@ def _dynamic_filter_metrics(groups: Sequence[Any], train_groups: Sequence[Any]) 
         "dynamic_filter/dropped_groups": float(dropped),
         "dynamic_filter/drop_rate": (dropped / total) if total else 0.0,
     }
+
+
+def _train_step_metrics(
+    *,
+    groups: Sequence[Any],
+    train_groups: Sequence[Any],
+    batch: Sequence[RLTaskScenario],
+    sampler_config: ScenarioSamplerConfig,
+    epsilon: float,
+) -> dict[str, float]:
+    metrics = _dynamic_filter_metrics(groups, train_groups)
+    metrics.update(_dynamic_filter_bucket_metrics(groups, train_groups))
+    metrics.update(sampler_config_metrics(sampler_config))
+    metrics.update(selected_bucket_metrics(batch))
+    metrics.update(_reward_shadow_dynamic_filter_metrics(groups, epsilon=epsilon))
+    return metrics
+
+
+def _dynamic_filter_bucket_metrics(
+    groups: Sequence[Any], train_groups: Sequence[Any]
+) -> dict[str, float]:
+    kept_ids = {id(group) for group in train_groups}
+    submitted: dict[tuple[str, str], int] = {}
+    kept: dict[tuple[str, str], int] = {}
+    for group in groups:
+        bucket = _group_bucket(group)
+        submitted[bucket] = submitted.get(bucket, 0) + 1
+        if id(group) in kept_ids:
+            kept[bucket] = kept.get(bucket, 0) + 1
+    metrics: dict[str, float] = {}
+    for (task_type, expected), total in sorted(submitted.items()):
+        kept_count = kept.get((task_type, expected), 0)
+        dropped = total - kept_count
+        prefix = f"dynamic_filter_bucket/{task_type}/{expected}"
+        metrics[f"{prefix}/submitted_groups"] = float(total)
+        metrics[f"{prefix}/kept_groups"] = float(kept_count)
+        metrics[f"{prefix}/dropped_groups"] = float(dropped)
+        metrics[f"{prefix}/drop_rate"] = dropped / total if total else 0.0
+    return metrics
+
+
+def _reward_shadow_dynamic_filter_metrics(
+    groups: Sequence[Any], *, epsilon: float
+) -> dict[str, float]:
+    v1_stds: list[float] = []
+    v2_stds: list[float] = []
+    v1_kept = 0
+    v2_kept = 0
+    v1_drop_v2_keep = 0
+    v1_keep_v2_drop = 0
+    bucket_counts: dict[tuple[str, str], dict[str, int]] = {}
+    for group in groups:
+        trajectories = list(getattr(group, "trajectories", []) or [])
+        if not trajectories:
+            continue
+        actual_rewards = [float(getattr(traj, "reward", 0.0)) for traj in trajectories]
+        v2_rewards = _metric_rewards(trajectories, "reward_v2_total", actual_rewards)
+        v1_rewards = _metric_rewards(trajectories, "reward_v1_shadow_total", actual_rewards)
+        v1_stds.append(_std(v1_rewards))
+        v2_stds.append(_std(v2_rewards))
+        keep_v1 = should_keep_group(v1_rewards, epsilon=epsilon)
+        keep_v2 = should_keep_group(v2_rewards, epsilon=epsilon)
+        v1_kept += int(keep_v1)
+        v2_kept += int(keep_v2)
+        v1_drop_v2_keep += int((not keep_v1) and keep_v2)
+        v1_keep_v2_drop += int(keep_v1 and (not keep_v2))
+        bucket = _group_bucket(group)
+        counts = bucket_counts.setdefault(bucket, {"total": 0, "v1_kept": 0, "v2_kept": 0, "v1_drop_v2_keep": 0, "v1_keep_v2_drop": 0})
+        counts["total"] += 1
+        counts["v1_kept"] += int(keep_v1)
+        counts["v2_kept"] += int(keep_v2)
+        counts["v1_drop_v2_keep"] += int((not keep_v1) and keep_v2)
+        counts["v1_keep_v2_drop"] += int(keep_v1 and (not keep_v2))
+    total = len(v1_stds)
+    metrics = {
+        "reward_shadow/v1_group_std_mean": sum(v1_stds) / total if total else 0.0,
+        "reward_shadow/v1_group_std_min": min(v1_stds) if v1_stds else 0.0,
+        "reward_shadow/v1_group_std_max": max(v1_stds) if v1_stds else 0.0,
+        "reward_shadow/v2_group_std_mean": sum(v2_stds) / total if total else 0.0,
+        "reward_shadow/v2_group_std_min": min(v2_stds) if v2_stds else 0.0,
+        "reward_shadow/v2_group_std_max": max(v2_stds) if v2_stds else 0.0,
+        "reward_shadow/v1_kept_groups": float(v1_kept),
+        "reward_shadow/v1_dropped_groups": float(total - v1_kept),
+        "reward_shadow/v1_drop_rate": ((total - v1_kept) / total) if total else 0.0,
+        "reward_shadow/v2_kept_groups": float(v2_kept),
+        "reward_shadow/v2_dropped_groups": float(total - v2_kept),
+        "reward_shadow/v2_drop_rate": ((total - v2_kept) / total) if total else 0.0,
+        "reward_shadow/v1_drop_v2_keep_groups": float(v1_drop_v2_keep),
+        "reward_shadow/v1_keep_v2_drop_groups": float(v1_keep_v2_drop),
+    }
+    for (task_type, expected), counts in sorted(bucket_counts.items()):
+        total_bucket = counts["total"]
+        prefix = f"reward_shadow_bucket/{task_type}/{expected}"
+        metrics[f"{prefix}/v1_drop_rate"] = (
+            (total_bucket - counts["v1_kept"]) / total_bucket if total_bucket else 0.0
+        )
+        metrics[f"{prefix}/v2_drop_rate"] = (
+            (total_bucket - counts["v2_kept"]) / total_bucket if total_bucket else 0.0
+        )
+        metrics[f"{prefix}/v1_drop_v2_keep_groups"] = float(counts["v1_drop_v2_keep"])
+        metrics[f"{prefix}/v1_keep_v2_drop_groups"] = float(counts["v1_keep_v2_drop"])
+    return metrics
+
+
+def _metric_rewards(
+    trajectories: Sequence[Any], key: str, fallback: Sequence[float]
+) -> list[float]:
+    out: list[float] = []
+    for idx, traj in enumerate(trajectories):
+        metrics = dict(getattr(traj, "metrics", {}) or {})
+        value = metrics.get(key)
+        out.append(float(value) if isinstance(value, (int, float)) else float(fallback[idx]))
+    return out
+
+
+def _group_bucket(group: Any) -> tuple[str, str]:
+    trajectories = list(getattr(group, "trajectories", []) or [])
+    if not trajectories:
+        return ("unknown", "unknown")
+    metadata = dict(getattr(trajectories[0], "metadata", {}) or {})
+    return (
+        str(metadata.get("task_type") or "unknown"),
+        str(metadata.get("expected_terminal_action") or "unknown"),
+    )
+
+
+def _std(values: Sequence[float]) -> float:
+    if not values:
+        return 0.0
+    mean = sum(values) / len(values)
+    variance = sum((value - mean) ** 2 for value in values) / len(values)
+    return float(variance**0.5)
 
 
 async def _maybe_log_val_rollouts(
@@ -345,11 +569,12 @@ async def _maybe_log_val_rollouts(
     )
     summary = summarize_art_trajectories(flatten_groups(groups))
     metrics = {
+        "training_step": float(step),
         "strict_success": summary.get("rollout/strict_success_rate", 0.0),
         "hard_violation": summary.get("rollout/hard_violation_rate", 0.0),
         "format_failure": summary.get("rollout/format_failure_rate", 0.0),
     }
-    await model.log(groups, metrics=metrics, step=step, split="val")
+    await model.log(groups, metrics=metrics, split="val")
 
 
 async def _maybe_cleanup_checkpoints(

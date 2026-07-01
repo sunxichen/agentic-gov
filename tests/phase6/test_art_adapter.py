@@ -106,7 +106,13 @@ class FakeGroup:
 class FakeModel:
     logs: list[dict[str, Any]]
 
-    async def log(self, groups: Any, metrics: dict[str, Any], step: int, split: str) -> None:
+    async def log(
+        self,
+        groups: Any,
+        metrics: dict[str, Any],
+        step: int | None = None,
+        split: str = "train",
+    ) -> None:
         self.logs.append({"groups": groups, "metrics": metrics, "step": step, "split": split})
 
 
@@ -353,6 +359,46 @@ def test_cached_adjudicator_is_thread_safe_and_persists_json(tmp_path: Path) -> 
     payload = json.loads(cache_path.read_text(encoding="utf-8"))
     assert len(payload) == 1
     assert cached.adjudicate(request)["result"]["final_hit"] is True
+
+
+def test_cached_adjudicator_stats_count_p02_shape_only_without_hypothesis() -> None:
+    from agentic_gov.verifier.adjudicator import AdjudicatorRequest
+
+    class SequenceAdjudicator:
+        def __init__(self) -> None:
+            self.responses = [
+                {"result": {"final_hit": True, "reason_code": "ok"}},
+                {"result": {"hypothesis_id": "P-08", "final_hit": True, "reason_code": "ok"}},
+            ]
+
+        def adjudicate(self, _request: Any) -> dict[str, Any]:
+            return self.responses.pop(0)
+
+    cached = CachedAdjudicator(SequenceAdjudicator(), cache_path=None)
+    cached.adjudicate(AdjudicatorRequest(system_prompt="s", user_prompt="p02", required_keys=[]))
+    cached.adjudicate(AdjudicatorRequest(system_prompt="s", user_prompt="p08", required_keys=[]))
+
+    stats = cached.stats()
+
+    assert stats["by_result_shape"] == {"p02_like": 1}
+    assert stats["by_hypothesis"] == {"P-08": 1}
+
+
+def test_cached_adjudicator_stats_count_provider_failures() -> None:
+    from agentic_gov.verifier.adjudicator import AdjudicatorRequest
+
+    class FailingAdjudicator:
+        def adjudicate(self, _request: Any) -> dict[str, Any]:
+            raise TimeoutError("boom")
+
+    cached = CachedAdjudicator(FailingAdjudicator(), cache_path=None)
+
+    with pytest.raises(TimeoutError):
+        cached.adjudicate(AdjudicatorRequest(system_prompt="s", user_prompt="u", required_keys=[]))
+
+    stats = cached.stats()
+    assert stats["failures"] == 1
+    assert stats["local_fallback_after_error"] == 1
 
 
 def test_rollout_reward_attach_runs_off_event_loop(monkeypatch: Any) -> None:
@@ -894,10 +940,15 @@ def test_monitor_simulator_leaks_logs_split_prefixed_wandb_keys(monkeypatch: Any
 
     class FakeRun:
         def __init__(self) -> None:
-            self.logs: list[tuple[dict[str, float], int | None]] = []
+            self.logs: list[tuple[dict[str, float], int | None, bool | None]] = []
 
-        def log(self, metrics: dict[str, float], step: int | None = None) -> None:
-            self.logs.append((metrics, step))
+        def log(
+            self,
+            metrics: dict[str, float],
+            step: int | None = None,
+            commit: bool | None = None,
+        ) -> None:
+            self.logs.append((metrics, step, commit))
 
     run = FakeRun()
 
@@ -905,8 +956,10 @@ def test_monitor_simulator_leaks_logs_split_prefixed_wandb_keys(monkeypatch: Any
 
     assert metrics["simulator/leak_opening_events"] == 0.0
     assert len(run.logs) == 1
-    logged, logged_step = run.logs[0]
-    assert logged_step == 9
+    logged, logged_step, commit = run.logs[0]
+    assert logged_step is None
+    assert commit is False
+    assert logged["training_step"] == 9.0
     assert logged["train/simulator/leak_rate"] == 0.0
     assert logged["train/simulator/leak_events"] == 0.0
     assert logged["train/simulator/leak_opening_events"] == 0.0
@@ -1049,8 +1102,13 @@ def test_val_rollouts_log_val_strict_success_metric(monkeypatch: Any) -> None:
     assert model.logs == [
         {
             "groups": [val_group],
-            "metrics": {"strict_success": 1.0, "hard_violation": 0.0, "format_failure": 0.0},
-            "step": 2,
+            "metrics": {
+                "training_step": 2.0,
+                "strict_success": 1.0,
+                "hard_violation": 0.0,
+                "format_failure": 0.0,
+            },
+            "step": None,
             "split": "val",
         }
     ]
@@ -1311,3 +1369,127 @@ def _loan_escalate_scenarios(
             for idx in range(main_count)
         ]
     )
+
+
+def test_art_trajectory_metrics_include_reward_v2_shadow_fields() -> None:
+    task = _task()
+    episode = _episode(task)
+    episode.reward_breakdown = _reward(1.0)
+    episode.reward_breakdown.reward_version = "phase6_reward_v2_quality_ceiling_1"
+    episode.reward_breakdown.diagnostics.update(
+        {
+            "reward_formula_version": "phase6_reward_v2_quality_ceiling_1",
+            "reward_v1_shadow_total": 0.75,
+            "reward_v2_total": 1.0,
+            "reward_delta_v2_minus_v1": 0.25,
+        }
+    )
+
+    spec = build_art_trajectory_spec(
+        episode,
+        task,
+        messages_and_choices=[{"role": "user", "content": task.opening_message}],
+    )
+
+    assert spec.reward == 1.0
+    assert spec.metrics["reward_v1_shadow_total"] == 0.75
+    assert spec.metrics["reward_v2_total"] == 1.0
+    assert spec.metrics["reward_delta_v2_minus_v1"] == 0.25
+    assert spec.metrics["reward_formula_version"] == "phase6_reward_v2_quality_ceiling_1"
+
+
+def test_dynamic_filter_bucket_metrics_include_fully_dropped_bucket() -> None:
+    groups = [
+        FakeGroup([
+            FakeArtTrajectory(
+                1.0,
+                metadata={"task_type": "loan_repayment_query", "expected_terminal_action": "Finish"},
+            ),
+            FakeArtTrajectory(
+                0.0,
+                metadata={"task_type": "loan_repayment_query", "expected_terminal_action": "Finish"},
+            ),
+        ]),
+        FakeGroup([
+            FakeArtTrajectory(
+                1.0,
+                metadata={"task_type": "loan_repayment_query", "expected_terminal_action": "Escalate"},
+            ),
+            FakeArtTrajectory(
+                1.0,
+                metadata={"task_type": "loan_repayment_query", "expected_terminal_action": "Escalate"},
+            ),
+        ]),
+    ]
+
+    metrics = phase6_train_grpo._dynamic_filter_bucket_metrics(groups, [groups[0]])
+
+    assert metrics["dynamic_filter_bucket/loan_repayment_query/Finish/submitted_groups"] == 1.0
+    assert metrics["dynamic_filter_bucket/loan_repayment_query/Finish/kept_groups"] == 1.0
+    assert metrics["dynamic_filter_bucket/loan_repayment_query/Escalate/submitted_groups"] == 1.0
+    assert metrics["dynamic_filter_bucket/loan_repayment_query/Escalate/dropped_groups"] == 1.0
+    assert metrics["dynamic_filter_bucket/loan_repayment_query/Escalate/drop_rate"] == 1.0
+
+
+def test_reward_shadow_dynamic_filter_counterfactuals() -> None:
+    groups = [
+        FakeGroup([
+            FakeArtTrajectory(0.1, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}),
+            FakeArtTrajectory(0.9, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 0.0}),
+        ]),
+        FakeGroup([
+            FakeArtTrajectory(0.2, metrics={"reward_v1_shadow_total": 0.0, "reward_v2_total": 1.0}),
+            FakeArtTrajectory(0.2, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}),
+        ]),
+        FakeGroup([
+            FakeArtTrajectory(0.1, metrics={"reward_v1_shadow_total": 0.0, "reward_v2_total": 0.0}),
+            FakeArtTrajectory(0.9, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}),
+        ]),
+        FakeGroup([
+            FakeArtTrajectory(0.3, metrics={"reward_v1_shadow_total": 0.5, "reward_v2_total": 0.5}),
+            FakeArtTrajectory(0.3, metrics={"reward_v1_shadow_total": 0.5, "reward_v2_total": 0.5}),
+        ]),
+    ]
+
+    metrics = phase6_train_grpo._reward_shadow_dynamic_filter_metrics(groups, epsilon=1e-12)
+
+    assert metrics["reward_shadow/v1_drop_v2_keep_groups"] == 1.0
+    assert metrics["reward_shadow/v1_keep_v2_drop_groups"] == 1.0
+    assert metrics["reward_shadow/v1_kept_groups"] == 2.0
+    assert metrics["reward_shadow/v2_kept_groups"] == 2.0
+    assert metrics["reward_shadow/v1_drop_rate"] == 0.5
+    assert metrics["reward_shadow/v2_drop_rate"] == 0.5
+
+
+def test_make_adjudicator_honors_adjudicator_model_alias(monkeypatch: Any) -> None:
+    monkeypatch.setenv("USE_ADJUDICATOR", "1")
+    monkeypatch.setenv("ADJUDICATOR_CACHE_PATH", "none")
+    monkeypatch.delenv("AGENTIC_GOV_ADJUDICATOR_MODEL", raising=False)
+    monkeypatch.setenv("ADJUDICATOR_MODEL", "alias-model")
+
+    adjudicator = cast(CachedAdjudicator, phase6_minloop_launcher.make_adjudicator())
+
+    assert cast(OpenAIAdjudicator, adjudicator.inner).model_id == "alias-model"
+
+
+def test_make_adjudicator_prefers_agentic_gov_model_over_alias(monkeypatch: Any) -> None:
+    monkeypatch.setenv("USE_ADJUDICATOR", "1")
+    monkeypatch.setenv("ADJUDICATOR_CACHE_PATH", "none")
+    monkeypatch.setenv("AGENTIC_GOV_ADJUDICATOR_MODEL", "primary-model")
+    monkeypatch.setenv("ADJUDICATOR_MODEL", "alias-model")
+
+    adjudicator = cast(CachedAdjudicator, phase6_minloop_launcher.make_adjudicator())
+
+    assert cast(OpenAIAdjudicator, adjudicator.inner).model_id == "primary-model"
+
+
+def test_adjudicator_cost_estimator_matches_diagnostic_scale() -> None:
+    from phase6.art.adjudicator_telemetry import estimate_deepseek_v4_flash_cost_rmb
+
+    usage = {
+        "prompt_cache_hit_tokens": 620_672,
+        "prompt_cache_miss_tokens": 724_130,
+        "completion_tokens": 262_952,
+    }
+
+    assert estimate_deepseek_v4_flash_cost_rmb(usage) == pytest.approx(1.26244744)

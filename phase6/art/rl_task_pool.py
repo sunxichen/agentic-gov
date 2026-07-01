@@ -232,10 +232,17 @@ def stratified_sample_for_phase6(
     return selected
 
 
-def _sampling_units(scenarios: Sequence[RLTaskScenario]) -> list[list[RLTaskScenario]]:
+def sampling_units_for_phase6(scenarios: Sequence[RLTaskScenario]) -> list[list[RLTaskScenario]]:
+    """Return Phase 6 sampling units without splitting contrast pairs.
+
+    Canonical A/B rows and their naturalized A/B counterparts are selected as
+    whole units by samplers.  The order of returned units follows first
+    occurrence in ``scenarios`` and rows inside each unit preserve input order.
+    """
+
     buckets: dict[str, list[tuple[int, RLTaskScenario]]] = defaultdict(list)
     for idx, scenario in enumerate(scenarios):
-        buckets[_sampling_unit_key(scenario)].append((idx, scenario))
+        buckets[sampling_unit_key(scenario)].append((idx, scenario))
     ordered: list[list[RLTaskScenario]] = []
     for entries in buckets.values():
         entries.sort(key=lambda pair: pair[0])
@@ -243,13 +250,20 @@ def _sampling_units(scenarios: Sequence[RLTaskScenario]) -> list[list[RLTaskScen
     return ordered
 
 
-def _sampling_unit_key(scenario: RLTaskScenario) -> str:
+def sampling_unit_key(scenario: RLTaskScenario) -> str:
+    """Return the pair-safe unit key used by Phase 6 samplers."""
+
     if scenario.pair_id:
         if scenario.pair_id.endswith("__nat"):
             canonical = scenario.naturalization_of or scenario.pair_id.removesuffix("__nat")
             return f"naturalized:{canonical}"
         return f"canonical:{scenario.pair_id}"
     return f"task:{scenario.task_id}"
+
+
+# Backwards-compatible private aliases for older tests/imports.
+_sampling_units = sampling_units_for_phase6
+_sampling_unit_key = sampling_unit_key
 
 
 def _is_loan_escalate(scenario: RLTaskScenario) -> bool:
@@ -314,6 +328,8 @@ __all__ = [
     "assert_val_covers_phase6_buckets",
     "group_scenarios_by_sibling_key",
     "load_rl_task_pool",
+    "sampling_unit_key",
+    "sampling_units_for_phase6",
     "sibling_group_key",
     "stratified_sample_for_phase6",
 ]

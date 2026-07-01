@@ -100,6 +100,7 @@ class OpenAIAdjudicator:
         self.model_id = (
             model_id
             or os.environ.get("AGENTIC_GOV_ADJUDICATOR_MODEL")
+            or os.environ.get("ADJUDICATOR_MODEL")
             or os.environ.get("AGENTIC_GOV_JUDGE_MODEL")
             or os.environ.get("OPENAI_MODEL")
             or DEFAULT_ADJUDICATOR_MODEL

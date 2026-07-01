@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -34,6 +35,7 @@ from agentic_gov.verifier.nli import NliChecker, ThresholdBundle
 from phase6.free_rollout_eval import _make_sandbox
 
 from .rl_task_pool import RLTaskScenario
+from .stage_timing import StageBreakdown
 from .trajectory_adapter import (
     ArtTrajectorySpec,
     build_art_trajectory_spec,
@@ -54,6 +56,9 @@ class RolloutConfig:
     logprobs: bool = True
     agent_request_limiter: asyncio.Semaphore | None = None
     reward_limiter: asyncio.Semaphore | None = None
+    # Optional per-step stage timing accumulator (PHASE6_STAGE_BREAKDOWN). When
+    # set, rollout_spec records agent/simulator/sandbox/reward busy-time into it.
+    stage_breakdown: StageBreakdown | None = None
     # Phase 3 SFT used LLaMA-Factory template=qwen with the ShareGPT tools
     # column.  Keep ART/vLLM rollout on that same native-tools chat-template
     # path; do not hand-roll a tools system prompt and do not add a Qwen3
@@ -76,6 +81,13 @@ class RolloutArtifacts:
     episode_result: EpisodeResult
     task: CanonicalTask
     messages_and_choices: list[Any] = field(default_factory=list)
+
+
+def _record_stage(cfg: RolloutConfig, stage: str, start: float) -> None:
+    """Add elapsed busy-time for ``stage`` to the optional breakdown accumulator."""
+
+    if cfg.stage_breakdown is not None:
+        cfg.stage_breakdown.add(stage, time.perf_counter() - start)
 
 
 async def rollout(
@@ -137,6 +149,7 @@ async def rollout_spec(
     call_api_count = 0
 
     for _ in range(cfg.max_turns):
+        _agent_t0 = time.perf_counter()
         if cfg.agent_request_limiter is None:
             client = model.openai_client()
             completion = await client.chat.completions.create(
@@ -160,6 +173,7 @@ async def rollout_spec(
                     top_p=cfg.top_p,
                     logprobs=cfg.logprobs,
                 )
+        _record_stage(cfg, "agent", _agent_t0)
         choice = completion.choices[0]
         completion_tokens += _completion_tokens(completion)
         truncated = truncated or _choice_finish_reason(choice) == "length"
@@ -196,6 +210,7 @@ async def rollout_spec(
             call_api_count += 1
             tool_name = action.tool_name or ""
             tool_args = action.tool_args or {}
+            _sandbox_t0 = time.perf_counter()
             try:
                 result = sandbox.execute(tool_name, tool_args)
             except UnknownToolError as exc:
@@ -207,6 +222,7 @@ async def rollout_spec(
                     "error": str(exc),
                 }
                 break
+            _record_stage(cfg, "sandbox", _sandbox_t0)
             tool_turn = _tool_turn_from_sandbox_result(turn_index, tool_name, tool_args, result)
             turns.append(tool_turn)
             observation_msg = turn_to_message(tool_turn)
@@ -227,12 +243,14 @@ async def rollout_spec(
 
         if action.action_type == "Ask_User":
             ask_user_count += 1
+            _sim_t0 = time.perf_counter()
             try:
                 user_text = await simulator.respond(task, history)
             except ReplayDiverged:
                 terminated_by = "divergent"
                 metrics = {"divergent": True, "failure_class": "divergent"}
                 break
+            _record_stage(cfg, "simulator", _sim_t0)
             turns.append(UserTurn(turn_index=turn_index, content=user_text))
             messages_and_choices.append(user_message(user_text))
             history.append({"role": "user", "content": user_text})
@@ -258,12 +276,14 @@ async def rollout_spec(
         "call_api_count": call_api_count,
     }
     episode_result = _episode_result(task, sandbox.export_state(), turns, terminated_by, metrics)
+    _reward_t0 = time.perf_counter()
     await _attach_reward_breakdown_async(
         episode_result,
         task,
         reward_clients=reward_clients,
         reward_limiter=cfg.reward_limiter,
     )
+    _record_stage(cfg, "reward", _reward_t0)
     spec = build_art_trajectory_spec(
         episode_result,
         task,

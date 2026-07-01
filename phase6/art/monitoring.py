@@ -127,15 +127,18 @@ def log_training_monitoring(
     metrics = summarize_art_trajectories(trajectories)
     metrics.update(summarize_group_reward_signal(group_list))
     prefixed = {f"{split}/{key}": value for key, value in metrics.items()}
+    payload = {"training_step": float(step), **prefixed}
     if wandb_run is not None:
-        wandb_run.log(prefixed, step=step)
+        _define_training_step_metrics(wandb_run)
+        wandb_run.log(payload, commit=False)
     else:
         try:
             import wandb  # type: ignore[import-not-found]
         except ImportError:
             return prefixed
         if getattr(wandb, "run", None) is not None:  # pragma: no cover - server optional
-            wandb.log(prefixed, step=step)
+            _define_training_step_metrics(wandb)
+            wandb.log(payload, commit=False)
     return prefixed
 
 
@@ -194,16 +197,35 @@ def monitor_simulator_leaks_for_rollouts(
                 task_payload.get("leak_rate") or task_payload.get("rate") or 0.0
             )
     log_metrics = {f"{split}/{key}": value for key, value in metrics.items()} if split else metrics
+    payload = {"training_step": float(step)} | log_metrics if step is not None else log_metrics
     if wandb_run is not None:
-        wandb_run.log(log_metrics, step=step)
+        _define_training_step_metrics(wandb_run)
+        wandb_run.log(payload, commit=False)
     else:
         try:
             import wandb
         except ImportError:
             return metrics
         if getattr(wandb, "run", None) is not None:  # pragma: no cover - server optional
-            wandb.log(log_metrics, step=step)
+            _define_training_step_metrics(wandb)
+            wandb.log(payload, commit=False)
     return metrics
+
+
+def _define_training_step_metrics(wandb_obj: Any) -> None:
+    define_metric = getattr(wandb_obj, "define_metric", None)
+    if not callable(define_metric):
+        return
+    if getattr(wandb_obj, "_phase6_training_step_defined", False):
+        return
+    try:  # pragma: no cover - depends on optional wandb runtime
+        define_metric("training_step")
+        define_metric("train/*", step_metric="training_step")
+        define_metric("val/*", step_metric="training_step")
+        define_metric("adjudicator/*", step_metric="training_step")
+        wandb_obj._phase6_training_step_defined = True
+    except Exception:
+        return
 
 
 def _metrics(traj: Any) -> dict[str, Any]:

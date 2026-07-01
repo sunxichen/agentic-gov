@@ -1,0 +1,58 @@
+# Common offline-sync excludes.
+# Syntax: small subset of .gitignore, no `!` negation support.
+
+# VCS / offline-sync generated state
+.git/
+.sync/
+.sync-diff/
+.sync-inbox/
+.sync-packages/
+.sync-state/
+
+# OS / IDE / agents
+.DS_Store
+._*
+__MACOSX/
+.vscode/
+.idea/
+.factory/
+.claude/
+.amp/
+.antigravitycli/
+.conductor/
+
+# Python generated files / caches
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+build/
+dist/
+wheels/
+*.egg-info/
+pip-wheel-metadata/
+
+# Virtualenv / local env
+.venv/
+venv/
+.env
+
+# Local scratch / generated artifacts already excluded from git
+tmp/
+.build*/
+
+# Local-only experiment notes. Keep on current dev machine; do not sync elsewhere.
+docs/experiment-notes/
+
+# Large local archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz

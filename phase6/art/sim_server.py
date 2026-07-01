@@ -62,6 +62,9 @@ def start_sim_server(
     max_model_len: int = 4096,
     max_lora_rank: int = 64,
     dtype: str = "bfloat16",
+    enable_prefix_caching: bool = True,
+    max_num_seqs: int = 64,
+    max_num_batched_tokens: int = 32768,
     ready_timeout: float = 600.0,
 ) -> SimServerHandle:
     if not os.path.exists(vllm_python):
@@ -87,7 +90,13 @@ def start_sim_server(
         "--max-model-len",
         str(max_model_len),
         "--trust-remote-code",
+        "--max-num-seqs",
+        str(max_num_seqs),
+        "--max-num-batched-tokens",
+        str(max_num_batched_tokens),
     ]
+    if enable_prefix_caching:
+        cmd.append("--enable-prefix-caching")
     if tokenizer:
         cmd += ["--tokenizer", tokenizer]
     if lora_path is not None:

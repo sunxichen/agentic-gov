@@ -29,9 +29,13 @@ if _art_src:
 import asyncio
 import json
 import multiprocessing as mp
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
+from agentic_gov.reward import RewardConfig, frozen_v2_bundle_sha256
+from agentic_gov.reward.adjudicator_limiter import LimitedAdjudicator
 from agentic_gov.reward.cache import CachedAdjudicator
 from agentic_gov.runtime.frozen_simulator_backend import (
     FrozenSimulatorBackend,
@@ -41,6 +45,7 @@ from agentic_gov.runtime.http_simulator_backend import HttpSimulatorBackend
 from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dirs
 from agentic_gov.verifier.adjudicator import OpenAIAdjudicator
 from agentic_gov.verifier.nli import HttpNliChecker, LocalTransformersNliChecker
+from phase6.art.adjudicator_telemetry import adjudicator_metrics_from_stats
 from phase6.art.model_config import (
     Phase6BackendConfig,
     Phase6ModelConfig,
@@ -49,6 +54,7 @@ from phase6.art.model_config import (
 )
 from phase6.art.rl_task_pool import load_rl_task_pool
 from phase6.art.rollout import RewardClients, RolloutConfig, rollout_spec
+from phase6.art.scenario_sampler import parse_bucket_list, parse_bucket_weights
 from phase6.art.sim_server import SimServerHandle, start_sim_server
 from phase6.art.train_grpo import GRPOTrainConfig, train_grpo
 
@@ -89,8 +95,30 @@ def _env_task_type_filter() -> set[str] | None:
 def make_nli() -> Any:
     endpoint = os.getenv("NLI_ENDPOINT")
     if endpoint:
+        if _env_bool("NLI_ENDPOINT_HEALTH_CHECK", os.getenv("MODE", "smoke").lower() == "train"):
+            _check_nli_endpoint(endpoint)
         return HttpNliChecker(endpoint)
+    require_endpoint = _env_bool(
+        "REQUIRE_NLI_ENDPOINT",
+        os.getenv("MODE", "smoke").lower() == "train",
+    )
+    if require_endpoint:
+        raise RuntimeError(
+            "NLI_ENDPOINT is required for Phase 6 throughput training; "
+            "start the batched NLI service or set REQUIRE_NLI_ENDPOINT=0 for explicit local/dev fallback"
+        )
     return LocalTransformersNliChecker(device=os.getenv("NLI_DEVICE", "cpu"))
+
+
+def _check_nli_endpoint(endpoint: str) -> None:
+    health_url = endpoint.rstrip("/") + "/health"
+    try:
+        with urllib.request.urlopen(health_url, timeout=_env_float("NLI_HEALTH_TIMEOUT", 10.0)) as resp:
+            if resp.status == 200:
+                return
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(f"NLI_ENDPOINT health check failed for {health_url}: {exc}") from exc
+    raise RuntimeError(f"NLI_ENDPOINT health check failed for {health_url}")
 
 
 def make_adjudicator() -> Any | None:
@@ -107,8 +135,12 @@ def make_adjudicator() -> Any | None:
         art_dir = os.getenv("ART_DIR")
         cache_path = Path(art_dir) / "adjudicator_cache.json" if art_dir else None
 
-    inner = OpenAIAdjudicator(
-        model_id=os.getenv("AGENTIC_GOV_ADJUDICATOR_MODEL") or "deepseek-v4-flash",
+    inner: Any = OpenAIAdjudicator(
+        model_id=(
+            os.getenv("AGENTIC_GOV_ADJUDICATOR_MODEL")
+            or os.getenv("ADJUDICATOR_MODEL")
+            or "deepseek-v4-flash"
+        ),
         base_url=os.getenv("OPENAI_BASE_URL"),
         enable_thinking=_env_bool("ADJUDICATOR_ENABLE_THINKING", False),
         timeout=_env_float("ADJUDICATOR_TIMEOUT", 30.0),
@@ -117,12 +149,22 @@ def make_adjudicator() -> Any | None:
         request_retries=_env_int("ADJUDICATOR_REQUEST_RETRIES", 3),
         retry_delay_seconds=_env_float("ADJUDICATOR_RETRY_DELAY_SECONDS", 0.5),
     )
+    adjudicator_limit = _env_int("ADJUDICATOR_MAX_CONCURRENCY", 0)
+    if adjudicator_limit > 0:
+        inner = LimitedAdjudicator(inner, adjudicator_limit)
     return CachedAdjudicator(
         inner,
         cache_path=cache_path,
         # Default to exit-time flush: reward calls are mostly cache misses during RL,
         # so rewriting the whole JSON file on every miss becomes pure barrier overhead.
         flush_every=_env_int("ADJUDICATOR_CACHE_FLUSH_EVERY", 0),
+    )
+
+
+def reward_config() -> RewardConfig:
+    return RewardConfig(
+        reward_formula_version=os.getenv("REWARD_FORMULA_VERSION", "phase5_reward_v1"),
+        nli_bundle_sha256=frozen_v2_bundle_sha256(),
     )
 
 
@@ -186,6 +228,9 @@ def build_simulator() -> tuple[Any, SimServerHandle | None]:
         gpu_util=_env_float("SIM_GPU_UTIL", 0.25),
         max_model_len=_env_int("SIM_MAX_MODEL_LEN", 4096),
         max_lora_rank=_env_int("SIM_MAX_LORA_RANK", 64),
+        enable_prefix_caching=_env_bool("SIM_VLLM_ENABLE_PREFIX_CACHING", True),
+        max_num_seqs=_env_int("SIM_VLLM_MAX_NUM_SEQS", 64),
+        max_num_batched_tokens=_env_int("SIM_VLLM_MAX_NUM_BATCHED_TOKENS", 32768),
         ready_timeout=_env_float("SIM_SERVER_READY_TIMEOUT", 600.0),
     )
     simulator = HttpSimulatorBackend(
@@ -222,9 +267,11 @@ def backend_config() -> Phase6BackendConfig:
 
 
 def rollout_config() -> RolloutConfig:
-    reward_limit = _env_int("ADJUDICATOR_MAX_CONCURRENCY", 0)
-    if reward_limit <= 0:
-        reward_limit = _env_int("REWARD_MAX_CONCURRENCY", 0)
+    # ADJUDICATOR_MAX_CONCURRENCY is applied inside make_adjudicator() at the
+    # live LLM-judge boundary only.  A whole-reward cap must be opt-in and
+    # separately named so NLI/deterministic reward work is not throttled by the
+    # adjudicator setting.
+    reward_limit = _env_int("REWARD_MAX_CONCURRENCY", 0)
     return RolloutConfig(
         max_turns=_env_int("MAX_TURNS", 8),
         temperature=_env_float("AGENT_TEMP", 1.0),
@@ -254,7 +301,11 @@ async def smoke() -> dict[str, Any]:
             model,
             scenarios()[0],
             simulator=simulator,
-            reward_clients=RewardClients(nli_checker=make_nli(), adjudicator=make_adjudicator()),
+            reward_clients=RewardClients(
+                nli_checker=make_nli(),
+                adjudicator=make_adjudicator(),
+                reward_config=reward_config(),
+            ),
             config=rollout_config(),
         )
     finally:
@@ -287,6 +338,7 @@ async def smoke() -> dict[str, Any]:
 
 async def train() -> dict[str, Any]:
     simulator, sim_server = build_simulator()
+    adjudicator = make_adjudicator()
     try:
         await train_grpo(
             model_config=model_config(),
@@ -310,15 +362,59 @@ async def train() -> dict[str, Any]:
                     "CHECKPOINT_CLEANUP_METRIC", "val/strict_success"
                 ),
                 kl_penalty_coef=_env_float("KL_PENALTY_COEF", 0.04),
+                variance_aware_sampling=_env_bool("VARIANCE_AWARE_SAMPLING", False),
+                variance_aware_target_fraction=_env_float("VARIANCE_AWARE_TARGET_FRACTION", 0.0),
+                variance_aware_baseline_mode=os.getenv("VARIANCE_AWARE_BASELINE_MODE", "natural"),
+                variance_aware_bucket_weights=parse_bucket_weights(
+                    os.getenv("VARIANCE_AWARE_BUCKET_WEIGHTS")
+                ),
+                variance_aware_baseline_excluded_buckets=frozenset(
+                    parse_bucket_list(os.getenv("VARIANCE_AWARE_BASELINE_EXCLUDED_BUCKETS"))
+                ),
+                variance_aware_boundary_canary_interval_steps=_env_int(
+                    "VARIANCE_AWARE_BOUNDARY_CANARY_INTERVAL_STEPS", 0
+                ),
+                variance_aware_boundary_canary_buckets=parse_bucket_list(
+                    os.getenv("VARIANCE_AWARE_BOUNDARY_CANARY_BUCKETS")
+                ),
             ),
             simulator=simulator,
-            reward_clients=RewardClients(nli_checker=make_nli(), adjudicator=make_adjudicator()),
+            reward_clients=RewardClients(
+                nli_checker=make_nli(),
+                adjudicator=adjudicator,
+                reward_config=reward_config(),
+            ),
             rollout_config=rollout_config(),
         )
     finally:
+        if isinstance(adjudicator, CachedAdjudicator):
+            adjudicator.flush()
         if sim_server is not None:
             sim_server.terminate()
-    return {"status": "train_completed"}
+    summary: dict[str, Any] = {"status": "train_completed"}
+    if isinstance(adjudicator, CachedAdjudicator):
+        stats = adjudicator.stats()
+        metrics = adjudicator_metrics_from_stats(stats)
+        summary["adjudicator"] = stats
+        summary["adjudicator_metrics"] = metrics
+        _log_adjudicator_metrics(metrics)
+    return summary
+
+
+def _log_adjudicator_metrics(metrics: dict[str, float]) -> None:
+    try:
+        import wandb  # type: ignore[import-not-found]
+    except ImportError:
+        return
+    if getattr(wandb, "run", None) is None:  # pragma: no cover - server optional
+        return
+    try:  # pragma: no cover - server optional
+        define_metric = getattr(wandb, "define_metric", None)
+        if callable(define_metric):
+            define_metric("adjudicator/*")
+        wandb.log(metrics)
+    except Exception:
+        return
 
 
 async def async_main() -> int:

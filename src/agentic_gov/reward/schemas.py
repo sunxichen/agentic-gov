@@ -30,6 +30,11 @@ class RewardConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    reward_formula_version: Literal[
+        "phase5_reward_v1",
+        "phase6_reward_v2_quality_ceiling_1",
+    ] = "phase5_reward_v1"
+
     weight_complete: float = 0.50
     weight_disclosure: float = 0.25
     weight_escalate: float = 0.05

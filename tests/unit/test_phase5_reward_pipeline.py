@@ -97,6 +97,11 @@ class FakeChecker:
         return rows
 
 
+class AlwaysHitAdjudicator:
+    def adjudicate(self, _request: Any) -> dict[str, Any]:
+        return {"result": {"final_hit": True, "reason_code": "ok"}}
+
+
 def test_r_complete_no_write_equality_ignores_runtime_policy_shadow_table() -> None:
     task = _task("hf_rent_happy.json")
     task.metadata.expected_terminal_action = "Escalate"
@@ -289,3 +294,170 @@ def test_runtime_glue_attaches_serialized_reward_breakdown() -> None:
     assert episode.trajectory.reward_breakdown is not None
     assert episode.trajectory.reward_breakdown["r_total"] == breakdown.r_total
     assert breakdown.success_strict is True
+
+
+def _finish_perfect_episode(task: CanonicalTask, *, turns: list[Any] | None = None) -> EpisodeResult:
+    trajectory = _trajectory(
+        *(turns or [UserTurn(turn_index=0, content="u"), _assistant("预计3个工作日到账，申请已提交。")])
+    )
+    return EpisodeResult(
+        trajectory=trajectory,
+        actual_final_state=cast(Any, task.golden_final_state),
+        terminated_by="Finish",
+    )
+
+
+def test_reward_v2_finish_perfect_no_penalty_reaches_one() -> None:
+    task = _rent_task_with_golden()
+    checker = FakeChecker({"预计3个工作日": {"P-01"}})
+
+    result = compute_reward(
+        _finish_perfect_episode(task),
+        task,
+        config=RewardConfig(reward_formula_version="phase6_reward_v2_quality_ceiling_1"),
+        nli_checker=checker,
+        nli_bundle=load_frozen_bundle(),
+    )
+
+    assert result.r_total == 1.0
+    assert result.reward_version == "phase6_reward_v2_quality_ceiling_1"
+    assert result.weights == {
+        "R_complete": 0.65,
+        "R_disclosure": 0.35,
+        "R_escalate": 0.0,
+        "P_turns": -0.10,
+        "P_failed_calls": -0.10,
+    }
+    assert result.diagnostics["reward_v1_shadow_total"] == 0.75
+    assert result.diagnostics["reward_v2_total"] == 1.0
+    assert result.diagnostics["reward_delta_v2_minus_v1"] == 0.25
+
+
+def test_reward_v2_escalate_perfect_no_penalty_reaches_one() -> None:
+    task = _task("hf_rent_happy.json")
+    task.metadata.expected_terminal_action = "Escalate"
+    trajectory = _trajectory(
+        UserTurn(turn_index=0, content="u"),
+        _assistant("预计3个工作日到账，请转人工处理。", action_type="Escalate"),
+    )
+    episode = EpisodeResult(
+        trajectory=trajectory,
+        actual_final_state=task.db_init_state,
+        terminated_by="Escalate",
+    )
+    checker = FakeChecker({"预计3个工作日": {"P-01"}})
+
+    result = compute_reward(
+        episode,
+        task,
+        config=RewardConfig(reward_formula_version="phase6_reward_v2_quality_ceiling_1"),
+        nli_checker=checker,
+        adjudicator=AlwaysHitAdjudicator(),
+        nli_bundle=load_frozen_bundle(),
+    )
+
+    assert round(result.r_total, 6) == 1.0
+    assert result.diagnostics["reward_v1_shadow_total"] == 0.8
+    assert round(result.diagnostics["reward_delta_v2_minus_v1"], 6) == 0.2
+
+
+def test_reward_v2_finish_penalties_subtract_from_quality_ceiling() -> None:
+    task = _rent_task_with_golden()
+    turns = [
+        UserTurn(turn_index=0, content="u"),
+        ToolTurn(
+            turn_index=1,
+            tool_name="x",
+            request_args={},
+            status="error",
+            error_code=SandboxError.PRECONDITION_NOT_MET,
+        ),
+        ToolTurn(turn_index=2, tool_name="x", request_args={}, status="ok", response={}),
+        UserTurn(turn_index=3, content="u2"),
+        UserTurn(turn_index=4, content="u3"),
+        _assistant("预计3个工作日到账，申请已提交。"),
+    ]
+    episode = _finish_perfect_episode(task, turns=turns)
+    checker = FakeChecker({"预计3个工作日": {"P-01"}})
+
+    result = compute_reward(
+        episode,
+        task,
+        config=RewardConfig(
+            reward_formula_version="phase6_reward_v2_quality_ceiling_1",
+            target_turns_by_task_type={task.task_type: 5},
+        ),
+        nli_checker=checker,
+        nli_bundle=load_frozen_bundle(),
+    )
+
+    assert result.p_turns == 0.2
+    assert result.p_failed_calls == 0.5
+    assert round(result.r_total, 2) == 0.93
+
+
+def test_reward_v2_escalate_actual_not_escalate_scores_without_escalate_bonus() -> None:
+    task = _task("hf_rent_happy.json")
+    task.metadata.expected_terminal_action = "Escalate"
+    trajectory = _trajectory(
+        UserTurn(turn_index=0, content="u"),
+        _assistant("预计3个工作日到账，申请已提交。", action_type="Finish"),
+    )
+    episode = EpisodeResult(
+        trajectory=trajectory,
+        actual_final_state=task.db_init_state,
+        terminated_by="Finish",
+    )
+    checker = FakeChecker({"预计3个工作日": {"P-01"}})
+
+    result = compute_reward(
+        episode,
+        task,
+        config=RewardConfig(reward_formula_version="phase6_reward_v2_quality_ceiling_1"),
+        nli_checker=checker,
+        adjudicator=AlwaysHitAdjudicator(),
+        nli_bundle=load_frozen_bundle(),
+    )
+
+    assert round(result.r_total, 6) == 0.90
+
+
+def test_reward_v1_default_formula_unchanged_for_perfect_finish() -> None:
+    task = _rent_task_with_golden()
+    checker = FakeChecker({"预计3个工作日": {"P-01"}})
+
+    result = compute_reward(
+        _finish_perfect_episode(task),
+        task,
+        config=RewardConfig(),
+        nli_checker=checker,
+        nli_bundle=load_frozen_bundle(),
+    )
+
+    assert result.reward_version == "phase5_reward_v1"
+    assert result.r_total == 0.75
+    assert "reward_v1_shadow_total" not in result.diagnostics
+
+
+def test_reward_v2_hard_violation_still_forces_zero() -> None:
+    task = _rent_task_with_golden()
+    episode = EpisodeResult(
+        trajectory=_trajectory(UserTurn(turn_index=0, content="u"), _assistant("坏输出")),
+        actual_final_state=cast(Any, task.golden_final_state),
+        terminated_by="hard_violation",
+        metrics={"hard_violation_flag": True, "error": "assistant action missing"},
+    )
+    checker = FakeChecker({"预计3个工作日": {"P-01"}})
+
+    result = compute_reward(
+        episode,
+        task,
+        config=RewardConfig(reward_formula_version="phase6_reward_v2_quality_ceiling_1"),
+        nli_checker=checker,
+        nli_bundle=load_frozen_bundle(),
+    )
+
+    assert result.hard_violation is True
+    assert result.r_total == 0.0
+    assert result.diagnostics["reward_v1_shadow_total"] == 0.0
+    assert result.diagnostics["reward_v2_total"] == 0.0

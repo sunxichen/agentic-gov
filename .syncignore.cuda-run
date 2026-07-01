@@ -1,0 +1,22 @@
+# Extra excludes for syncing one selected important CUDA run back to dev.
+# Use with INCLUDE_PATHS=phase6/runs/<important-run>.
+# Policy: sync run analysis artifacts/logs/configs, but do NOT sync checkpoints or model weights.
+
+# Checkpoints / model weights / large binaries
+checkpoints/
+checkpoint*/
+*_checkpoint*/
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.gguf
+*.onnx
+
+# Keep wandb/ synced for important runs; experiment analysis may depend on it.
+
+# Keep local secrets out even if a run directory accidentally captured them.
+.env
+*.key
+*.pem

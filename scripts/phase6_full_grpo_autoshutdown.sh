@@ -22,13 +22,29 @@ STATUS="$RUN_DIR/exit_status.txt"
   echo "LOG=$LOG"
 } | tee -a "$LOG"
 
+# --- attempt 1 ---
 set +e
 bash scripts/phase6_full_grpo.sh 2>&1 | tee -a "$LOG"
 rc=${PIPESTATUS[0]}
 set -e
 
+# --- attempt 2: retry-once-resume on failure (transient unsloth segfault recovery) ---
+if [ "$rc" -ne 0 ]; then
+  echo "=== first attempt failed (exit_code=$rc), retrying resume once after 30s cooldown ===" | tee -a "$LOG"
+  sleep 30
+  # Clear any stale GPU processes before retry
+  pkill -9 -f "art-vllm-runtime\|vllm.entrypoints\|minloop_launcher" 2>/dev/null || true
+  sleep 5
+  set +e
+  bash scripts/phase6_full_grpo.sh 2>&1 | tee -a "$LOG"
+  rc=${PIPESTATUS[0]}
+  set -e
+  echo "=== retry attempt finished (exit_code=$rc) ===" | tee -a "$LOG"
+fi
+
 {
   echo "exit_code=$rc"
+  echo "attempts=$([ "$rc" -ne 0 ] && echo 2 || echo 1)"
   echo "finished_at=$(date -Is)"
 } | tee "$STATUS" | tee -a "$LOG"
 
