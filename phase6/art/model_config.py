@@ -7,6 +7,7 @@ client environment.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import sys
 import types
@@ -150,15 +151,30 @@ def _env_int(name: str, default: int) -> int:
     return int(os.getenv(name, str(default)))
 
 
+def _env_json_dict(name: str) -> dict[str, Any]:
+    value = os.getenv(name)
+    if value is None or value == "":
+        return {}
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{name} must be valid JSON object syntax: {exc.msg}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{name} must decode to a JSON object, got {type(parsed).__name__}")
+    return parsed
+
+
 def _agent_vllm_engine_args(config: Phase6ModelConfig) -> dict[str, Any]:
     """Explicit agent vLLM batching knobs for 64-rollout Phase 6 waves."""
 
-    return {
+    args = {
         "max_lora_rank": config.max_lora_rank,
         "enable_prefix_caching": _env_bool("AGENT_VLLM_ENABLE_PREFIX_CACHING", True),
         "max_num_seqs": _env_int("AGENT_VLLM_MAX_NUM_SEQS", 64),
         "max_num_batched_tokens": _env_int("AGENT_VLLM_MAX_NUM_BATCHED_TOKENS", 32768),
     }
+    args.update(_env_json_dict("AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON"))
+    return args
 
 
 def _install_vllm_trl_compat_shim() -> None:
