@@ -18,8 +18,7 @@ cd "$REPO"
 export RUN_NAME="${RUN_NAME:-phase6_stage_breakdown_legacy_cpunli_$(date +%Y%m%d_%H%M%S)}"
 export ART_MODEL_NAME="${ART_MODEL_NAME:-agent-grpo-$RUN_NAME}"
 
-# --- experiment flags: legacy rollout + stage breakdown instrumentation ---
-export PHASE6_LEGACY_ROLLOUT=1
+# --- experiment flags: stage breakdown instrumentation ---
 export PHASE6_STAGE_BREAKDOWN=1
 
 # --- short validation scale ---

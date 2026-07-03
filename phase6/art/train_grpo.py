@@ -14,7 +14,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
-from phase6.art.batched_rollout import collect_batched_rollout_groups
 from phase6.art.model_config import (
     Phase6BackendConfig,
     Phase6ModelConfig,
@@ -34,7 +33,6 @@ from phase6.art.rl_task_pool import (
     load_rl_task_pool,
 )
 from phase6.art.rollout import RewardClients, RolloutConfig, rollout
-from phase6.art.stage_timing import StageBreakdown
 from phase6.art.scenario_sampler import (
     BucketKey,
     ScenarioSamplerConfig,
@@ -43,6 +41,7 @@ from phase6.art.scenario_sampler import (
     select_train_step_scenarios,
     selected_bucket_metrics,
 )
+from phase6.art.stage_timing import StageBreakdown
 
 RolloutFactory = Callable[[Any, RLTaskScenario], Any]
 
@@ -134,16 +133,6 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return value.lower() in {"1", "true", "yes", "on"}
 
 
-def _use_batched_rollout_runner() -> bool:
-    """Default train/val collection to the Phase 6 turn-boundary scheduler.
-
-    ``PHASE6_LEGACY_ROLLOUT=1`` keeps the old ART gather path available for
-    smoke/debug parity checks while throughput runs use the batched path.
-    """
-
-    return not _env_bool("PHASE6_LEGACY_ROLLOUT", False)
-
-
 async def collect_train_groups(
     *,
     model: Any,
@@ -154,11 +143,7 @@ async def collect_train_groups(
     group_size_k: int,
     stage_breakdown: StageBreakdown | None = None,
 ) -> list[Any]:
-    """Collect ART trajectory groups for selected scenarios.
-
-    ``stage_breakdown`` is populated only by the legacy per-rollout path
-    (``rollout_spec``); the deprecated batched runner is not instrumented.
-    """
+    """Collect ART trajectory groups for selected scenarios using the legacy per-rollout gather path."""
 
     try:
         import art  # type: ignore[import-not-found]
@@ -173,17 +158,6 @@ async def collect_train_groups(
         # Per-call copy so concurrent train/val collections never share an
         # accumulator; the agent-request semaphore is shared by reference.
         rollout_config = replace(rollout_config, stage_breakdown=stage_breakdown)
-
-    if _use_batched_rollout_runner():
-        result = await collect_batched_rollout_groups(
-            model=model,
-            scenarios=tuple(scenarios),
-            simulator=simulator,
-            reward_clients=reward_clients,
-            config=rollout_config,
-            group_size_k=group_size_k,
-        )
-        return [art.TrajectoryGroup(trajectories) for trajectories in result.trajectories_by_group]
 
     groups = await art.gather_trajectory_groups(
         art.TrajectoryGroup(
