@@ -26,7 +26,7 @@ Phase 6 GRPO rollout 吞吐优化专项历经四个阶段（batched runner → s
 3. **LoRA serving 6x 退化无 cheap fix**：vLLM Triton JIT LoRA kernel 在 r=128 non-zero delta 下比 zero-delta 慢 6x，吸收了 4B 尺寸优势。enforce_eager / no_chunked_prefill / no_cudagraph_specialize_lora 均 <11% 改善。
 4. **下一步主线改为 async RL**：优先实现 `PipelineTrainer(max_steps_off_policy=1)`，使用 ART stock `loss_fn="cispo"` + token-level importance sampling（PipelineTrainer 默认路径），启用 `kl_penalty_coef > 0`，让 PipelineTrainer 使用 `kl_penalty_source="sample"`。
 5. **strict on-policy 4B baseline 升级为 async 必做前置**（不再是 "if time permits"）：4B 是新 base、re-seed 的新 baseline，目前一条 4B GRPO 曲线都没有。strict 曲线是 async k=1 效果验收的参照系，不可跳过。执行上 strict baseline（烧 GPU 时间，零新代码）与 async PipelineTrainer 实现（烧开发时间）并行推进，GPU 第一优先级给 strict。
-6. **CISPO 源码验证完成**（2026-07-03，ART commit `e363d432` / `openpipe-art==0.5.18`）<!-- CUDA-server 实测修正 2026-07-03: CUDA server 实际 ART commit 为 `e7606bf92e109981d9793c6e592d2c261253f11e`（`/root/autodl-tmp/src/OpenPipe-ART-main`），以 CUDA server 为准。`e363d432` 为 dev machine `~/Projects/ART` 的 commit。 -->：`backend.train()` 做 1 epoch（每行 packed tensor 只过一次），CISPO detached ratio + clip [0, 5] 在 strict on-policy 下几乎不触发，行为近似 vanilla GRPO。minibatch within-step drift 是 PPO 系算法固有属性，缩小了 strict 与 async k=1 的语义差距。CISPO 对 agentic 长序列场景优于 vanilla GRPO/PPO（不杀梯度），无需纠结。需补 ratio/clip/kl 监控以量化 drift。
+6. **CISPO 源码验证完成**（2026-07-03，ART commit `e363d432` / `openpipe-art==0.5.18`）<!-- CUDA-server 实测修正 2026-07-03: CUDA server 实际 ART commit 为 `e7606bf92e109981d9793c6e592d2c261253f11e`（`/root/autodl-tmp/src/OpenPipe-ART-main`），以 CUDA server 为准。`e363d432` 为 dev machine `~/Projects/ART` 的 commit。 -->：`backend.train()` 做 1 epoch（每行 packed tensor 只过一次），CISPO detached ratio + clip [0, 5] 在 strict on-policy 下几乎不触发，行为近似 vanilla GRPO。minibatch within-step drift 是 PPO 系算法固有属性，缩小了 strict 与 async k=1 的语义差距。CISPO 对 agentic 长序列场景优于 vanilla GRPO/PPO（不杀梯度），无需纠结。需补 ratio/clip/kl + logprob_abs_diff 监控以量化 drift。
 7. **不再考虑 sequence-level IS / GSPO**：不论 async 还是 strict，均不把 `importance_sampling_level="sequence"` 作为计划项。ART 文档说明 GSPO 主要改善 MoE 稳定性与效率，对 dense models 可能影响有限或无影响；Phase 6 当前是 dense agent，优先级不足。
 
 ---
@@ -282,10 +282,12 @@ CISPO vs vanilla GRPO (不需要纠结):
   - 对照目标是确认 async k=1 的 speed/effect trade-off
   - 若 strict 曲线本身有问题 (drop_rate 飙、reward 不涨), 先修路线再提速
 监控要求 (必做):
-  - 补 prob_ratio_mean / prob_ratio_max / clip_frac / approx_kl(old, new) 日志
+  - 补 prob_ratio_mean / prob_ratio_p95 / prob_ratio_p99 / prob_ratio_max、clip_frac、approx_kl(old, new) 日志
     → 量化 within-step drift 幅度, 是判断 async k=1 staleness 是否 "在 CISPO 舒适区内" 的直接证据
+  - 补 logprob_abs_diff_mean / logprob_abs_diff_p95 / logprob_abs_diff_p99 日志
+    → 与 Dressage-style train_rollout_logprob_abs_diff 口径对齐；作为更直观的 staleness dashboard 指标, 防止 approx_kl 均值正负抵消掩盖 drift magnitude
   - Loss 对象已有 probs_corr (old/new prob 相关系数, loss.py:117), 若已上报可先当低成本 drift proxy
-  - 当前 ART/TRL 版本不暴露 kl/approx_kl/policy_loss/clip_ratio (见 note 016 §2),
+  - 当前 ART/TRL 版本不暴露 kl/approx_kl/policy_loss/clip_ratio/logprob_abs_diff (见 note 016 §2),
     需在 compute_loss 或 log 回调中手动提取
 边界:
   - strict 路线同样保持 token-level IS
@@ -371,7 +373,7 @@ CISPO vs vanilla GRPO (不需要纠结):
 1. [立即] 启动 strict on-policy 4B baseline run
    - 现有 loop + merged_4b_ckpt720, re-seed
    - 监控 drop_rate 是否 stay ~13%
-   - 补 prob_ratio_mean/max, clip_frac, approx_kl(old,new) 监控 (见 D6)
+   - 补 prob_ratio_mean/p95/p99/max, clip_frac, approx_kl(old,new), logprob_abs_diff_mean/p95/p99 监控 (见 D6)
    - GPU 第一优先级给 strict
 
 2. [并行] 实现 async PipelineTrainer entrypoint
@@ -381,7 +383,7 @@ CISPO vs vanilla GRPO (不需要纠结):
 
 3. [strict 曲线 + async smoke 都就绪] 跑 async k=1, 对照 speed/effect
    - 对照 strict baseline 曲线: reward ceiling, 收敛步数, drop_rate, final eval
-   - 对照 ratio/clip/kl drift: 确认 async k=1 staleness 在 CISPO 舒适区内
+   - 对照 ratio/clip/kl/logprob_abs_diff drift: 确认 async k=1 staleness 在 CISPO 舒适区内
 
 4. [对照通过] 主线默认 async, strict 退为 fallback
    - ADR D5/D6 原有结论不用改, 只是把 strict baseline 从 "if time permits" 提到必做前置

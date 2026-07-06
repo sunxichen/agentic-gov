@@ -20,9 +20,12 @@ loss/clip_frac_low
 loss/clip_frac_high
 loss/approx_kl_old_new
 loss/probs_corr
+loss/logprob_abs_diff_mean
+loss/logprob_abs_diff_p95
+loss/logprob_abs_diff_p99
 ```
 
-These metrics are required to compare strict on-policy CISPO drift against async `max_steps_off_policy=1` drift.
+These metrics are required to compare strict on-policy CISPO drift against async `max_steps_off_policy=1` drift. The `logprob_abs_diff_*` metrics are an auxiliary, more interpretable Dressage-style train-vs-rollout logprob gap; ratio / clip / approx KL remain the objective-aware guardrails.
 
 ---
 
@@ -72,7 +75,7 @@ loss/kl_policy_ref
 data/step_num_gradient_steps
 ```
 
-But it does not expose the CISPO old/new policy drift metrics needed for async guardrails.
+But it does not expose the CISPO old/new policy drift metrics needed for async guardrails, nor the intuitive train-vs-rollout `logprob_abs_diff` dashboard metric.
 
 ### 2.3 ART source is external to this repo
 
@@ -227,18 +230,21 @@ Add optional tensors:
     clip_frac_low: torch.Tensor | None = None
     clip_frac_high: torch.Tensor | None = None
     approx_kl_old_new: torch.Tensor | None = None
+    logprob_abs_diff_mean: torch.Tensor | None = None
+    logprob_abs_diff_p95: torch.Tensor | None = None
+    logprob_abs_diff_p99: torch.Tensor | None = None
 ```
 
 ### 4.2 Compute metrics in `loss_fn`
 
 In `loss_fn`, after old NaNs are replaced and after `epsilon` / `epsilon_high` are known, compute telemetry over assistant tokens.
 
-Use raw old/new token ratios for telemetry. Do not use a masked/clamped ratio after `max_negative_advantage_importance_sampling_weight`, `mask_prob_ratio`, or `truncated_importance_sampling`, because the goal is to measure natural policy drift.
+Use raw old/new token ratios and raw logprob diffs for telemetry. Do not use a masked/clamped ratio after `max_negative_advantage_importance_sampling_weight`, `mask_prob_ratio`, or `truncated_importance_sampling`, because the goal is to measure natural policy drift. Compute all metrics over assistant tokens only; do not include user/tool/padding tokens.
 
 Suggested helper in `loss.py`:
 
 ```python
-def _masked_ratio_metrics(
+def _masked_drift_metrics(
     *,
     logprob_diff: torch.Tensor,
     assistant_mask: torch.Tensor,
@@ -256,9 +262,13 @@ def _masked_ratio_metrics(
             "clip_frac_low": z,
             "clip_frac_high": z,
             "approx_kl_old_new": z,
+            "logprob_abs_diff_mean": z,
+            "logprob_abs_diff_p95": z,
+            "logprob_abs_diff_p99": z,
         }
     diffs = logprob_diff[valid]
     ratios = torch.exp(diffs)
+    abs_diffs = diffs.abs()
     return {
         "prob_ratio_mean": ratios.mean(),
         "prob_ratio_p95": torch.quantile(ratios.float(), 0.95).to(ratios.dtype),
@@ -267,6 +277,9 @@ def _masked_ratio_metrics(
         "clip_frac_low": (ratios < (1 - epsilon)).to(ratios.dtype).mean(),
         "clip_frac_high": (ratios > (1 + epsilon_high)).to(ratios.dtype).mean(),
         "approx_kl_old_new": (-diffs).mean(),  # mean(old_logprob - new_logprob)
+        "logprob_abs_diff_mean": abs_diffs.mean(),
+        "logprob_abs_diff_p95": torch.quantile(abs_diffs.float(), 0.95).to(abs_diffs.dtype),
+        "logprob_abs_diff_p99": torch.quantile(abs_diffs.float(), 0.99).to(abs_diffs.dtype),
     }
 ```
 
@@ -283,7 +296,7 @@ epsilon_high = ...
 compute:
 
 ```python
-ratio_metrics = _masked_ratio_metrics(
+drift_metrics = _masked_drift_metrics(
     logprob_diff=logprob_diff.detach(),
     assistant_mask=assistant_mask,
     epsilon=epsilon,
@@ -301,7 +314,7 @@ return Loss(
     policy_loss_sum=policy_loss.sum(),
     probs_corr=probs_corr,
     kl_policy_ref=kl_policy_ref,
-    **ratio_metrics,
+    **drift_metrics,
 )
 ```
 
@@ -330,6 +343,9 @@ for attr in (
     "clip_frac_low",
     "clip_frac_high",
     "approx_kl_old_new",
+    "logprob_abs_diff_mean",
+    "logprob_abs_diff_p95",
+    "logprob_abs_diff_p99",
 ):
     value = getattr(loss, attr, None)
     if value is not None:
@@ -365,6 +381,7 @@ loss = loss_fn(LossInputs(inputs=inputs), new, None, None, {"importance_sampling
 for name in [
     "probs_corr", "prob_ratio_mean", "prob_ratio_p95", "prob_ratio_p99",
     "prob_ratio_max", "clip_frac_low", "clip_frac_high", "approx_kl_old_new",
+    "logprob_abs_diff_mean", "logprob_abs_diff_p95", "logprob_abs_diff_p99",
 ]:
     v = getattr(loss, name)
     print(name, v.item() if v is not None else None)
@@ -395,6 +412,9 @@ loss/clip_frac_low
 loss/clip_frac_high
 loss/approx_kl_old_new
 loss/probs_corr
+loss/logprob_abs_diff_mean
+loss/logprob_abs_diff_p95
+loss/logprob_abs_diff_p99
 ```
 
 For a strict early step, expected rough behavior:
@@ -404,6 +424,7 @@ prob_ratio_mean near 1
 clip_frac_low ~0
 clip_frac_high ~0
 approx_kl_old_new small
+logprob_abs_diff_mean/p95/p99 small relative to async k=1 comparison target
 ```
 
 Do not hard-code thresholds in code yet; record observed distribution.
