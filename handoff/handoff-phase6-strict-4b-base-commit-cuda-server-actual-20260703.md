@@ -95,14 +95,18 @@ Also added `SIM_GPU_UTIL=0.6` default (handoff template omitted this).
 
 Applied to actual imported ART source:
 
-- `src/art/loss.py`: Added 7 optional tensor fields to `Loss` model, added
-  `_masked_ratio_metrics` helper, computed raw ratio metrics before CISPO
+- `src/art/loss.py`: Added 10 optional tensor fields to `Loss` model, added
+  `_masked_ratio_metrics` helper, computed raw ratio/logprob-diff metrics before CISPO
   corrections, included metrics in `Loss` return.
-- `src/art/unsloth/train.py`: Added logging loop for `probs_corr` and 7 new
+- `src/art/unsloth/train.py`: Added logging loop for `probs_corr` and 10 new
   drift metrics via `getattr` with None fallback.
 
 Patch file committed to repo: `patches/art/phase6-cispo-drift-telemetry.patch`
 (records actual ART commit `e7606bf9`).
+
+> [2026-07-06 logprob_abs_diff telemetry addendum] The ART patch was extended after this original CUDA-server smoke to also log:
+> `loss/logprob_abs_diff_mean`, `loss/logprob_abs_diff_p95`, `loss/logprob_abs_diff_p99`.
+> The smoke results below predate that extension and verify the original 8 keys only. Next strict/async smoke should verify all 11 drift telemetry keys.
 
 ---
 
@@ -121,13 +125,13 @@ clip_frac_high    0.0
 approx_kl_old_new -1.05
 ```
 
-All 8 fields print finite floats. Values match hand-computed expectations.
+Original smoke: all 8 pre-2026-07-06 fields print finite floats. Values match hand-computed expectations. Rerun should verify the 3 added logprob_abs_diff fields too.
 
 ### 3.2 Phase 6 1-step smoke (W&B)
 
 Run: `p6s4b_ts4` (4 groups x K=8, 2 trainable groups after dynamic filter)
 
-All 8 telemetry keys emitted in W&B summary:
+Original smoke: all 8 pre-2026-07-06 telemetry keys emitted in W&B summary:
 
 ```text
 loss/prob_ratio_mean:    1.0045    (near 1.0, as expected)

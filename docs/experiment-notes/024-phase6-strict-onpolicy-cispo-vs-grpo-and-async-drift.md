@@ -21,7 +21,7 @@ strict on-policy rollout orchestration
 + KL penalty
 ```
 
-它**不是 vanilla GRPO**，但也不需要为此纠结。CISPO 是 ART 当前默认，并且对 multi-turn agentic / 长序列 / async staleness 场景更鲁棒。真正需要补的是 **drift 监控**：`prob_ratio_mean/max`、`clip_frac`、`approx_kl(old,new)`，用于判断 strict baseline 与 async `max_steps_off_policy=1` 是否仍在 CISPO 的舒适区内。
+它**不是 vanilla GRPO**，但也不需要为此纠结。CISPO 是 ART 当前默认，并且对 multi-turn agentic / 长序列 / async staleness 场景更鲁棒。真正需要补的是 **drift 监控**：`prob_ratio_mean/p95/p99/max`、`clip_frac`、`approx_kl(old,new)`，以及更直观的 `logprob_abs_diff_mean/p95/p99`，用于判断 strict baseline 与 async `max_steps_off_policy=1` 是否仍在 CISPO 的舒适区内。
 
 ---
 
@@ -199,6 +199,7 @@ prob_ratio_max
 clip_frac_low
 clip_frac_high
 approx_kl_old_new
+logprob_abs_diff_mean / p95 / p99
 ```
 
 ART `Loss` 对象里已有 `probs_corr`：
@@ -222,15 +223,18 @@ loss/prob_ratio_p99
 loss/prob_ratio_max
 loss/clip_frac_low       # ratio < 1 - epsilon
 loss/clip_frac_high      # ratio > 1 + epsilon_high
-loss/approx_kl_old_new   # mean(old_logprob - new_logprob) 或等价 proxy
-loss/probs_corr          # ART 已计算，可上报
+loss/approx_kl_old_new        # mean(old_logprob - new_logprob) 或等价 proxy
+loss/logprob_abs_diff_mean    # mean(abs(new_logprob - old_logprob)); Dressage-style 可解释 staleness 指标
+loss/logprob_abs_diff_p95
+loss/logprob_abs_diff_p99
+loss/probs_corr               # ART 已计算，可上报
 ```
 
 这些指标的用途：
 
 1. **strict baseline**：量化当前 intra-step drift 的自然范围。
 2. **async k=1**：检查 off-policy staleness 是否只是温和扩大，还是已经明显越界。
-3. **安全阈值**：如果 async 的 ratio 分布 / clip_frac 明显高于 strict baseline，再考虑降低 LR、减小 `max_steps_off_policy`、增加 KL、或限制 batch staleness。
+3. **安全阈值**：如果 async 的 ratio 分布 / clip_frac / logprob_abs_diff tail 明显高于 strict baseline，再考虑降低 LR、减小 `max_steps_off_policy`、增加 KL、或限制 batch staleness。
 
 ---
 
@@ -266,6 +270,7 @@ minibatch 级“非严格 on-policy”是 PPO 系训练的正常属性。当前 
    prob_ratio_mean/max/p95/p99
    clip_frac_low/high
    approx_kl(old,new)
+   logprob_abs_diff_mean/p95/p99
    probs_corr
    ```
 

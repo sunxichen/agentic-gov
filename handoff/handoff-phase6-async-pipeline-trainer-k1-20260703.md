@@ -54,6 +54,9 @@ Do not start this handoff until these are true:
    loss/clip_frac_high
    loss/approx_kl_old_new
    loss/probs_corr
+   loss/logprob_abs_diff_mean
+   loss/logprob_abs_diff_p95
+   loss/logprob_abs_diff_p99
    ```
 
 5. A strict 4B baseline run is either running or completed. GPU priority remains strict first.
@@ -483,6 +486,8 @@ simulator leak metrics
 
 ### Drift metrics from base commit
 
+Objective-aware CISPO guardrails:
+
 ```text
 loss/prob_ratio_mean
 loss/prob_ratio_p95
@@ -495,10 +500,21 @@ loss/probs_corr
 loss/kl_policy_ref
 ```
 
+Dressage-style readable train-vs-rollout logprob gap:
+
+```text
+loss/logprob_abs_diff_mean
+loss/logprob_abs_diff_p95
+loss/logprob_abs_diff_p99
+```
+
+`logprob_abs_diff_*` is an auxiliary drift magnitude dashboard metric. It should be compared strict-vs-async alongside ratio / clip / approx KL, but it does not replace the objective-aware CISPO guardrails.
+
 Acceptance guardrail for k=1 is comparative, not absolute:
 
 ```text
 async k=1 drift distribution should be a mild expansion of strict drift, not orders-of-magnitude worse.
+logprob_abs_diff_mean/p95/p99 should be a mild expansion of strict drift, not a new tail regime.
 clip_frac_low/high should remain near strict baseline.
 reward/drop/hard_violation should not collapse.
 ```
@@ -541,7 +557,7 @@ Expected:
 no dedicated-mode error
 no missing ART PipelineTrainer import
 one train step completes
-loss drift telemetry appears
+loss drift telemetry appears, including `loss/logprob_abs_diff_mean/p95/p99`
 steps_off_policy logged
 ```
 
@@ -572,7 +588,7 @@ Expected:
 ```text
 steps_off_policy > 0 sometimes, <= 1
 no stale explosion
-drift metrics finite
+drift metrics finite, including `loss/logprob_abs_diff_mean/p95/p99`
 no leak guard failure
 ```
 
@@ -597,7 +613,7 @@ val strict_success
 hard_violation
 format_failure
 drop / zero-variance discard behavior
-ratio / clip / approx_kl drift
+ratio / clip / approx_kl / logprob_abs_diff drift
 final eval
 ```
 
@@ -669,6 +685,7 @@ Research acceptance for making async mainline:
 
   ```text
   ratio distribution mild expansion
+  logprob_abs_diff mean/p95/p99 mild expansion
   clip_frac near strict
   approx_kl controlled
   ```
