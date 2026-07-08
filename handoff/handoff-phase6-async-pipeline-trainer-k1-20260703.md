@@ -1,8 +1,8 @@
 # Handoff: Phase 6 async RL via ART PipelineTrainer, max_steps_off_policy=1
 
-> Date: 2026-07-03  
-> Primary agent: **dev-machine agent** for implementation; **CUDA-server agent** for dedicated-mode smoke and GPU runs  
-> Status: start only after strict 4B base commit exists  
+> Date: 2026-07-03
+> Primary agent: **dev-machine agent** for implementation; **CUDA-server agent** for dedicated-mode smoke and GPU runs
+> Status: **superseded / gated as of 2026-07-07**. Implementation ran through async k=1 step 14, but current slow multi-LoRA serving made k=1 slower than strict and caused stale starvation. Do not continue this as mainline until `adr-phase6-rl-effectiveness-and-async-serving-gates-20260707.md` gates pass.
 > Goal: implement an experimental ART `PipelineTrainer` entrypoint for bounded-staleness async RL with `max_steps_off_policy=1`, preserving Phase 6 reward/sampler/leak-guard semantics as much as possible and comparing against strict 4B baseline.
 
 ---

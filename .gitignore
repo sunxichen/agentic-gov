@@ -37,8 +37,9 @@ pip-wheel-metadata/
 # .env files
 .env
 
-# Thoughts
+# Thoughts / local discussion scratch
 docs/thoughts/
+docs/讨论记录*.md
 
 # HF
 .hf-cache/
@@ -75,6 +76,9 @@ phase6/runs/phase6_full_grpo_*/
 phase6/runs/phase6_grpo_shuffle_diag_*/
 phase6/runs/phase6_grpo_varmix_*/
 phase6/runs/phase6_stage_breakdown_*/
+phase6/runs/phase6_strict_*/
+phase6/runs/*.zip
+phase6/runs/*_analysis_artifacts.zip
 
 # Phase 6 seed-verify runs — ignore ART internal state and raw driver logs;
 # compact reports, comparison JSONs, and manifests are tracked as evidence.

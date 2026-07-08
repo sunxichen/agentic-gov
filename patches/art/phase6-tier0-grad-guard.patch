@@ -1,0 +1,243 @@
+From: Phase 6 Tier 0 stability handoff
+Subject: [art] Add pre-clip grad-norm guard that skips abnormal optimizer steps
+
+ART base/version target: openpipe-art==0.5.18, base commit e7606bf92e109981d9793c6e592d2c261253f11e
+Target file on CUDA server: src/art/unsloth/train.py
+Generated: 2026-07-08
+
+Why:
+- Phase 6 strict 4B collapsed after rare bad gradients (step 33 ~= 3.3,
+  step 37 ~= 35), followed by format failures such as missing </action>.
+- The Phase 6 wrapper only sees backend.train() after the optimizer has already
+  stepped, so the optimizer-step skip must be inside ART's Unsloth trainer.
+
+Behavior:
+- Opt-in via PHASE6_GRAD_GUARD_ENABLED=1.
+- Wraps accelerator.clip_grad_norm_ to read the pre-clip total norm returned by
+  torch/accelerate immediately before optimizer.step().
+- If pre-clip norm > PHASE6_GRAD_GUARD_MULTIPLIER x rolling median and >
+  PHASE6_GRAD_GUARD_ABS_FLOOR, the immediately following optimizer.step() is
+  skipped and gradients are zeroed.
+- Logs grad_guard/* metrics through ART's normal trainer._metrics path.
+
+Apply only on the CUDA server ART checkout, e.g.:
+  cd /root/autodl-tmp/src/OpenPipe-ART-main
+  git apply /root/agentic-gov/patches/art/phase6-tier0-grad-guard.patch
+
+Do not apply this to the dev-machine project repo; it patches ART internals.
+
+---
+--- a/src/art/unsloth/train.py
++++ b/src/art/unsloth/train.py
+@@ -7,10 +7,12 @@
+ """
+
+ import asyncio
+-from collections import defaultdict
++from collections import defaultdict, deque
+ from contextlib import contextmanager, nullcontext
+ from dataclasses import dataclass
++from statistics import median
+ import gc
++import json
+ import os
+ import time
+ from typing import Any, AsyncIterator, Callable, Iterable, Literal, cast
+@@ -293,8 +295,175 @@
+             await asyncio.wait_for(train_task, timeout=timeout_s)
+         except asyncio.TimeoutError:
+             train_task.cancel()
++
++
++def _env_bool(name: str, default: bool = False) -> bool:
++    value = os.environ.get(name)
++    if value is None:
++        return default
++    return value.lower() in {"1", "true", "yes", "on"}
++
++
++def _env_int(name: str, default: int) -> int:
++    return int(os.environ.get(name, str(default)))
++
++
++def _env_float(name: str, default: float) -> float:
++    return float(os.environ.get(name, str(default)))
++
++
++def _as_float(value: Any) -> float | None:
++    try:
++        if isinstance(value, torch.Tensor):
++            value = value.detach().float().item()
++        return float(value)
++    except Exception:
++        return None
++
++
++def _append_train_metric(trainer: "GRPOTrainer", key: str, value: float) -> None:
++    try:
++        metrics = getattr(trainer, "_metrics", None)
++        if not isinstance(metrics, dict) or not isinstance(metrics.get("train"), dict):
++            trainer._metrics = {"train": defaultdict(list)}
++        trainer._metrics["train"][key].append(float(value))
++    except Exception:
++        # Metrics must never break the optimizer guard.
++        return
++
++
++def _phase6_batch_metadata(inputs: dict[str, Any]) -> dict[str, float]:
++    metadata: dict[str, float] = {}
++    try:
++        tokens = inputs.get("tokens")
++        if isinstance(tokens, torch.Tensor):
++            metadata["batch_size"] = float(tokens.shape[0])
++            metadata["seq_len"] = float(tokens.shape[1]) if tokens.dim() > 1 else 0.0
++        assistant_mask = inputs.get("assistant_mask")
++        if isinstance(assistant_mask, torch.Tensor):
++            mask = assistant_mask.bool()
++            metadata["assistant_tokens"] = float(mask.sum().detach().item())
++        else:
++            mask = None
++        group_ids = inputs.get("group_ids")
++        if isinstance(group_ids, torch.Tensor):
++            selected = (
++                group_ids[mask]
++                if mask is not None and mask.shape == group_ids.shape
++                else group_ids
++            )
++            metadata["group_count"] = float(torch.unique(selected.detach()).numel())
++        weights = inputs.get("weights")
++        if isinstance(weights, torch.Tensor):
++            metadata["nonzero_weight_tokens"] = float((weights != 0).sum().detach().item())
++    except Exception:
++        return metadata
++    return metadata
++
++
++def _install_phase6_grad_guard(trainer: "GRPOTrainer") -> Callable[[], None]:
++    """Skip abnormal optimizer updates using pre-clip grad norm.
++
++    HF/TRL computes and logs grad_norm by calling accelerator.clip_grad_norm_
++    immediately before optimizer.step(). torch/accelerate return the total norm
++    before clipping, so wrapping that method gives Phase 6 the required pre-clip
++    signal without changing the loss or rollout semantics.
++    """
++
++    if not _env_bool("PHASE6_GRAD_GUARD_ENABLED", False):
++        return lambda: None
++
++    optimizer = getattr(trainer, "optimizer", None)
++    accelerator = getattr(trainer, "accelerator", None)
++    clip_grad_norm = getattr(accelerator, "clip_grad_norm_", None)
++    optimizer_step = getattr(optimizer, "step", None)
++    if (
++        optimizer is None
++        or accelerator is None
++        or not callable(clip_grad_norm)
++        or not callable(optimizer_step)
++    ):
++        _append_train_metric(trainer, "grad_guard/enabled", 1.0)
++        _append_train_metric(trainer, "grad_guard/skip_supported", 0.0)
++        _append_train_metric(trainer, "grad_guard/pre_clip_grad_norm_missing", 1.0)
++        return lambda: None
++
++    window = max(1, _env_int("PHASE6_GRAD_GUARD_ROLLING_WINDOW", 20))
++    min_history = max(1, _env_int("PHASE6_GRAD_GUARD_MIN_HISTORY", 3))
++    multiplier = _env_float("PHASE6_GRAD_GUARD_MULTIPLIER", 10.0)
++    abs_floor = _env_float("PHASE6_GRAD_GUARD_ABS_FLOOR", 2.0)
++    history: deque[float] = deque(maxlen=window)
++    state = {
++        "skip_next_optimizer_step": False,
++        "skipped_steps": 0,
++        "last_grad_norm": 0.0,
++        "last_rolling_median": 0.0,
++        "last_threshold": 0.0,
++    }
++
++    def patched_clip_grad_norm_(*args: Any, **kwargs: Any) -> Any:
++        total_norm = clip_grad_norm(*args, **kwargs)
++        grad_norm = _as_float(total_norm)
++        if grad_norm is None:
++            _append_train_metric(trainer, "grad_guard/pre_clip_grad_norm_missing", 1.0)
++            return total_norm
++
++        rolling = float(median(history)) if history else 0.0
++        threshold = max(abs_floor, multiplier * rolling) if history else abs_floor
++        should_skip = (
++            len(history) >= min_history
++            and grad_norm > abs_floor
++            and rolling > 0.0
++            and grad_norm > multiplier * rolling
++        )
++        state["last_grad_norm"] = grad_norm
++        state["last_rolling_median"] = rolling
++        state["last_threshold"] = threshold
++        state["skip_next_optimizer_step"] = should_skip
++        if should_skip:
++            state["skipped_steps"] = int(state["skipped_steps"]) + 1
++            payload = {
++                "event": "phase6_grad_guard_skip",
++                "grad_norm": grad_norm,
++                "rolling_median": rolling,
++                "threshold": threshold,
++                "skipped_steps": int(state["skipped_steps"]),
++                "batch_metadata": getattr(trainer, "_phase6_last_batch_metadata", {}),
++            }
++            print(json.dumps(payload, sort_keys=True), flush=True)
++        else:
++            history.append(grad_norm)
++
++        _append_train_metric(trainer, "grad_guard/enabled", 1.0)
++        _append_train_metric(trainer, "grad_guard/skip_supported", 1.0)
++        _append_train_metric(trainer, "grad_guard/pre_clip_grad_norm", grad_norm)
++        _append_train_metric(trainer, "grad_guard/rolling_median", rolling)
++        _append_train_metric(trainer, "grad_guard/threshold", threshold)
++        _append_train_metric(trainer, "grad_guard/skipped_step", 1.0 if should_skip else 0.0)
++        _append_train_metric(trainer, "grad_guard/skipped_steps", float(state["skipped_steps"]))
++        _append_train_metric(trainer, "grad_guard/history_len", float(len(history)))
++        return total_norm
++
++    def patched_optimizer_step(*args: Any, **kwargs: Any) -> Any:
++        if state["skip_next_optimizer_step"]:
++            state["skip_next_optimizer_step"] = False
++            try:
++                optimizer.zero_grad(set_to_none=True)
++            except TypeError:
++                optimizer.zero_grad()
++            return None
++        return optimizer_step(*args, **kwargs)
++
++    accelerator.clip_grad_norm_ = patched_clip_grad_norm_
++    optimizer.step = patched_optimizer_step
+
++    def restore() -> None:
++        accelerator.clip_grad_norm_ = clip_grad_norm
++        optimizer.step = optimizer_step
+
++    return restore
++
++
+ def _canonicalize_upstream_metric_key(metric: str) -> str:
+     if "/" in metric:
+         return metric
+@@ -360,11 +529,13 @@
+         is_train_dict = False
+     if not is_train_dict:
+         trainer._metrics = {"train": defaultdict(list)}
++    restore_grad_guard = _install_phase6_grad_guard(trainer)
+     try:
+         trainer.train()
+     except StopTrainingLoop:
+         return
+     finally:
++        restore_grad_guard()
+         trainer.compute_loss = _compute_loss
+         trainer.log = _log  # ty:ignore[invalid-assignment]
+
+@@ -413,6 +584,7 @@
+             for key, tensor in inputs.items()
+         }  # ty:ignore[invalid-assignment]
+
++        trainer._phase6_last_batch_metadata = _phase6_batch_metadata(inputs)
+         batch_size, seq_len = inputs["tokens"].size()
+         attn_bias = calculate_attn_bias(
+             batch_size,

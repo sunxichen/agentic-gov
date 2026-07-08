@@ -38,6 +38,7 @@ class Phase6ModelConfig:
     include_lora_config: bool = True
     max_seq_length: int = 8192
     max_lora_rank: int = 128
+    rollout_weights_mode: str | None = None
     trainer_gpu_ids: tuple[int, ...] | None = (0,)
     inference_gpu_ids: tuple[int, ...] | None = (1,)
     extra_init_args: dict[str, Any] = field(default_factory=dict)
@@ -164,6 +165,16 @@ def _env_json_dict(name: str) -> dict[str, Any]:
     return parsed
 
 
+def _env_rollout_weights_mode() -> str | None:
+    value = os.getenv("ART_ROLLOUT_WEIGHTS_MODE")
+    if value is None or value.strip() == "":
+        return None
+    mode = value.strip().lower()
+    if mode not in {"lora", "merged"}:
+        raise ValueError("ART_ROLLOUT_WEIGHTS_MODE must be one of: lora, merged")
+    return mode
+
+
 def _agent_vllm_engine_args(config: Phase6ModelConfig) -> dict[str, Any]:
     """Explicit agent vLLM batching knobs for 64-rollout Phase 6 waves."""
 
@@ -236,6 +247,9 @@ def create_trainable_model(config: Phase6ModelConfig) -> Any:
             **config.extra_init_args,
         }
         internal_kwargs: dict[str, Any] = {"init_args": dev.InitArgs(**init_kwargs)}
+        rollout_weights_mode = config.rollout_weights_mode or _env_rollout_weights_mode()
+        if rollout_weights_mode is not None:
+            internal_kwargs["rollout_weights_mode"] = rollout_weights_mode
         if config.trainer_gpu_ids is not None and config.inference_gpu_ids is not None:
             internal_kwargs["trainer_gpu_ids"] = list(config.trainer_gpu_ids)
             internal_kwargs["inference_gpu_ids"] = list(config.inference_gpu_ids)

@@ -56,7 +56,8 @@ from phase6.art.rl_task_pool import load_rl_task_pool
 from phase6.art.rollout import RewardClients, RolloutConfig, rollout_spec
 from phase6.art.scenario_sampler import parse_bucket_list, parse_bucket_weights
 from phase6.art.sim_server import SimServerHandle, start_sim_server
-from phase6.art.train_grpo import GRPOTrainConfig, train_grpo
+from phase6.art.tier0_stability import GradGuardConfig, TrainFuseConfig, normalize_lr_schedule
+from phase6.art.train_grpo import GRPOTrainConfig, should_skip_art_close_on_success, train_grpo
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -82,6 +83,43 @@ def _env_optional_int(name: str, default: int | None = None) -> int | None:
 
 def _env_float(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
+
+
+def _env_optional_float(name: str, default: float | None = None) -> float | None:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    value = value.strip()
+    if value == "" or value.lower() in {"none", "null"}:
+        return None
+    return float(value)
+
+
+def _train_fuse_config() -> TrainFuseConfig:
+    return TrainFuseConfig(
+        enabled=_env_bool("PHASE6_TRAIN_FUSE_ENABLED", False),
+        format_failure_threshold=_env_float("PHASE6_FUSE_FORMAT_FAILURE_THRESHOLD", 0.05),
+        hard_violation_threshold=_env_float("PHASE6_FUSE_HARD_VIOLATION_THRESHOLD", 0.05),
+        grad_norm_threshold=_env_float("PHASE6_FUSE_GRAD_NORM_THRESHOLD", 2.0),
+        entropy_multiplier=_env_float("PHASE6_FUSE_ENTROPY_MULTIPLIER", 2.0),
+        entropy_rolling_window=_env_int("PHASE6_FUSE_ENTROPY_ROLLING_WINDOW", 20),
+        entropy_min_history=_env_int("PHASE6_FUSE_ENTROPY_MIN_HISTORY", 1),
+        prob_ratio_max_threshold=_env_float("PHASE6_FUSE_PROB_RATIO_MAX_THRESHOLD", 4.0),
+        clip_frac_high_threshold=_env_float("PHASE6_FUSE_CLIP_FRAC_HIGH_THRESHOLD", 1e-3),
+    )
+
+
+def _grad_guard_config() -> GradGuardConfig:
+    return GradGuardConfig(
+        enabled=_env_bool("PHASE6_GRAD_GUARD_ENABLED", False),
+        rolling_window=_env_int("PHASE6_GRAD_GUARD_ROLLING_WINDOW", 20),
+        multiplier=_env_float("PHASE6_GRAD_GUARD_MULTIPLIER", 10.0),
+        abs_floor=_env_float("PHASE6_GRAD_GUARD_ABS_FLOOR", 2.0),
+    )
+
+
+def _env_lr_schedule() -> str:
+    return normalize_lr_schedule(os.getenv("LR_SCHEDULE", "constant"))
 
 
 def _env_task_type_filter() -> set[str] | None:
@@ -350,6 +388,9 @@ async def train() -> dict[str, Any]:
                 groups_per_step=_env_int("GROUPS_PER_STEP", 1),
                 group_size_k=_env_int("GROUP_SIZE_K", 4),
                 learning_rate=_env_float("LR", 1e-5),
+                lr_schedule=_env_lr_schedule(),
+                lr_start=_env_optional_float("LR_START"),
+                lr_end=_env_optional_float("LR_END"),
                 max_train_tasks=_env_optional_int("MAX_TRAIN_TASKS", 1),
                 max_val_tasks=_env_optional_int("MAX_VAL_TASKS"),
                 val_interval_steps=_env_int("VAL_INTERVAL_STEPS", 1),
@@ -377,6 +418,8 @@ async def train() -> dict[str, Any]:
                 variance_aware_boundary_canary_buckets=parse_bucket_list(
                     os.getenv("VARIANCE_AWARE_BOUNDARY_CANARY_BUCKETS")
                 ),
+                train_fuse=_train_fuse_config(),
+                grad_guard=_grad_guard_config(),
             ),
             simulator=simulator,
             reward_clients=RewardClients(
@@ -392,6 +435,16 @@ async def train() -> dict[str, Any]:
         if sim_server is not None:
             sim_server.terminate()
     summary: dict[str, Any] = {"status": "train_completed"}
+    if should_skip_art_close_on_success():
+        summary.update(
+            {
+                "rollout_weights_mode": os.getenv("ART_ROLLOUT_WEIGHTS_MODE", "unspecified"),
+                "cleanup_status": "art_close_skipped",
+                "cleanup_mode": "skip_art_close_then_hard_exit",
+                "art_close_skipped": True,
+                "cleanup_reason": "ART merged NCCL destroy_comm can hang after successful training",
+            }
+        )
     if isinstance(adjudicator, CachedAdjudicator):
         stats = adjudicator.stats()
         metrics = adjudicator_metrics_from_stats(stats)
@@ -445,7 +498,35 @@ async def async_main() -> int:
     if output_path:
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_text(text + "\n", encoding="utf-8")
+    if _should_hard_exit_after_successful_summary(mode, summary):
+        _hard_exit_after_summary(0)
     return 0
+
+
+def _should_hard_exit_after_successful_summary(mode: str, summary: dict[str, Any]) -> bool:
+    return (
+        mode == "train"
+        and summary.get("status") == "train_completed"
+        and bool(summary.get("art_close_skipped"))
+        and should_skip_art_close_on_success()
+    )
+
+
+def _hard_exit_after_summary(code: int) -> None:
+    """Terminate after summary is durable, bypassing ART/vLLM thread joins.
+
+    In merged rollout mode ART can hang while cleaning up NCCL weight-transfer
+    communicators after training has already completed.  Once ``summary.json``
+    is written, exit immediately and let the shell launcher reap run-owned
+    subprocesses.
+    """
+
+    import sys
+
+    print("[phase6] hard-exiting after summary write; launcher will clean up subprocesses", flush=True)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 def _enable_hang_diagnostics() -> None:

@@ -1089,7 +1089,7 @@ def test_val_rollouts_log_val_strict_success_metric(monkeypatch: Any) -> None:
     model = FakeModel(logs=[])
     reward_clients: Any = object()
 
-    asyncio.run(
+    val_metrics = asyncio.run(
         _maybe_log_val_rollouts(
             model=model,
             step=2,
@@ -1110,10 +1110,72 @@ def test_val_rollouts_log_val_strict_success_metric(monkeypatch: Any) -> None:
                 "hard_violation": 0.0,
                 "format_failure": 0.0,
             },
-            "step": None,
+            "step": 2,
             "split": "val",
         }
     ]
+    assert val_metrics["val/format_failure"] == 0.0
+    assert val_metrics["val/hard_violation"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("rollout_mode", "explicit_skip", "expected_closed"),
+    [
+        ("merged", None, False),
+        ("lora", None, True),
+        ("merged", "0", True),
+        ("lora", "1", False),
+    ],
+)
+def test_train_grpo_skips_art_close_only_when_successful_merged_cleanup_is_enabled(
+    monkeypatch: Any,
+    rollout_mode: str,
+    explicit_skip: str | None,
+    expected_closed: bool,
+) -> None:
+    class NoopModel:
+        async def get_step(self) -> int:
+            return 0
+
+    class NoopBackend:
+        pass
+
+    model = NoopModel()
+    backend = NoopBackend()
+    closed: list[NoopBackend] = []
+
+    async def fake_register_model_with_backend(*_args: Any, **_kwargs: Any) -> tuple[NoopModel, NoopBackend]:
+        return model, backend
+
+    async def fake_close_backend(actual_backend: NoopBackend) -> None:
+        closed.append(actual_backend)
+
+    def fake_load_rl_task_pool(*_args: Any, split: str, **_kwargs: Any) -> list[object]:
+        return [object()] if split == "train" else []
+
+    monkeypatch.setattr(
+        phase6_train_grpo,
+        "register_model_with_backend",
+        fake_register_model_with_backend,
+    )
+    monkeypatch.setattr(phase6_train_grpo, "close_backend", fake_close_backend)
+    monkeypatch.setattr(phase6_train_grpo, "load_rl_task_pool", fake_load_rl_task_pool)
+    if explicit_skip is None:
+        monkeypatch.delenv("PHASE6_SKIP_ART_CLOSE_ON_SUCCESS", raising=False)
+    else:
+        monkeypatch.setenv("PHASE6_SKIP_ART_CLOSE_ON_SUCCESS", explicit_skip)
+
+    asyncio.run(
+        phase6_train_grpo.train_grpo(
+            model_config=phase6_model_config.Phase6ModelConfig(rollout_weights_mode=rollout_mode),
+            backend_config=phase6_model_config.Phase6BackendConfig(path=Path(".art-test")),
+            train_config=GRPOTrainConfig(train_steps=0),
+            simulator=object(),
+            reward_clients=object(),
+        )
+    )
+
+    assert (closed == [backend]) is expected_closed
 
 
 def test_make_adjudicator_returns_none_when_disabled(monkeypatch: Any) -> None:

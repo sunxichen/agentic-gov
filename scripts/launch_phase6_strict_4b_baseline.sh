@@ -32,6 +32,15 @@ export TRAIN_STEPS="${TRAIN_STEPS:-200}"
 export GROUPS_PER_STEP="${GROUPS_PER_STEP:-8}"
 export GROUP_SIZE_K="${GROUP_SIZE_K:-8}"
 export AGENT_MAX_CONCURRENT_REQUESTS="${AGENT_MAX_CONCURRENT_REQUESTS:-64}"
+export LR="${LR:-1e-5}"
+export LR_SCHEDULE="${LR_SCHEDULE:-constant}"
+export LR_START="${LR_START:-}"
+export LR_END="${LR_END:-}"
 export KL_PENALTY_COEF="${KL_PENALTY_COEF:-0.04}"
+# Optional: ART_ROLLOUT_WEIGHTS_MODE=merged switches rollout serving to ART's
+# merged-weight path. Leave unset to preserve the current strict baseline default.
+if [ -n "${ART_ROLLOUT_WEIGHTS_MODE:-}" ]; then
+  export ART_ROLLOUT_WEIGHTS_MODE
+fi
 
 exec "$(dirname "$0")/phase6_full_grpo.sh"

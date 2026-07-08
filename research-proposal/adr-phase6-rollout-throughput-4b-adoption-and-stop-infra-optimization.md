@@ -1,7 +1,7 @@
 # ADR: Phase 6 rollout throughput — 4B agent 采纳、停止 infra 优化、转向 async PipelineTrainer
 
-> 日期: 2026-07-02（2026-07-03 更新：CISPO 源码验证、strict baseline 升级为必做前置）
-> 状态: 已决策（实验已完成，结论已验证；CISPO/epoch 源码验证已完成）
+> 日期: 2026-07-02（2026-07-03 更新：CISPO 源码验证、strict baseline 升级为必做前置；2026-07-07 更新：async k=1 主线被后续 ADR 挂起）
+> 状态: 已决策；**部分被 2026-07-07 ADR 修订**（4B 采纳、停止 cheap infra 优化、CISPO 语义仍有效；“async k=1 作为下一步主线”被 `adr-phase6-rl-effectiveness-and-async-serving-gates-20260707.md` 改为 gated follow-on）
 > 影响范围: Phase 6 GRPO agent base model、`scripts/phase6_full_grpo.sh`（MERGED_AGENT 默认值）、`phase6/art/model_config.py`（`AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON` pass-through）、吞吐优化方向、ART training orchestration
 > 上游决策:
 > - `adr-phase6-grpo-step2-variance-aware-mixture-sampler.md`：variance-aware sampler，本 ADR 不改变 sampler 语义

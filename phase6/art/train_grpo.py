@@ -10,7 +10,7 @@ import argparse
 import asyncio
 import os
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -42,6 +42,15 @@ from phase6.art.scenario_sampler import (
     selected_bucket_metrics,
 )
 from phase6.art.stage_timing import StageBreakdown
+from phase6.art.tier0_stability import (
+    GradGuardConfig,
+    LRScheduleConfig,
+    TrainFuseConfig,
+    TrainFuseState,
+    compute_learning_rate,
+    grad_guard_telemetry,
+    record_fuse_trigger,
+)
 
 RolloutFactory = Callable[[Any, RLTaskScenario], Any]
 
@@ -56,6 +65,9 @@ class GRPOTrainConfig:
     groups_per_step: int = 8
     group_size_k: int = 4
     learning_rate: float = 1e-5
+    lr_schedule: str = "constant"
+    lr_start: float | None = None
+    lr_end: float | None = None
     seed: int = 20260609
     max_train_tasks: int | None = None
     max_val_tasks: int | None = None
@@ -75,6 +87,8 @@ class GRPOTrainConfig:
     variance_aware_baseline_excluded_buckets: frozenset[BucketKey] = frozenset()
     variance_aware_boundary_canary_interval_steps: int = 0
     variance_aware_boundary_canary_buckets: tuple[BucketKey, ...] = ()
+    train_fuse: TrainFuseConfig = field(default_factory=TrainFuseConfig)
+    grad_guard: GradGuardConfig = field(default_factory=GradGuardConfig)
 
 
 def reward_variance(rewards: Sequence[float]) -> float:
@@ -133,6 +147,31 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return value.lower() in {"1", "true", "yes", "on"}
 
 
+def _rollout_weights_mode(config: Phase6ModelConfig | None = None) -> str | None:
+    mode = None if config is None else config.rollout_weights_mode
+    if mode is None:
+        mode = os.getenv("ART_ROLLOUT_WEIGHTS_MODE")
+    if mode is None or mode.strip() == "":
+        return None
+    return mode.strip().lower()
+
+
+def should_skip_art_close_on_success(config: Phase6ModelConfig | None = None) -> bool:
+    """Avoid ART's merged NCCL close hang after successful training.
+
+    LoRA serving exits cleanly through ART's normal close path.  Merged rollout
+    serving can hang in ART's NCCL weight-transfer ``destroy_comm`` after all
+    training work and weight updates have already completed.  Default this
+    post-success close bypass only for merged mode; callers can force either
+    behaviour with ``PHASE6_SKIP_ART_CLOSE_ON_SUCCESS``.
+    """
+
+    explicit = os.getenv("PHASE6_SKIP_ART_CLOSE_ON_SUCCESS")
+    if explicit is not None:
+        return _env_bool("PHASE6_SKIP_ART_CLOSE_ON_SUCCESS", False)
+    return _rollout_weights_mode(config) == "merged"
+
+
 async def collect_train_groups(
     *,
     model: Any,
@@ -188,6 +227,7 @@ async def train_grpo(
 
     rollout_cfg = rollout_config or RolloutConfig()
     model, backend = await register_model_with_backend(model_config, backend_config)
+    completed = False
     try:
         scenarios = load_rl_task_pool(
             dataset_root=train_config.dataset_root,
@@ -216,6 +256,13 @@ async def train_grpo(
             assert_val_covers_phase6_buckets(val_scenarios)
 
         sampler_config = _scenario_sampler_config(train_config)
+        lr_config = LRScheduleConfig(
+            schedule=train_config.lr_schedule,
+            base_lr=train_config.learning_rate,
+            start_lr=train_config.lr_start,
+            end_lr=train_config.lr_end,
+        )
+        fuse_state = TrainFuseState(train_config.train_fuse)
         start_step = await model.get_step()
         for step in range(start_step, train_config.train_steps):
             batch = select_train_step_scenarios(
@@ -238,13 +285,24 @@ async def train_grpo(
             )
             if stage_breakdown is not None and stage_breakdown.total > 0:
                 print(f"[step {step}] {stage_breakdown.summary_line()}", flush=True)
-            await _log_and_guard_monitoring(
+            monitoring_metrics = await _log_and_guard_monitoring(
                 groups=groups,
                 step=step,
                 split="train",
                 leak_warn_threshold=train_config.leak_warn_threshold,
                 wandb_run=_model_wandb_run(model),
             )
+            pre_fuse_decision = fuse_state.evaluate(monitoring_metrics)
+            if pre_fuse_decision.triggered:
+                fuse_metrics = {
+                    "training_step": float(step),
+                    **_numeric_prefixed_telemetry("fuse/pre", pre_fuse_decision.telemetry),
+                    **grad_guard_telemetry(train_config.grad_guard),
+                }
+                await model.log(groups, metrics=fuse_metrics, step=step, split="train")
+                print(pre_fuse_decision.message(step=step), flush=True)
+                record_fuse_trigger(pre_fuse_decision, step=step)
+                raise RuntimeError(pre_fuse_decision.message(step=step))
             train_groups = filter_zero_variance_groups(
                 groups,
                 epsilon=train_config.dynamic_filter_epsilon,
@@ -257,8 +315,18 @@ async def train_grpo(
                     sampler_config=sampler_config,
                     epsilon=train_config.dynamic_filter_epsilon,
                 )
+                current_lr = compute_learning_rate(
+                    lr_config,
+                    step=step,
+                    train_steps=train_config.train_steps,
+                )
                 dynamic_metrics["training_step"] = float(step)
                 dynamic_metrics["dynamic_filter/skipped_all_groups"] = 1.0
+                dynamic_metrics.update(_lr_telemetry(lr_config, current_lr))
+                dynamic_metrics.update(
+                    _numeric_prefixed_telemetry("fuse/pre", pre_fuse_decision.telemetry)
+                )
+                dynamic_metrics.update(grad_guard_telemetry(train_config.grad_guard))
                 if stage_breakdown is not None and stage_breakdown.total > 0:
                     dynamic_metrics.update(stage_breakdown.metrics())
                 await model.log(
@@ -278,10 +346,15 @@ async def train_grpo(
                 )
                 await _maybe_cleanup_checkpoints(model, step=step, train_config=train_config)
                 continue
+            current_lr = compute_learning_rate(
+                lr_config,
+                step=step,
+                train_steps=train_config.train_steps,
+            )
             result = await backend.train(
                 model,
                 train_groups,
-                learning_rate=train_config.learning_rate,
+                learning_rate=current_lr,
                 kl_penalty_coef=train_config.kl_penalty_coef,
             )
             metrics = dict(getattr(result, "metrics", {}) or {})
@@ -295,9 +368,18 @@ async def train_grpo(
                 )
             )
             metrics["training_step"] = float(result.step)
+            metrics.update(_lr_telemetry(lr_config, current_lr))
+            metrics.update(_numeric_prefixed_telemetry("fuse/pre", pre_fuse_decision.telemetry))
+            metrics.update(grad_guard_telemetry(train_config.grad_guard, metrics))
+            post_fuse_decision = fuse_state.evaluate({**monitoring_metrics, **metrics})
+            metrics.update(_numeric_prefixed_telemetry("fuse/post", post_fuse_decision.telemetry))
             if stage_breakdown is not None and stage_breakdown.total > 0:
                 metrics.update(stage_breakdown.metrics())
             await model.log(train_groups, metrics=metrics, step=result.step, split="train")
+            if post_fuse_decision.triggered:
+                print(post_fuse_decision.message(step=result.step), flush=True)
+                record_fuse_trigger(post_fuse_decision, step=result.step)
+                raise RuntimeError(post_fuse_decision.message(step=result.step))
             await _maybe_log_val_rollouts(
                 model=model,
                 step=result.step,
@@ -308,8 +390,45 @@ async def train_grpo(
                 train_config=train_config,
             )
             await _maybe_cleanup_checkpoints(model, step=result.step, train_config=train_config)
+        completed = True
     finally:
-        await close_backend(backend)
+        if completed and should_skip_art_close_on_success(model_config):
+            print(
+                "[phase6] skipping ART backend.close after successful merged-mode training "
+                "to avoid NCCL destroy_comm hang; launcher will clean up subprocesses",
+                flush=True,
+            )
+        else:
+            await close_backend(backend)
+
+
+def _lr_telemetry(config: LRScheduleConfig, current_lr: float) -> dict[str, float]:
+    start_lr = float(config.start_lr if config.start_lr is not None else config.base_lr)
+    end_lr = float(config.end_lr if config.end_lr is not None else config.base_lr)
+    return {
+        "lr/current": float(current_lr),
+        "lr/base": float(config.base_lr),
+        "lr/start": start_lr,
+        "lr/end": end_lr,
+        "lr/schedule_constant": 1.0 if config.schedule == "constant" else 0.0,
+        "lr/schedule_linear_decay": 1.0 if config.schedule == "linear_decay" else 0.0,
+        "lr/schedule_cosine_decay": 1.0 if config.schedule == "cosine_decay" else 0.0,
+    }
+
+
+def _numeric_prefixed_telemetry(
+    prefix: str,
+    telemetry: dict[str, float | str],
+) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for key, value in telemetry.items():
+        if isinstance(value, (bool, int, float)):
+            numeric = float(value)
+        else:
+            continue
+        suffix = key.split("/", 1)[1] if key.startswith("fuse/") else key
+        out[f"{prefix}/{suffix}"] = numeric
+    return out
 
 
 def _model_wandb_run(model: Any) -> Any | None:
@@ -329,8 +448,13 @@ async def _log_and_guard_monitoring(
     split: str,
     leak_warn_threshold: float,
     wandb_run: Any | None = None,
-) -> None:
-    log_training_monitoring(groups=groups, step=step, split=split, wandb_run=wandb_run)
+) -> dict[str, float]:
+    monitoring_metrics = log_training_monitoring(
+        groups=groups,
+        step=step,
+        split=split,
+        wandb_run=wandb_run,
+    )
     trajectories = flatten_groups(groups)
     leak_pairs = leak_monitor_pairs_from_trajectories(trajectories)
     if trajectories and not leak_pairs:
@@ -339,7 +463,7 @@ async def _log_and_guard_monitoring(
             "simulator opening-leak guard would be bypassed"
         )
     if not trajectories:
-        return
+        return monitoring_metrics
     leak_metrics = monitor_simulator_leaks_for_rollouts(
         leak_pairs,
         warn_threshold=leak_warn_threshold,
@@ -347,8 +471,10 @@ async def _log_and_guard_monitoring(
         split=split,
         wandb_run=wandb_run,
     )
+    monitoring_metrics.update({f"{split}/{key}": value for key, value in leak_metrics.items()})
     if leak_metrics.get("simulator/leak_opening_events", 0.0) > 0:
         raise RuntimeError("simulator opening leak detected; stopping Phase 6 training")
+    return monitoring_metrics
 
 
 def _scenario_sampler_config(train_config: GRPOTrainConfig) -> ScenarioSamplerConfig:
@@ -516,11 +642,11 @@ async def _maybe_log_val_rollouts(
     reward_clients: RewardClients,
     rollout_config: RolloutConfig,
     train_config: GRPOTrainConfig,
-) -> None:
+) -> dict[str, float]:
     if not scenarios or train_config.val_interval_steps <= 0:
-        return
+        return {}
     if step % train_config.val_interval_steps != 0:
-        return
+        return {}
     batch = select_step_scenarios(
         scenarios,
         step=step,
@@ -534,7 +660,7 @@ async def _maybe_log_val_rollouts(
         rollout_config=rollout_config,
         group_size_k=1,
     )
-    await _log_and_guard_monitoring(
+    monitoring_metrics = await _log_and_guard_monitoring(
         groups=groups,
         step=step,
         split="val",
@@ -548,7 +674,8 @@ async def _maybe_log_val_rollouts(
         "hard_violation": summary.get("rollout/hard_violation_rate", 0.0),
         "format_failure": summary.get("rollout/format_failure_rate", 0.0),
     }
-    await model.log(groups, metrics=metrics, split="val")
+    await model.log(groups, metrics=metrics, step=step, split="val")
+    return {**monitoring_metrics, **{f"val/{key}": value for key, value in metrics.items()}}
 
 
 async def _maybe_cleanup_checkpoints(
@@ -614,5 +741,6 @@ __all__ = [
     "reward_variance",
     "select_step_scenarios",
     "should_keep_group",
+    "should_skip_art_close_on_success",
     "train_grpo",
 ]
