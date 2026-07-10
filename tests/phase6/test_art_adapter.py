@@ -1178,6 +1178,119 @@ def test_train_grpo_skips_art_close_only_when_successful_merged_cleanup_is_enabl
     assert (closed == [backend]) is expected_closed
 
 
+@pytest.mark.parametrize(
+    ("rollout_mode", "explicit_skip_failure", "expected_closed"),
+    [
+        ("merged", None, False),
+        ("lora", None, True),
+        ("merged", "0", True),
+        ("lora", "1", False),
+    ],
+)
+def test_train_grpo_skips_art_close_on_failure_for_merged_mode(
+    monkeypatch: Any,
+    rollout_mode: str,
+    explicit_skip_failure: str | None,
+    expected_closed: bool,
+    capsys: Any,
+) -> None:
+    class NoopModel:
+        async def get_step(self) -> int:
+            return 0
+
+    class NoopBackend:
+        pass
+
+    model = NoopModel()
+    backend = NoopBackend()
+    closed: list[NoopBackend] = []
+
+    async def fake_register_model_with_backend(*_args: Any, **_kwargs: Any) -> tuple[NoopModel, NoopBackend]:
+        return model, backend
+
+    async def fake_close_backend(actual_backend: NoopBackend) -> None:
+        closed.append(actual_backend)
+
+    def fake_load_rl_task_pool(*_args: Any, **_kwargs: Any) -> list[object]:
+        raise RuntimeError("synthetic gather/train failure")
+
+    monkeypatch.setattr(
+        phase6_train_grpo,
+        "register_model_with_backend",
+        fake_register_model_with_backend,
+    )
+    monkeypatch.setattr(phase6_train_grpo, "close_backend", fake_close_backend)
+    monkeypatch.setattr(phase6_train_grpo, "load_rl_task_pool", fake_load_rl_task_pool)
+    monkeypatch.delenv("PHASE6_SKIP_ART_CLOSE_ON_SUCCESS", raising=False)
+    if explicit_skip_failure is None:
+        monkeypatch.delenv("PHASE6_SKIP_ART_CLOSE_ON_FAILURE", raising=False)
+    else:
+        monkeypatch.setenv("PHASE6_SKIP_ART_CLOSE_ON_FAILURE", explicit_skip_failure)
+
+    with pytest.raises(RuntimeError, match="synthetic gather/train failure"):
+        asyncio.run(
+            phase6_train_grpo.train_grpo(
+                model_config=phase6_model_config.Phase6ModelConfig(
+                    rollout_weights_mode=rollout_mode
+                ),
+                backend_config=phase6_model_config.Phase6BackendConfig(path=Path(".art-test")),
+                train_config=GRPOTrainConfig(train_steps=1),
+                simulator=object(),
+                reward_clients=object(),
+            )
+        )
+
+    captured = capsys.readouterr()
+    assert "train_grpo FAILED (before backend close)" in captured.out
+    assert "synthetic gather/train failure" in captured.out
+    assert (closed == [backend]) is expected_closed
+
+
+def test_collect_train_groups_logs_gather_failure_before_reraise(
+    monkeypatch: Any,
+    capsys: Any,
+) -> None:
+    class FakeArt:
+        class TrajectoryGroup:  # noqa: D401 - stand-in for ART constructor
+            def __init__(self, trajectories: Any) -> None:
+                # Drain the generator so rollout coroutines are closed, not leaked.
+                for item in trajectories:
+                    close = getattr(item, "close", None)
+                    if callable(close):
+                        close()
+                self._num_trajectories = 1
+
+        @staticmethod
+        async def gather_trajectory_groups(groups: Any, **_kwargs: Any) -> list[Any]:
+            list(groups)
+            raise TimeoutError("adjudicator hung")
+
+    monkeypatch.setitem(__import__("sys").modules, "art", FakeArt)
+
+    class Scenario:
+        task = type("T", (), {"task_id": "task-abc"})()
+
+    with pytest.raises(TimeoutError, match="adjudicator hung"):
+        asyncio.run(
+            phase6_train_grpo.collect_train_groups(
+                model=object(),
+                scenarios=[Scenario()],  # type: ignore[list-item]
+                simulator=object(),
+                reward_clients=object(),  # type: ignore[arg-type]
+                rollout_config=RolloutConfig(),
+                group_size_k=1,
+                step=6,
+                split="train",
+            )
+        )
+
+    captured = capsys.readouterr()
+    assert "gather start step=6 split=train" in captured.out
+    assert "task_ids=['task-abc']" in captured.out
+    assert "gather FAILED step=6 split=train type=TimeoutError" in captured.out
+    assert "adjudicator hung" in captured.out
+
+
 def test_make_adjudicator_returns_none_when_disabled(monkeypatch: Any) -> None:
     monkeypatch.delenv("USE_ADJUDICATOR", raising=False)
 

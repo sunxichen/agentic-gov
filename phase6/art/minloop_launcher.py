@@ -96,16 +96,69 @@ def _env_optional_float(name: str, default: float | None = None) -> float | None
 
 
 def _train_fuse_config() -> TrainFuseConfig:
+    # Deprecation warnings for old env names that silently changed defaults
+    if os.getenv("PHASE6_FUSE_ENTROPY_MULTIPLIER") is not None:
+        print(
+            "[phase6] PHASE6_FUSE_ENTROPY_MULTIPLIER is explicitly set; "
+            "note that the tiered default changed from 2.0 to 2.5 "
+            "(B-class relative threshold, never stops directly)",
+            flush=True,
+        )
+    if os.getenv("PHASE6_FUSE_GRAD_NORM_THRESHOLD") is not None:
+        print(
+            "[phase6] DEPRECATED: PHASE6_FUSE_GRAD_NORM_THRESHOLD is no longer used "
+            "for direct stop. Use PHASE6_FUSE_GRAD_NORM_MULTIPLIER and "
+            "PHASE6_FUSE_GRAD_NORM_ABS_FLOOR for B-class relative threshold.",
+            flush=True,
+        )
+    if os.getenv("PHASE6_FUSE_QUALITY_HARD_MIN_STEP") is not None:
+        print(
+            "[phase6] DEPRECATED: PHASE6_FUSE_QUALITY_HARD_MIN_STEP is no longer used. "
+            "A-class is always online in the tiered fuse mechanism.",
+            flush=True,
+        )
     return TrainFuseConfig(
         enabled=_env_bool("PHASE6_TRAIN_FUSE_ENABLED", False),
+        # A-class: quality signals
         format_failure_threshold=_env_float("PHASE6_FUSE_FORMAT_FAILURE_THRESHOLD", 0.05),
         hard_violation_threshold=_env_float("PHASE6_FUSE_HARD_VIOLATION_THRESHOLD", 0.05),
-        grad_norm_threshold=_env_float("PHASE6_FUSE_GRAD_NORM_THRESHOLD", 2.0),
-        entropy_multiplier=_env_float("PHASE6_FUSE_ENTROPY_MULTIPLIER", 2.0),
+        quality_consecutive_steps=_env_int("PHASE6_FUSE_QUALITY_CONSECUTIVE_STEPS", 2),
+        # A-class probe (confirm-before-kill)
+        probe_enabled=_env_bool("PHASE6_FUSE_PROBE_ENABLED", True),
+        probe_task_count=_env_int("PHASE6_FUSE_PROBE_TASK_COUNT", 50),
+        probe_cooldown_steps=_env_int("PHASE6_FUSE_PROBE_COOLDOWN_STEPS", 3),
+        probe_format_failure_threshold=_env_float(
+            "PHASE6_FUSE_PROBE_FORMAT_FAILURE_THRESHOLD", 0.05
+        ),
+        probe_hard_violation_threshold=_env_float(
+            "PHASE6_FUSE_PROBE_HARD_VIOLATION_THRESHOLD", 0.05
+        ),
+        # B-class: grad_norm (relative threshold, never stops directly)
+        grad_norm_multiplier=_env_float("PHASE6_FUSE_GRAD_NORM_MULTIPLIER", 7.0),
+        grad_norm_rolling_window=_env_int("PHASE6_FUSE_GRAD_NORM_ROLLING_WINDOW", 20),
+        grad_norm_abs_floor=_env_float("PHASE6_FUSE_GRAD_NORM_ABS_FLOOR", 2.0),
+        grad_norm_consecutive_steps=_env_int("PHASE6_FUSE_GRAD_NORM_CONSECUTIVE_STEPS", 2),
+        grad_norm_min_history=_env_int("PHASE6_FUSE_GRAD_NORM_MIN_HISTORY", 5),
+        # B-class: entropy (relative threshold, never stops directly)
+        # Default 2.5: entropy healthy relative multiplier is 2-3x (not 6-8x like grad_norm)
+        entropy_multiplier=_env_float("PHASE6_FUSE_ENTROPY_MULTIPLIER", 2.5),
         entropy_rolling_window=_env_int("PHASE6_FUSE_ENTROPY_ROLLING_WINDOW", 20),
-        entropy_min_history=_env_int("PHASE6_FUSE_ENTROPY_MIN_HISTORY", 1),
+        entropy_abs_floor=_env_float("PHASE6_FUSE_ENTROPY_ABS_FLOOR", 0.8),
+        entropy_consecutive_steps=_env_int("PHASE6_FUSE_ENTROPY_CONSECUTIVE_STEPS", 2),
+        entropy_min_history=_env_int("PHASE6_FUSE_ENTROPY_MIN_HISTORY", 5),
+        # C-class: drift / numerical (hard fuse, unchanged)
         prob_ratio_max_threshold=_env_float("PHASE6_FUSE_PROB_RATIO_MAX_THRESHOLD", 4.0),
         clip_frac_high_threshold=_env_float("PHASE6_FUSE_CLIP_FRAC_HIGH_THRESHOLD", 1e-3),
+        clip_frac_high_hard_stop=_env_bool("PHASE6_FUSE_CLIP_FRAC_HIGH_HARD_STOP", False),
+        # D-class: calibration protocol
+        calibration_steps=_env_int("PHASE6_FUSE_CALIBRATION_STEPS", 10),
+        calibration_enabled=_env_bool("PHASE6_FUSE_CALIBRATION_ENABLED", False),
+        # Grad guard skip telemetry
+        grad_guard_skip_warn_window=_env_int("PHASE6_GRAD_GUARD_SKIP_WARN_WINDOW", 20),
+        grad_guard_skip_warn_threshold=_env_int("PHASE6_GRAD_GUARD_SKIP_WARN_THRESHOLD", 3),
+        # Deprecated (kept for backward-compat env parsing, no longer used)
+        grad_norm_threshold=_env_float("PHASE6_FUSE_GRAD_NORM_THRESHOLD", 2.0),
+        quality_hard_min_step=_env_int("PHASE6_FUSE_QUALITY_HARD_MIN_STEP", 0),
     )
 
 

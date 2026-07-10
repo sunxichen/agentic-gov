@@ -422,3 +422,15 @@ CISPO vs vanilla GRPO (不需要纠结):
 | CISPO clip 不触发 | `src/art/loss.py:187-193` + `get_model_config.py` | clip [0,5], lr=1e-5, grad_norm 0.1 → within-step ratio 偏离 <5%, 几乎不 clip |
 | CISPO vs vanilla GRPO | `src/art/loss.py:187-193` | detached ratio 不杀梯度, PPO clip 杀梯度 → CISPO 对 agentic 场景更优 |
 | PipelineTrainer dedicated | `src/art/pipeline_trainer/trainer.py:316-331` | shared 模式 raise, 需显式 trainer_gpu_ids + inference_gpu_ids |
+| 2-GPU launch defaults | smoke `s4bsmoke_130246` (2026-07-10) | `VAL_GROUPS_PER_STEP=199` stable; `REWARD_MAX_CONCURRENCY=16`, agent vLLM `gpu_memory_utilization=0.70`, `NLI_DEVICE=cuda` + `NLI_GPU_ID=1`, `SIM_GPU_ID=0` / `SIM_GPU_UTIL=0.3` promoted into `phase6_full_grpo.sh` + Tier 0 launchers |
+
+---
+
+## 7. Addendum (2026-07-10): 2-GPU CUDA validated launch defaults
+
+Smoke `s4bsmoke_130246` on 2×48G showed unlimited reward concurrency and default agent vLLM memory caused NLI instability / GPU1 OOM. Promoted defaults (detail: `handoff/handoff-phase6-cuda-2gpu-validated-launch-defaults-20260710.md`):
+
+- `REWARD_MAX_CONCURRENCY=16` (was unlimited)
+- `AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON={"gpu_memory_utilization":0.70}` (was implicit ~0.95)
+- `NLI_DEVICE=cuda`, `NLI_GPU_ID=1` (not CPU; empty must not fall back to GPU 2 on 2-GPU hosts)
+- Keep: `VAL_GROUPS_PER_STEP=199`, `ADJUDICATOR_MAX_CONCURRENCY=8`, `AGENT_MAX_CONCURRENT_REQUESTS=64`, `SIM_GPU_UTIL=0.3`

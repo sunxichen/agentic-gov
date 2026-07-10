@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import sys
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -43,6 +45,7 @@ from phase6.art.scenario_sampler import (
 )
 from phase6.art.stage_timing import StageBreakdown
 from phase6.art.tier0_stability import (
+    FuseDecision,
     GradGuardConfig,
     LRScheduleConfig,
     TrainFuseConfig,
@@ -50,6 +53,7 @@ from phase6.art.tier0_stability import (
     compute_learning_rate,
     grad_guard_telemetry,
     record_fuse_trigger,
+    record_probe_result,
 )
 
 RolloutFactory = Callable[[Any, RLTaskScenario], Any]
@@ -172,6 +176,43 @@ def should_skip_art_close_on_success(config: Phase6ModelConfig | None = None) ->
     return _rollout_weights_mode(config) == "merged"
 
 
+def should_skip_art_close_on_failure(config: Phase6ModelConfig | None = None) -> bool:
+    """Avoid the same merged NCCL close hang on the failure cleanup path.
+
+    When a gather/train exception fires, ``train_grpo`` still enters ``finally``
+    and would otherwise call ``close_backend`` before the original traceback can
+    reach ``async_main``.  Merged mode defaults to skipping that close so the
+    real exception is printed; override with ``PHASE6_SKIP_ART_CLOSE_ON_FAILURE``.
+    """
+
+    explicit = os.getenv("PHASE6_SKIP_ART_CLOSE_ON_FAILURE")
+    if explicit is not None:
+        return _env_bool("PHASE6_SKIP_ART_CLOSE_ON_FAILURE", False)
+    return _rollout_weights_mode(config) == "merged"
+
+
+def _log_gather_group_exceptions(groups: Sequence[Any], *, label: str) -> None:
+    """Print any ART group-level exceptions that were swallowed under max_exceptions."""
+
+    total = 0
+    for group_index, group in enumerate(groups):
+        exceptions = getattr(group, "exceptions", None) or []
+        for exc_index, exc in enumerate(exceptions):
+            total += 1
+            exc_type = getattr(exc, "type", type(exc).__name__)
+            exc_message = getattr(exc, "message", str(exc))
+            exc_tb = getattr(exc, "traceback", None)
+            print(
+                f"[phase6] {label} group[{group_index}] exception[{exc_index}]: "
+                f"type={exc_type} message={exc_message}",
+                flush=True,
+            )
+            if exc_tb:
+                print(exc_tb, flush=True)
+    if total:
+        print(f"[phase6] {label}: logged {total} group-level exception(s)", flush=True)
+
+
 async def collect_train_groups(
     *,
     model: Any,
@@ -181,6 +222,8 @@ async def collect_train_groups(
     rollout_config: RolloutConfig,
     group_size_k: int,
     stage_breakdown: StageBreakdown | None = None,
+    step: int | None = None,
+    split: str = "train",
 ) -> list[Any]:
     """Collect ART trajectory groups for selected scenarios using the legacy per-rollout gather path."""
 
@@ -198,20 +241,62 @@ async def collect_train_groups(
         # accumulator; the agent-request semaphore is shared by reference.
         rollout_config = replace(rollout_config, stage_breakdown=stage_breakdown)
 
-    groups = await art.gather_trajectory_groups(
-        art.TrajectoryGroup(
-            rollout(
-                model,
-                scenario,
-                simulator=simulator,
-                reward_clients=reward_clients,
-                config=rollout_config,
-            )
-            for _ in range(group_size_k)
-        )
-        for scenario in scenarios
+    n_scenarios = len(scenarios)
+    n_rollouts = n_scenarios * group_size_k
+    step_label = f"step={step} " if step is not None else ""
+    task_ids = [
+        getattr(getattr(s, "task", s), "task_id", getattr(s, "task_id", "?"))
+        for s in scenarios
+    ]
+    print(
+        f"[phase6] gather start {step_label}split={split} "
+        f"groups={n_scenarios} group_size_k={group_size_k} rollouts={n_rollouts} "
+        f"task_ids={task_ids}",
+        flush=True,
     )
-    return cast(list[Any], groups)
+
+    max_exceptions = float(os.getenv("PHASE6_GATHER_MAX_EXCEPTIONS", "0"))
+    try:
+        groups = await art.gather_trajectory_groups(
+            (
+                art.TrajectoryGroup(
+                    rollout(
+                        model,
+                        scenario,
+                        simulator=simulator,
+                        reward_clients=reward_clients,
+                        config=rollout_config,
+                    )
+                    for _ in range(group_size_k)
+                )
+                for scenario in scenarios
+            ),
+            max_exceptions=max_exceptions,
+        )
+    except BaseException as exc:
+        # ART's gather re-raises the first rollout exception when
+        # max_exceptions=0, but does not print type/message.  Log eagerly so a
+        # subsequent NCCL close hang cannot hide the root cause.
+        print(
+            f"[phase6] gather FAILED {step_label}split={split} "
+            f"type={type(exc).__name__} message={exc!s}",
+            flush=True,
+        )
+        traceback.print_exc()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        raise
+
+    groups_list = cast(list[Any], groups)
+    _log_gather_group_exceptions(
+        groups_list,
+        label=f"gather {step_label}split={split}".strip(),
+    )
+    print(
+        f"[phase6] gather done {step_label}split={split} groups={len(groups_list)}",
+        flush=True,
+    )
+    return groups_list
 
 
 async def train_grpo(
@@ -282,6 +367,8 @@ async def train_grpo(
                 rollout_config=rollout_cfg,
                 group_size_k=train_config.group_size_k,
                 stage_breakdown=stage_breakdown,
+                step=step,
+                split="train",
             )
             if stage_breakdown is not None and stage_breakdown.total > 0:
                 print(f"[step {step}] {stage_breakdown.summary_line()}", flush=True)
@@ -292,7 +379,23 @@ async def train_grpo(
                 leak_warn_threshold=train_config.leak_warn_threshold,
                 wandb_run=_model_wandb_run(model),
             )
-            pre_fuse_decision = fuse_state.evaluate(monitoring_metrics)
+            pre_fuse_decision = fuse_state.evaluate(
+                monitoring_metrics, step=step, phase="pre"
+            )
+            _print_fuse_warnings(pre_fuse_decision, step=step)
+            _print_fuse_probe(pre_fuse_decision, step=step)
+            if pre_fuse_decision.probe_requested:
+                pre_fuse_decision = await _handle_fuse_probe(
+                    fuse_decision=pre_fuse_decision,
+                    fuse_state=fuse_state,
+                    model=model,
+                    step=step,
+                    val_scenarios=val_scenarios,
+                    simulator=simulator,
+                    reward_clients=reward_clients,
+                    rollout_config=rollout_cfg,
+                    train_config=train_config,
+                )
             if pre_fuse_decision.triggered:
                 fuse_metrics = {
                     "training_step": float(step),
@@ -301,7 +404,11 @@ async def train_grpo(
                 }
                 await model.log(groups, metrics=fuse_metrics, step=step, split="train")
                 print(pre_fuse_decision.message(step=step), flush=True)
-                record_fuse_trigger(pre_fuse_decision, step=step)
+                record_fuse_trigger(
+                    pre_fuse_decision,
+                    step=step,
+                    state_summary=fuse_state.status_summary(),
+                )
                 raise RuntimeError(pre_fuse_decision.message(step=step))
             train_groups = filter_zero_variance_groups(
                 groups,
@@ -344,7 +451,12 @@ async def train_grpo(
                     rollout_config=rollout_cfg,
                     train_config=train_config,
                 )
-                await _maybe_cleanup_checkpoints(model, step=step, train_config=train_config)
+                await _maybe_cleanup_checkpoints(
+                    model,
+                    step=step,
+                    train_config=train_config,
+                    skip_cleanup=fuse_state.has_active_quality_breach(),
+                )
                 continue
             current_lr = compute_learning_rate(
                 lr_config,
@@ -371,15 +483,44 @@ async def train_grpo(
             metrics.update(_lr_telemetry(lr_config, current_lr))
             metrics.update(_numeric_prefixed_telemetry("fuse/pre", pre_fuse_decision.telemetry))
             metrics.update(grad_guard_telemetry(train_config.grad_guard, metrics))
-            post_fuse_decision = fuse_state.evaluate({**monitoring_metrics, **metrics})
+            post_fuse_decision = fuse_state.evaluate(
+                {**monitoring_metrics, **metrics},
+                step=result.step,
+                phase="post",
+            )
             metrics.update(_numeric_prefixed_telemetry("fuse/post", post_fuse_decision.telemetry))
             if stage_breakdown is not None and stage_breakdown.total > 0:
                 metrics.update(stage_breakdown.metrics())
             await model.log(train_groups, metrics=metrics, step=result.step, split="train")
+            _print_fuse_warnings(post_fuse_decision, step=result.step)
+            _print_fuse_probe(post_fuse_decision, step=result.step)
+            if post_fuse_decision.probe_requested:
+                post_fuse_decision = await _handle_fuse_probe(
+                    fuse_decision=post_fuse_decision,
+                    fuse_state=fuse_state,
+                    model=model,
+                    step=result.step,
+                    val_scenarios=val_scenarios,
+                    simulator=simulator,
+                    reward_clients=reward_clients,
+                    rollout_config=rollout_cfg,
+                    train_config=train_config,
+                )
+                metrics.update(
+                    _numeric_prefixed_telemetry("fuse/probe", post_fuse_decision.telemetry)
+                )
+                await model.log(
+                    train_groups, metrics=metrics, step=result.step, split="train"
+                )
             if post_fuse_decision.triggered:
                 print(post_fuse_decision.message(step=result.step), flush=True)
-                record_fuse_trigger(post_fuse_decision, step=result.step)
+                record_fuse_trigger(
+                    post_fuse_decision,
+                    step=result.step,
+                    state_summary=fuse_state.status_summary(),
+                )
                 raise RuntimeError(post_fuse_decision.message(step=result.step))
+            _print_grad_guard_skip_warn(post_fuse_decision, step=result.step)
             await _maybe_log_val_rollouts(
                 model=model,
                 step=result.step,
@@ -389,12 +530,36 @@ async def train_grpo(
                 rollout_config=rollout_cfg,
                 train_config=train_config,
             )
-            await _maybe_cleanup_checkpoints(model, step=result.step, train_config=train_config)
+            await _maybe_cleanup_checkpoints(
+                model,
+                step=result.step,
+                train_config=train_config,
+                skip_cleanup=fuse_state.has_active_quality_breach(),
+            )
         completed = True
     finally:
-        if completed and should_skip_art_close_on_success(model_config):
+        # Print the original failure before any backend cleanup.  Merged-mode
+        # NCCL destroy_comm can hang and otherwise swallow this traceback.
+        failure = sys.exc_info()[1]
+        if failure is not None:
+            print("=== train_grpo FAILED (before backend close) ===", flush=True)
             print(
-                "[phase6] skipping ART backend.close after successful merged-mode training "
+                f"[phase6] train_grpo exception type={type(failure).__name__} "
+                f"message={failure!s}",
+                flush=True,
+            )
+            traceback.print_exception(type(failure), failure, failure.__traceback__)
+            sys.stdout.flush()
+            sys.stderr.flush()
+
+        skip_close = (
+            (completed and should_skip_art_close_on_success(model_config))
+            or (not completed and should_skip_art_close_on_failure(model_config))
+        )
+        if skip_close:
+            reason = "successful" if completed else "failed"
+            print(
+                f"[phase6] skipping ART backend.close after {reason} merged-mode training "
                 "to avoid NCCL destroy_comm hang; launcher will clean up subprocesses",
                 flush=True,
             )
@@ -414,6 +579,170 @@ def _lr_telemetry(config: LRScheduleConfig, current_lr: float) -> dict[str, floa
         "lr/schedule_linear_decay": 1.0 if config.schedule == "linear_decay" else 0.0,
         "lr/schedule_cosine_decay": 1.0 if config.schedule == "cosine_decay" else 0.0,
     }
+
+
+def _print_fuse_warnings(decision: Any, *, step: int) -> None:
+    warning_message = getattr(decision, "warning_message", None)
+    if not callable(warning_message):
+        return
+    message = warning_message(step=step)
+    if message:
+        print(message, flush=True)
+
+
+def _print_fuse_probe(decision: Any, *, step: int) -> None:
+    probe_message = getattr(decision, "probe_message", None)
+    if not callable(probe_message):
+        return
+    message = probe_message(step=step)
+    if message:
+        print(message, flush=True)
+
+
+def _print_grad_guard_skip_warn(decision: FuseDecision, *, step: int) -> None:
+    """Print a warning when grad guard skip count in the rolling window is high."""
+    skip_warn = decision.telemetry.get("grad_guard/skip_warn")
+    if isinstance(skip_warn, (int, float)) and skip_warn >= 1.0:
+        window_count = decision.telemetry.get("grad_guard/skip_window_count", 0.0)
+        window_size = decision.telemetry.get("grad_guard/skip_window_size", 0.0)
+        threshold = decision.telemetry.get("grad_guard/skip_warn_threshold", 3.0)
+        print(
+            f"[phase6] grad guard skip WARN at step {step}: "
+            f"{window_count} skips in {window_size}-step window "
+            f"(threshold={threshold}); data/loss anomaly suspected, "
+            f"manual intervention recommended (not stopping)",
+            flush=True,
+        )
+
+
+async def _run_fuse_probe(
+    *,
+    model: Any,
+    step: int,
+    val_scenarios: Sequence[RLTaskScenario],
+    simulator: Any,
+    reward_clients: RewardClients,
+    rollout_config: RolloutConfig,
+    train_config: GRPOTrainConfig,
+) -> dict[str, float]:
+    """Run an on-demand mini-val probe (~50 tasks) for confirm-before-kill.
+
+    Returns a dict with ``format_failure`` and ``hard_violation`` keys suitable
+    for ``TrainFuseState.record_probe_result``.  If no val scenarios are
+    available, returns an empty dict (probe cannot run → continue per
+    "宁可漏杀" principle).
+    """
+
+    probe_count = train_config.train_fuse.probe_task_count
+    if not val_scenarios or probe_count <= 0:
+        print(
+            f"[phase6] fuse probe at step {step}: no val scenarios or probe disabled, "
+            f"skipping probe (continuing per confirm-before-kill design)",
+            flush=True,
+        )
+        return {}
+
+    # Seeded random sampling: different tasks each step, deterministic for repro.
+    import random as _random
+
+    available = list(val_scenarios)
+    n_select = min(probe_count, len(available))
+    rng = _random.Random(step)
+    batch = rng.sample(available, n_select)
+    print(
+        f"[phase6] fuse probe start step={step} tasks={len(batch)}",
+        flush=True,
+    )
+    groups = await collect_train_groups(
+        model=model,
+        scenarios=batch,
+        simulator=simulator,
+        reward_clients=reward_clients,
+        rollout_config=rollout_config,
+        group_size_k=1,
+        step=step,
+        split="probe",
+    )
+    monitoring_metrics = await _log_and_guard_monitoring(
+        groups=groups,
+        step=step,
+        split="probe",
+        leak_warn_threshold=train_config.leak_warn_threshold,
+        wandb_run=_model_wandb_run(model),
+    )
+    summary = summarize_art_trajectories(flatten_groups(groups))
+    probe_metrics: dict[str, float] = {
+        "format_failure": summary.get("rollout/format_failure_rate", 0.0),
+        "hard_violation": summary.get("rollout/hard_violation_rate", 0.0),
+    }
+    print(
+        f"[phase6] fuse probe done step={step} "
+        f"format_failure={probe_metrics['format_failure']:g} "
+        f"hard_violation={probe_metrics['hard_violation']:g}",
+        flush=True,
+    )
+    return {**monitoring_metrics, **probe_metrics}
+
+
+async def _handle_fuse_probe(
+    *,
+    fuse_decision: FuseDecision,
+    fuse_state: TrainFuseState,
+    model: Any,
+    step: int,
+    val_scenarios: Sequence[RLTaskScenario],
+    simulator: Any,
+    reward_clients: RewardClients,
+    rollout_config: RolloutConfig,
+    train_config: GRPOTrainConfig,
+) -> FuseDecision:
+    """Execute a mini-val probe when requested and return the final decision.
+
+    If the probe cannot run (no val scenarios), returns the original decision
+    unchanged (no stop, per "宁可漏杀" principle).
+    """
+
+    if not fuse_decision.probe_requested:
+        return fuse_decision
+
+    probe_metrics = await _run_fuse_probe(
+        model=model,
+        step=step,
+        val_scenarios=val_scenarios,
+        simulator=simulator,
+        reward_clients=reward_clients,
+        rollout_config=rollout_config,
+        train_config=train_config,
+    )
+    if not probe_metrics:
+        # Probe could not run; continue without stopping
+        return FuseDecision(
+            triggered=False,
+            reasons=(),
+            warnings=fuse_decision.warnings,
+            missing_metrics=fuse_decision.missing_metrics,
+            probe_requested=False,
+            telemetry=fuse_decision.telemetry,
+        )
+
+    probe_decision = fuse_state.record_probe_result(probe_metrics, step=step)
+    record_probe_result(
+        probe_decision,
+        step=step,
+        state_summary=fuse_state.status_summary(),
+    )
+    if probe_decision.triggered:
+        print(
+            f"[phase6] fuse probe CONFIRMED breach at step {step}: "
+            + "; ".join(probe_decision.reasons),
+            flush=True,
+        )
+    else:
+        print(
+            f"[phase6] fuse probe PASSED at step {step}, continuing training",
+            flush=True,
+        )
+    return probe_decision
 
 
 def _numeric_prefixed_telemetry(
@@ -659,6 +988,8 @@ async def _maybe_log_val_rollouts(
         reward_clients=reward_clients,
         rollout_config=rollout_config,
         group_size_k=1,
+        step=step,
+        split="val",
     )
     monitoring_metrics = await _log_and_guard_monitoring(
         groups=groups,
@@ -683,9 +1014,17 @@ async def _maybe_cleanup_checkpoints(
     *,
     step: int,
     train_config: GRPOTrainConfig,
+    skip_cleanup: bool = False,
 ) -> None:
     interval = train_config.checkpoint_cleanup_interval_steps
     if interval <= 0 or step % interval != 0:
+        return
+    if skip_cleanup:
+        print(
+            f"[phase6] skipping checkpoint cleanup at step {step} "
+            "due to active quality breach (preserving last clean checkpoint)",
+            flush=True,
+        )
         return
     delete_checkpoints = getattr(model, "delete_checkpoints", None)
     if not callable(delete_checkpoints):
@@ -741,6 +1080,7 @@ __all__ = [
     "reward_variance",
     "select_step_scenarios",
     "should_keep_group",
+    "should_skip_art_close_on_failure",
     "should_skip_art_close_on_success",
     "train_grpo",
 ]

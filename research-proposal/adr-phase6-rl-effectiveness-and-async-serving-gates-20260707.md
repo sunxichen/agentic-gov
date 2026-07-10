@@ -8,6 +8,10 @@
 > - `handoff/handoff-phase6-strict-merged-serving-smoke-20260707.md`
 > - `handoff/handoff-phase6-rl-effectiveness-recovery-tier0-tier1-tier2-20260707.md`
 >
+> 实施 spec / tickets（2026-07-09 补，Tier 1/2）：
+> - `phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`
+> - `phase6/tickets/tickets-phase6-tier1-tier2-20260709.md`（T1–T13）
+>
 > 上游 ADR：
 > - `research-proposal/adr-phase6-rollout-throughput-4b-adoption-and-stop-infra-optimization.md`
 > - `research-proposal/adr-phase6-grpo-reward-v2-quality-ceiling-1.md`
@@ -205,6 +209,61 @@ async 的问题是“当前 serving 下喂不饱”。
 
 Tier 顺序见 §5。
 
+### D7. 训练熔断分层：质量信号才有停训权，优化统计信号只告警并触发确认（2026-07-10 增补）
+
+状态：已决策；来自 Tier 0 run `s4b50t0_142918` 47 步熔断复盘。
+
+#### 背景与证据
+
+- `s4b50t0_142918` 在 step 47 被 `loss/grad_norm=2.024 > 2.0` 熔断。复盘判定该次是 true positive（step 39–47 存在 turn-1 format failure 与 entropy 抬升趋势），但触发路径不对：真正的崩坏证据是质量信号（train format_failure），grad_norm 只是相关代理，且触发值只超阈 1.2%。
+- 现行绝对阈值（grad_norm > 2.0、entropy abs floor 0.8）是在饱和池上标定的（该池 grad 中位数 ≈ 0.3、entropy ≈ 0.2–0.3、advantage 普遍接近 0）。Tier 1 换 learnable pool 后 advantage 变大，grad/entropy 的健康水位会系统性抬高，绝对阈值将成为高误触来源。
+- 每步只有 2–7 个可训 group（16–56 条轨迹）时，单步 train format_failure（如 3/32=9.4%）与单步 grad_norm 都有显著小样本噪声，单步即停不可靠。
+
+#### 核心设计原则
+
+```text
+不允许“还在正常学习”的 run 被代理指标错杀。
+false positive 的成本 = 丢失学习机会 + 幸存者偏差
+  （只有保守配置能跑完 → 系统性低估 RL 效果）；
+false negative 的成本有界且可恢复
+  （per-step checkpoint + 每 10 步 val，最多损失崩坏后算力）。
+因此宁可漏杀，不可错杀。
+```
+
+#### 分层机制
+
+```text
+A 类：质量信号（train/format_failure、train/hard_violation）
+  - 唯一有权停 run 的信号；
+  - 不再单步即停，触发条件二选一：
+    a) 连续 2 步 breach（> 0.05）；
+    b) 单步 breach → 立即触发 on-demand mini-val probe（~50 task），
+       probe 侧 format_failure/hard_violation 超阈才停（confirm-before-kill）；
+  - merged serving 下 probe 成本约 1–2 分钟，可接受；
+  - 停训时保留 breach 前最后一个干净 checkpoint 为 best candidate。
+
+B 类：优化统计信号（loss/grad_norm、loss/entropy）
+  - 永远不单独停 run；
+  - 阈值相对化：breach = 当前值 > max(abs_floor, k x rolling median)，k 默认 6–8；
+  - 去抖：连续 >= 2 步 breach 才升级；
+  - 升级动作 = 告警 + 触发 A 类 mini-val probe，由质量结果决定停不停。
+
+C 类：drift/数值信号（loss/prob_ratio_max > 4、loss/clip_frac_high > 1e-3）
+  - strict on-policy 下 breach 更像实现 bug 而非学习强度信号；
+  - 保留硬熔断，阈值不变。
+
+D 类：标定协议
+  - 任务池 / reward / 采样策略任何变更后，前 10 步进入 calibration mode：
+    B 类只告警不升级，重建 rolling baseline，之后自动 arm；
+  - A/C 类始终在线。
+```
+
+grad guard（skip step）维持现状（10x rolling median + abs floor 双条件），必须保持罕见；若 20 步窗口内 skip >= 3，视为数据/loss 层异常，人工介入而不是依赖 guard 兜底。
+
+#### 对 s4b50t0_142918 的反事实检验
+
+新机制下该 run 的行为：step 47 grad_norm 2.024 < 6x median(0.3)，B 类不触发；但 step 47 train format_failure 9.4% > 5% 触发 A 类 mini-val probe，由 probe 结果决定停训。即同一次真崩坏仍会被正确路径捕获，而未来 learnable pool 上的健康 grad 尖峰不再能单独杀死 run。
+
 ---
 
 ## 3. 不做的事情
@@ -321,6 +380,8 @@ val strict_success 不再单调下降。
 
 ### 5.3 H2：Tier 1 learnability 筛池与加难合成
 
+实施 spec：`phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`；执行 ticket：`phase6/tickets/tickets-phase6-tier1-tier2-20260709.md`（T1–T8、T12）。
+
 目标：解决 RL “没东西可学”。
 
 先做：
@@ -342,6 +403,8 @@ train reward 有可解释上升趋势；
 ```
 
 ### 5.4 H3：Tier 2 Escalate curriculum
+
+实施 spec：`phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`；执行 ticket：`phase6/tickets/tickets-phase6-tier1-tier2-20260709.md`（T9–T11、T13）。
 
 目标：解决 loan/Escalate 等 saturated-but-weak 桶 pass@8=0、GRPO 无方差的问题。
 

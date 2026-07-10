@@ -78,7 +78,9 @@ phase6/runs/phase6_grpo_varmix_*/
 phase6/runs/phase6_stage_breakdown_*/
 phase6/runs/phase6_strict_*/
 phase6/runs/*.zip
+phase6/runs/*.tar.gz
 phase6/runs/*_analysis_artifacts.zip
+phase6/runs/*_analysis_*/
 
 # Phase 6 seed-verify runs — ignore ART internal state and raw driver logs;
 # compact reports, comparison JSONs, and manifests are tracked as evidence.

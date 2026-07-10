@@ -390,6 +390,10 @@ async def close_backend(backend: Any) -> None:
     Without this, the backend's vLLM monitor thread stays blocked in
     ``subprocess.wait()`` and deadlocks ``asyncio.run()``'s loop teardown, which
     also leaks the inference GPU between runs.
+
+    Merged-mode NCCL ``destroy_comm`` can hang forever; bound the await with
+    ``PHASE6_ART_CLOSE_TIMEOUT_SECS`` (default 60) so failure cleanup cannot
+    mask the original training/rollout exception indefinitely.
     """
 
     if backend is None:
@@ -397,8 +401,31 @@ async def close_backend(backend: Any) -> None:
     close = getattr(backend, "close", None)
     if close is None:
         return
-    with suppress(Exception):
-        await close()
+
+    import asyncio
+
+    timeout_raw = os.getenv("PHASE6_ART_CLOSE_TIMEOUT_SECS", "60")
+    try:
+        timeout = float(timeout_raw)
+    except ValueError:
+        timeout = 60.0
+
+    async def _close() -> None:
+        with suppress(Exception):
+            await close()
+
+    if timeout <= 0:
+        await _close()
+        return
+
+    try:
+        await asyncio.wait_for(_close(), timeout=timeout)
+    except asyncio.TimeoutError:
+        print(
+            f"[phase6] ART backend.close timed out after {timeout:.0f}s; "
+            "abandoning close to preserve failure diagnostics / avoid hang",
+            flush=True,
+        )
 
 
 __all__ = [

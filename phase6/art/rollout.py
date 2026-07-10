@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+import traceback
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -90,6 +91,20 @@ def _record_stage(cfg: RolloutConfig, stage: str, start: float) -> None:
         cfg.stage_breakdown.add(stage, time.perf_counter() - start)
 
 
+def _scenario_task_id(scenario: RLTaskScenario | dict[str, Any]) -> str:
+    if isinstance(scenario, dict):
+        task = scenario.get("task")
+        if isinstance(task, dict):
+            return str(task.get("task_id", "?"))
+        if task is not None:
+            return str(getattr(task, "task_id", "?"))
+        return str(scenario.get("task_id", "?"))
+    task = getattr(scenario, "task", None)
+    if task is not None:
+        return str(getattr(task, "task_id", "?"))
+    return str(getattr(scenario, "task_id", "?"))
+
+
 async def rollout(
     model: Any,
     scenario: RLTaskScenario | dict[str, Any],
@@ -100,16 +115,29 @@ async def rollout(
 ) -> Any:
     """Run one online rollout and return a real ``art.Trajectory``."""
 
-    artifacts = await rollout_spec(
-        model,
-        scenario,
-        simulator=simulator,
-        reward_clients=reward_clients,
-        config=config,
-    )
-    art_trajectory = to_art_trajectory(artifacts.spec)
-    _attach_monitoring_payload(art_trajectory, artifacts)
-    return art_trajectory
+    task_id = _scenario_task_id(scenario)
+    try:
+        artifacts = await rollout_spec(
+            model,
+            scenario,
+            simulator=simulator,
+            reward_clients=reward_clients,
+            config=config,
+        )
+        art_trajectory = to_art_trajectory(artifacts.spec)
+        _attach_monitoring_payload(art_trajectory, artifacts)
+        return art_trajectory
+    except Exception as exc:
+        # Log at the rollout boundary so ART gather's max_exceptions=0 re-raise
+        # still leaves a durable type/message/task_id in the run log before any
+        # later NCCL close hang can mask the traceback.
+        print(
+            f"[phase6] rollout FAILED task_id={task_id} "
+            f"type={type(exc).__name__} message={exc!s}",
+            flush=True,
+        )
+        traceback.print_exc()
+        raise
 
 
 async def rollout_spec(

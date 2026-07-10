@@ -4,6 +4,8 @@
 > Status: ready to plan / implement after strict serving smoke, but Tier 0 can be prepared immediately
 > ADR: `research-proposal/adr-phase6-rl-effectiveness-and-async-serving-gates-20260707.md`
 > Experiment note: `docs/experiment-notes/025-phase6-strict-4b-async-k1-and-merged-serving-semantics-20260707.md`
+> Implementation spec (2026-07-09, Tier 1/2): `phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`
+> Tickets (2026-07-09): `phase6/tickets/tickets-phase6-tier1-tier2-20260709.md` (T1–T13; Tier 1 = T1–T8/T12, Tier 2 = T9–T11/T13)
 
 ---
 
@@ -121,19 +123,42 @@ optional: 0.10 if 0.08 still drifts
 
 Acceptance depends on format/hv stability, not just KL value.
 
-#### D. Training熔断
+#### D. Training熔断（2026-07-10 修订：分层 + confirm-before-kill，取代下面的单步硬熔断清单）
 
-Add run-level stop conditions:
+> Superseded 原设计（保留供追溯）：
+>
+> ```text
+> single-step train/format_failure > 0.05
+> grad_norm > 2.0
+> entropy > 2x rolling median
+> loss/prob_ratio_max > 4
+> loss/clip_frac_high > 1e-3
+> ```
+>
+> 修订原因：`s4b50t0_142918` 复盘（ADR D7）。绝对阈值在饱和池上标定（grad 中位数 ≈0.3），Tier 1 换 learnable pool 后 advantage 变大，grad/entropy 健康水位抬高，单步绝对阈值会错杀仍在正常学习的 run。设计原则：宁可漏杀（有 checkpoint + val 兜底，可恢复），不可错杀（丢学习机会 + 幸存者偏差）。
+
+修订后机制（详细 rationale 见 ADR D7）：
 
 ```text
-single-step train/format_failure > 0.05
-grad_norm > 2.0
-entropy > 2x rolling median
-loss/prob_ratio_max > 4
-loss/clip_frac_high > 1e-3
+A 类（唯一有停训权）：train/format_failure、train/hard_violation
+  - 连续 2 步 > 0.05 即停；或
+  - 单步 > 0.05 → 立即 on-demand mini-val probe（~50 task），
+    probe 侧 format_failure/hard_violation 超阈才停（confirm-before-kill）；
+  - 停训时以 breach 前最后干净 checkpoint 为 best candidate。
+
+B 类（只告警，永不单独停训）：loss/grad_norm、loss/entropy
+  - breach = 当前值 > max(abs_floor, k x rolling median)，k 默认 6–8；
+  - 连续 >= 2 步 breach 才升级；升级动作 = 告警 + 触发 A 类 mini-val probe。
+
+C 类（保留硬熔断，阈值不变）：loss/prob_ratio_max > 4、loss/clip_frac_high > 1e-3
+  - strict on-policy 下 breach 指向实现/数值 bug，不是学习强度。
+
+标定协议：任务池 / reward / 采样任何变更后，前 10 步 calibration mode：
+  B 类只告警不升级，重建 rolling baseline 后自动 arm；A/C 类始终在线。
+  Tier 1 换池后的首个 run 必须走 calibration mode。
 ```
 
-For strict, format_failure >0.05 after step 20 should stop the run and mark the checkpoint before the first failure as best candidate.
+grad guard（skip step）维持 10x rolling median + abs floor 双条件，保持罕见；20 步窗口内 skip >= 3 视为数据/loss 异常，人工介入。
 
 ### 3.3 Metrics to monitor
 

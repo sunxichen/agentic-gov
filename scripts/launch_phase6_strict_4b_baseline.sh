@@ -5,8 +5,7 @@
 # Uses ART LocalBackend.train with stock CISPO loss + token-level IS.
 #
 # Topology (2x RTX A6000): GPU0 = trainer + simulator, GPU1 = agent inference.
-# NLI runs as a CPU micro-batching HTTP service to avoid contending with the
-# simulator on GPU0.
+# NLI runs as a CUDA micro-batching HTTP service on GPU1 (2-GPU smoke defaults).
 #
 # Adapted from handoff template: START_NLI_SERVICE=1 (CPU) instead of 0,
 # matching the server's known-good 2-GPU config (see
@@ -22,8 +21,10 @@ export DEDICATED="${DEDICATED:-1}"
 export SIM_GPU_ID="${SIM_GPU_ID:-0}"
 # Keep simulator memory low enough to coexist with trainer on GPU0 for 8x8 strict runs.
 export SIM_GPU_UTIL="${SIM_GPU_UTIL:-0.3}"
-export NLI_DEVICE="${NLI_DEVICE:-cpu}"
-export NLI_GPU_ID="${NLI_GPU_ID:-}"
+export NLI_DEVICE="${NLI_DEVICE:-cuda}"
+export NLI_GPU_ID="${NLI_GPU_ID:-1}"
+export REWARD_MAX_CONCURRENCY="${REWARD_MAX_CONCURRENCY:-16}"
+export AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON="${AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON:-{\"gpu_memory_utilization\":0.70}}"
 export START_NLI_SERVICE="${START_NLI_SERVICE:-1}"
 export NLI_ENDPOINT="${NLI_ENDPOINT:-http://127.0.0.1:8097}"
 

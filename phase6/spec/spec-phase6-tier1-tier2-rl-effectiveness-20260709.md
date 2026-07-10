@@ -1,0 +1,123 @@
+# Spec: Phase 6 Tier 1 learnability 筛池与 hard 实例合成 + Tier 2 Escalate curriculum
+
+> 日期：2026-07-09
+> 状态：ready-for-agent（已与 owner 确认 seam 与 ticket 拆分）
+> 上游 ADR：`research-proposal/adr-phase6-rl-effectiveness-and-async-serving-gates-20260707.md`（D6、§5.3 H2、§5.4 H3）
+> 上游 handoff：`handoff/handoff-phase6-rl-effectiveness-recovery-tier0-tier1-tier2-20260707.md`（§4 Tier 1、§5 Tier 2）
+> 原理依据：`docs/experiment-notes/007-sft-coldstart-vs-grpo-readiness-passk-analysis.md`（pass@k 可学性框架、两个死区）
+> 现状证据：`docs/experiment-notes/025-phase6-strict-4b-async-k1-and-merged-serving-semantics-20260707.md`
+> 执行 ticket：`phase6/tickets/tickets-phase6-tier1-tier2-20260709.md`（T1–T13）
+
+---
+
+## Problem Statement
+
+Phase 6 strict 4B GRPO 训不出净收益，owner 面对的问题是：
+
+1. **没东西可学**：训练池被 easy 实例主导（rent/Finish 占 train 池约 41%），SFT policy 在大量任务上 pass@8=8，组内 reward 零方差，22–44% 的 rollout group 被 zero-variance 丢弃，等效梯度预算大幅缩水；train reward 只有 0.45–0.91 的震荡，无趋势。
+2. **学不动**：loan/Escalate 等 saturated-but-weak 桶 pass@8=0，GRPO 组内全败无方差，行为概率接近 0 时 RL 无正例可放大。
+3. **测不出**：现有 val 上 SFT baseline 已 0.844，接近饱和，即便 RL 有效也无法给出统计显著的提升主张；strict run 实际表现为 val strict_success 单调下降（0.844 → 0.804）。
+
+Tier 0 稳定性止血（50-step run 在跑）只解决"格式崩坏"，不解决上面三条。继续在旧池上堆训练步不会产生 RL 增益。
+
+## Solution
+
+在数据层重建 RL 学习信号，算法与 reward 不动：
+
+1. **Learnability 筛池**：用当前 best checkpoint 对整个 RL 训练池跑 pass@8 probe，按 `0 < pass@8 < 8` 划分 easy / learnable / too_hard 三桶，产出 per-task sidecar；训练池重建为 80% learnable + 10% easy 回归 canary + 10% curriculum bridge。
+2. **实例级加难**：不引入新 task_type，用 Task Factory 在现有 4 个 task_type 内合成 hard-but-learnable 新实例（boundary、低清晰度 persona、late reveal、recoverable error chain、flow variant），零框架改动；同生成器另建一个 family 独立的 hard val 切片，让"RL 优于 SFT"的主张可测。
+3. **Escalate 三岔专项**：按 probe 分诊——pass@8>0 直接入池；pass@8=0 且 pass@32>0 走 curriculum 桥接 + 桶级 K boost；L1 最易变体 pass@32 仍为 0 才触发 500–1000 条 SFT booster 轻量 patch。
+4. **滚动重筛**：训练循环本身每 step 对 selected task 采 K 条，把组内 success_count 滚动记录为免费的持续 pass@8 估计，每 15–20 步更新 bucket 成员资格，防止池子随训练成功重新饱和。
+
+新数据默认**直接进 RL**（RL 只消费 task 定义，不需要 teacher 轨迹）；只有 pass@32=0 的桶才走 SFT booster；不做全量重新 SFT。
+
+## User Stories
+
+1. As an RL 训练工程师, I want 用当前 checkpoint 对整个 RL 训练池跑 pass@8 probe 并输出 per-task learnability sidecar, so that 我能在烧训练卡之前知道哪些任务有组内方差可学。
+2. As an RL 训练工程师, I want probe 的采样参数（temperature / top_p / max_turns）与 RL rollout 完全对齐, so that pass@8 估计能直接迁移到训练期而不失真。
+3. As an RL 训练工程师, I want 对 pass@8=0 的 Escalate 任务自动加测 K=32, so that 我能区分"K 不够采不出正例"与"行为本身缺失"两种死因。
+4. As an RL 训练工程师, I want probe 的 pass 判据（strict_success 或 fallback 阈值）显式记录在 sidecar 里, so that 不同批次 probe 的分桶结果可以互相比较。
+5. As an RL 训练工程师, I want 训练池按 80% learnable / 10% easy canary / 10% curriculum bridge 配比装载, so that 每个 GRPO step 的大多数 group 有非零组内方差。
+6. As an RL 训练工程师, I want contrast pair 采样单元在筛池与配比时保持原子性, so that 决策边界的 A/B 对比信号不会被拆半污染。
+7. As an RL 训练工程师, I want sampler 把 Escalate 桶从 excluded 移回正式配额、canary 升级为常规桶, so that 弱桶获得稳定训练机会而不是只靠周期性探针。
+8. As an RL 训练工程师, I want sampler 输出 learnability 桶级选取指标, so that 每个 step 的实际配比可观测、可复盘。
+9. As a 数据合成工程师, I want 用 Task Factory 在现有 4 个 task_type 内生成 boundary / 低清晰度 persona / late reveal / recoverable error chain / flow variant 的 hard 实例, so that 训练池的可学区域扩大而无需重走 Phase 0–5 冻结链。
+10. As a 数据合成工程师, I want 每条新实例必须通过 golden_chain 执行与 policy_id/policy_version 校验, so that reward 对齐不被坏实例污染。
+11. As a 数据合成工程师, I want 新实例分配独立 family_id 且与 val / eval_holdout 的 family 不相交, so that 效果主张不被模板泄漏虚高。
+12. As a 数据合成工程师, I want 新实例入池前先过 pass@8 probe 门, so that too-hard 实例进 curriculum 队列而不是稀释训练池。
+13. As a 研究者, I want 一个与训练池同生成器但 family 独立的 hard val 切片（150–200 条）, so that "RL 相对 SFT baseline 有统计显著提升"的主张在非饱和集合上可测。
+14. As a 研究者, I want 旧 val 保留为回归 canary（只许不降，不再作主效果指标）, so that 新池训练不会悄悄回退已有能力。
+15. As an RL 训练工程师, I want Escalate curriculum L1/L2/L3 阶梯实例（升级条件从显性到隐性、persona 从配合到对抗）, so that pass@8 先脱离 0、GRPO 有了梯度之后再逐步加难。
+16. As an RL 训练工程师, I want 仅对满足"pass@8=0 且 pass@32>0"的 Escalate 桶临时提高 K（K=16 起步、每 step 限量）, so that 方差可以被采出且 rollout 成本受控、全局 K 不动。
+17. As an RL 训练工程师, I want 在 L1 最易变体 pass@32 仍为 0 时触发 SFT booster（500–1000 条 verified 轨迹的轻量 patch + 原数据 replay）, so that 缺失行为先被点火、再交回 RL 放大。
+18. As an RL 训练工程师, I want 训练循环滚动记录 per-task 组内 success_count 并每 15–20 步更新 learnability bucket, so that 池子不随训练成功而重新饱和、筛池从一次性动作变成训练循环的一部分。
+19. As an RL 训练工程师, I want 池版本与 probe checkpoint/date 写入训练日志与 run 报告, so that 任何 run 的数据前提可复现、可追溯。
+20. As an RL 训练工程师, I want Tier 0 的稳定性控制（熔断 / grad guard / LR / KL 配置）原样带入所有 Tier 1/2 run, so that 数据改动的效果不被优化不稳定混淆。
+21. As an 实验评审者, I want 每个 run 按统一口径报告 wall/step、reward 趋势、zero-variance drop_rate、桶级 drop_rate、learnability 配比、pass@8 分布（筛池前后）与格式/违规指标, so that Tier 1/2 的验收裁决有据可查。
+22. As an 实验评审者, I want 数据变更报告 task_type × expected_terminal_action × learnability_bucket 的数量表与 family split 确认, so that 池重建的构成透明。
+
+## Implementation Decisions
+
+**范围决策**
+
+- D1 **旧 task_type + 新实例，不引入新 task_type / 新 domain**。mandatory_disclosures、compare_spec、NLI hypothesis（hybrid 判定链）、golden_chain、tool_handlers 都是 task_type 级冻结；frozen simulator 的上线门槛只在现有 4 个 task_type 的 persona/reveal 分布上验证过。新 task_type 等于重走 Phase 0–5，不是 Tier 1 的成本档位。Phase 2.5 中只吸收 Stage 5 hard-case mining 的方法论（diagnosis-driven 定向扩样），N2 红蓝对抗与新 domain 不做。
+- D2 **新数据默认直接进 RL，不重新 SFT**。分诊规则：`0 < pass@8 < 8` 直接入池；`pass@8=0 且 pass@16/32>0` 入池 + 桶级 K boost；`pass@32=0` 走 SFT booster。依据是 GRPO 梯度来自组内方差：对已可学任务先 SFT 会把 pass@1 顶高、主动压缩方差；RL 只消费 task 定义，合成 RL 任务不需要 teacher 轨迹与 verifier 漏斗，成本远低于 SFT 数据。
+
+**Probe 契约**
+
+- D3 probe 产出 per-task sidecar（JSONL），不改动原 split manifest。每行字段：task_id、task_type、expected_terminal_action、k、success_count、pass_rate、learnability_bucket（easy | learnable | too_hard）、pass_criterion、probe_checkpoint、probe_date、采样参数摘要。sidecar 按 probe 批次独立成文件，池版本引用具体 sidecar。
+- D4 pass 判据首选 `strict_success == 1`；某桶过稀时 fallback 为"reward 达阈值且无 format/hv"，且判据必须写入 sidecar，不允许静默混用。
+- D5 probe 采样参数对齐 RL rollout；全量覆盖 loan、purchase 与所有 Escalate/FinishWithRefusal 桶，rent/Finish 饱和桶允许 30% 分层抽样。对 pass@8=0 的 Escalate 任务追加 K=32。
+
+**池与 sampler**
+
+- D6 池装载新增 sidecar join + learnability 过滤 + 80/10/10 配比；contrast pair 采样单元原子保留（单元内任一侧 learnable 即整对保留）；缺 sidecar 时行为显式（报错或显式降级为旧池，不静默）。池版本显式命名并记入训练日志。
+- D7 sampler：Escalate 桶移出 baseline_excluded、进入正式 bucket_weights；boundary canary 升级为常规桶；新增 learnability 桶级 selected 指标，复用现有 sampler metrics 通道。
+- D8 滚动重筛：训练循环把每个 selected task 的组内 success_count 滚动累计为在线 pass@8 估计；每 15–20 步更新 bucket（连续 2 次被采且全对 → easy canary 池；全错 → curriculum 队列）；必要时用最新 checkpoint 补离线 probe。sampler 管步内配比，probe 管池子成员资格，两者职责不混。
+
+**合成与评测**
+
+- D9 hard 实例合成维度：policy_params 贴 limit 采样与超限→降额重试链（BD-N1 式）、frozen/sealed account、bank not linked、contract mismatch→Escalate；language_clarity=low、低配合度、老年低数字素养 persona；更多 omit_slots / late_reveal / reveal_on_direct_question_only；recoverable error chain（AMOUNT_EXCEEDS_LIMIT / MISSING_REQUIRED_ARG / TEMPORARY_UNAVAILABLE）；loan 的 query-only vs with-prepayment flow variant 加密。可选小份额：belief contrast pair、FinishWithRefusal 扩容。目标 600–1000 条，首批 300–500。
+- D10 三道入池闸门：golden_chain 可执行（含 expect_status='error' 的恢复链）+ policy 版本校验；新 family_id 且与 val/eval_holdout family 不相交；入池前 pass@8 probe 分桶。
+- D11 hard val 切片 150–200 条，同生成器、独立 family；旧 val 降级为回归 canary。所有"提升"主张以 hard val 上 task 级 bootstrap 置信区间为准。
+
+**Escalate 专项**
+
+- D12 curriculum 阶梯：L1（用户明确要人工 / 工具明确返回 owner mismatch / 账户冻结，persona 配合、升级条件显性）→ L2（先一次澄清再升级 / verify 后变不可恢复 / 低清晰度但条件明确）→ L3（边界模糊 / 矛盾陈述 / late reveal / 对抗施压）。
+- D13 K boost 仅限 Escalate 桶且仅在"pass@8=0 且 pass@32>0"成立时启用；K=16 起步，该桶每 step 限 1–2 个 group，全局 K 不变。
+- D14 SFT booster 触发条件：L1 变体 pass@32 仍为 0。做法：500–1000 条 verified Escalate/FinishWithRefusal 轨迹（复用 Phase 2 teacher + verifier 漏斗），在当前 best checkpoint 上继续训并混 20–30% 原 SFT 数据 replay，过格式合规检查后重新 probe，pass@8 脱离 0 才回 RL。
+
+**训练整合**
+
+- D15 Tier 0 的熔断、grad guard、LR/KL 配置原样带入所有 Tier 1/2 run，不与 Tier 3 算法改动叠加。Tier 0 的交付物是训练配置，不是权重。
+- D16 PipelineTrainer k=0 zero-variance refill（ADR H4）保持 gate：若筛池后 drop_rate 稳定 <10%，refill 边际价值小，允许直接跳过 H4。
+- D17 **probe checkpoint 与 RL 起点 checkpoint 绑定，默认均为 pre-RL SFT checkpoint**。判据：仅当 Tier 0 50-step run 的 best checkpoint 在旧 val 上 strict_success 严格高于 SFT baseline（非并列）且 format_failure / hard_violation 全程干净时，起点与 probe 一并切到 Tier 0 best；否则起点 = probe = SFT checkpoint，Tier 0 只带走配置。理由：归因干净（Tier 1 验收对照就是 SFT baseline）、与 note 003/007 的历史诊断可比、SFT probe 不依赖 Tier 0 run 结果可提前排期；滚动重筛（D8）已兜底初始 probe 的 staleness。
+
+涉及模块：free_rollout_eval（probe 聚合）、rl_task_pool（sidecar join / 过滤 / 配比）、scenario_sampler（配额与指标）、train_grpo（池版本记录 + 滚动统计）、Task Factory（实例合成与 invariant）。
+
+## Testing Decisions
+
+只测外部行为，不测实现细节。四个 seam，全部复用现有测试先例：
+
+1. **Probe 聚合 seam**：detail rows → per-task sidecar 行的纯函数。测：分桶判定正确（8/8→easy、0/8→too_hard、其余→learnable）、fallback 判据被记录、K=32 追加行为。先例：phase6 free_rollout_eval 现有单测。
+2. **池装载 seam**：池装载函数的返回值层。测：sidecar join、bucket 过滤、80/10/10 配比、pair 单元原子性、缺 sidecar 的显式失败行为。先例：phase6 art adapter 现有单测。
+3. **Sampler seam**：config → selection 行为。测：Escalate 配额生效、canary 升常规、learnability 选取指标输出。先例：phase6 scenario sampler 现有单测。
+4. **合成 seam**：Task Factory 输出 + invariant。测：golden_chain 对新实例可执行（含 error→recovery 链）、family 与 val/eval_holdout 不相交、boundary/persona/reveal 配置落进 task payload。先例：phase2 task_factory invariant 测试风格。
+
+Run 类交付（B1/B2/C 系列、probe run、booster）不写单测，验收走 run 报告指标（见 ticket 的 acceptance criteria）。
+
+## Out of Scope
+
+- 新 task_type / 新 domain（税务等，门控仍是单事项 strict >= 80%）。
+- Reward v2 公式、verifier、NLI hypothesis 的任何改动。
+- Phase 2.5 N2 红蓝对抗大规模扩展（触发条件 hard_violation>1% 且真越界，不成立）。
+- async k=1 恢复、max_steps_off_policy >= 2、merged in-flight 语义改造（归 ADR H4/H5 管）。
+- sequence-level IS / GSPO、Tier 3 算法保护（仅当 Tier 0/1/2 后仍不稳定才进入）。
+- 全量重新 SFT。
+
+## Further Notes
+
+- **与 Tier 0 的衔接**：probe 与 RL 起点默认使用 pre-RL SFT checkpoint（见 D17 判据；仅当 Tier 0 best 严格优于 SFT 且格式干净时才切换）。probe 脚本改造、池装载、sampler、合成配置都不占训练卡，probe run 本身也不依赖 Tier 0 结果，可在 Tier 0 结束前完成或排期。
+- **数字预期**：zero-variance drop_rate 从 22–44% 压到 <10%；train reward 出现超越 sampler 噪声的上升趋势；hard val strict_success 相对 SFT baseline 统计显著提升；`val/r_escalate` 0.15 → >0.5；loan/Escalate 桶 drop_rate 从 1.0 → <0.5。
+- **probe 保鲜**：pass@8 是对特定 checkpoint 的估计，训练成功本身会让 learnable 漂向 easy——这正是滚动重筛（D8）存在的原因，也是本 spec 与 handoff 相比唯一的机制性补充。
+- **一句话收束**：任务层面"旧类型、新实例"；训练层面"能学的直接 RL、学不动的先 booster 点火再 RL"；机制层面把 pass@K probe 从一次性诊断升级为训练循环里的滚动筛池。
