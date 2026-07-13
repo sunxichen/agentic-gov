@@ -404,7 +404,7 @@ def expand_specs(
         if target_count != base_total:
             scale = target_count / max(base_total, 1)
             quotas = {
-                dim: max(0, int(round(n * scale))) for dim, n in quotas.items() if n > 0
+                dim: max(0, round(n * scale)) for dim, n in quotas.items() if n > 0
             }
             # Ensure every default dimension keeps at least one slot when target
             # is large enough; otherwise concentrate on the largest buckets.
@@ -413,7 +413,7 @@ def expand_specs(
                     quotas[dim] = max(1, quotas.get(dim, 0))
             drift = target_count - sum(quotas.values())
             if quotas:
-                top = max(quotas, key=quotas.get)  # type: ignore[arg-type]
+                top = max(quotas, key=lambda dim: quotas[dim])
                 quotas[top] = max(0, quotas[top] + drift)
     else:
         quotas = {dim: int(n) for dim, n in dimension_quotas.items() if int(n) > 0}
@@ -691,7 +691,8 @@ def _build_once(
                     attempts=len(opening.attempts) if opening else 0,
                 )
                 return task, trace
-            except Exception as exc:  # noqa: BLE001 — retry numeric balance misses
+            except Exception as exc:
+                # Retry numeric balance / golden misses with alternate PRNG salts.
                 last_error = exc
                 continue
         assert last_error is not None
@@ -726,12 +727,18 @@ def opening_quality_flags(task: CanonicalTask, trace: OpeningTrace) -> list[str]
         flags.append("pure_template")
     # Low-clarity personas should not produce ultra-formal written Chinese only —
     # soft signal: pure formal markers without colloquial particles.
-    if (
+    low_clarity = (
         task.persona.language_clarity in {"typo_heavy", "mixed_codes"}
         or task.persona.digital_literacy == "low"
+    )
+    if (
+        low_clarity
+        and "您好" in opening
+        and "麻烦" in opening
+        and "吧" not in opening
+        and "啊" not in opening
     ):
-        if "您好" in opening and "麻烦" in opening and "吧" not in opening and "啊" not in opening:
-            flags.append("clarity_mismatch_formal")
+        flags.append("clarity_mismatch_formal")
     return flags
 
 
@@ -778,7 +785,8 @@ def build_hard_instance(
                 if len(flags_pro) <= len(flags):
                     task, trace, flags = task_pro, trace_pro, flags_pro
                     used_model = escalate_model
-            except Exception as pro_exc:  # noqa: BLE001 — record and keep Flash
+            except Exception as pro_exc:
+                # Keep Flash result when Pro retry fails.
                 flags.append(f"pro_retry_failed:{type(pro_exc).__name__}")
 
         # Final acceptance gates.
@@ -809,7 +817,8 @@ def build_hard_instance(
             quality_flags=flags,
         )
         return task, record
-    except Exception as exc:  # noqa: BLE001 — convert to reject record
+    except Exception as exc:
+        # Convert build/validate failures into reject records for the batch report.
         return None, GenerationRecord(
             task_id=spec.task_id,
             family_id=spec.family_id,
@@ -823,6 +832,36 @@ def build_hard_instance(
             model=used_model,
             reject_reason=f"{type(exc).__name__}: {exc}",
         )
+
+
+def resolve_stream1_dataset_root(
+    explicit: Path | None = None,
+    *,
+    repo_root: Path | None = None,
+) -> Path | None:
+    """Resolve Stream① dataset root for val/eval_holdout family exclusion.
+
+    Lookup order:
+      1. ``explicit`` path (CLI ``--dataset-root``)
+      2. ``AGENTIC_GOV_STREAM1_ROOT`` environment variable
+      3. ``<repo_root>/phase3/datasets/stream1_v1.0`` when that directory exists
+
+    Returns ``None`` when no usable directory is found (callers may skip
+    family-disjoint checks rather than hard-coding machine-local paths).
+    """
+
+    if explicit is not None:
+        return explicit if explicit.is_dir() else None
+    env_raw = os.environ.get("AGENTIC_GOV_STREAM1_ROOT", "").strip()
+    if env_raw:
+        env_path = Path(env_raw).expanduser()
+        if env_path.is_dir():
+            return env_path
+    root = repo_root if repo_root is not None else Path.cwd()
+    local = root / "phase3" / "datasets" / "stream1_v1.0"
+    if local.is_dir():
+        return local
+    return None
 
 
 def load_reserved_families(
@@ -1006,7 +1045,10 @@ def generate_hard_instances(
 
 
 def task_to_jsonable(task: CanonicalTask) -> dict[str, Any]:
-    return task.model_dump(mode="json")
+    """Serialize a CanonicalTask to a plain JSON-compatible dict."""
+
+    payload: dict[str, Any] = task.model_dump(mode="json")
+    return payload
 
 
 def write_batch_artifacts(
@@ -1138,6 +1180,7 @@ __all__ = [
     "generate_hard_instances",
     "load_reserved_families",
     "opening_quality_flags",
+    "resolve_stream1_dataset_root",
     "revalidate_all",
     "task_to_jsonable",
     "write_batch_artifacts",

@@ -6,6 +6,8 @@ Style mirrors Phase 2 task_factory invariant tests: external behaviour only
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -20,29 +22,30 @@ from agentic_gov.hard_instance_generator import (
     expand_specs,
     generate_hard_instances,
     load_reserved_families,
+    resolve_stream1_dataset_root,
+    revalidate_all,
 )
+from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.task_factory.entrypoints import validate_task_instance
 from agentic_gov.task_factory.golden import select_golden_chain
 from agentic_gov.task_types import TaskTypeRegistry
 
-# Offline openings so unit tests never call the network.
-pytestmark = pytest.mark.usefixtures("_offline_opening_mode")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+HARD_TASKS_V1_PATH = REPO_ROOT / "phase6" / "data" / "hard_instances_v1" / "hard_tasks_v1.jsonl"
 
 
-@pytest.fixture()
-def _offline_opening_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(autouse=True)
+def offline_opening_mode(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Force offline openings so unit tests never call the network."""
+
     monkeypatch.setenv("AGENTIC_GOV_OPENING_MODE", "offline_test")
+    yield
 
 
 def _dataset_root() -> Path | None:
-    candidates = [
-        Path(__file__).resolve().parents[2] / "phase3" / "datasets" / "stream1_v1.0",
-        Path("/Users/sunxichen/Projects/agentic-gov/phase3/datasets/stream1_v1.0"),
-    ]
-    for path in candidates:
-        if path.is_dir():
-            return path
-    return None
+    """Optional Stream① root via env or repo-local path; never machine-hardcoded."""
+
+    return resolve_stream1_dataset_root(repo_root=REPO_ROOT)
 
 
 def test_expand_specs_covers_all_dimensions_and_is_deterministic() -> None:
@@ -124,7 +127,10 @@ def test_recoverable_error_chains_include_error_then_ok() -> None:
 def test_small_batch_family_disjoint_from_val_holdout() -> None:
     root = _dataset_root()
     if root is None:
-        pytest.skip("stream1 dataset not available for family exclusion")
+        pytest.skip(
+            "stream1 dataset not available "
+            "(set AGENTIC_GOV_STREAM1_ROOT or place phase3/datasets/stream1_v1.0)"
+        )
     reserved = load_reserved_families(root)
     assert reserved, "expected non-empty val/eval_holdout families"
 
@@ -148,7 +154,10 @@ def test_late_reveal_and_low_clarity_payload_signals() -> None:
     late = expand_specs(
         target_count=3,
         seed=3,
-        dimension_quotas={"late_reveal_omit": 3, **{d: 0 for d in SYNTHESIS_DIMENSIONS if d != "late_reveal_omit"}},
+        dimension_quotas={
+            "late_reveal_omit": 3,
+            **{d: 0 for d in SYNTHESIS_DIMENSIONS if d != "late_reveal_omit"},
+        },
     )
     low = expand_specs(
         target_count=3,
@@ -195,3 +204,50 @@ def test_loan_flow_variant_density() -> None:
     flows = {task.metadata.flow_variant for task in result.accepted}
     assert "query_only" in flows
     assert "with_prepayment" in flows
+
+
+def test_committed_hard_tasks_v1_external_gates() -> None:
+    """Load the committed 400-row artifact and re-run acceptance gates.
+
+    This is an external-behavior seam test: schema validation, golden-chain
+    re-execution, identity uniqueness, and optional family disjointness when a
+    Stream① dataset root is available.
+    """
+
+    if not HARD_TASKS_V1_PATH.is_file():
+        pytest.skip(f"committed hard tasks artifact missing: {HARD_TASKS_V1_PATH}")
+
+    tasks: list[CanonicalTask] = []
+    with HARD_TASKS_V1_PATH.open(encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            tasks.append(CanonicalTask.model_validate(json.loads(line)))
+
+    assert len(tasks) == 400
+    task_ids = [task.task_id for task in tasks]
+    family_ids = [str(task.metadata.family_id) for task in tasks]
+    assert len(set(task_ids)) == 400
+    assert len(set(family_ids)) == 400
+    assert all(fid.startswith("fam_hard_v1_") for fid in family_ids)
+    assert all(task.difficulty == "hard" for task in tasks)
+    assert all(task.metadata.synthesis_stage == SYNTHESIS_STAGE for task in tasks)
+
+    for task in tasks:
+        validate_task_instance(task)
+        bundle = TaskTypeRegistry.get(task.task_type)
+        assert task.policy_id == bundle.policy_card.policy_id
+        assert task.policy_version == bundle.policy_card.policy_version
+
+    revalidate_all(tasks)
+
+    dataset_root = _dataset_root()
+    if dataset_root is None:
+        pytest.skip(
+            "stream1 dataset not available for reserved-family disjointness "
+            "(set AGENTIC_GOV_STREAM1_ROOT or place phase3/datasets/stream1_v1.0)"
+        )
+    reserved = load_reserved_families(dataset_root)
+    report = assert_family_disjoint(tasks, reserved)
+    assert report["ok"] is True
+    assert report["overlap_count"] == 0

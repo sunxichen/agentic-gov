@@ -39,17 +39,6 @@ def _load_dotenv(path: Path) -> None:
             os.environ[key] = value
 
 
-def _default_dataset_root() -> Path:
-    candidates = [
-        REPO_ROOT / "phase3" / "datasets" / "stream1_v1.0",
-        Path("/Users/sunxichen/Projects/agentic-gov/phase3/datasets/stream1_v1.0"),
-    ]
-    for path in candidates:
-        if path.is_dir():
-            return path
-    return candidates[0]
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -66,7 +55,11 @@ def main(argv: list[str] | None = None) -> int:
         "--dataset-root",
         type=Path,
         default=None,
-        help="Stream1 dataset root for val/eval_holdout family exclusion",
+        help=(
+            "Stream1 dataset root for val/eval_holdout family exclusion. "
+            "Falls back to AGENTIC_GOV_STREAM1_ROOT, then "
+            "phase3/datasets/stream1_v1.0 under the repo root."
+        ),
     )
     parser.add_argument(
         "--opening-mode",
@@ -103,18 +96,25 @@ def main(argv: list[str] | None = None) -> int:
         DEFAULT_DIMENSION_QUOTAS,
         generate_hard_instances,
         load_reserved_families,
+        resolve_stream1_dataset_root,
         revalidate_all,
         write_batch_artifacts,
     )
 
-    dataset_root = args.dataset_root or _default_dataset_root()
-    reserved = load_reserved_families(dataset_root)
+    dataset_root = resolve_stream1_dataset_root(
+        args.dataset_root,
+        repo_root=REPO_ROOT,
+    )
+    reserved: set[str] = set()
+    if dataset_root is not None:
+        reserved = load_reserved_families(dataset_root)
     print(
         json.dumps(
             {
                 "event": "preflight",
-                "dataset_root": str(dataset_root),
+                "dataset_root": str(dataset_root) if dataset_root is not None else None,
                 "reserved_families": len(reserved),
+                "family_exclusion_enabled": dataset_root is not None,
                 "opening_mode": os.environ.get("AGENTIC_GOV_OPENING_MODE"),
                 "primary_model": args.primary_model,
                 "escalate_model": args.escalate_model,
