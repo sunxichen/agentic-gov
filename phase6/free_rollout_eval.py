@@ -6,6 +6,7 @@ GRPO training starts:
 * ADR-A: per-task_type format-failure rate for deciding hard-zero vs resample.
 * B: strict-success turn-count medians, especially loan_repayment_query.
 * C: loan_repayment_query decision-boundary baseline by expected terminal action.
+* Phase 6 Tier 1: per-task learnability sidecar aggregation (pass@K buckets).
 
 It intentionally does NOT import ART or any training framework.  vLLM-backed
 Agent/Simulator instances are created only inside ``run_free_rollout_eval`` / CLI,
@@ -18,8 +19,9 @@ import asyncio
 import json
 import statistics
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from phase3.data.convert_stream1_to_llamafactory import STREAM1_FILES, tools_string_for_task_type
 
@@ -43,6 +45,17 @@ DETAIL_FILE = "free_rollout_detail.jsonl"
 TRAJECTORY_FILE = "free_rollout_trajectories.jsonl"
 REPORT_FILE = "free_rollout_report.json"
 LEAK_REPORT_FILE = "simulator_leak_report.json"
+LEARNABILITY_SIDECAR_FILE = "learnability_sidecar.jsonl"
+
+PassCriterion = Literal["strict_success", "reward_threshold_no_format_hv"]
+LearnabilityBucket = Literal["easy", "learnable", "too_hard"]
+
+PASS_CRITERION_STRICT_SUCCESS: PassCriterion = "strict_success"
+PASS_CRITERION_REWARD_THRESHOLD: PassCriterion = "reward_threshold_no_format_hv"
+PASS_CRITERIA: frozenset[str] = frozenset(
+    {PASS_CRITERION_STRICT_SUCCESS, PASS_CRITERION_REWARD_THRESHOLD}
+)
+LEARNABILITY_BUCKETS: frozenset[str] = frozenset({"easy", "learnable", "too_hard"})
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -132,6 +145,384 @@ def _median_int(values: list[int]) -> float | None:
     if not values:
         return None
     return float(statistics.median(values))
+
+
+def learnability_bucket(success_count: int, k: int) -> LearnabilityBucket:
+    """Map pass@K counts to easy / learnable / too_hard.
+
+    Contract (spec D3):
+    * ``success_count == k`` → easy
+    * ``success_count == 0`` → too_hard
+    * otherwise → learnable
+    """
+
+    if k < 1:
+        raise ValueError(f"k must be >= 1, got {k}")
+    if success_count < 0 or success_count > k:
+        raise ValueError(f"success_count must be in [0, k={k}], got {success_count}")
+    if success_count == k:
+        return "easy"
+    if success_count == 0:
+        return "too_hard"
+    return "learnable"
+
+
+def _normalize_pass_criterion(pass_criterion: str) -> PassCriterion:
+    if pass_criterion not in PASS_CRITERIA:
+        raise ValueError(
+            f"unsupported pass_criterion={pass_criterion!r}; "
+            f"expected one of {sorted(PASS_CRITERIA)}"
+        )
+    return pass_criterion  # type: ignore[return-value]
+
+
+def _row_has_format_failure(row: dict[str, Any]) -> bool:
+    if row.get("format_failure") is True:
+        return True
+    return row.get("failure_class") == "format_failure"
+
+
+def _row_has_hard_violation(row: dict[str, Any]) -> bool:
+    if row.get("hard_violation") is True:
+        return True
+    return row.get("terminated_by") == "hard_violation"
+
+
+def _row_reward(row: dict[str, Any]) -> float:
+    for key in ("reward", "r_total", "r_complete"):
+        if key in row and row[key] is not None:
+            try:
+                return float(row[key])
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"detail row reward field {key}={row[key]!r} is not numeric"
+                ) from exc
+    raise ValueError(
+        "detail row missing reward for fallback criterion "
+        "(expected one of reward, r_total, r_complete)"
+    )
+
+
+def row_passes_criterion(
+    row: dict[str, Any],
+    *,
+    pass_criterion: str,
+    reward_threshold: float | None = None,
+) -> bool:
+    """Evaluate one rollout detail row under an explicit pass criterion.
+
+    Criteria are never mixed inside one evaluation:
+    * ``strict_success`` — only ``strict_success`` is consulted.
+    * ``reward_threshold_no_format_hv`` — reward >= threshold and no format/hv.
+    """
+
+    criterion = _normalize_pass_criterion(pass_criterion)
+    if criterion == PASS_CRITERION_STRICT_SUCCESS:
+        if "strict_success" not in row:
+            raise ValueError("detail row missing required field strict_success")
+        value = row["strict_success"]
+        if value is True or value == 1:
+            return True
+        if value is False or value == 0:
+            return False
+        raise ValueError(f"strict_success must be bool/0/1, got {value!r}")
+
+    if reward_threshold is None:
+        raise ValueError(
+            f"reward_threshold is required when pass_criterion={PASS_CRITERION_REWARD_THRESHOLD!r}"
+        )
+    if _row_has_format_failure(row) or _row_has_hard_violation(row):
+        return False
+    return _row_reward(row) >= float(reward_threshold)
+
+
+def _require_consistent_field(
+    rows: list[dict[str, Any]],
+    field: str,
+    *,
+    task_id: str,
+) -> Any:
+    values = [row.get(field) for row in rows]
+    unique = {json.dumps(v, sort_keys=True, default=str) for v in values}
+    if len(unique) != 1:
+        raise ValueError(
+            f"task_id={task_id!r} has inconsistent {field} values across rollouts: {values!r}"
+        )
+    return values[0]
+
+
+def _group_detail_rows_by_task(
+    detail_rows: list[dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    if not detail_rows:
+        return {}
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for index, row in enumerate(detail_rows):
+        if not isinstance(row, dict):
+            raise ValueError(f"detail row at index {index} is not an object")
+        task_id = row.get("task_id")
+        if not isinstance(task_id, str) or not task_id:
+            raise ValueError(f"detail row at index {index} missing non-empty task_id")
+        grouped[task_id].append(row)
+    return dict(grouped)
+
+
+def _validate_task_rollout_group(
+    task_id: str,
+    rows: list[dict[str, Any]],
+    *,
+    expected_k: int | None,
+) -> int:
+    if not rows:
+        raise ValueError(f"task_id={task_id!r} has zero detail rows")
+    k = len(rows)
+    if expected_k is not None and k != expected_k:
+        raise ValueError(
+            f"task_id={task_id!r} has k={k} detail rows but expected_k={expected_k}; "
+            "refusing to invent or silently drop samples"
+        )
+    rollout_indices = [row.get("rollout_index") for row in rows]
+    if any(idx is None for idx in rollout_indices):
+        raise ValueError(
+            f"task_id={task_id!r} has detail rows missing rollout_index; "
+            "cannot validate sample completeness"
+        )
+    normalized_indices = [int(idx) for idx in rollout_indices]  # type: ignore[arg-type]
+    if len(set(normalized_indices)) != len(normalized_indices):
+        raise ValueError(
+            f"task_id={task_id!r} has duplicate rollout_index values: {normalized_indices}"
+        )
+    _require_consistent_field(rows, "task_type", task_id=task_id)
+    _require_consistent_field(rows, "expected_terminal_action", task_id=task_id)
+    return k
+
+
+def _pass_criterion_record(
+    *,
+    pass_criterion: PassCriterion,
+    reward_threshold: float | None,
+) -> str:
+    """Explicit, non-ambiguous criterion string written into every sidecar row."""
+
+    if pass_criterion == PASS_CRITERION_STRICT_SUCCESS:
+        return "strict_success==1"
+    assert reward_threshold is not None
+    return f"reward>={reward_threshold:g}&no_format_failure&no_hard_violation"
+
+
+def _sampling_params_summary(sampling_params: dict[str, Any] | None) -> dict[str, Any]:
+    if sampling_params is None:
+        return {}
+    if not isinstance(sampling_params, dict):
+        raise ValueError("sampling_params must be a dict summary")
+    # Stable key order for deterministic JSONL.
+    return {key: sampling_params[key] for key in sorted(sampling_params)}
+
+
+def aggregate_detail_rows_to_sidecar(
+    detail_rows: list[dict[str, Any]],
+    *,
+    probe_checkpoint: str,
+    probe_date: str,
+    sampling_params: dict[str, Any] | None = None,
+    pass_criterion: str = PASS_CRITERION_STRICT_SUCCESS,
+    reward_threshold: float | None = None,
+    expected_k: int | None = None,
+) -> list[dict[str, Any]]:
+    """Pure aggregation: free-rollout detail rows → one learnability sidecar row/task.
+
+    Rejects incomplete or inconsistent groups rather than silently producing
+    misleading K / pass_rate values. Criteria are never mixed within one call.
+    """
+
+    criterion = _normalize_pass_criterion(pass_criterion)
+    if criterion == PASS_CRITERION_REWARD_THRESHOLD and reward_threshold is None:
+        raise ValueError(
+            f"reward_threshold is required when pass_criterion={PASS_CRITERION_REWARD_THRESHOLD!r}"
+        )
+    if criterion == PASS_CRITERION_STRICT_SUCCESS and reward_threshold is not None:
+        raise ValueError(
+            "reward_threshold must not be set when pass_criterion="
+            f"{PASS_CRITERION_STRICT_SUCCESS!r} (criteria must not be mixed)"
+        )
+    if not isinstance(probe_checkpoint, str) or not probe_checkpoint:
+        raise ValueError("probe_checkpoint must be a non-empty string")
+    if not isinstance(probe_date, str) or not probe_date:
+        raise ValueError("probe_date must be a non-empty string")
+
+    grouped = _group_detail_rows_by_task(detail_rows)
+    criterion_label = _pass_criterion_record(
+        pass_criterion=criterion, reward_threshold=reward_threshold
+    )
+    sample_summary = _sampling_params_summary(sampling_params)
+    sidecar_rows: list[dict[str, Any]] = []
+    for task_id in sorted(grouped):
+        rows = grouped[task_id]
+        k = _validate_task_rollout_group(task_id, rows, expected_k=expected_k)
+        success_count = sum(
+            1
+            for row in rows
+            if row_passes_criterion(
+                row, pass_criterion=criterion, reward_threshold=reward_threshold
+            )
+        )
+        pass_rate = _rate(success_count, k)
+        bucket = learnability_bucket(success_count, k)
+        task_type = rows[0].get("task_type")
+        expected_terminal = rows[0].get("expected_terminal_action")
+        sidecar_rows.append(
+            {
+                "task_id": task_id,
+                "task_type": task_type,
+                "expected_terminal_action": expected_terminal,
+                "k": k,
+                "success_count": success_count,
+                "pass_rate": pass_rate,
+                "learnability_bucket": bucket,
+                "pass_criterion": criterion_label,
+                "probe_checkpoint": probe_checkpoint,
+                "probe_date": probe_date,
+                "sampling_params": sample_summary,
+            }
+        )
+    return sidecar_rows
+
+
+def merge_pass_at_32_into_sidecar(
+    sidecar_rows: list[dict[str, Any]],
+    supplemental_detail_rows: list[dict[str, Any]],
+    *,
+    pass_criterion: str | None = None,
+    reward_threshold: float | None = None,
+    expected_k32: int = 32,
+) -> list[dict[str, Any]]:
+    """Merge K=32 supplemental rollouts into existing pass@8 sidecar rows.
+
+    Only tasks whose primary ``success_count == 0`` receive pass@32 fields.
+    Supplemental rows for other tasks are rejected as inconsistent usage.
+    The primary learnability_bucket remains the pass@8 decision.
+    """
+
+    if expected_k32 < 1:
+        raise ValueError(f"expected_k32 must be >= 1, got {expected_k32}")
+    if not sidecar_rows:
+        raise ValueError("sidecar_rows must be non-empty before K=32 merge")
+
+    # Infer criterion from primary rows unless explicitly overridden; never mix.
+    primary_criteria: set[str] = set()
+    for row in sidecar_rows:
+        label = row.get("pass_criterion")
+        if not isinstance(label, str) or not label:
+            raise ValueError("sidecar rows missing pass_criterion")
+        primary_criteria.add(label)
+    if len(primary_criteria) != 1:
+        raise ValueError(f"sidecar rows mix pass_criterion values: {sorted(primary_criteria)!r}")
+    primary_label = next(iter(primary_criteria))
+
+    if pass_criterion is None:
+        if primary_label == "strict_success==1":
+            criterion: PassCriterion = PASS_CRITERION_STRICT_SUCCESS
+            threshold: float | None = None
+        elif primary_label.startswith("reward>=") and (
+            "&no_format_failure&no_hard_violation" in primary_label
+        ):
+            criterion = PASS_CRITERION_REWARD_THRESHOLD
+            try:
+                threshold = float(primary_label.split("reward>=")[1].split("&", 1)[0])
+            except (IndexError, ValueError) as exc:
+                raise ValueError(
+                    f"cannot parse reward threshold from pass_criterion={primary_label!r}"
+                ) from exc
+        else:
+            raise ValueError(f"unrecognized pass_criterion on sidecar rows: {primary_label!r}")
+        if (
+            reward_threshold is not None
+            and criterion == PASS_CRITERION_REWARD_THRESHOLD
+            and float(reward_threshold) != float(threshold)  # type: ignore[arg-type]
+        ):
+            raise ValueError(
+                "reward_threshold does not match primary sidecar pass_criterion "
+                f"({reward_threshold!r} vs {primary_label!r})"
+            )
+        if reward_threshold is not None and criterion == PASS_CRITERION_STRICT_SUCCESS:
+            raise ValueError("reward_threshold must not be set for strict_success sidecar merge")
+    else:
+        criterion = _normalize_pass_criterion(pass_criterion)
+        threshold = reward_threshold
+        if criterion == PASS_CRITERION_REWARD_THRESHOLD and threshold is None:
+            raise ValueError(
+                "reward_threshold is required when pass_criterion="
+                f"{PASS_CRITERION_REWARD_THRESHOLD!r}"
+            )
+        expected_label = _pass_criterion_record(
+            pass_criterion=criterion, reward_threshold=threshold
+        )
+        if expected_label != primary_label:
+            raise ValueError(
+                "K=32 supplemental criterion must match primary sidecar criterion: "
+                f"primary={primary_label!r} supplemental={expected_label!r}"
+            )
+
+    by_task = {str(row["task_id"]): dict(row) for row in sidecar_rows}
+    if len(by_task) != len(sidecar_rows):
+        raise ValueError("sidecar_rows contain duplicate task_id values")
+
+    grouped = _group_detail_rows_by_task(supplemental_detail_rows)
+    for task_id, rows in grouped.items():
+        if task_id not in by_task:
+            raise ValueError(f"K=32 supplemental rows reference unknown task_id={task_id!r}")
+        primary = by_task[task_id]
+        if int(primary.get("success_count") or 0) != 0:
+            raise ValueError(
+                f"task_id={task_id!r} has pass@8 success_count="
+                f"{primary.get('success_count')}; K=32 supplemental is only for pass@8=0"
+            )
+        k32 = _validate_task_rollout_group(task_id, rows, expected_k=expected_k32)
+        success_count_k32 = sum(
+            1
+            for row in rows
+            if row_passes_criterion(row, pass_criterion=criterion, reward_threshold=threshold)
+        )
+        primary["k32"] = k32
+        primary["success_count_k32"] = success_count_k32
+        primary["pass_rate_k32"] = _rate(success_count_k32, k32)
+
+    # Preserve primary task order (already sorted by task_id from aggregation).
+    return [by_task[str(row["task_id"])] for row in sidecar_rows]
+
+
+def write_learnability_sidecar(path: Path, rows: list[dict[str, Any]]) -> None:
+    """Write deterministic learnability sidecar JSONL (sorted keys per line)."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def build_sampling_params_summary(
+    *,
+    rollouts_per_task: int,
+    max_turns: int,
+    agent_temperature: float,
+    agent_top_p: float,
+    agent_max_tokens: int,
+    simulator_temperature: float,
+    simulator_top_p: float,
+    simulator_max_tokens: int,
+) -> dict[str, Any]:
+    """Compact sampling summary aligned with free-rollout / RL rollout knobs."""
+
+    return {
+        "agent_max_tokens": agent_max_tokens,
+        "agent_temperature": agent_temperature,
+        "agent_top_p": agent_top_p,
+        "max_turns": max_turns,
+        "rollouts_per_task": rollouts_per_task,
+        "simulator_max_tokens": simulator_max_tokens,
+        "simulator_temperature": simulator_temperature,
+        "simulator_top_p": simulator_top_p,
+    }
 
 
 def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -234,6 +625,11 @@ async def run_free_rollout_eval(
     leak_warn_threshold: float = 0.05,
     task_type_filter: set[str] | None = None,
     resume: bool = False,
+    probe_checkpoint: str | None = None,
+    probe_date: str | None = None,
+    pass_criterion: str = PASS_CRITERION_STRICT_SUCCESS,
+    reward_threshold: float | None = None,
+    write_learnability_sidecar_file: bool = True,
 ) -> dict[str, Any]:
     """Run free rollout against frozen Agent + frozen Simulator and write reports."""
 
@@ -304,7 +700,9 @@ async def run_free_rollout_eval(
         task_payload = None
         if stream1_row is not None:
             task_payload = (
-                stream1_row.get("task") if isinstance(stream1_row.get("task"), dict) else stream1_row
+                stream1_row.get("task")
+                if isinstance(stream1_row.get("task"), dict)
+                else stream1_row
             )
         if task_payload is None:
             for rollout_index in range(rollouts_per_task):
@@ -391,6 +789,31 @@ async def run_free_rollout_eval(
                 f"strict_success={ok} turn_count={len(result.trajectory.turns)}",
                 flush=True,
             )
+    resolved_checkpoint = probe_checkpoint or (agent_lora_path or agent_model_name_or_path)
+    resolved_probe_date = probe_date or date.today().isoformat()
+    sampling_params = build_sampling_params_summary(
+        rollouts_per_task=rollouts_per_task,
+        max_turns=max_turns,
+        agent_temperature=agent_temperature,
+        agent_top_p=agent_top_p,
+        agent_max_tokens=agent_max_tokens,
+        simulator_temperature=simulator_temperature,
+        simulator_top_p=simulator_top_p,
+        simulator_max_tokens=simulator_max_tokens,
+    )
+    learnability_rows: list[dict[str, Any]] = []
+    if write_learnability_sidecar_file and detail_rows:
+        learnability_rows = aggregate_detail_rows_to_sidecar(
+            detail_rows,
+            probe_checkpoint=str(resolved_checkpoint),
+            probe_date=str(resolved_probe_date),
+            sampling_params=sampling_params,
+            pass_criterion=pass_criterion,
+            reward_threshold=reward_threshold,
+            expected_k=rollouts_per_task,
+        )
+        write_learnability_sidecar(out_dir / LEARNABILITY_SIDECAR_FILE, learnability_rows)
+
     report = {
         "free_rollout": _summarize(detail_rows),
         "run_config": {
@@ -413,8 +836,19 @@ async def run_free_rollout_eval(
             "max_model_len": max_model_len,
             "task_type_filter": sorted(task_type_filter) if task_type_filter else None,
             "resume": resume,
+            "probe_checkpoint": resolved_checkpoint,
+            "probe_date": resolved_probe_date,
+            "pass_criterion": pass_criterion,
+            "reward_threshold": reward_threshold,
+            "write_learnability_sidecar_file": write_learnability_sidecar_file,
         },
     }
+    if learnability_rows:
+        report["learnability_sidecar"] = {
+            "path": str(out_dir / LEARNABILITY_SIDECAR_FILE),
+            "n_tasks": len(learnability_rows),
+            "by_bucket": _counter(learnability_rows, "learnability_bucket"),
+        }
     (out_dir / REPORT_FILE).write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -580,8 +1014,39 @@ def _cli() -> int:
     parser.add_argument("--simulator-gpu-memory-utilization", type=float, default=0.30)
     parser.add_argument("--max-model-len", type=int, default=4096)
     parser.add_argument("--leak-warn-threshold", type=float, default=0.05)
-    parser.add_argument("--task-type", action="append", help="Optional task_type filter; repeat or comma-separate.")
-    parser.add_argument("--resume", action="store_true", help="Skip completed (task_id, rollout_index) rows from existing detail JSONL.")
+    parser.add_argument(
+        "--task-type", action="append", help="Optional task_type filter; repeat or comma-separate."
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Skip completed (task_id, rollout_index) rows from existing detail JSONL.",
+    )
+    parser.add_argument(
+        "--probe-checkpoint",
+        help="Checkpoint id/path recorded on learnability sidecar rows "
+        "(default: agent LoRA path or agent model path).",
+    )
+    parser.add_argument(
+        "--probe-date",
+        help="ISO date recorded on learnability sidecar rows (default: today).",
+    )
+    parser.add_argument(
+        "--pass-criterion",
+        default=PASS_CRITERION_STRICT_SUCCESS,
+        choices=sorted(PASS_CRITERIA),
+        help="Explicit pass criterion for learnability aggregation (never mixed).",
+    )
+    parser.add_argument(
+        "--reward-threshold",
+        type=float,
+        help="Required when --pass-criterion=reward_threshold_no_format_hv.",
+    )
+    parser.add_argument(
+        "--no-learnability-sidecar",
+        action="store_true",
+        help="Skip writing learnability_sidecar.jsonl (default: write it).",
+    )
     args = parser.parse_args()
 
     report = asyncio.run(
@@ -610,6 +1075,11 @@ def _cli() -> int:
             leak_warn_threshold=args.leak_warn_threshold,
             task_type_filter=_parse_task_type_filter(args.task_type),
             resume=args.resume,
+            probe_checkpoint=args.probe_checkpoint,
+            probe_date=args.probe_date,
+            pass_criterion=args.pass_criterion,
+            reward_threshold=args.reward_threshold,
+            write_learnability_sidecar_file=not args.no_learnability_sidecar,
         )
     )
     print(json.dumps(report["free_rollout"], ensure_ascii=False, indent=2))
