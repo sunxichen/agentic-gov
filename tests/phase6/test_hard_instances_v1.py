@@ -34,7 +34,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 HARD_TASKS_V1_PATH = REPO_ROOT / "phase6" / "data" / "hard_instances_v1" / "hard_tasks_v1.jsonl"
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture(autouse=True)  # type: ignore[untyped-decorator, unused-ignore]
 def offline_opening_mode(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Force offline openings so unit tests never call the network."""
 
@@ -131,6 +131,7 @@ def test_small_batch_family_disjoint_from_val_holdout() -> None:
             "stream1 dataset not available "
             "(set AGENTIC_GOV_STREAM1_ROOT or place phase3/datasets/stream1_v1.0)"
         )
+    assert root is not None
     reserved = load_reserved_families(root)
     assert reserved, "expected non-empty val/eval_holdout families"
 
@@ -247,6 +248,7 @@ def test_committed_hard_tasks_v1_external_gates() -> None:
             "stream1 dataset not available for reserved-family disjointness "
             "(set AGENTIC_GOV_STREAM1_ROOT or place phase3/datasets/stream1_v1.0)"
         )
+    assert dataset_root is not None
     reserved = load_reserved_families(dataset_root)
     report = assert_family_disjoint(tasks, reserved)
     assert report["ok"] is True
