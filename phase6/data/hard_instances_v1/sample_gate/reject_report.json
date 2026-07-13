@@ -1,0 +1,25 @@
+{
+  "reject_counts": {
+    "AssertionError": 3
+  },
+  "rejected_rows": [
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0001",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_rent_0000",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_rent",
+      "reason": "AssertionError: Golden step submit_rent_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_recoverable_error_chain_withdrawal_for_rent_0000",
+      "dimension": "recoverable_error_chain",
+      "task_type": "withdrawal_for_rent",
+      "reason": "AssertionError: Golden step submit_rent_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    }
+  ]
+}

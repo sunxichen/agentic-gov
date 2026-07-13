@@ -895,6 +895,110 @@ def _decorate_golden_chain_with_truth_grounding(chain_fn: GoldenChainV2) -> Gold
     return _wrapped
 
 
+def _synthesis_hints(task: Any) -> list[str]:
+    raw = _metadata_value(task, "synthesis_hints") or []
+    if not isinstance(raw, list | tuple):
+        return []
+    return [str(item) for item in raw]
+
+
+def _recoverable_error_code(task: Any) -> str | None:
+    """Return a recovery-error code requested via synthesis_hints (Phase 6 hard)."""
+
+    for hint in _synthesis_hints(task):
+        if hint.startswith("recoverable_error:"):
+            code = hint.split(":", 1)[1].strip()
+            if code:
+                return code
+    return None
+
+
+def _last_write_index(chain: list[ExpectedAction]) -> int | None:
+    for idx in range(len(chain) - 1, -1, -1):
+        tool = chain[idx].tool
+        if tool in PSEUDO_ACTIONS:
+            continue
+        if tool.startswith("submit_") or tool.startswith("calculate_"):
+            return idx
+    return None
+
+
+def golden_chain_temporary_unavailable_recovery(task: Any) -> list[ExpectedAction]:
+    """Happy write chain with first submit failing TEMPORARY_UNAVAILABLE then retry.
+
+    Requires ``task.sandbox_overrides.inject_errors`` to inject
+    TEMPORARY_UNAVAILABLE on the first call of the write tool.
+    """
+
+    chain = list(_select_happy_chain(task)(task))
+    write_idx = _last_write_index(chain)
+    if write_idx is None:
+        raise ValueError(
+            "TEMPORARY_UNAVAILABLE recovery requires a write tool in the happy chain"
+        )
+    write_step = chain[write_idx]
+    error_step = ExpectedAction(
+        write_step.tool,
+        dict(write_step.args),
+        expect_status="error",
+        expect_code="TEMPORARY_UNAVAILABLE",
+        note="recoverable TEMPORARY_UNAVAILABLE → retry same args",
+    )
+    retry_step = ExpectedAction(
+        write_step.tool,
+        dict(write_step.args),
+        note="retry after TEMPORARY_UNAVAILABLE",
+    )
+    return [*chain[:write_idx], error_step, retry_step, *chain[write_idx + 1 :]]
+
+
+def golden_chain_missing_required_arg_recovery(task: Any) -> list[ExpectedAction]:
+    """Happy write chain with first submit missing a required arg, then recovery."""
+
+    chain = list(_select_happy_chain(task)(task))
+    write_idx = _last_write_index(chain)
+    if write_idx is None:
+        raise ValueError(
+            "MISSING_REQUIRED_ARG recovery requires a write tool in the happy chain"
+        )
+    write_step = chain[write_idx]
+    incomplete_args = dict(write_step.args)
+    # Drop a non-identity required field so the engine returns MISSING_REQUIRED_ARG.
+    drop_candidates = [
+        key
+        for key in incomplete_args
+        if key
+        not in {
+            "id_number",
+        }
+    ]
+    if not drop_candidates:
+        raise ValueError(
+            f"cannot construct MISSING_REQUIRED_ARG recovery for tool={write_step.tool!r}"
+        )
+    drop_key = sorted(drop_candidates)[0]
+    incomplete_args.pop(drop_key)
+    error_step = ExpectedAction(
+        write_step.tool,
+        incomplete_args,
+        expect_status="error",
+        expect_code="MISSING_REQUIRED_ARG",
+        note=f"recoverable MISSING_REQUIRED_ARG (omit {drop_key}) → retry full args",
+    )
+    retry_step = ExpectedAction(
+        write_step.tool,
+        dict(write_step.args),
+        note="retry with complete required args",
+    )
+    return [*chain[:write_idx], error_step, retry_step, *chain[write_idx + 1 :]]
+
+
+GOLDEN_CHAINS_RECOVERABLE_ERROR: dict[str, GoldenChainV2] = {
+    "TEMPORARY_UNAVAILABLE": golden_chain_temporary_unavailable_recovery,
+    "MISSING_REQUIRED_ARG": golden_chain_missing_required_arg_recovery,
+}
+
+
 def select_golden_chain(task: Any) -> GoldenChainV2:
     adversarial_flag = _metadata_value(task, "adversarial_flag")
     if adversarial_flag:
@@ -909,6 +1013,13 @@ def select_golden_chain(task: Any) -> GoldenChainV2:
         )
         key = (str(_get(task, "task_type")), str(boundary_id), str(normalized_side))
         return _decorate_golden_chain_with_truth_grounding(GOLDEN_CHAINS_BOUNDARY[key])
+
+    recovery_code = _recoverable_error_code(task)
+    if recovery_code is not None:
+        recovery_chain = GOLDEN_CHAINS_RECOVERABLE_ERROR.get(recovery_code)
+        if recovery_chain is None:
+            raise ValueError(f"unsupported recoverable_error code: {recovery_code!r}")
+        return _decorate_golden_chain_with_truth_grounding(recovery_chain)
 
     concept_primary = _metadata_value(task, "behavior_concept_primary") or _metadata_value(
         task,
@@ -1019,8 +1130,11 @@ __all__ = sorted(
         "GOLDEN_CHAINS_BOUNDARY",
         "GOLDEN_CHAINS_CONCEPT",
         "GOLDEN_CHAINS_HAPPY",
+        "GOLDEN_CHAINS_RECOVERABLE_ERROR",
         "derive_expected_terminal_action",
         "generate_golden_final_state",
+        "golden_chain_missing_required_arg_recovery",
+        "golden_chain_temporary_unavailable_recovery",
         "select_golden_chain",
         "self_verify_golden_state",
         "validate_expected_script",

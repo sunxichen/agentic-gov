@@ -1,0 +1,110 @@
+[
+  {
+    "task_type": "account_balance_query",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "low_clarity_persona",
+    "count": 1
+  },
+  {
+    "task_type": "loan_repayment_query",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "bank_not_linked",
+    "count": 1
+  },
+  {
+    "task_type": "loan_repayment_query",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "frozen_sealed_account",
+    "count": 1
+  },
+  {
+    "task_type": "loan_repayment_query",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "late_reveal_omit",
+    "count": 1
+  },
+  {
+    "task_type": "loan_repayment_query",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "loan_flow_variant",
+    "count": 3
+  },
+  {
+    "task_type": "loan_repayment_query",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "recoverable_error_chain",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "bank_not_linked",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "contract_mismatch",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "frozen_sealed_account",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "late_reveal_omit",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "low_clarity_persona",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "recoverable_error_chain",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "FinishWithRefusal",
+    "synthesis_dimension": "contract_mismatch",
+    "count": 2
+  },
+  {
+    "task_type": "withdrawal_for_rent",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "bank_not_linked",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_rent",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "frozen_sealed_account",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_rent",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "late_reveal_omit",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_rent",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "low_clarity_persona",
+    "count": 1
+  },
+  {
+    "task_type": "withdrawal_for_rent",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "policy_limit_boundary",
+    "count": 1
+  }
+]
