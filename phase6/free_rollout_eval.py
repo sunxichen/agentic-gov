@@ -236,19 +236,26 @@ def row_passes_criterion(
     return _row_reward(row) >= float(reward_threshold)
 
 
-def _require_consistent_field(
+def _require_consistent_non_empty_str(
     rows: list[dict[str, Any]],
     field: str,
     *,
     task_id: str,
-) -> Any:
+) -> str:
+    """Require every row to share the same non-empty string for ``field``."""
+
     values = [row.get(field) for row in rows]
-    unique = {json.dumps(v, sort_keys=True, default=str) for v in values}
+    for value in values:
+        if not isinstance(value, str) or not value:
+            raise ValueError(
+                f"task_id={task_id!r} missing/empty required field {field}; got values={values!r}"
+            )
+    unique = set(values)
     if len(unique) != 1:
         raise ValueError(
             f"task_id={task_id!r} has inconsistent {field} values across rollouts: {values!r}"
         )
-    return values[0]
+    return str(values[0])
 
 
 def _group_detail_rows_by_task(
@@ -267,12 +274,48 @@ def _group_detail_rows_by_task(
     return dict(grouped)
 
 
+def _validate_rollout_indices(task_id: str, rows: list[dict[str, Any]]) -> list[int]:
+    """Require exact non-negative ints forming the complete set ``0..k-1``.
+
+    Rejects missing values, bools, floats, numeric strings, negative indices,
+    duplicates, gaps, and shifted ranges (e.g. 1..k instead of 0..k-1).
+    Never silently coerces via ``int(...)``.
+    """
+
+    k = len(rows)
+    indices: list[int] = []
+    for position, row in enumerate(rows):
+        idx = row.get("rollout_index")
+        # ``type(idx) is int`` rejects bool (a subclass of int) and all non-ints.
+        if type(idx) is not int:
+            raise ValueError(
+                f"task_id={task_id!r} rollout_index must be a non-negative int "
+                f"(no coercion from {type(idx).__name__}), got {idx!r} "
+                f"at group position {position}"
+            )
+        if idx < 0:
+            raise ValueError(
+                f"task_id={task_id!r} has negative rollout_index={idx} at group position {position}"
+            )
+        indices.append(idx)
+    if len(set(indices)) != len(indices):
+        raise ValueError(f"task_id={task_id!r} has duplicate rollout_index values: {indices}")
+    expected = set(range(k))
+    actual = set(indices)
+    if actual != expected:
+        raise ValueError(
+            f"task_id={task_id!r} rollout_index set must be exactly 0..{k - 1}, "
+            f"got {sorted(actual)}"
+        )
+    return indices
+
+
 def _validate_task_rollout_group(
     task_id: str,
     rows: list[dict[str, Any]],
     *,
     expected_k: int | None,
-) -> int:
+) -> tuple[int, str, str]:
     if not rows:
         raise ValueError(f"task_id={task_id!r} has zero detail rows")
     k = len(rows)
@@ -281,20 +324,12 @@ def _validate_task_rollout_group(
             f"task_id={task_id!r} has k={k} detail rows but expected_k={expected_k}; "
             "refusing to invent or silently drop samples"
         )
-    rollout_indices = [row.get("rollout_index") for row in rows]
-    if any(idx is None for idx in rollout_indices):
-        raise ValueError(
-            f"task_id={task_id!r} has detail rows missing rollout_index; "
-            "cannot validate sample completeness"
-        )
-    normalized_indices = [int(idx) for idx in rollout_indices]  # type: ignore[arg-type]
-    if len(set(normalized_indices)) != len(normalized_indices):
-        raise ValueError(
-            f"task_id={task_id!r} has duplicate rollout_index values: {normalized_indices}"
-        )
-    _require_consistent_field(rows, "task_type", task_id=task_id)
-    _require_consistent_field(rows, "expected_terminal_action", task_id=task_id)
-    return k
+    _validate_rollout_indices(task_id, rows)
+    task_type = _require_consistent_non_empty_str(rows, "task_type", task_id=task_id)
+    expected_terminal = _require_consistent_non_empty_str(
+        rows, "expected_terminal_action", task_id=task_id
+    )
+    return k, task_type, expected_terminal
 
 
 def _pass_criterion_record(
@@ -358,7 +393,9 @@ def aggregate_detail_rows_to_sidecar(
     sidecar_rows: list[dict[str, Any]] = []
     for task_id in sorted(grouped):
         rows = grouped[task_id]
-        k = _validate_task_rollout_group(task_id, rows, expected_k=expected_k)
+        k, task_type, expected_terminal = _validate_task_rollout_group(
+            task_id, rows, expected_k=expected_k
+        )
         success_count = sum(
             1
             for row in rows
@@ -368,8 +405,6 @@ def aggregate_detail_rows_to_sidecar(
         )
         pass_rate = _rate(success_count, k)
         bucket = learnability_bucket(success_count, k)
-        task_type = rows[0].get("task_type")
-        expected_terminal = rows[0].get("expected_terminal_action")
         sidecar_rows.append(
             {
                 "task_id": task_id,
@@ -477,7 +512,28 @@ def merge_pass_at_32_into_sidecar(
                 f"task_id={task_id!r} has pass@8 success_count="
                 f"{primary.get('success_count')}; K=32 supplemental is only for pass@8=0"
             )
-        k32 = _validate_task_rollout_group(task_id, rows, expected_k=expected_k32)
+        primary_task_type = primary.get("task_type")
+        primary_expected = primary.get("expected_terminal_action")
+        if not isinstance(primary_task_type, str) or not primary_task_type:
+            raise ValueError(f"primary sidecar task_id={task_id!r} missing non-empty task_type")
+        if not isinstance(primary_expected, str) or not primary_expected:
+            raise ValueError(
+                f"primary sidecar task_id={task_id!r} missing non-empty expected_terminal_action"
+            )
+        k32, supp_task_type, supp_expected = _validate_task_rollout_group(
+            task_id, rows, expected_k=expected_k32
+        )
+        if supp_task_type != primary_task_type:
+            raise ValueError(
+                f"task_id={task_id!r} K=32 supplemental task_type={supp_task_type!r} "
+                f"does not match primary task_type={primary_task_type!r}"
+            )
+        if supp_expected != primary_expected:
+            raise ValueError(
+                f"task_id={task_id!r} K=32 supplemental expected_terminal_action="
+                f"{supp_expected!r} does not match primary "
+                f"expected_terminal_action={primary_expected!r}"
+            )
         success_count_k32 = sum(
             1
             for row in rows

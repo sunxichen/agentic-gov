@@ -500,3 +500,166 @@ def test_malformed_and_incomplete_inputs_fail_explicitly() -> None:
             probe_checkpoint="",
             probe_date="2026-07-13",
         )
+
+
+def test_missing_or_empty_task_type_and_expected_terminal_rejected() -> None:
+    missing_type = _detail_rows("t-type", [True, False])
+    for row in missing_type:
+        del row["task_type"]
+    with pytest.raises(ValueError, match="task_type"):
+        aggregate_detail_rows_to_sidecar(
+            missing_type,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    empty_type = _detail_rows("t-empty-type", [True, False])
+    for row in empty_type:
+        row["task_type"] = ""
+    with pytest.raises(ValueError, match="task_type"):
+        aggregate_detail_rows_to_sidecar(
+            empty_type,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    missing_expected = _detail_rows("t-exp", [True, False])
+    for row in missing_expected:
+        del row["expected_terminal_action"]
+    with pytest.raises(ValueError, match="expected_terminal_action"):
+        aggregate_detail_rows_to_sidecar(
+            missing_expected,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    empty_expected = _detail_rows("t-empty-exp", [True, False])
+    for row in empty_expected:
+        row["expected_terminal_action"] = ""
+    with pytest.raises(ValueError, match="expected_terminal_action"):
+        aggregate_detail_rows_to_sidecar(
+            empty_expected,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    null_type = _detail_rows("t-null-type", [True, False])
+    for row in null_type:
+        row["task_type"] = None
+    with pytest.raises(ValueError, match="task_type"):
+        aggregate_detail_rows_to_sidecar(
+            null_type,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+
+def test_rollout_index_must_be_non_negative_ints_covering_0_to_k_minus_1() -> None:
+    # float index must not be silently coerced
+    float_idx = _detail_rows("t-float", [True, False])
+    float_idx[1]["rollout_index"] = 1.0
+    with pytest.raises(ValueError, match="rollout_index"):
+        aggregate_detail_rows_to_sidecar(
+            float_idx,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    # string index must not be silently coerced
+    str_idx = _detail_rows("t-str", [True, False])
+    str_idx[1]["rollout_index"] = "1"
+    with pytest.raises(ValueError, match="rollout_index"):
+        aggregate_detail_rows_to_sidecar(
+            str_idx,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    # bool is rejected (bool is a subclass of int)
+    bool_idx = _detail_rows("t-bool", [True, False])
+    bool_idx[0]["rollout_index"] = False
+    with pytest.raises(ValueError, match="rollout_index"):
+        aggregate_detail_rows_to_sidecar(
+            bool_idx,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    # negative index
+    neg = _detail_rows("t-neg", [True, False])
+    neg[0]["rollout_index"] = -1
+    neg[1]["rollout_index"] = 0
+    with pytest.raises(ValueError, match="rollout_index"):
+        aggregate_detail_rows_to_sidecar(
+            neg,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    # shifted range 1..k instead of 0..k-1
+    shifted = _detail_rows("t-shift", [True, False, True])
+    for index, row in enumerate(shifted, start=1):
+        row["rollout_index"] = index
+    with pytest.raises(ValueError, match=r"exactly 0\.\."):
+        aggregate_detail_rows_to_sidecar(
+            shifted,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+    # gapped indices
+    gapped = _detail_rows("t-gap", [True, False, True])
+    gapped[0]["rollout_index"] = 0
+    gapped[1]["rollout_index"] = 1
+    gapped[2]["rollout_index"] = 3
+    with pytest.raises(ValueError, match=r"exactly 0\.\."):
+        aggregate_detail_rows_to_sidecar(
+            gapped,
+            probe_checkpoint="ckpt",
+            probe_date="2026-07-13",
+        )
+
+
+def test_k32_merge_requires_matching_task_type_and_expected_terminal() -> None:
+    primary_detail = _detail_rows(
+        "zero-task",
+        [False] * 8,
+        task_type="loan_repayment_query",
+        expected_terminal_action="Escalate",
+    )
+    sidecar = aggregate_detail_rows_to_sidecar(
+        primary_detail,
+        probe_checkpoint="ckpt",
+        probe_date="2026-07-13",
+        expected_k=8,
+    )
+
+    wrong_type = _detail_rows(
+        "zero-task",
+        [False] * 32,
+        task_type="withdrawal_for_rent",
+        expected_terminal_action="Escalate",
+    )
+    with pytest.raises(ValueError, match="task_type"):
+        merge_pass_at_32_into_sidecar(sidecar, wrong_type, expected_k32=32)
+
+    wrong_expected = _detail_rows(
+        "zero-task",
+        [False] * 32,
+        task_type="loan_repayment_query",
+        expected_terminal_action="Finish",
+    )
+    with pytest.raises(ValueError, match="expected_terminal_action"):
+        merge_pass_at_32_into_sidecar(sidecar, wrong_expected, expected_k32=32)
+
+    # Matching identity still succeeds
+    matching = _detail_rows(
+        "zero-task",
+        [False] * 30 + [True, True],
+        task_type="loan_repayment_query",
+        expected_terminal_action="Escalate",
+    )
+    merged = merge_pass_at_32_into_sidecar(sidecar, matching, expected_k32=32)
+    assert merged[0]["success_count_k32"] == 2
+    assert merged[0]["task_type"] == "loan_repayment_query"
+    assert merged[0]["expected_terminal_action"] == "Escalate"
