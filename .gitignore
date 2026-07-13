@@ -61,31 +61,8 @@ phase2/releases/
 # Local large archives
 phase2.zip
 
-# Phase 6 rollout raw artifacts/logs — keep compact reports as evidence,
-# but do not version raw trajectories/details or smoke runs.
-phase6/runs/**/free_rollout_detail.jsonl
-phase6/runs/**/free_rollout_trajectories.jsonl
-phase6/runs/**/run.log
-phase6/runs/*smoke*/
-
-# Phase 6 full GRPO run artifacts — large ephemeral run directories synced
-# from the CUDA server.  Adjudicator caches, wandb logs, triton caches,
-# vLLM logs, and ART internal state are derived runtime artifacts, not
-# source code.
-phase6/runs/phase6_full_grpo_*/
-phase6/runs/phase6_grpo_shuffle_diag_*/
-phase6/runs/phase6_grpo_varmix_*/
-phase6/runs/phase6_stage_breakdown_*/
-phase6/runs/phase6_strict_*/
-phase6/runs/*.zip
-phase6/runs/*.tar.gz
-phase6/runs/*_analysis_artifacts.zip
-phase6/runs/*_analysis_*/
-
-# Phase 6 seed-verify runs — ignore ART internal state and raw driver logs;
-# compact reports, comparison JSONs, and manifests are tracked as evidence.
-phase6/runs/**/.art_seed_verify/
-phase6/runs/**/logs/
+# Phase 6 runtime artifacts remain local under agentic-gov/phase6/runs.
+phase6/runs/
 
 # Exemption: Phase 5 P-02 consistency relabel decisions must be version-controlled
 # so the gold relabel is reproducible from a clean checkout (see
