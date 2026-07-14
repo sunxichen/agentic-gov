@@ -1,11 +1,12 @@
 {
   "candidate_count": 400,
   "family_disjoint": {
+    "evidence_source": "generation_summary",
     "new_family_count": 400,
     "ok": true,
     "overlap_count": 0,
     "overlap_sample": [],
-    "reserved_family_count": 0
+    "reserved_family_count": 312
   },
   "source_artifact": "hard_instances_v1",
   "source_version": "v1",

@@ -17,6 +17,13 @@ of model execution:
    * ``too_hard``  → curriculum queue
    * ``easy``      → canary manifest
 
+**Fail-closed default**: :func:`classify_candidates` with ``strict=True``
+(default) admits **nothing** unless every candidate joins exactly.  Any
+missing, duplicate, extra, malformed, inconsistent, or pair-incomplete
+rejection causes the entire batch to fail closed.  Use ``strict=False`` for a
+diagnostics-only partial mode that admits joinable candidates while collecting
+rejections.
+
 No unprobed task may enter the training manifest.  Contrast-pair atomicity
 (D6/T3) is preserved: an admission unit is never split across buckets in a way
 that violates the pair contract ("any side learnable → whole pair kept").
@@ -30,7 +37,7 @@ from __future__ import annotations
 import json
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -222,42 +229,77 @@ def build_candidate_manifest(
         pair_side = md.get("pair_side")
         naturalization_of = md.get("naturalization_of")
 
-        candidates.append(
-            CandidateRow(
-                task_id=tid,
-                family_id=str(md.get("family_id") or rec.get("family_id") or ""),
-                task_type=str(task.get("task_type") or rec.get("task_type") or ""),
-                expected_terminal_action=str(
-                    md.get("expected_terminal_action") or rec.get("expected_terminal_action") or ""
-                ),
-                synthesis_dimension=str(rec.get("synthesis_dimension") or ""),
-                concept_id=str(rec.get("concept_id") or ""),
-                recovery_code=rec.get("recovery_code"),
-                flow_variant=rec.get("flow_variant"),
-                pair_id=pair_id if isinstance(pair_id, str) and pair_id else None,
-                pair_side=pair_side if isinstance(pair_side, str) and pair_side else None,
-                naturalization_of=(
-                    naturalization_of
-                    if isinstance(naturalization_of, str) and naturalization_of
-                    else None
-                ),
-                source_artifact=source_artifact,
-                source_version=source_version,
-                generator_seed=int(rec.get("seed") or 0),
-                policy_id=str(task.get("policy_id") or ""),
-                policy_version=str(task.get("policy_version") or ""),
-            )
+        candidate = CandidateRow(
+            task_id=tid,
+            family_id=str(md.get("family_id") or rec.get("family_id") or ""),
+            task_type=str(task.get("task_type") or rec.get("task_type") or ""),
+            expected_terminal_action=str(
+                md.get("expected_terminal_action") or rec.get("expected_terminal_action") or ""
+            ),
+            synthesis_dimension=str(rec.get("synthesis_dimension") or ""),
+            concept_id=str(rec.get("concept_id") or ""),
+            recovery_code=rec.get("recovery_code"),
+            flow_variant=rec.get("flow_variant"),
+            pair_id=pair_id if isinstance(pair_id, str) and pair_id else None,
+            pair_side=pair_side if isinstance(pair_side, str) and pair_side else None,
+            naturalization_of=(
+                naturalization_of
+                if isinstance(naturalization_of, str) and naturalization_of
+                else None
+            ),
+            source_artifact=source_artifact,
+            source_version=source_version,
+            generator_seed=int(rec.get("seed") or 0),
+            policy_id=str(task.get("policy_id") or ""),
+            policy_version=str(task.get("policy_version") or ""),
         )
 
+        # Validate non-empty required fields (Fix 5).
+        _validate_candidate_fields(candidate)
+        candidates.append(candidate)
+
     return candidates
+
+
+def _validate_candidate_fields(row: CandidateRow) -> None:
+    """Validate that a CandidateRow has non-empty required fields."""
+
+    empty_fields: list[str] = []
+    for field_name in (
+        "task_id",
+        "family_id",
+        "task_type",
+        "expected_terminal_action",
+        "synthesis_dimension",
+        "concept_id",
+        "source_artifact",
+        "source_version",
+        "policy_id",
+        "policy_version",
+    ):
+        val = getattr(row, field_name)
+        if not isinstance(val, str) or not val:
+            empty_fields.append(field_name)
+    if empty_fields:
+        raise ValueError(
+            f"CandidateRow task_id={row.task_id!r} has empty required fields: {empty_fields}"
+        )
 
 
 def validate_candidate_manifest(
     candidates: Sequence[CandidateRow],
     *,
     reserved_families: set[str] | None = None,
+    generation_summary_path: Path | None = None,
 ) -> dict[str, Any]:
     """Validate candidate uniqueness, family disjointness, and payload invariants.
+
+    Family disjointness proof is required.  When ``reserved_families`` is
+    provided (live Stream1 dataset available), it is used for a live overlap
+    check.  When it is ``None``, the committed ``generation_summary.json`` at
+    ``generation_summary_path`` is loaded as fallback evidence.  If neither is
+    available, a :class:`ValueError` is raised — the summary must prove
+    disjointness with a nonzero reserved-family count.
 
     Returns a summary dict suitable for the manifest sidecar.  Raises on any
     invariant violation.
@@ -277,10 +319,11 @@ def validate_candidate_manifest(
         bad = [fid for fid in family_ids if not fid.startswith("fam_hard_v1_")]
         raise ValueError(f"family_id prefix invariant violated: {bad[:5]}")
 
-    # All candidates must carry the frozen synthesis stage.
-    # (Checked via source_artifact/version rather than importing the constant.)
+    # Validate non-empty required fields on every candidate (Fix 5).
+    for c in candidates:
+        _validate_candidate_fields(c)
 
-    # Family disjointness from val/eval_holdout when reserved set is provided.
+    # Family disjointness from val/eval_holdout.
     family_disjoint: dict[str, Any]
     if reserved_families is not None:
         new_families = set(family_ids)
@@ -293,16 +336,35 @@ def validate_candidate_manifest(
             "overlap_count": len(overlap),
             "overlap_sample": overlap[:10],
             "ok": not overlap,
+            "evidence_source": "stream1_live",
+        }
+    elif generation_summary_path is not None and generation_summary_path.is_file():
+        # Fallback: load the committed T5 generation summary's family_disjoint
+        # section as proof.  This carries the reserved_family_count from the
+        # machine where T5 was generated (with Stream1 available).
+        summary_data = json.loads(generation_summary_path.read_text(encoding="utf-8"))
+        fd = summary_data.get("family_disjoint") or {}
+        reserved_count = int(fd.get("reserved_family_count") or 0)
+        overlap_count = int(fd.get("overlap_count") or 0)
+        ok = bool(fd.get("ok")) and reserved_count > 0 and overlap_count == 0
+        if not ok:
+            raise ValueError(
+                "generation_summary family_disjoint proof is invalid or has "
+                f"reserved_family_count={reserved_count} (must be > 0)"
+            )
+        family_disjoint = {
+            "new_family_count": int(fd.get("new_family_count") or len(set(family_ids))),
+            "reserved_family_count": reserved_count,
+            "overlap_count": overlap_count,
+            "overlap_sample": list(fd.get("overlap_sample") or []),
+            "ok": True,
+            "evidence_source": "generation_summary",
         }
     else:
-        family_disjoint = {
-            "new_family_count": len(set(family_ids)),
-            "reserved_family_count": 0,
-            "overlap_count": 0,
-            "overlap_sample": [],
-            "ok": True,
-            "note": "reserved_families not provided; disjointness skipped",
-        }
+        raise ValueError(
+            "family disjointness proof required: provide reserved_families "
+            "(Stream1 dataset) or generation_summary_path"
+        )
 
     return {
         "candidate_count": len(candidates),
@@ -364,6 +426,8 @@ class ClassificationResult:
     rejected: list[dict[str, Any]]
     count_table: list[dict[str, Any]]
     summary: dict[str, Any]
+    ok: bool = field(default=True)
+    strict: bool = field(default=True)
 
 
 def _validate_sidecar_row(
@@ -490,19 +554,24 @@ def classify_candidates(
     sidecar_rows: Sequence[dict[str, Any]],
     *,
     expected_probe_checkpoint: str,
+    strict: bool = True,
 ) -> ClassificationResult:
     """Join candidates to sidecar rows and route to buckets.
 
-    This is the **strict pure-function/file seam**.  It:
+    This is the **strict pure-function/file seam**.
 
-    * validates every sidecar row's structure and checkpoint policy,
-    * rejects missing, duplicate, extra, malformed, or inconsistent rows,
-    * routes each admission unit to ``learnable`` / ``too_hard`` / ``easy``,
-    * preserves contrast-pair atomicity.
+    **Fail-closed default** (``strict=True``): if any candidate is missing,
+    any sidecar is duplicate/extra/malformed/inconsistent, or any pair unit is
+    incomplete, the result has ``ok=False`` and **no candidates are admitted**
+    — ``learnable``, ``too_hard``, and ``easy`` are all empty.  The ``rejected``
+    list is populated for diagnostics.  This is the S3 admission default: no
+    partial pool is ever written.
 
-    Raises :class:`SidecarJoinError` on the first hard validation failure.
-    Soft rejections (extra/missing rows) are collected into the ``rejected``
-    list.  The function never silently admits an unprobed task.
+    **Diagnostics-only partial mode** (``strict=False``): candidates that join
+    successfully are classified and admitted; rejected candidates appear in
+    ``rejected``.  ``ok`` is still ``False`` if any rejection exists.
+
+    The function never silently admits an unprobed task.
     """
 
     if not candidates:
@@ -519,15 +588,21 @@ def classify_candidates(
     # --- validate and index sidecar rows ---
     sidecar_by_id: dict[str, dict[str, Any]] = {}
     rejected: list[dict[str, Any]] = []
-    # Track task_ids that appeared in any sidecar row (even if rejected), so
-    # we don't double-report a candidate as both "malformed" and "missing".
+    # Track task_ids that appeared in any sidecar row (even if rejected).
     seen_task_ids: set[str] = set()
+    # Track task_ids that were seen as duplicates (Fix 3: both copies rejected).
+    duplicate_task_ids: set[str] = set()
+
+    # Cross-row consistency trackers (Fix 4).
+    reference_pass_criterion: str | None = None
+    reference_probe_date: str | None = None
+    reference_sampling_params: Any = None
 
     for raw in sidecar_rows:
         tid = str(raw.get("task_id") or "")
         seen_task_ids.add(tid)
 
-        # Structural validation (may raise SidecarJoinError for malformed rows).
+        # Structural validation.
         try:
             _validate_sidecar_row(raw, expected_probe_checkpoint=expected_probe_checkpoint)
         except SidecarJoinError as exc:
@@ -540,8 +615,11 @@ def classify_candidates(
             )
             continue
 
-        # Duplicate task_id in sidecar.
-        if tid in sidecar_by_id:
+        # Duplicate task_id in sidecar (Fix 3: reject both copies).
+        if tid in sidecar_by_id or tid in duplicate_task_ids:
+            # Remove the first copy from the valid set.
+            sidecar_by_id.pop(tid, None)
+            duplicate_task_ids.add(tid)
             rejected.append(
                 {
                     "task_id": tid,
@@ -562,7 +640,7 @@ def classify_candidates(
             )
             continue
 
-        # Cross-check consistency: task_type and expected_terminal_action must match.
+        # Cross-check consistency: task_type and expected_terminal_action.
         cand = candidate_by_id[tid]
         if str(raw["task_type"]) != cand.task_type:
             rejected.append(
@@ -591,15 +669,41 @@ def classify_candidates(
             )
             continue
 
+        # Cross-row consistency (Fix 4): pass_criterion, probe_date,
+        # sampling_params must be uniform across the complete sidecar.
+        row_pc = raw.get("pass_criterion")
+        row_pd = raw.get("probe_date")
+        row_sp = raw.get("sampling_params")
+
+        if reference_pass_criterion is None:
+            reference_pass_criterion = row_pc
+            reference_probe_date = row_pd
+            reference_sampling_params = row_sp
+        else:
+            sp_mismatch = False
+            if row_sp != reference_sampling_params:
+                sp_mismatch = True
+            if row_pc != reference_pass_criterion or row_pd != reference_probe_date or sp_mismatch:
+                rejected.append(
+                    {
+                        "task_id": tid,
+                        "reason": (
+                            f"sidecar row has inconsistent contract values: "
+                            f"pass_criterion={row_pc!r} (expected {reference_pass_criterion!r}), "
+                            f"probe_date={row_pd!r} (expected {reference_probe_date!r}), "
+                            f"sampling_params_match={not sp_mismatch}"
+                        ),
+                        "category": "inconsistent",
+                    }
+                )
+                continue
+
         sidecar_by_id[tid] = raw
 
     # --- reject candidates with missing sidecar rows ---
-    # Only flag as "missing" if the task_id never appeared in any sidecar row.
-    # If it appeared but was rejected (malformed/inconsistent/etc), it is
-    # already in the rejected list and should not be double-counted.
     rejected_task_ids: set[str] = {r["task_id"] for r in rejected}
     for tid in candidate_by_id:
-        if tid not in sidecar_by_id and tid not in seen_task_ids:
+        if tid not in sidecar_by_id and tid not in seen_task_ids and tid not in duplicate_task_ids:
             rejected.append(
                 {
                     "task_id": tid,
@@ -609,27 +713,18 @@ def classify_candidates(
             )
             rejected_task_ids.add(tid)
 
-    # If any candidate is missing a sidecar row, we still classify the ones
-    # that have valid sidecars, but the missing ones are in ``rejected`` and
-    # never enter any output manifest.
+    # --- pair-atomicity resolution ---
     classified_by_id: dict[str, ClassifiedRow] = {}
 
-    # Group ALL candidates by admission unit for pair-atomicity resolution.
-    # This ensures incomplete pair units (one side missing) are detected.
     all_units: dict[str, list[str]] = defaultdict(list)
     for tid, cand in candidate_by_id.items():
         all_units[cand.admission_unit_key].append(tid)
 
     for unit_key, member_ids in all_units.items():
-        # Every member of the unit must have a valid sidecar; if any member is
-        # missing (no valid sidecar), the entire unit is rejected (pair
-        # atomicity).  This prevents splitting a pair across admitted/rejected.
         members_with_sidecar = [tid for tid in member_ids if tid in sidecar_by_id]
         members_without_sidecar = [tid for tid in member_ids if tid not in sidecar_by_id]
 
         if members_without_sidecar:
-            # The unit is incomplete.  Any members that had valid sidecars are
-            # now also rejected because their pair partner is missing.
             for tid in members_without_sidecar:
                 if tid not in rejected_task_ids:
                     rejected.append(
@@ -658,12 +753,10 @@ def classify_candidates(
                     rejected_task_ids.add(tid)
             continue
 
-        # All members have valid sidecars — resolve individual buckets.
         individual_buckets: list[str] = []
         for tid in member_ids:
             individual_buckets.append(str(sidecar_by_id[tid]["learnability_bucket"]))
 
-        # Pair-atomicity: all members route to the same bucket.
         routed_bucket, override = _resolve_pair_bucket(individual_buckets)
         destination = BUCKET_TO_DESTINATION[routed_bucket]
 
@@ -678,26 +771,38 @@ def classify_candidates(
                 pair_unit_key=unit_key,
             )
 
-    # Partition by routed bucket.
-    learnable: list[ClassifiedRow] = []
-    too_hard: list[ClassifiedRow] = []
-    easy: list[ClassifiedRow] = []
-    for tid in sorted(classified_by_id):
-        cr = classified_by_id[tid]
-        if cr.routed_bucket == BUCKET_LEARNABLE:
-            learnable.append(cr)
-        elif cr.routed_bucket == BUCKET_TOO_HARD:
-            too_hard.append(cr)
-        else:
-            easy.append(cr)
+    # Determine if the batch is fully OK.
+    has_rejections = bool(rejected)
+    ok = not has_rejections
 
-    count_table = build_classification_count_table(list(classified_by_id.values()))
+    # Fail-closed: in strict mode, if any rejection exists, admit nothing.
+    if strict and has_rejections:
+        learnable: list[ClassifiedRow] = []
+        too_hard: list[ClassifiedRow] = []
+        easy: list[ClassifiedRow] = []
+        count_table: list[dict[str, Any]] = []
+    else:
+        learnable = []
+        too_hard = []
+        easy = []
+        for tid in sorted(classified_by_id):
+            cr = classified_by_id[tid]
+            if cr.routed_bucket == BUCKET_LEARNABLE:
+                learnable.append(cr)
+            elif cr.routed_bucket == BUCKET_TOO_HARD:
+                too_hard.append(cr)
+            else:
+                easy.append(cr)
+        count_table = build_classification_count_table(list(classified_by_id.values()))
+
     summary = _classification_summary(
         learnable=learnable,
         too_hard=too_hard,
         easy=easy,
         rejected=rejected,
         expected_probe_checkpoint=expected_probe_checkpoint,
+        ok=ok,
+        strict=strict,
     )
 
     return ClassificationResult(
@@ -707,6 +812,8 @@ def classify_candidates(
         rejected=rejected,
         count_table=count_table,
         summary=summary,
+        ok=ok,
+        strict=strict,
     )
 
 
@@ -740,12 +847,16 @@ def _classification_summary(
     easy: Sequence[ClassifiedRow],
     rejected: Sequence[dict[str, Any]],
     expected_probe_checkpoint: str,
+    ok: bool,
+    strict: bool,
 ) -> dict[str, Any]:
     total_admitted = len(learnable) + len(too_hard) + len(easy)
     pair_overrides = sum(1 for cr in [*learnable, *too_hard, *easy] if cr.pair_override)
     rejected_by_cat: Counter[str] = Counter(r["category"] for r in rejected)
     return {
         "expected_probe_checkpoint": expected_probe_checkpoint,
+        "ok": ok,
+        "strict": strict,
         "total_admitted": total_admitted,
         "learnable_count": len(learnable),
         "too_hard_count": len(too_hard),
@@ -807,9 +918,10 @@ def write_classification_outputs(
     """Write training manifest, curriculum queue, canary manifest, count table,
     rejected report, and summary to ``output_dir``.
 
-    Post-probe output files are produced from the classification result.  When
-    the sidecar is from fixtures/tests the files are real but the bucket
-    assignments are not from a real probe.
+    When ``result.ok`` is ``False`` and ``result.strict`` is ``True``
+    (fail-closed mode), admitted manifests are written as **empty files** so
+    no partial pool is ever consumable.  The rejected report and summary are
+    always written for diagnostics.
     """
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -821,9 +933,16 @@ def write_classification_outputs(
     rejected_path = output_dir / "rejected_report.json"
     summary_path = output_dir / "classification_summary.json"
 
-    _write_jsonl(training_path, [_classified_to_jsonable(cr) for cr in result.learnable])
-    _write_jsonl(curriculum_path, [_classified_to_jsonable(cr) for cr in result.too_hard])
-    _write_jsonl(canary_path, [_classified_to_jsonable(cr) for cr in result.easy])
+    # In strict fail-closed mode with rejections, write empty admitted
+    # manifests so no partial pool is consumable.
+    if result.strict and not result.ok:
+        _write_jsonl(training_path, [])
+        _write_jsonl(curriculum_path, [])
+        _write_jsonl(canary_path, [])
+    else:
+        _write_jsonl(training_path, [_classified_to_jsonable(cr) for cr in result.learnable])
+        _write_jsonl(curriculum_path, [_classified_to_jsonable(cr) for cr in result.too_hard])
+        _write_jsonl(canary_path, [_classified_to_jsonable(cr) for cr in result.easy])
 
     count_path.write_text(
         json.dumps(result.count_table, ensure_ascii=False, indent=2, sort_keys=True) + "\n",

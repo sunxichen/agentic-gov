@@ -35,6 +35,9 @@ DEFAULT_GEN_MANIFEST = (
 DEFAULT_CANDIDATE_MANIFEST = (
     REPO_ROOT / "phase6" / "data" / "hard_instances_v1" / "t7_candidate_manifest.jsonl"
 )
+DEFAULT_GEN_SUMMARY = (
+    REPO_ROOT / "phase6" / "data" / "hard_instances_v1" / "generation_summary.json"
+)
 
 
 def _emit(event: dict[str, object]) -> None:
@@ -66,6 +69,7 @@ def cmd_candidates(args: argparse.Namespace) -> int:
             "output_path": str(args.output),
             "dataset_root": str(dataset_root) if dataset_root is not None else None,
             "reserved_families": len(reserved),
+            "generation_summary_path": str(args.gen_summary),
         }
     )
 
@@ -76,7 +80,11 @@ def cmd_candidates(args: argparse.Namespace) -> int:
         source_version=args.source_version,
     )
 
-    summary = validate_candidate_manifest(candidates, reserved_families=reserved)
+    summary = validate_candidate_manifest(
+        candidates,
+        reserved_families=reserved or None,
+        generation_summary_path=args.gen_summary,
+    )
     write_candidate_manifest(candidates, args.output, validation_summary=summary)
 
     _emit(
@@ -112,6 +120,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
             "candidate_count": len(candidates),
             "sidecar_count": len(sidecar_rows),
             "expected_probe_checkpoint": args.expected_probe_checkpoint,
+            "strict": not args.partial,
         }
     )
 
@@ -119,6 +128,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
         candidates,
         sidecar_rows,
         expected_probe_checkpoint=args.expected_probe_checkpoint,
+        strict=not args.partial,
     )
 
     paths = write_classification_outputs(result, args.output_dir)
@@ -130,6 +140,10 @@ def cmd_classify(args: argparse.Namespace) -> int:
             "paths": {k: str(v) for k, v in paths.items()},
         }
     )
+
+    # Fail-closed: exit nonzero when not OK in strict mode.
+    if not result.ok and result.strict:
+        return 1
     return 0
 
 
@@ -141,6 +155,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cand = sub.add_parser("candidates", help="Build candidate manifest from T5 artifacts")
     p_cand.add_argument("--hard-tasks", type=Path, default=DEFAULT_HARD_TASKS)
     p_cand.add_argument("--gen-manifest", type=Path, default=DEFAULT_GEN_MANIFEST)
+    p_cand.add_argument("--gen-summary", type=Path, default=DEFAULT_GEN_SUMMARY)
     p_cand.add_argument("--output", "-o", type=Path, default=DEFAULT_CANDIDATE_MANIFEST)
     p_cand.add_argument("--source-artifact", default="hard_instances_v1")
     p_cand.add_argument("--source-version", default="v1")
@@ -158,6 +173,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_cls.add_argument("--sidecar", type=Path, required=True, help="T1 learnability_sidecar.jsonl")
     p_cls.add_argument("--expected-probe-checkpoint", required=True)
     p_cls.add_argument("--output-dir", "-o", type=Path, required=True)
+    p_cls.add_argument(
+        "--partial",
+        action="store_true",
+        help=(
+            "Diagnostics-only partial mode: admit joinable candidates even when "
+            "others are rejected.  Default is strict fail-closed (exit 1, "
+            "empty admitted manifests)."
+        ),
+    )
     p_cls.set_defaults(func=cmd_classify)
 
     return parser
