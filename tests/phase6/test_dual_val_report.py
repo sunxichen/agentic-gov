@@ -263,6 +263,7 @@ def test_no_absolute_paths_in_written_report(tmp_path: Path) -> None:
 # consume_evaluator_detail_rows tests
 # ---------------------------------------------------------------------------
 
+
 def _rollout_rows(
     task_id: str,
     successes: list[bool],

@@ -141,15 +141,13 @@ def test_committed_hard_val_covers_loan_and_escalate_buckets() -> None:
     task_types = {task.task_type for task in tasks}
     assert "loan_repayment_query" in task_types
 
-    terminal_pairs = {
-        (task.task_type, task.metadata.expected_terminal_action) for task in tasks
-    }
+    terminal_pairs = {(task.task_type, task.metadata.expected_terminal_action) for task in tasks}
     assert ("loan_repayment_query", "Escalate") in terminal_pairs, (
         "hard-val must include loan_repayment_query expected=Escalate bucket"
     )
-    assert any(
-        task.metadata.expected_terminal_action == "Escalate" for task in tasks
-    ), "hard-val must include at least one Escalate bucket"
+    assert any(task.metadata.expected_terminal_action == "Escalate" for task in tasks), (
+        "hard-val must include at least one Escalate bucket"
+    )
 
 
 def test_committed_hard_val_covers_all_synthesis_dimensions() -> None:
@@ -200,9 +198,7 @@ def test_committed_hard_val_no_offline_fallback_in_accepted_rows() -> None:
     accepted = [r for r in rows if r.get("accepted")]
     assert accepted, "no accepted rows in manifest"
     for row in accepted:
-        assert not row.get("fallback_used"), (
-            f"accepted row {row['task_id']} has fallback_used=true"
-        )
+        assert not row.get("fallback_used"), f"accepted row {row['task_id']} has fallback_used=true"
         flags = row.get("quality_flags") or []
         assert "offline_fallback" not in flags, (
             f"accepted row {row['task_id']} has offline_fallback quality flag"

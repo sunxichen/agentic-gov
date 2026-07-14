@@ -268,9 +268,7 @@ def main(argv: list[str] | None = None) -> int:
         "ok": not overlap_hard_train and not overlap_stream1,
     }
     proof_path = args.output_dir / "family_disjoint_proof.json"
-    proof_path.write_text(
-        json.dumps(proof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    proof_path.write_text(json.dumps(proof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     paths["family_disjoint_proof"] = proof_path
 
     print(

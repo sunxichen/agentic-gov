@@ -432,9 +432,7 @@ def expand_specs(
         base_total = sum(quotas.values())
         if target_count != base_total:
             scale = target_count / max(base_total, 1)
-            quotas = {
-                dim: max(0, round(n * scale)) for dim, n in quotas.items() if n > 0
-            }
+            quotas = {dim: max(0, round(n * scale)) for dim, n in quotas.items() if n > 0}
             # Ensure every default dimension keeps at least one slot when target
             # is large enough; otherwise concentrate on the largest buckets.
             if target_count >= len(DEFAULT_DIMENSION_QUOTAS):
@@ -451,9 +449,7 @@ def expand_specs(
     # generate_hard_instances still covers every synthesis dimension.
     by_dim: dict[str, list[HardSpec]] = {}
     for dimension, quota in quotas.items():
-        by_dim[dimension] = [
-            _make_spec(dimension, index, seed=seed) for index in range(quota)
-        ]
+        by_dim[dimension] = [_make_spec(dimension, index, seed=seed) for index in range(quota)]
     specs: list[HardSpec] = []
     dim_order = sorted(by_dim.keys())
     remaining = {dim: list(items) for dim, items in by_dim.items()}
@@ -933,11 +929,7 @@ def assert_family_disjoint(
 ) -> dict[str, Any]:
     """Assert new families do not overlap reserved val/eval_holdout families."""
 
-    new_families = {
-        str(task.metadata.family_id)
-        for task in tasks
-        if task.metadata.family_id
-    }
+    new_families = {str(task.metadata.family_id) for task in tasks if task.metadata.family_id}
     overlap = sorted(new_families & reserved_families)
     internal_dupes = [
         fam
@@ -955,13 +947,9 @@ def assert_family_disjoint(
         "ok": not overlap and not internal_dupes,
     }
     if overlap:
-        raise AssertionError(
-            f"hard instance families overlap val/eval_holdout: {overlap[:5]}"
-        )
+        raise AssertionError(f"hard instance families overlap val/eval_holdout: {overlap[:5]}")
     if internal_dupes:
-        raise AssertionError(
-            f"hard instance internal family duplicates: {internal_dupes[:5]}"
-        )
+        raise AssertionError(f"hard instance internal family duplicates: {internal_dupes[:5]}")
     return result
 
 
@@ -1078,9 +1066,7 @@ def generate_hard_instances(
         "reject_counts": dict(reject_counts),
         "model_counts": dict(model_counts),
         "dimension_counts": dict(dimension_counts),
-        "fallback_used_accepted": sum(
-            1 for r in records if r.accepted and r.fallback_used
-        ),
+        "fallback_used_accepted": sum(1 for r in records if r.accepted and r.fallback_used),
         "pro_used": model_counts.get(escalate_model, 0),
         "flash_used": model_counts.get(primary_model, 0),
         "quality_flag_histogram": dict(

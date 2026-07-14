@@ -186,9 +186,7 @@ def validate_task_detail_rows(rows: Sequence[Mapping[str, Any]]) -> None:
             raise ValueError(f"task detail row at index {idx} must be a mapping")
         missing = TASK_DETAIL_REQUIRED_FIELDS - set(row.keys())
         if missing:
-            raise ValueError(
-                f"task detail row at index {idx} missing fields: {sorted(missing)}"
-            )
+            raise ValueError(f"task detail row at index {idx} missing fields: {sorted(missing)}")
         tid = row.get("task_id")
         if not isinstance(tid, str) or not tid:
             raise ValueError(f"task detail row at index {idx} has invalid task_id: {tid!r}")
@@ -197,9 +195,7 @@ def validate_task_detail_rows(rows: Sequence[Mapping[str, Any]]) -> None:
     if duplicates:
         raise ValueError(f"duplicate task_id values in detail rows: {duplicates[:5]}")
     if len(set(task_ids)) != len(rows):
-        raise ValueError(
-            f"task ID count ({len(set(task_ids))}) != row count ({len(rows)})"
-        )
+        raise ValueError(f"task ID count ({len(set(task_ids))}) != row count ({len(rows)})")
 
 
 def consume_evaluator_detail_rows(
@@ -264,9 +260,7 @@ def consume_evaluator_detail_rows(
             )
         # Validate rollout_index completeness.
         raw_indices: list[int] = [
-            r["rollout_index"]
-            for r in rows_for_task
-            if isinstance(r.get("rollout_index"), int)
+            r["rollout_index"] for r in rows_for_task if isinstance(r.get("rollout_index"), int)
         ]
         indices = sorted(raw_indices)
         if indices and indices != list(range(rollouts_per_task)):
@@ -284,9 +278,7 @@ def consume_evaluator_detail_rows(
         if not isinstance(expected_terminal, str) or not expected_terminal:
             raise ValueError(f"task_id={task_id!r} missing expected_terminal_action")
 
-        success_count = sum(
-            1 for r in rows_for_task if r.get("strict_success") is True
-        )
+        success_count = sum(1 for r in rows_for_task if r.get("strict_success") is True)
         strict_success = success_count > 0
 
         # Enrich from manifest if available.
@@ -459,8 +451,7 @@ def validate_dual_val_report(report: Mapping[str, Any]) -> None:
         )
     if report["report_type"] != REPORT_TYPE:
         raise ValueError(
-            f"report_type mismatch: expected {REPORT_TYPE!r}, "
-            f"got {report['report_type']!r}"
+            f"report_type mismatch: expected {REPORT_TYPE!r}, got {report['report_type']!r}"
         )
 
     # SFT baseline must be explicitly pending, not invented.
@@ -469,8 +460,7 @@ def validate_dual_val_report(report: Mapping[str, Any]) -> None:
         raise ValueError("sft_baseline must be a mapping")
     if sft.get("status") != PENDING_S3_CUDA:
         raise ValueError(
-            f"sft_baseline.status must be {PENDING_S3_CUDA!r} in T6 Dev; "
-            f"got {sft.get('status')!r}"
+            f"sft_baseline.status must be {PENDING_S3_CUDA!r} in T6 Dev; got {sft.get('status')!r}"
         )
     if sft.get("hard_val_strict_success_rate") is not None:
         raise ValueError("sft_baseline.hard_val_strict_success_rate must be None in T6 Dev")
@@ -483,8 +473,7 @@ def validate_dual_val_report(report: Mapping[str, Any]) -> None:
         raise ValueError("bootstrap_ci must be a mapping")
     if bsci.get("status") != PENDING_S3_CUDA:
         raise ValueError(
-            f"bootstrap_ci.status must be {PENDING_S3_CUDA!r} in T6 Dev; "
-            f"got {bsci.get('status')!r}"
+            f"bootstrap_ci.status must be {PENDING_S3_CUDA!r} in T6 Dev; got {bsci.get('status')!r}"
         )
 
     # Checkpoint lineage must carry the pending marker.
@@ -493,8 +482,7 @@ def validate_dual_val_report(report: Mapping[str, Any]) -> None:
         raise ValueError("checkpoint_lineage must be a mapping")
     if lineage.get("sft_baseline_checkpoint") != PENDING_S3_CUDA:
         raise ValueError(
-            "checkpoint_lineage.sft_baseline_checkpoint must be "
-            f"{PENDING_S3_CUDA!r} in T6 Dev"
+            f"checkpoint_lineage.sft_baseline_checkpoint must be {PENDING_S3_CUDA!r} in T6 Dev"
         )
 
     # Validate val-metrics blocks.
@@ -521,9 +509,7 @@ def validate_dual_val_report(report: Mapping[str, Any]) -> None:
                     raise ValueError(f"{key} task_detail_row must be a mapping")
                 row_missing = TASK_DETAIL_REQUIRED_FIELDS - set(row.keys())
                 if row_missing:
-                    raise ValueError(
-                        f"{key} task_detail_row missing fields: {sorted(row_missing)}"
-                    )
+                    raise ValueError(f"{key} task_detail_row missing fields: {sorted(row_missing)}")
         else:
             raise ValueError(
                 f"{key}.status must be {PENDING_S3_CUDA!r} or 'evaluated'; got {status!r}"
