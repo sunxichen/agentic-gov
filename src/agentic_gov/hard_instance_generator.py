@@ -45,7 +45,7 @@ TaskTypeName = Literal[
 ]
 
 # Must match CanonicalTask.split Literal in schemas/task.py.
-TaskSplit = Literal["train", "eval", "hard_val"]
+TaskSplit = Literal["train", "eval"]
 
 SYNTHESIS_DIMENSIONS: tuple[str, ...] = (
     "policy_limit_boundary",
@@ -76,7 +76,11 @@ HARD_VAL_FAMILY_PREFIX = "fam_hard_val_v1_"
 HARD_VAL_TASK_ID_PREFIX = "hard_val_v1_"
 HARD_VAL_DEFAULT_SEED = 20260711
 HARD_VAL_DEFAULT_TARGET_COUNT = 180
-HARD_VAL_SPLIT: TaskSplit = "hard_val"
+# Use the existing 'eval' split so downstream loaders (rl_task_pool, free_rollout_eval)
+# consume hard-val tasks without conversion.  Hard-val identity is carried by the
+# artifact namespace (family prefix, task_id prefix, separate file) not by a new
+# split literal.
+HARD_VAL_SPLIT: TaskSplit = "eval"
 
 # Per-dimension target shares for a 400-task batch (sums to 400).
 DEFAULT_DIMENSION_QUOTAS: dict[str, int] = {

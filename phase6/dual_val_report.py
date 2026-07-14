@@ -171,6 +171,151 @@ def build_task_detail_row(
     }
 
 
+def validate_task_detail_rows(rows: Sequence[Mapping[str, Any]]) -> None:
+    """Validate that task detail rows have unique task IDs and required fields.
+
+    Raises ``ValueError`` on duplicate task IDs, missing required fields, or
+    inconsistent counts.
+    """
+
+    if not rows:
+        raise ValueError("task detail rows must be non-empty")
+    task_ids: list[str] = []
+    for idx, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            raise ValueError(f"task detail row at index {idx} must be a mapping")
+        missing = TASK_DETAIL_REQUIRED_FIELDS - set(row.keys())
+        if missing:
+            raise ValueError(
+                f"task detail row at index {idx} missing fields: {sorted(missing)}"
+            )
+        tid = row.get("task_id")
+        if not isinstance(tid, str) or not tid:
+            raise ValueError(f"task detail row at index {idx} has invalid task_id: {tid!r}")
+        task_ids.append(tid)
+    duplicates = sorted({tid for tid in task_ids if task_ids.count(tid) > 1})
+    if duplicates:
+        raise ValueError(f"duplicate task_id values in detail rows: {duplicates[:5]}")
+    if len(set(task_ids)) != len(rows):
+        raise ValueError(
+            f"task ID count ({len(set(task_ids))}) != row count ({len(rows)})"
+        )
+
+
+def consume_evaluator_detail_rows(
+    rollout_rows: Sequence[Mapping[str, Any]],
+    *,
+    rollouts_per_task: int,
+    hard_val_manifest: Sequence[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Convert per-rollout evaluator output into exactly one task-level row per task.
+
+    The evaluator (``free_rollout_eval``) emits one detail row per rollout
+    with fields like ``task_id``, ``rollout_index``, ``strict_success``,
+    ``task_type``, ``expected_terminal_action``.  This function groups them
+    by ``task_id``, validates that every task has exactly
+    ``rollouts_per_task`` rows, and produces one summary row per task with
+    ``success_count`` and ``strict_success`` (pass if success_count > 0).
+
+    When ``hard_val_manifest`` is provided (the hard-val generation manifest),
+    each task-level row is enriched with ``synthesis_dimension``,
+    ``family_id``, ``flow_variant``, and ``recovery_code`` from the manifest.
+
+    Raises ``ValueError`` on:
+      * duplicate task_ids in the output
+      * tasks with wrong rollout count
+      * missing required fields in the output
+    """
+
+    if rollouts_per_task < 1:
+        raise ValueError(f"rollouts_per_task must be >= 1, got {rollouts_per_task}")
+    if not rollout_rows:
+        raise ValueError("rollout_rows must be non-empty")
+
+    # Build manifest lookup for enrichment.
+    manifest_by_task: dict[str, dict[str, Any]] = {}
+    if hard_val_manifest is not None:
+        for mrow in hard_val_manifest:
+            if not isinstance(mrow, Mapping):
+                continue
+            tid = mrow.get("task_id")
+            if isinstance(tid, str) and tid:
+                manifest_by_task[tid] = dict(mrow)
+
+    # Group rollout rows by task_id.
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for rrow in rollout_rows:
+        if not isinstance(rrow, Mapping):
+            raise ValueError("rollout row must be a mapping")
+        tid = rrow.get("task_id")
+        if not isinstance(tid, str) or not tid:
+            raise ValueError(f"rollout row has invalid task_id: {tid!r}")
+        grouped[tid].append(dict(rrow))
+
+    # Build one task-level row per task.
+    task_rows: list[dict[str, Any]] = []
+    for task_id in sorted(grouped):
+        rows_for_task = grouped[task_id]
+        k = len(rows_for_task)
+        if k != rollouts_per_task:
+            raise ValueError(
+                f"task_id={task_id!r} has {k} rollout rows but expected "
+                f"rollouts_per_task={rollouts_per_task}"
+            )
+        # Validate rollout_index completeness.
+        raw_indices: list[int] = [
+            r["rollout_index"]
+            for r in rows_for_task
+            if isinstance(r.get("rollout_index"), int)
+        ]
+        indices = sorted(raw_indices)
+        if indices and indices != list(range(rollouts_per_task)):
+            raise ValueError(
+                f"task_id={task_id!r} rollout_index set must be 0..{rollouts_per_task - 1}, "
+                f"got {indices}"
+            )
+
+        # Extract consistent metadata from first row.
+        first = rows_for_task[0]
+        task_type = first.get("task_type")
+        expected_terminal = first.get("expected_terminal_action")
+        if not isinstance(task_type, str) or not task_type:
+            raise ValueError(f"task_id={task_id!r} missing task_type")
+        if not isinstance(expected_terminal, str) or not expected_terminal:
+            raise ValueError(f"task_id={task_id!r} missing expected_terminal_action")
+
+        success_count = sum(
+            1 for r in rows_for_task if r.get("strict_success") is True
+        )
+        strict_success = success_count > 0
+
+        # Enrich from manifest if available.
+        mrow = manifest_by_task.get(task_id, {})
+        synthesis_dimension = mrow.get("synthesis_dimension")
+        family_id = mrow.get("family_id")
+        flow_variant = mrow.get("flow_variant")
+        recovery_code = mrow.get("recovery_code")
+
+        task_rows.append(
+            build_task_detail_row(
+                task_id=task_id,
+                task_type=task_type,
+                expected_terminal_action=expected_terminal,
+                strict_success=strict_success,
+                rollouts_per_task=rollouts_per_task,
+                success_count=success_count,
+                synthesis_dimension=synthesis_dimension,
+                family_id=family_id,
+                flow_variant=flow_variant,
+                recovery_code=recovery_code,
+            )
+        )
+
+    # Final validation: unique task IDs, required fields.
+    validate_task_detail_rows(task_rows)
+    return task_rows
+
+
 def build_val_metrics(
     detail_rows: Sequence[Mapping[str, Any]] | None = None,
     *,
@@ -181,12 +326,16 @@ def build_val_metrics(
     When ``detail_rows`` is ``None`` or empty, returns a pending block.
     Otherwise aggregates strict-success rate, per-bucket breakdowns, and
     embeds the task-level rows for downstream bootstrap CI.
+
+    Calls :func:`validate_task_detail_rows` to enforce exactly one row per
+    task and unique task IDs before aggregation.
     """
 
     if not detail_rows:
         return _pending_val_metrics()
 
     rows = [dict(r) for r in detail_rows]
+    validate_task_detail_rows(rows)
     n = len(rows)
     strict = sum(1 for r in rows if r.get("strict_success") is True)
 
@@ -416,7 +565,9 @@ __all__ = [
     "build_dual_val_report",
     "build_task_detail_row",
     "build_val_metrics",
+    "consume_evaluator_detail_rows",
     "load_dual_val_report",
     "validate_dual_val_report",
+    "validate_task_detail_rows",
     "write_dual_val_report",
 ]

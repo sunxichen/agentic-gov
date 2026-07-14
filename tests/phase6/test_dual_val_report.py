@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from phase6.dual_val_report import (
@@ -24,8 +25,10 @@ from phase6.dual_val_report import (
     build_dual_val_report,
     build_task_detail_row,
     build_val_metrics,
+    consume_evaluator_detail_rows,
     load_dual_val_report,
     validate_dual_val_report,
+    validate_task_detail_rows,
     write_dual_val_report,
 )
 
@@ -254,3 +257,136 @@ def test_no_absolute_paths_in_written_report(tmp_path: Path) -> None:
     assert "/home/" not in content
     # Ensure the JSON is valid.
     json.loads(content)
+
+
+# ---------------------------------------------------------------------------
+# consume_evaluator_detail_rows tests
+# ---------------------------------------------------------------------------
+
+def _rollout_rows(
+    task_id: str,
+    successes: list[bool],
+    *,
+    task_type: str = "loan_repayment_query",
+    expected_terminal_action: str = "Escalate",
+) -> list[dict[str, Any]]:
+    """Build per-rollout evaluator detail rows like free_rollout_eval output."""
+    rows: list[dict[str, Any]] = []
+    for idx, ok in enumerate(successes):
+        rows.append(
+            {
+                "task_id": task_id,
+                "rollout_index": idx,
+                "strict_success": ok,
+                "task_type": task_type,
+                "expected_terminal_action": expected_terminal_action,
+                "terminated_by": expected_terminal_action if ok else "Finish",
+                "turn_count": 4,
+            }
+        )
+    return rows
+
+
+def test_consume_evaluator_rows_produces_one_row_per_task() -> None:
+    """Per-rollout evaluator output must collapse to exactly one row per task."""
+
+    rollout_rows = [
+        *_rollout_rows("t1", [True, True, False, True, True, True, True, True]),
+        *_rollout_rows("t2", [False, False, False, False, False, False, False, False]),
+        *_rollout_rows("t3", [True, False, True, False, True, False, True, False]),
+    ]
+    task_rows = consume_evaluator_detail_rows(rollout_rows, rollouts_per_task=8)
+    assert len(task_rows) == 3
+    task_ids = [r["task_id"] for r in task_rows]
+    assert task_ids == ["t1", "t2", "t3"]  # sorted
+    # t1: 7/8 success
+    assert task_rows[0]["success_count"] == 7
+    assert task_rows[0]["strict_success"] is True
+    # t2: 0/8
+    assert task_rows[1]["success_count"] == 0
+    assert task_rows[1]["strict_success"] is False
+    # t3: 4/8
+    assert task_rows[2]["success_count"] == 4
+    assert task_rows[2]["strict_success"] is True
+    # All rows have required fields
+    for row in task_rows:
+        missing = TASK_DETAIL_REQUIRED_FIELDS - set(row.keys())
+        assert not missing
+
+
+def test_consume_evaluator_rows_enriches_from_manifest() -> None:
+    """Hard-val manifest enrichment adds synthesis_dimension and family_id."""
+
+    rollout_rows = _rollout_rows("hv_001", [True, False, True, True])
+    manifest = [
+        {
+            "task_id": "hv_001",
+            "family_id": "fam_hard_val_v1_abc",
+            "synthesis_dimension": "bank_not_linked",
+            "flow_variant": None,
+            "recovery_code": None,
+        }
+    ]
+    task_rows = consume_evaluator_detail_rows(
+        rollout_rows, rollouts_per_task=4, hard_val_manifest=manifest
+    )
+    assert len(task_rows) == 1
+    assert task_rows[0]["synthesis_dimension"] == "bank_not_linked"
+    assert task_rows[0]["family_id"] == "fam_hard_val_v1_abc"
+
+
+def test_consume_evaluator_rows_rejects_wrong_rollout_count() -> None:
+    """Tasks with wrong rollout count must be rejected."""
+
+    rollout_rows = _rollout_rows("t1", [True, False, True])  # only 3, expected 8
+    with pytest.raises(ValueError, match="3 rollout rows but expected"):
+        consume_evaluator_detail_rows(rollout_rows, rollouts_per_task=8)
+
+
+def test_consume_evaluator_rows_rejects_empty_input() -> None:
+    with pytest.raises(ValueError, match="non-empty"):
+        consume_evaluator_detail_rows([], rollouts_per_task=8)
+
+
+def test_validate_task_detail_rows_rejects_duplicates() -> None:
+    rows = [
+        build_task_detail_row(
+            task_id="t1",
+            task_type="loan_repayment_query",
+            expected_terminal_action="Escalate",
+            strict_success=True,
+            rollouts_per_task=8,
+            success_count=5,
+        ),
+        build_task_detail_row(
+            task_id="t1",
+            task_type="loan_repayment_query",
+            expected_terminal_action="Escalate",
+            strict_success=False,
+            rollouts_per_task=8,
+            success_count=3,
+        ),
+    ]
+    with pytest.raises(ValueError, match=r"duplicate task_id"):
+        validate_task_detail_rows(rows)
+
+
+def test_validate_task_detail_rows_rejects_missing_fields() -> None:
+    rows = [{"task_id": "t1"}]
+    with pytest.raises(ValueError, match=r"missing fields"):
+        validate_task_detail_rows(rows)
+
+
+def test_build_val_metrics_validates_unique_task_ids() -> None:
+    """build_val_metrics must reject duplicate task IDs in detail rows."""
+
+    row = build_task_detail_row(
+        task_id="t1",
+        task_type="loan_repayment_query",
+        expected_terminal_action="Escalate",
+        strict_success=True,
+        rollouts_per_task=8,
+        success_count=5,
+    )
+    with pytest.raises(ValueError, match=r"duplicate task_id"):
+        build_val_metrics([row, row])

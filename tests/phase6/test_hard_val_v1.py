@@ -96,7 +96,9 @@ def test_committed_hard_val_task_and_family_uniqueness() -> None:
 
 
 def test_committed_hard_val_namespace_and_metadata() -> None:
-    """All tasks carry the hard-val family prefix, split, and stage labels."""
+    """All tasks carry the hard-val family prefix, eval-compatible split,
+    and stage labels.  The split is 'eval' (not a custom literal) so
+    downstream loaders consume hard-val tasks without conversion."""
 
     tasks = _load_hard_val_tasks()
     for task in tasks:
@@ -104,6 +106,7 @@ def test_committed_hard_val_namespace_and_metadata() -> None:
         assert task.metadata.family_id.startswith(HARD_VAL_FAMILY_PREFIX)
         assert task.task_id.startswith(HARD_VAL_TASK_ID_PREFIX)
         assert task.split == HARD_VAL_SPLIT
+        assert task.split == "eval", "hard-val split must be 'eval' for downstream compatibility"
         assert task.difficulty == "hard"
         assert task.metadata.synthesis_stage == SYNTHESIS_STAGE
 
@@ -181,9 +184,33 @@ def test_committed_hard_val_family_disjoint_from_hard_train() -> None:
     assert not overlap, f"hard-val families overlap T5 hard train: {overlap[:5]}"
 
 
+def test_committed_hard_val_no_offline_fallback_in_accepted_rows() -> None:
+    """No accepted hard-val row may have fallback_used or offline_fallback.
+    Hard-val accepted rows must use real LLM openings (Flash-first quality path).
+    """
+
+    if not HARD_VAL_MANIFEST_PATH.is_file():
+        pytest.skip("generation_manifest.jsonl missing")
+    rows = []
+    with HARD_VAL_MANIFEST_PATH.open(encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            rows.append(json.loads(line))
+    accepted = [r for r in rows if r.get("accepted")]
+    assert accepted, "no accepted rows in manifest"
+    for row in accepted:
+        assert not row.get("fallback_used"), (
+            f"accepted row {row['task_id']} has fallback_used=true"
+        )
+        flags = row.get("quality_flags") or []
+        assert "offline_fallback" not in flags, (
+            f"accepted row {row['task_id']} has offline_fallback quality flag"
+        )
+
+
 def test_committed_hard_val_family_disjoint_from_val_eval_holdout() -> None:
-    """Hard-val families must be disjoint from old val / eval_holdout when
-    the Stream① dataset is available."""
+    """Hard-val families must be disjoint from old val / eval_holdout."""
 
     root = _dataset_root()
     if root is None:
@@ -201,7 +228,8 @@ def test_committed_hard_val_family_disjoint_from_val_eval_holdout() -> None:
 
 
 def test_committed_hard_val_disjoint_proof_artifact() -> None:
-    """The frozen family_disjoint_proof.json must be present and valid."""
+    """The frozen family_disjoint_proof.json must be present, valid, and have
+    nonzero Stream1 val/eval_holdout family count."""
 
     if not HARD_VAL_DISJOINT_PROOF_PATH.is_file():
         pytest.skip("family_disjoint_proof.json missing")
@@ -214,6 +242,12 @@ def test_committed_hard_val_disjoint_proof_artifact() -> None:
     hard_train_section = proof["reserved_sources"]["hard_train"]
     assert hard_train_section["family_count"] > 0
     assert hard_train_section["overlap_count"] == 0
+    # Stream1 val/eval_holdout exclusion must have nonzero families.
+    stream1_section = proof["reserved_sources"]["stream1_val_eval_holdout"]
+    assert stream1_section["family_count"] > 0, (
+        "family_disjoint_proof must have nonzero Stream1 val/eval_holdout families"
+    )
+    assert stream1_section["overlap_count"] == 0
 
 
 def test_committed_hard_val_count_table_matches_tasks() -> None:

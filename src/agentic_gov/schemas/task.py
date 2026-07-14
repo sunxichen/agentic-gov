@@ -909,7 +909,7 @@ class CanonicalTask(BaseModel):
         "withdrawal_for_purchase",
         "loan_repayment_query",
     ]
-    split: Literal["train", "eval", "hard_val"] = "train"
+    split: Literal["train", "eval"] = "train"
     difficulty: Literal["easy", "medium", "hard"] = "easy"
 
     policy_id: str

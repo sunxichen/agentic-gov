@@ -5,7 +5,7 @@
   "escalate_model": "deepseek-v4-pro",
   "family_prefix": "fam_hard_val_v1_",
   "task_id_prefix": "hard_val_v1_",
-  "split": "hard_val",
+  "split": "eval",
   "accepted_count": 180,
   "attempted_count": 187,
   "quality_report": {
@@ -30,13 +30,11 @@
     "fallback_used_accepted": 0,
     "pro_used": 0,
     "flash_used": 180,
-    "quality_flag_histogram": {
-      "offline_fallback": 180
-    }
+    "quality_flag_histogram": {}
   },
   "family_disjoint": {
     "new_family_count": 180,
-    "reserved_family_count": 400,
+    "reserved_family_count": 712,
     "overlap_count": 0,
     "overlap_sample": [],
     "internal_duplicate_families": [],

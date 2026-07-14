@@ -92,6 +92,15 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Re-execute golden chains on the accepted batch before write",
     )
+    parser.add_argument(
+        "--allow-fallback",
+        action="store_true",
+        help=(
+            "Allow offline fallback openings in accepted rows. "
+            "By default the script fails if any accepted row has "
+            "fallback_used=true or offline_fallback quality flag."
+        ),
+    )
     args = parser.parse_args(argv)
 
     _load_dotenv(REPO_ROOT / ".env")
@@ -184,6 +193,34 @@ def main(argv: list[str] | None = None) -> int:
     if args.revalidate:
         revalidate_all(result.accepted)
 
+    # ------------------------------------------------------------------ fallback gate
+    # Hard-val accepted rows must use real LLM openings, not offline fallback.
+    # Pro retry remains quality-gated only (triggered by weak Flash openings).
+    if not args.allow_fallback:
+        fallback_rows = [
+            {
+                "task_id": r.task_id,
+                "fallback_used": r.fallback_used,
+                "quality_flags": r.quality_flags,
+            }
+            for r in result.records
+            if r.accepted and (r.fallback_used or "offline_fallback" in r.quality_flags)
+        ]
+        if fallback_rows:
+            print(
+                json.dumps(
+                    {
+                        "event": "fallback_gate_failed",
+                        "fallback_row_count": len(fallback_rows),
+                        "sample": fallback_rows[:5],
+                        "action": "reject_batch",
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 4
+
     paths = write_batch_artifacts(
         result,
         args.output_dir,
@@ -216,7 +253,11 @@ def main(argv: list[str] | None = None) -> int:
                 "overlap_sample": overlap_hard_train[:10],
             },
             "stream1_val_eval_holdout": {
-                "dataset_root": str(dataset_root) if dataset_root is not None else None,
+                "dataset_root": (
+                    str(dataset_root.relative_to(REPO_ROOT))
+                    if dataset_root is not None and dataset_root.is_relative_to(REPO_ROOT)
+                    else ("external" if dataset_root is not None else None)
+                ),
                 "family_count": len(stream1_families),
                 "overlap_count": len(overlap_stream1),
                 "overlap_sample": overlap_stream1[:10],
