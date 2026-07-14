@@ -967,6 +967,12 @@ def _log_learnability_pool_startup(pool: LearnabilityPool) -> None:
         f"probe_date={meta['probe_date']} pass_criterion={meta['pass_criterion']}",
         flush=True,
     )
+    sampling_params = meta.get("sampling_params")
+    if sampling_params:
+        print(
+            f"[phase6] pool sampling_params={sampling_params}",
+            flush=True,
+        )
     counts = meta["observed_counts"]
     fractions = meta["observed_fractions"]
     print(

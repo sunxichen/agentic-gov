@@ -97,6 +97,7 @@ class SidecarRow:
     pass_criterion: str
     probe_checkpoint: str
     probe_date: str
+    sampling_params: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +111,7 @@ class LearnabilitySidecar:
     probe_date: str
     pass_criterion: str
     pool_version: str
+    sampling_params: dict[str, Any] | None = None
 
     def get(self, task_id: str) -> SidecarRow | None:
         return self.rows.get(task_id)
@@ -228,11 +230,33 @@ def parse_sidecar_row(raw: dict[str, Any]) -> SidecarRow:
         )
     pass_rate_f = float(pass_rate)
 
+    # Validate pass_rate == success_count / k (floating-point tolerance).
+    expected_rate = success_count / k
+    if abs(pass_rate_f - expected_rate) > 1e-9:
+        raise SidecarError(
+            f"sidecar row task_id={task_id!r} pass_rate={pass_rate_f!r} does not match "
+            f"success_count/k={success_count}/{k}={expected_rate!r}"
+        )
+
     bucket = raw["learnability_bucket"]
     if not isinstance(bucket, str) or bucket not in VALID_LEARNABILITY_BUCKETS:
         raise SidecarError(
             f"sidecar row task_id={task_id!r} learnability_bucket must be one of "
             f"{sorted(VALID_LEARNABILITY_BUCKETS)}, got {bucket!r}"
+        )
+
+    # Validate bucket consistency with success_count / k.
+    expected_bucket: str
+    if success_count == k:
+        expected_bucket = EASY
+    elif success_count == 0:
+        expected_bucket = TOO_HARD
+    else:
+        expected_bucket = LEARNABLE
+    if bucket != expected_bucket:
+        raise SidecarError(
+            f"sidecar row task_id={task_id!r} learnability_bucket={bucket!r} is inconsistent "
+            f"with success_count={success_count}, k={k} (expected {expected_bucket!r})"
         )
 
     pass_criterion = raw["pass_criterion"]
@@ -247,6 +271,13 @@ def parse_sidecar_row(raw: dict[str, Any]) -> SidecarRow:
     if not isinstance(probe_date, str) or not probe_date:
         raise SidecarError(f"sidecar row task_id={task_id!r} probe_date must be non-empty")
 
+    sampling_params = raw.get("sampling_params")
+    if sampling_params is not None and not isinstance(sampling_params, dict):
+        raise SidecarError(
+            f"sidecar row task_id={task_id!r} sampling_params must be a dict or absent, "
+            f"got {type(sampling_params).__name__}"
+        )
+
     return SidecarRow(
         task_id=task_id,
         task_type=task_type,
@@ -258,6 +289,7 @@ def parse_sidecar_row(raw: dict[str, Any]) -> SidecarRow:
         pass_criterion=pass_criterion,
         probe_checkpoint=probe_checkpoint,
         probe_date=probe_date,
+        sampling_params=sampling_params,
     )
 
 
@@ -282,6 +314,7 @@ def load_learnability_sidecar(path: Path) -> LearnabilitySidecar:
     probe_checkpoint: str | None = None
     probe_date: str | None = None
     pass_criterion: str | None = None
+    sampling_params: dict[str, Any] | None = None
 
     for line_no, line in enumerate(text.splitlines(), start=1):
         stripped = line.strip()
@@ -300,6 +333,7 @@ def load_learnability_sidecar(path: Path) -> LearnabilitySidecar:
             probe_checkpoint = row.probe_checkpoint
             probe_date = row.probe_date
             pass_criterion = row.pass_criterion
+            sampling_params = row.sampling_params
         else:
             if row.probe_checkpoint != probe_checkpoint:
                 raise SidecarError(
@@ -314,6 +348,11 @@ def load_learnability_sidecar(path: Path) -> LearnabilitySidecar:
                 raise SidecarError(
                     f"sidecar {path} inconsistent pass_criterion: "
                     f"{pass_criterion!r} vs {row.pass_criterion!r}"
+                )
+            if row.sampling_params != sampling_params:
+                raise SidecarError(
+                    f"sidecar {path} inconsistent sampling_params: "
+                    f"{sampling_params!r} vs {row.sampling_params!r}"
                 )
 
     if not rows:
@@ -334,6 +373,7 @@ def load_learnability_sidecar(path: Path) -> LearnabilitySidecar:
         probe_date=probe_date,
         pass_criterion=pass_criterion,
         pool_version=pool_version,
+        sampling_params=sampling_params,
     )
 
 
@@ -352,6 +392,9 @@ def unit_learnability_bucket(
 
     When ``require_coverage`` is True, a scenario whose task_id is absent from
     the sidecar raises :class:`SidecarError`.
+
+    Sidecar row ``task_type`` and ``expected_terminal_action`` are validated
+    against the scenario's fields to detect join corruption.
     """
 
     buckets: set[str] = set()
@@ -363,9 +406,23 @@ def unit_learnability_bucket(
                     f"task_id={scenario.task_id!r} not found in sidecar; "
                     "use allow_legacy_fallback=True for explicit legacy-pool fallback"
                 )
-            # Treat missing as too_hard so the unit is not silently learnable.
+            # When coverage is not required, missing tasks are filtered
+            # upstream by filter_covered_scenarios.  This branch should not
+            # be reached in normal operation; treat as too_hard defensively.
             buckets.add(TOO_HARD)
         else:
+            # Validate join consistency: sidecar row must match scenario.
+            if row.task_type != scenario.task_type:
+                raise SidecarError(
+                    f"task_id={scenario.task_id!r} sidecar task_type={row.task_type!r} "
+                    f"does not match scenario task_type={scenario.task_type!r}"
+                )
+            if row.expected_terminal_action != (scenario.expected_terminal_action or ""):
+                raise SidecarError(
+                    f"task_id={scenario.task_id!r} sidecar expected_terminal_action="
+                    f"{row.expected_terminal_action!r} does not match scenario "
+                    f"expected_terminal_action={scenario.expected_terminal_action!r}"
+                )
             buckets.add(row.learnability_bucket)
 
     if LEARNABLE in buckets:
@@ -486,6 +543,31 @@ def compose_learnability_pool(
     }
 
 
+def filter_covered_scenarios(
+    scenarios: Sequence[RLTaskScenario],
+    sidecar: LearnabilitySidecar,
+) -> tuple[list[RLTaskScenario], list[str]]:
+    """Filter scenarios to only those with sidecar coverage.
+
+    Returns ``(covered, uncovered_task_ids)``.  This is the explicit
+    covered-task filtering path for T2 sampled sidecars where only a subset
+    of tasks were probed.  Uncovered tasks are never silently mixed into
+    the pool as too_hard; they are explicitly excluded.
+    """
+
+    covered: list[RLTaskScenario] = []
+    uncovered: list[str] = []
+    seen_uncovered: set[str] = set()
+    for scenario in scenarios:
+        if sidecar.get(scenario.task_id) is not None:
+            covered.append(scenario)
+        else:
+            if scenario.task_id not in seen_uncovered:
+                uncovered.append(scenario.task_id)
+                seen_uncovered.add(scenario.task_id)
+    return covered, uncovered
+
+
 def build_learnability_pool(
     scenarios: Sequence[RLTaskScenario],
     sidecar: LearnabilitySidecar,
@@ -498,12 +580,37 @@ def build_learnability_pool(
     This is the primary entry point used by the training loop.  It buckets
     sampling units, composes the 80/10/10 split, and returns a
     :class:`LearnabilityPool` with observed composition and metadata.
+
+    Coverage behaviour (never silently mixes unprobed tasks):
+
+    * ``require_full_coverage=True``: every scenario task_id must be in the
+      sidecar.  Missing tasks raise :class:`SidecarError`, which triggers
+      whole-pool legacy fallback in the caller when ``allow_legacy_fallback``
+      is set.
+    * ``require_full_coverage=False``: scenarios without sidecar coverage are
+      explicitly filtered out before bucketing.  Only probed tasks enter the
+      pool.  The uncovered task_ids are printed for audit.
     """
 
-    require_coverage = config.require_full_coverage and not config.allow_legacy_fallback
-    units_by_bucket, bucket_by_unit_key = bucket_sampling_units(
-        scenarios, sidecar, require_coverage=require_coverage
-    )
+    if config.require_full_coverage:
+        # Strict: any missing task_id raises, triggering whole-pool fallback.
+        units_by_bucket, bucket_by_unit_key = bucket_sampling_units(
+            scenarios, sidecar, require_coverage=True
+        )
+    else:
+        # Explicit filtering: only probed tasks enter the pool.
+        covered, uncovered = filter_covered_scenarios(scenarios, sidecar)
+        if uncovered:
+            print(
+                f"[phase6] learnability pool: {len(uncovered)} task(s) without sidecar "
+                f"coverage explicitly excluded from pool (require_full_coverage=False)",
+                flush=True,
+            )
+        if not covered:
+            raise SidecarError("no scenarios have sidecar coverage; cannot build learnability pool")
+        units_by_bucket, bucket_by_unit_key = bucket_sampling_units(
+            covered, sidecar, require_coverage=True
+        )
 
     composed = compose_learnability_pool(
         units_by_bucket,
@@ -558,6 +665,9 @@ def learnability_pool_metadata(pool: LearnabilityPool) -> dict[str, Any]:
         "probe_checkpoint": sidecar.probe_checkpoint if sidecar else None,
         "probe_date": sidecar.probe_date if sidecar else None,
         "pass_criterion": sidecar.pass_criterion if sidecar else None,
+        "sampling_params": dict(sidecar.sampling_params)
+        if sidecar and sidecar.sampling_params
+        else None,
         "target_fractions": {
             "learnable": pool.config.learnable_fraction,
             "easy_canary": pool.config.easy_canary_fraction,
@@ -646,7 +756,7 @@ def _sample_units_to_fill(
     rng: random.Random,
 ) -> list[RLTaskScenario]:
     """Deterministically sample whole units until ``target_scenario_count``
-    scenarios are filled.  Units are never split.
+    scenarios are filled.  Units are never split and never duplicated.
     """
 
     if target_scenario_count <= 0 or not units:
@@ -656,20 +766,30 @@ def _sample_units_to_fill(
     rng.shuffle(shuffled)
 
     selected: list[list[RLTaskScenario]] = []
+    selected_keys: set[str] = set()
     count = 0
     for unit in shuffled:
+        key = sampling_unit_key(unit[0])
+        if key in selected_keys:
+            continue
         if count + len(unit) > target_scenario_count:
             # Try to find a smaller unit that fits.
             remaining = target_scenario_count - count
-            small = [u for u in shuffled if len(u) <= remaining and u not in selected]
+            small = [
+                u
+                for u in shuffled
+                if len(u) <= remaining and sampling_unit_key(u[0]) not in selected_keys
+            ]
             if small:
                 pick = min(small, key=len)
                 selected.append(pick)
+                selected_keys.add(sampling_unit_key(pick[0]))
                 count += len(pick)
                 if count >= target_scenario_count:
                     break
             continue
         selected.append(unit)
+        selected_keys.add(key)
         count += len(unit)
         if count >= target_scenario_count:
             break
@@ -696,6 +816,7 @@ __all__ = [
     "bucket_sampling_units",
     "build_learnability_pool",
     "compose_learnability_pool",
+    "filter_covered_scenarios",
     "learnability_pool_metadata",
     "learnability_pool_metrics",
     "load_learnability_sidecar",

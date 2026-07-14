@@ -75,6 +75,7 @@ def _sidecar_row_dict(
     pass_criterion: str = "strict_success==1",
     probe_checkpoint: str = "ckpt/sft-base",
     probe_date: str = "2026-07-13",
+    sampling_params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if success_count is None:
         if bucket == EASY:
@@ -83,7 +84,7 @@ def _sidecar_row_dict(
             success_count = 0
         else:
             success_count = max(1, k - 2)
-    return {
+    row: dict[str, Any] = {
         "task_id": task_id,
         "task_type": task_type,
         "expected_terminal_action": expected,
@@ -95,6 +96,9 @@ def _sidecar_row_dict(
         "probe_checkpoint": probe_checkpoint,
         "probe_date": probe_date,
     }
+    if sampling_params is not None:
+        row["sampling_params"] = sampling_params
+    return row
 
 
 def _write_sidecar(tmp_path: Path, rows: list[dict[str, Any]], name: str = "sidecar.jsonl") -> Path:
@@ -754,6 +758,7 @@ def test_sampler_escalate_formal_quota_not_excluded(tmp_path: Path) -> None:
         probe_date="2026-07-13",
         pass_criterion="strict_success==1",
         pool_version="learnability-v1-abc123",
+        sampling_params=None,
     )
     mock_pool = LearnabilityPool(
         learnable=[],
@@ -817,3 +822,247 @@ def test_build_learnability_pool_missing_coverage_raises_without_fallback(tmp_pa
     )
     with pytest.raises(SidecarError, match="not found in sidecar"):
         build_learnability_pool(scenarios, sidecar, config)
+
+
+# ---------------------------------------------------------------------------
+# Blocker 1 regression: per-bucket budget with non-empty bucket_weights
+# ---------------------------------------------------------------------------
+
+
+def test_sampler_80_10_10_preserved_with_non_empty_bucket_weights(tmp_path: Path) -> None:
+    """Non-empty Escalate/boundary bucket_weights must not double the learnable
+    allocation or erase the 80/10/10 composition.
+    """
+    # Build a pool with enough tasks in each bucket.
+    scenarios: list[RLTaskScenario] = []
+    for idx in range(20):
+        scenarios.append(_scenario(f"learn-{idx}", expected="Finish"))
+    for idx in range(5):
+        scenarios.append(_scenario(f"easy-{idx}", expected="Finish"))
+    for idx in range(5):
+        scenarios.append(
+            _scenario(f"hard-{idx}", task_type="loan_repayment_query", expected="Escalate")
+        )
+    sidecar_rows = _make_sidecar_rows(scenarios)
+    path = _write_sidecar(tmp_path, sidecar_rows)
+    sidecar = load_learnability_sidecar(path)
+
+    config = LearnabilityPoolConfig(enabled=True, sidecar_path=path)
+    pool = build_learnability_pool(scenarios, sidecar, config)
+
+    # Non-empty bucket_weights for Escalate (formal quota, not baseline-excluded).
+    cfg = ScenarioSamplerConfig(
+        learnability_pool_enabled=True,
+        learnability_bucket_by_unit_key=pool.bucket_by_unit_key,
+        learnable_fraction=0.8,
+        easy_canary_fraction=0.1,
+        curriculum_bridge_fraction=0.1,
+        bucket_weights={
+            ("loan_repayment_query", "Escalate"): 1.0,
+            ("loan_repayment_query", "Finish"): 1.0,
+        },
+        seed=42,
+    )
+
+    groups_per_step = 10
+    counts: dict[str, int] = {}
+    for step in range(30):
+        batch = select_train_step_scenarios(
+            pool.all_scenarios, step=step, groups_per_step=groups_per_step, config=cfg
+        )
+        for item in batch:
+            key = sampling_unit_key(item)
+            bucket = pool.bucket_by_unit_key.get(key, "unknown")
+            counts[bucket] = counts.get(bucket, 0) + 1
+
+    total = sum(counts.values())
+    # Learnable must be approximately 80% of total, not doubled by weights.
+    learnable_frac = counts.get(LEARNABLE, 0) / total if total else 0.0
+    assert 0.65 < learnable_frac < 0.90, (
+        f"learnable fraction {learnable_frac:.2%} is outside 65-90% range; counts={counts}"
+    )
+    # Easy and curriculum must both appear and not be erased.
+    assert counts.get(EASY, 0) > 0, f"easy bucket erased; counts={counts}"
+    assert counts.get(TOO_HARD, 0) > 0, f"curriculum bucket erased; counts={counts}"
+
+
+# ---------------------------------------------------------------------------
+# Blocker 2 regression: allow_legacy_fallback + partial coverage → whole-pool fallback
+# ---------------------------------------------------------------------------
+
+
+def test_build_pool_partial_coverage_with_fallback_raises_not_silently_mixes(
+    tmp_path: Path,
+) -> None:
+    """When require_full_coverage=True and allow_legacy_fallback=True, a partial
+    sidecar must raise SidecarError (caught by caller for whole-pool fallback),
+    not silently map missing tasks to too_hard.
+    """
+    scenarios = _make_pool_scenarios()
+    # Sidecar covers only 1 of 14 tasks.
+    sidecar_rows = [_sidecar_row_dict("learn-0", LEARNABLE)]
+    path = _write_sidecar(tmp_path, sidecar_rows)
+    sidecar = load_learnability_sidecar(path)
+
+    config = LearnabilityPoolConfig(
+        enabled=True,
+        sidecar_path=path,
+        require_full_coverage=True,
+        allow_legacy_fallback=True,
+    )
+    # Must raise, not silently mix unprobed tasks as too_hard.
+    with pytest.raises(SidecarError, match="not found in sidecar"):
+        build_learnability_pool(scenarios, sidecar, config)
+
+
+def test_build_pool_partial_coverage_without_require_explicitly_filters(
+    tmp_path: Path,
+) -> None:
+    """When require_full_coverage=False, unprobed tasks are explicitly filtered
+    out, not silently mixed as too_hard.
+    """
+    scenarios = _make_pool_scenarios()
+    # Sidecar covers only learnable tasks (8 of 14).
+    sidecar_rows = [_sidecar_row_dict(f"learn-{idx}", LEARNABLE) for idx in range(8)]
+    path = _write_sidecar(tmp_path, sidecar_rows)
+    sidecar = load_learnability_sidecar(path)
+
+    config = LearnabilityPoolConfig(
+        enabled=True,
+        sidecar_path=path,
+        require_full_coverage=False,
+        allow_legacy_fallback=False,
+    )
+    pool = build_learnability_pool(scenarios, sidecar, config)
+
+    # Only probed tasks (learnable) should be in the pool; no easy/too_hard.
+    assert len(pool.learnable) == 8
+    assert len(pool.easy_canary) == 0
+    assert len(pool.curriculum_bridge) == 0
+    # Unprobed tasks must not appear in the pool.
+    all_task_ids = {s.task_id for s in pool.all_scenarios}
+    assert "easy-0" not in all_task_ids
+    assert "hard-0" not in all_task_ids
+
+
+# ---------------------------------------------------------------------------
+# Blocker 3 regression: validate sidecar task_type/expected vs scenarios
+# ---------------------------------------------------------------------------
+
+
+def test_unit_learnability_bucket_rejects_task_type_mismatch(tmp_path: Path) -> None:
+    sidecar_rows = [
+        _sidecar_row_dict("t1", LEARNABLE, task_type="withdrawal_for_rent"),
+    ]
+    path = _write_sidecar(tmp_path, sidecar_rows)
+    sidecar = load_learnability_sidecar(path)
+
+    unit = [_scenario("t1", task_type="loan_repayment_query")]
+    with pytest.raises(SidecarError, match=r"sidecar task_type.*does not match"):
+        unit_learnability_bucket(unit, sidecar)
+
+
+def test_unit_learnability_bucket_rejects_expected_terminal_mismatch(tmp_path: Path) -> None:
+    sidecar_rows = [
+        _sidecar_row_dict("t1", LEARNABLE, expected="Escalate"),
+    ]
+    path = _write_sidecar(tmp_path, sidecar_rows)
+    sidecar = load_learnability_sidecar(path)
+
+    unit = [_scenario("t1", expected="Finish")]
+    with pytest.raises(SidecarError, match=r"expected_terminal_action.*does not match"):
+        unit_learnability_bucket(unit, sidecar)
+
+
+def test_parse_sidecar_row_rejects_pass_rate_inconsistency() -> None:
+    row = _sidecar_row_dict("t1", LEARNABLE, k=8, success_count=3)
+    row["pass_rate"] = 0.5  # should be 3/8 = 0.375
+    with pytest.raises(SidecarError, match=r"pass_rate.*does not match"):
+        parse_sidecar_row(row)
+
+
+def test_parse_sidecar_row_rejects_bucket_inconsistency() -> None:
+    # success_count=8, k=8 → should be easy, but bucket says learnable
+    row = _sidecar_row_dict("t1", LEARNABLE, k=8, success_count=8)
+    with pytest.raises(SidecarError, match=r"learnability_bucket.*inconsistent"):
+        parse_sidecar_row(row)
+
+    # success_count=0, k=8 → should be too_hard, but bucket says easy
+    row = _sidecar_row_dict("t1", EASY, k=8, success_count=0)
+    with pytest.raises(SidecarError, match=r"learnability_bucket.*inconsistent"):
+        parse_sidecar_row(row)
+
+    # success_count=3, k=8 → should be learnable, but bucket says easy
+    row = _sidecar_row_dict("t1", EASY, k=8, success_count=3)
+    with pytest.raises(SidecarError, match=r"learnability_bucket.*inconsistent"):
+        parse_sidecar_row(row)
+
+
+# ---------------------------------------------------------------------------
+# Blocker 4 regression: sampling_params preserved in metadata
+# ---------------------------------------------------------------------------
+
+
+def test_sidecar_preserves_sampling_params(tmp_path: Path) -> None:
+    params = {"agent_temperature": 1.0, "rollouts_per_task": 8, "max_turns": 15}
+    rows = [_sidecar_row_dict("t1", LEARNABLE, sampling_params=params)]
+    path = _write_sidecar(tmp_path, rows)
+    sidecar = load_learnability_sidecar(path)
+    assert sidecar.sampling_params == params
+
+    scenarios = [_scenario("t1")]
+    config = LearnabilityPoolConfig(enabled=True, sidecar_path=path)
+    pool = build_learnability_pool(scenarios, sidecar, config)
+    meta = learnability_pool_metadata(pool)
+    assert meta["sampling_params"] == params
+
+
+def test_sidecar_rejects_inconsistent_sampling_params(tmp_path: Path) -> None:
+    rows = [
+        _sidecar_row_dict("t1", LEARNABLE, sampling_params={"agent_temperature": 1.0}),
+        _sidecar_row_dict("t2", EASY, sampling_params={"agent_temperature": 0.8}),
+    ]
+    path = _write_sidecar(tmp_path, rows)
+    with pytest.raises(SidecarError, match="inconsistent sampling_params"):
+        load_learnability_sidecar(path)
+
+
+# ---------------------------------------------------------------------------
+# Blocker 5 regression: no duplicate units in composition
+# ---------------------------------------------------------------------------
+
+
+def test_compose_pool_no_duplicate_units_with_pairs(tmp_path: Path) -> None:
+    """Composition with pair-sized units must not duplicate any unit."""
+    scenarios: list[RLTaskScenario] = []
+    # 5 learnable pairs (10 scenarios) + 2 easy solo + 2 too_hard solo
+    for idx in range(5):
+        scenarios.append(_scenario(f"learn-a-{idx}", pair_id=f"lp-{idx}", pair_side="A"))
+        scenarios.append(_scenario(f"learn-b-{idx}", pair_id=f"lp-{idx}", pair_side="B"))
+    for idx in range(2):
+        scenarios.append(_scenario(f"easy-{idx}"))
+    for idx in range(2):
+        scenarios.append(_scenario(f"hard-{idx}", expected="Escalate"))
+
+    sidecar_rows = _make_sidecar_rows(scenarios)
+    path = _write_sidecar(tmp_path, sidecar_rows)
+    sidecar = load_learnability_sidecar(path)
+
+    units_by_bucket, _ = bucket_sampling_units(scenarios, sidecar)
+    # Target size that forces fitting around pair sizes.
+    composed = compose_learnability_pool(
+        units_by_bucket, target_size=7, fractions=(0.8, 0.1, 0.1), seed=42
+    )
+    all_scenarios = composed[LEARNABLE] + composed[EASY] + composed[CURRICULUM_BRIDGE]
+    # No task_id should appear more than once.
+    task_ids = [s.task_id for s in all_scenarios]
+    assert len(task_ids) == len(set(task_ids)), f"duplicate task_ids: {task_ids}"
+    # No sampling unit should be duplicated: a pair unit has 2 scenarios with
+    # the same key, so the max count per key is 2 (pair) or 1 (solo).  A
+    # duplicate would show 4 scenarios for one pair key.
+    key_counts: dict[str, int] = {}
+    for s in all_scenarios:
+        key = sampling_unit_key(s)
+        key_counts[key] = key_counts.get(key, 0) + 1
+    for key, count in key_counts.items():
+        assert count <= 2, f"unit key {key!r} has {count} scenarios (duplicate unit)"

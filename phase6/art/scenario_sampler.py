@@ -434,28 +434,36 @@ def _select_learnability_step_scenarios(
         if not pool or budget <= 0:
             continue
 
+        # Track per-bucket selection so weighted + cyclic fill share the
+        # same per-bucket budget, not the global selected_count.
+        bucket_start = selected_count
+        absolute_limit = bucket_start + budget
+
         # Weighted selection within this learnability bucket.
         selected_count = _select_weighted_target_units(
             bucket_units=_bucket_unit_index(pool),
             weights=config.bucket_weights,
             step=step,
             rng=rng,
-            budget=budget,
+            budget=absolute_limit,
             groups_per_step=groups_per_step,
             selected=selected,
             selected_keys=selected_keys,
             selected_count=selected_count,
         )
-        # Cyclic fill from the remaining pool.
-        selected_count = _select_cyclic_units(
-            pool,
-            step=step,
-            budget=max(0, budget - (selected_count - _count_scenarios(selected))),
-            groups_per_step=groups_per_step,
-            selected=selected,
-            selected_keys=selected_keys,
-            selected_count=selected_count,
-        )
+        # Cyclic fill from the remaining pool using per-bucket remaining budget.
+        bucket_selected = selected_count - bucket_start
+        remaining_budget = max(0, budget - bucket_selected)
+        if remaining_budget > 0:
+            selected_count = _select_cyclic_units(
+                pool,
+                step=step,
+                budget=remaining_budget,
+                groups_per_step=groups_per_step,
+                selected=selected,
+                selected_keys=selected_keys,
+                selected_count=selected_count,
+            )
 
     # Underflow fill from any remaining units.
     remaining = groups_per_step - selected_count
@@ -474,10 +482,6 @@ def _select_learnability_step_scenarios(
     rng.shuffle(selected)
     flattened = [scenario for unit in selected for scenario in unit]
     return flattened[:groups_per_step]
-
-
-def _count_scenarios(units: list[list[RLTaskScenario]]) -> int:
-    return sum(len(unit) for unit in units)
 
 
 __all__ = [
