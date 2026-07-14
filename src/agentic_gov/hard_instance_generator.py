@@ -22,7 +22,7 @@ import os
 import random
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -44,6 +44,9 @@ TaskTypeName = Literal[
     "loan_repayment_query",
 ]
 
+# Must match CanonicalTask.split Literal in schemas/task.py.
+TaskSplit = Literal["train", "eval", "hard_val"]
+
 SYNTHESIS_DIMENSIONS: tuple[str, ...] = (
     "policy_limit_boundary",
     "frozen_sealed_account",
@@ -61,8 +64,19 @@ DEFAULT_TARGET_COUNT = 400
 # hard-case mining methodology; do not invent a new task_type/domain stage).
 SYNTHESIS_STAGE = "hard_case_mining"
 FAMILY_PREFIX = "fam_hard_v1_"
+TASK_ID_PREFIX = "hard_v1_"
 FLASH_MODEL = "deepseek-v4-flash"
 PRO_MODEL = "deepseek-v4-pro"
+
+# Hard-val slice (T6): same generator family, independent family namespace and
+# seed so family IDs are provably disjoint from T5 hard train, old val, and
+# eval_holdout.  The prefix alone guarantees namespace disjointness; the
+# distinct seed provides a second layer of protection.
+HARD_VAL_FAMILY_PREFIX = "fam_hard_val_v1_"
+HARD_VAL_TASK_ID_PREFIX = "hard_val_v1_"
+HARD_VAL_DEFAULT_SEED = 20260711
+HARD_VAL_DEFAULT_TARGET_COUNT = 180
+HARD_VAL_SPLIT: TaskSplit = "hard_val"
 
 # Per-dimension target shares for a 400-task batch (sums to 400).
 DEFAULT_DIMENSION_QUOTAS: dict[str, int] = {
@@ -267,19 +281,22 @@ class HardSpec:
     boundary: dict[str, Any] | None = None
     recovery_code: str | None = None
     seed: int = DEFAULT_SEED
+    family_prefix: str = FAMILY_PREFIX
+    task_id_prefix: str = TASK_ID_PREFIX
+    split: TaskSplit = "train"
 
     @property
     def task_id(self) -> str:
-        return f"hard_v1_{self.dimension}_{self.task_type}_{self.index:04d}"
+        return f"{self.task_id_prefix}{self.dimension}_{self.task_type}_{self.index:04d}"
 
     @property
     def family_id(self) -> str:
         digest = hashlib.sha1(
-            f"{self.seed}|{self.dimension}|{self.task_type}|{self.concept_id}|"
-            f"{self.index}|{json.dumps(self.boundary, sort_keys=True, default=str)}|"
+            f"{self.family_prefix}|{self.seed}|{self.dimension}|{self.task_type}|"
+            f"{self.concept_id}|{self.index}|{json.dumps(self.boundary, sort_keys=True, default=str)}|"
             f"{self.recovery_code or ''}".encode()
         ).hexdigest()
-        return f"{FAMILY_PREFIX}{digest[:16]}"
+        return f"{self.family_prefix}{digest[:16]}"
 
     @property
     def determinism_key(self) -> str:
@@ -389,6 +406,9 @@ def expand_specs(
     target_count: int = DEFAULT_TARGET_COUNT,
     seed: int = DEFAULT_SEED,
     dimension_quotas: Mapping[str, int] | None = None,
+    family_prefix: str = FAMILY_PREFIX,
+    task_id_prefix: str = TASK_ID_PREFIX,
+    split: TaskSplit = "train",
 ) -> list[HardSpec]:
     """Expand dimension quotas into a deterministic list of HardSpec recipes.
 
@@ -396,6 +416,11 @@ def expand_specs(
     scaled so their sum equals ``target_count``. When quotas are provided
     explicitly, they are used as-is (including zeros); ``target_count`` is
     then only an upper bound on the generated recipe list length.
+
+    ``family_prefix`` / ``task_id_prefix`` / ``split`` override the default
+    train namespace.  For hard-val (T6) pass ``HARD_VAL_FAMILY_PREFIX``,
+    ``HARD_VAL_TASK_ID_PREFIX``, and ``HARD_VAL_SPLIT`` so family IDs and
+    task IDs are provably disjoint from T5 hard train.
     """
 
     if dimension_quotas is None:
@@ -435,6 +460,17 @@ def expand_specs(
                 specs.append(queue.pop(0))
     if len(specs) > target_count:
         specs = specs[:target_count]
+    # Apply namespace overrides (hard-val uses a distinct prefix/seed/split).
+    if family_prefix != FAMILY_PREFIX or task_id_prefix != TASK_ID_PREFIX or split != "train":
+        specs = [
+            replace(
+                s,
+                family_prefix=family_prefix,
+                task_id_prefix=task_id_prefix,
+                split=split,
+            )
+            for s in specs
+        ]
     return specs
 
 
@@ -616,7 +652,7 @@ def _apply_hard_metadata(
         }
     )
     task.difficulty = "hard"
-    task.split = "train"
+    task.split = spec.split
     return task
 
 
@@ -957,13 +993,28 @@ def generate_hard_instances(
     max_attempts_factor: float = 2.5,
     dimension_quotas: Mapping[str, int] | None = None,
     progress_callback: Callable[[int, int, GenerationRecord], None] | None = None,
+    family_prefix: str = FAMILY_PREFIX,
+    task_id_prefix: str = TASK_ID_PREFIX,
+    split: TaskSplit = "train",
 ) -> GenerationBatchResult:
-    """Generate up to ``target_count`` accepted hard tasks."""
+    """Generate up to ``target_count`` accepted hard tasks.
+
+    ``family_prefix`` / ``task_id_prefix`` / ``split`` control the namespace.
+    For hard-val (T6) pass the hard-val constants so the generated tasks carry
+    a distinct family namespace and split label.
+    """
 
     reserved = set(reserved_families or ())
     # Over-generate recipes so rejects can be replaced.
     recipe_count = int(target_count * max_attempts_factor)
-    specs = expand_specs(target_count=recipe_count, seed=seed, dimension_quotas=dimension_quotas)
+    specs = expand_specs(
+        target_count=recipe_count,
+        seed=seed,
+        dimension_quotas=dimension_quotas,
+        family_prefix=family_prefix,
+        task_id_prefix=task_id_prefix,
+        split=split,
+    )
 
     accepted: list[CanonicalTask] = []
     records: list[GenerationRecord] = []
@@ -1058,11 +1109,20 @@ def write_batch_artifacts(
     seed: int,
     primary_model: str,
     escalate_model: str,
+    family_prefix: str = FAMILY_PREFIX,
+    task_id_prefix: str = TASK_ID_PREFIX,
+    split: TaskSplit = "train",
+    tasks_filename: str = "hard_tasks_v1.jsonl",
 ) -> dict[str, Path]:
-    """Persist tasks, generation manifest, count table, and reject report."""
+    """Persist tasks, generation manifest, count table, and reject report.
+
+    ``family_prefix`` / ``task_id_prefix`` / ``split`` / ``tasks_filename``
+    allow the hard-val slice (T6) to write to a distinct file while reusing
+    the same artifact layout as T5 hard train.
+    """
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    tasks_path = output_dir / "hard_tasks_v1.jsonl"
+    tasks_path = output_dir / tasks_filename
     manifest_path = output_dir / "generation_manifest.jsonl"
     count_path = output_dir / "count_table.json"
     reject_path = output_dir / "reject_report.json"
@@ -1129,6 +1189,9 @@ def write_batch_artifacts(
         "seed": seed,
         "primary_model": primary_model,
         "escalate_model": escalate_model,
+        "family_prefix": family_prefix,
+        "task_id_prefix": task_id_prefix,
+        "split": split,
         "accepted_count": len(result.accepted),
         "attempted_count": len(result.records),
         "quality_report": result.quality_report,
@@ -1145,6 +1208,28 @@ def write_batch_artifacts(
         "reject_report": reject_path,
         "summary": summary_path,
     }
+
+
+def load_hard_train_families(manifest_path: Path) -> set[str]:
+    """Load accepted family_id set from a T5 hard-train generation manifest.
+
+    Used by the hard-val generator (T6) to ensure hard-val families are
+    disjoint from T5 hard train families in addition to old val / eval_holdout.
+    """
+
+    families: set[str] = set()
+    if not manifest_path.is_file():
+        return families
+    for line in manifest_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not row.get("accepted"):
+            continue
+        fam = row.get("family_id")
+        if isinstance(fam, str) and fam:
+            families.add(fam)
+    return families
 
 
 def revalidate_all(tasks: Iterable[CanonicalTask]) -> None:
@@ -1166,10 +1251,17 @@ __all__ = [
     "DEFAULT_DIMENSION_QUOTAS",
     "DEFAULT_SEED",
     "DEFAULT_TARGET_COUNT",
+    "FAMILY_PREFIX",
     "FLASH_MODEL",
+    "HARD_VAL_DEFAULT_SEED",
+    "HARD_VAL_DEFAULT_TARGET_COUNT",
+    "HARD_VAL_FAMILY_PREFIX",
+    "HARD_VAL_SPLIT",
+    "HARD_VAL_TASK_ID_PREFIX",
     "PRO_MODEL",
     "SYNTHESIS_DIMENSIONS",
     "SYNTHESIS_STAGE",
+    "TASK_ID_PREFIX",
     "GenerationBatchResult",
     "GenerationRecord",
     "HardSpec",
@@ -1178,6 +1270,7 @@ __all__ = [
     "build_hard_instance",
     "expand_specs",
     "generate_hard_instances",
+    "load_hard_train_families",
     "load_reserved_families",
     "opening_quality_flags",
     "resolve_stream1_dataset_root",
