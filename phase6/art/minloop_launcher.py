@@ -204,7 +204,9 @@ def make_nli() -> Any:
 def _check_nli_endpoint(endpoint: str) -> None:
     health_url = endpoint.rstrip("/") + "/health"
     try:
-        with urllib.request.urlopen(health_url, timeout=_env_float("NLI_HEALTH_TIMEOUT", 10.0)) as resp:
+        with urllib.request.urlopen(
+            health_url, timeout=_env_float("NLI_HEALTH_TIMEOUT", 10.0)
+        ) as resp:
             if resp.status == 200:
                 return
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -404,7 +406,9 @@ async def smoke() -> dict[str, Any]:
             sim_server.terminate()
         await close_backend(backend)
 
-    roles = [item.get("role") for item in artifacts.spec.messages_and_choices if isinstance(item, dict)]
+    roles = [
+        item.get("role") for item in artifacts.spec.messages_and_choices if isinstance(item, dict)
+    ]
     tool_contents = [
         item.get("content", "")
         for item in artifacts.spec.messages_and_choices
@@ -473,6 +477,25 @@ async def train() -> dict[str, Any]:
                 ),
                 train_fuse=_train_fuse_config(),
                 grad_guard=_grad_guard_config(),
+                learnability_pool_enabled=_env_bool("LEARNABILITY_POOL_ENABLED", False),
+                learnability_sidecar_path=(
+                    Path(os.environ["LEARNABILITY_SIDECAR_PATH"])
+                    if os.getenv("LEARNABILITY_SIDECAR_PATH")
+                    else None
+                ),
+                learnability_learnable_fraction=_env_float("LEARNABILITY_LEARNABLE_FRACTION", 0.8),
+                learnability_easy_canary_fraction=_env_float(
+                    "LEARNABILITY_EASY_CANARY_FRACTION", 0.1
+                ),
+                learnability_curriculum_bridge_fraction=_env_float(
+                    "LEARNABILITY_CURRICULUM_BRIDGE_FRACTION", 0.1
+                ),
+                learnability_require_full_coverage=_env_bool(
+                    "LEARNABILITY_REQUIRE_FULL_COVERAGE", True
+                ),
+                learnability_allow_legacy_fallback=_env_bool(
+                    "LEARNABILITY_ALLOW_LEGACY_FALLBACK", False
+                ),
             ),
             simulator=simulator,
             reward_clients=RewardClients(
@@ -576,7 +599,9 @@ def _hard_exit_after_summary(code: int) -> None:
 
     import sys
 
-    print("[phase6] hard-exiting after summary write; launcher will clean up subprocesses", flush=True)
+    print(
+        "[phase6] hard-exiting after summary write; launcher will clean up subprocesses", flush=True
+    )
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(code)

@@ -16,6 +16,16 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 
+from phase6.art.learnability_pool import (
+    LearnabilityPool,
+    LearnabilityPoolConfig,
+    SidecarError,
+    build_learnability_pool,
+    learnability_pool_metadata,
+    learnability_pool_metrics,
+    load_learnability_sidecar,
+    selected_learnability_metrics,
+)
 from phase6.art.model_config import (
     Phase6BackendConfig,
     Phase6ModelConfig,
@@ -93,6 +103,14 @@ class GRPOTrainConfig:
     variance_aware_boundary_canary_buckets: tuple[BucketKey, ...] = ()
     train_fuse: TrainFuseConfig = field(default_factory=TrainFuseConfig)
     grad_guard: GradGuardConfig = field(default_factory=GradGuardConfig)
+    # Phase 6 Tier 1 T3 — learnability pool
+    learnability_pool_enabled: bool = False
+    learnability_sidecar_path: Path | None = None
+    learnability_learnable_fraction: float = 0.8
+    learnability_easy_canary_fraction: float = 0.1
+    learnability_curriculum_bridge_fraction: float = 0.1
+    learnability_require_full_coverage: bool = True
+    learnability_allow_legacy_fallback: bool = False
 
 
 def reward_variance(rewards: Sequence[float]) -> float:
@@ -245,8 +263,7 @@ async def collect_train_groups(
     n_rollouts = n_scenarios * group_size_k
     step_label = f"step={step} " if step is not None else ""
     task_ids = [
-        getattr(getattr(s, "task", s), "task_id", getattr(s, "task_id", "?"))
-        for s in scenarios
+        getattr(getattr(s, "task", s), "task_id", getattr(s, "task_id", "?")) for s in scenarios
     ]
     print(
         f"[phase6] gather start {step_label}split={split} "
@@ -314,15 +331,34 @@ async def train_grpo(
     model, backend = await register_model_with_backend(model_config, backend_config)
     completed = False
     try:
-        scenarios = load_rl_task_pool(
-            dataset_root=train_config.dataset_root,
-            split=train_config.split,
-            stream1_task_dir=train_config.stream1_task_dir,
-            task_type_filter=train_config.task_type_filter,
-            max_tasks=train_config.max_train_tasks,
-            seed=train_config.seed,
-            loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
-        )
+        learnability_pool: LearnabilityPool | None = None
+        if train_config.learnability_pool_enabled:
+            pool_result = _load_learnability_pool_or_fallback(train_config)
+            if pool_result is not None:
+                learnability_pool = pool_result
+                scenarios = pool_result.all_scenarios
+                _log_learnability_pool_startup(pool_result)
+            else:
+                # Legacy fallback path — explicit, not silent.
+                scenarios = load_rl_task_pool(
+                    dataset_root=train_config.dataset_root,
+                    split=train_config.split,
+                    stream1_task_dir=train_config.stream1_task_dir,
+                    task_type_filter=train_config.task_type_filter,
+                    max_tasks=train_config.max_train_tasks,
+                    seed=train_config.seed,
+                    loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
+                )
+        else:
+            scenarios = load_rl_task_pool(
+                dataset_root=train_config.dataset_root,
+                split=train_config.split,
+                stream1_task_dir=train_config.stream1_task_dir,
+                task_type_filter=train_config.task_type_filter,
+                max_tasks=train_config.max_train_tasks,
+                seed=train_config.seed,
+                loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
+            )
         if not scenarios:
             raise ValueError("no RL training scenarios loaded")
         val_scenarios = load_rl_task_pool(
@@ -340,7 +376,7 @@ async def train_grpo(
         ):
             assert_val_covers_phase6_buckets(val_scenarios)
 
-        sampler_config = _scenario_sampler_config(train_config)
+        sampler_config = _scenario_sampler_config(train_config, learnability_pool=learnability_pool)
         lr_config = LRScheduleConfig(
             schedule=train_config.lr_schedule,
             base_lr=train_config.learning_rate,
@@ -379,9 +415,7 @@ async def train_grpo(
                 leak_warn_threshold=train_config.leak_warn_threshold,
                 wandb_run=_model_wandb_run(model),
             )
-            pre_fuse_decision = fuse_state.evaluate(
-                monitoring_metrics, step=step, phase="pre"
-            )
+            pre_fuse_decision = fuse_state.evaluate(monitoring_metrics, step=step, phase="pre")
             _print_fuse_warnings(pre_fuse_decision, step=step)
             _print_fuse_probe(pre_fuse_decision, step=step)
             if pre_fuse_decision.probe_requested:
@@ -421,6 +455,7 @@ async def train_grpo(
                     batch=batch,
                     sampler_config=sampler_config,
                     epsilon=train_config.dynamic_filter_epsilon,
+                    learnability_pool=learnability_pool,
                 )
                 current_lr = compute_learning_rate(
                     lr_config,
@@ -477,6 +512,7 @@ async def train_grpo(
                     batch=batch,
                     sampler_config=sampler_config,
                     epsilon=train_config.dynamic_filter_epsilon,
+                    learnability_pool=learnability_pool,
                 )
             )
             metrics["training_step"] = float(result.step)
@@ -509,9 +545,7 @@ async def train_grpo(
                 metrics.update(
                     _numeric_prefixed_telemetry("fuse/probe", post_fuse_decision.telemetry)
                 )
-                await model.log(
-                    train_groups, metrics=metrics, step=result.step, split="train"
-                )
+                await model.log(train_groups, metrics=metrics, step=result.step, split="train")
             if post_fuse_decision.triggered:
                 print(post_fuse_decision.message(step=result.step), flush=True)
                 record_fuse_trigger(
@@ -544,17 +578,15 @@ async def train_grpo(
         if failure is not None:
             print("=== train_grpo FAILED (before backend close) ===", flush=True)
             print(
-                f"[phase6] train_grpo exception type={type(failure).__name__} "
-                f"message={failure!s}",
+                f"[phase6] train_grpo exception type={type(failure).__name__} message={failure!s}",
                 flush=True,
             )
             traceback.print_exception(type(failure), failure, failure.__traceback__)
             sys.stdout.flush()
             sys.stderr.flush()
 
-        skip_close = (
-            (completed and should_skip_art_close_on_success(model_config))
-            or (not completed and should_skip_art_close_on_failure(model_config))
+        skip_close = (completed and should_skip_art_close_on_success(model_config)) or (
+            not completed and should_skip_art_close_on_failure(model_config)
         )
         if skip_close:
             reason = "successful" if completed else "failed"
@@ -806,7 +838,31 @@ async def _log_and_guard_monitoring(
     return monitoring_metrics
 
 
-def _scenario_sampler_config(train_config: GRPOTrainConfig) -> ScenarioSamplerConfig:
+def _scenario_sampler_config(
+    train_config: GRPOTrainConfig,
+    *,
+    learnability_pool: LearnabilityPool | None = None,
+) -> ScenarioSamplerConfig:
+    if learnability_pool is not None:
+        # When learnability pool is enabled, Escalate buckets are formal
+        # bucket_weights (not baseline_excluded), boundary canaries are
+        # regular buckets (no periodic canary), and the sampler allocates
+        # per-step budget across learnability buckets.
+        return ScenarioSamplerConfig(
+            variance_aware=train_config.variance_aware_sampling,
+            target_fraction=train_config.variance_aware_target_fraction,
+            baseline_mode=train_config.variance_aware_baseline_mode,
+            bucket_weights=train_config.variance_aware_bucket_weights or {},
+            baseline_excluded_buckets=frozenset(),
+            boundary_canary_interval_steps=0,
+            boundary_canary_buckets=(),
+            seed=train_config.seed,
+            learnability_pool_enabled=True,
+            learnability_bucket_by_unit_key=learnability_pool.bucket_by_unit_key,
+            learnable_fraction=train_config.learnability_learnable_fraction,
+            easy_canary_fraction=train_config.learnability_easy_canary_fraction,
+            curriculum_bridge_fraction=train_config.learnability_curriculum_bridge_fraction,
+        )
     return ScenarioSamplerConfig(
         variance_aware=train_config.variance_aware_sampling,
         target_fraction=train_config.variance_aware_target_fraction,
@@ -816,6 +872,111 @@ def _scenario_sampler_config(train_config: GRPOTrainConfig) -> ScenarioSamplerCo
         boundary_canary_interval_steps=train_config.variance_aware_boundary_canary_interval_steps,
         boundary_canary_buckets=train_config.variance_aware_boundary_canary_buckets,
         seed=train_config.seed,
+    )
+
+
+def _load_learnability_pool_or_fallback(
+    train_config: GRPOTrainConfig,
+) -> LearnabilityPool | None:
+    """Load the learnability sidecar and build the pool.
+
+    Returns the pool, or None when an explicit legacy fallback is configured
+    and the sidecar is missing/malformed.  Raises on any error when fallback
+    is not allowed.
+    """
+
+    if train_config.learnability_sidecar_path is None:
+        if train_config.learnability_allow_legacy_fallback:
+            print(
+                "[phase6] learnability_pool_enabled but no sidecar path set; "
+                "using explicit legacy fallback",
+                flush=True,
+            )
+            return None
+        raise SidecarError(
+            "learnability_pool_enabled but learnability_sidecar_path is not set; "
+            "set learnability_allow_legacy_fallback=True for explicit legacy fallback"
+        )
+
+    try:
+        sidecar = load_learnability_sidecar(train_config.learnability_sidecar_path)
+    except SidecarError as exc:
+        if train_config.learnability_allow_legacy_fallback:
+            print(
+                f"[phase6] learnability sidecar load failed ({exc}); "
+                "using explicit legacy fallback",
+                flush=True,
+            )
+            return None
+        raise
+
+    pool_config = LearnabilityPoolConfig(
+        enabled=True,
+        sidecar_path=train_config.learnability_sidecar_path,
+        learnable_fraction=train_config.learnability_learnable_fraction,
+        easy_canary_fraction=train_config.learnability_easy_canary_fraction,
+        curriculum_bridge_fraction=train_config.learnability_curriculum_bridge_fraction,
+        require_full_coverage=train_config.learnability_require_full_coverage,
+        allow_legacy_fallback=train_config.learnability_allow_legacy_fallback,
+        seed=train_config.seed,
+    )
+
+    # Load all scenarios (no max_tasks) so the pool can compose 80/10/10.
+    all_scenarios = load_rl_task_pool(
+        dataset_root=train_config.dataset_root,
+        split=train_config.split,
+        stream1_task_dir=train_config.stream1_task_dir,
+        task_type_filter=train_config.task_type_filter,
+        max_tasks=None,
+        seed=train_config.seed,
+        loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
+    )
+    if not all_scenarios:
+        raise ValueError("no RL training scenarios loaded for learnability pool")
+
+    try:
+        return build_learnability_pool(
+            all_scenarios,
+            sidecar,
+            pool_config,
+            target_size=train_config.max_train_tasks,
+        )
+    except SidecarError as exc:
+        if train_config.learnability_allow_legacy_fallback:
+            print(
+                f"[phase6] learnability pool build failed ({exc}); using explicit legacy fallback",
+                flush=True,
+            )
+            return None
+        raise
+
+
+def _log_learnability_pool_startup(pool: LearnabilityPool) -> None:
+    """Print pool metadata at startup for traceability."""
+
+    meta = learnability_pool_metadata(pool)
+    print(
+        f"[phase6] learnability pool loaded: version={meta['pool_version']} "
+        f"sidecar={meta['sidecar_path']} hash={meta['sidecar_hash']}"
+        if meta.get("sidecar_hash")
+        else f"[phase6] learnability pool loaded: version={meta['pool_version']}",
+        flush=True,
+    )
+    print(
+        f"[phase6] pool probe_checkpoint={meta['probe_checkpoint']} "
+        f"probe_date={meta['probe_date']} pass_criterion={meta['pass_criterion']}",
+        flush=True,
+    )
+    counts = meta["observed_counts"]
+    fractions = meta["observed_fractions"]
+    print(
+        f"[phase6] pool composition: "
+        f"learnable={counts.get('learnable', 0)} ({fractions.get('learnable', 0):.1%}) "
+        f"easy_canary={counts.get('easy', 0)} ({fractions.get('easy', 0):.1%}) "
+        f"curriculum_bridge={counts.get('curriculum_bridge', 0)} "
+        f"({fractions.get('curriculum_bridge', 0):.1%}) "
+        f"total={meta['total_scenarios']}",
+        flush=True,
     )
 
 
@@ -837,12 +998,16 @@ def _train_step_metrics(
     batch: Sequence[RLTaskScenario],
     sampler_config: ScenarioSamplerConfig,
     epsilon: float,
+    learnability_pool: LearnabilityPool | None = None,
 ) -> dict[str, float]:
     metrics = _dynamic_filter_metrics(groups, train_groups)
     metrics.update(_dynamic_filter_bucket_metrics(groups, train_groups))
     metrics.update(sampler_config_metrics(sampler_config))
     metrics.update(selected_bucket_metrics(batch))
     metrics.update(_reward_shadow_dynamic_filter_metrics(groups, epsilon=epsilon))
+    if learnability_pool is not None:
+        metrics.update(selected_learnability_metrics(batch, learnability_pool.bucket_by_unit_key))
+        metrics.update(learnability_pool_metrics(learnability_pool))
     return metrics
 
 
@@ -895,7 +1060,10 @@ def _reward_shadow_dynamic_filter_metrics(
         v1_drop_v2_keep += int((not keep_v1) and keep_v2)
         v1_keep_v2_drop += int(keep_v1 and (not keep_v2))
         bucket = _group_bucket(group)
-        counts = bucket_counts.setdefault(bucket, {"total": 0, "v1_kept": 0, "v2_kept": 0, "v1_drop_v2_keep": 0, "v1_keep_v2_drop": 0})
+        counts = bucket_counts.setdefault(
+            bucket,
+            {"total": 0, "v1_kept": 0, "v2_kept": 0, "v1_drop_v2_keep": 0, "v1_keep_v2_drop": 0},
+        )
         counts["total"] += 1
         counts["v1_kept"] += int(keep_v1)
         counts["v2_kept"] += int(keep_v2)

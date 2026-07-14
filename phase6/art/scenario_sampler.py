@@ -5,6 +5,13 @@ feature flag is a strict no-op unless enabled.  The enabled path samples whole
 Phase 6 sampling units (canonical/naturalized pairs stay together) from a small
 mixture: targeted trainable buckets, reduced/natural baseline, and explicit
 boundary canaries.
+
+When ``learnability_pool_enabled`` is True (Phase 6 Tier 1 T3), the sampler
+uses a separate selection path that allocates per-step budget across
+learnability buckets (80/10/10: learnable / easy canary / curriculum bridge).
+In this mode Escalate buckets receive formal ``bucket_weights`` (no longer
+baseline-excluded) and boundary canaries are regular weighted buckets (no
+longer periodic probes).
 """
 
 from __future__ import annotations
@@ -14,6 +21,11 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from phase6.art.learnability_pool import (
+    CURRICULUM_BRIDGE,
+    EASY,
+    LEARNABLE,
+)
 from phase6.art.rl_task_pool import RLTaskScenario, sampling_unit_key, sampling_units_for_phase6
 
 type BucketKey = tuple[str, str]
@@ -29,6 +41,12 @@ class ScenarioSamplerConfig:
     boundary_canary_interval_steps: int = 0
     boundary_canary_buckets: tuple[BucketKey, ...] = ()
     seed: int = 20260609
+    # Phase 6 Tier 1 T3 — learnability pool
+    learnability_pool_enabled: bool = False
+    learnability_bucket_by_unit_key: dict[str, str] = field(default_factory=dict)
+    learnable_fraction: float = 0.8
+    easy_canary_fraction: float = 0.1
+    curriculum_bridge_fraction: float = 0.1
 
 
 def select_train_step_scenarios(
@@ -40,11 +58,21 @@ def select_train_step_scenarios(
 ) -> list[RLTaskScenario]:
     """Select train scenarios for one GRPO step.
 
-    ``variance_aware=False`` is exactly the legacy cyclic selection.  Enabled
-    mode treats a sampling unit as indivisible; if a unit does not fit the
-    remaining per-step scenario budget, it is skipped rather than split.
+    ``variance_aware=False`` (and ``learnability_pool_enabled=False``) is
+    exactly the legacy cyclic selection.  Learnability-pool mode takes
+    precedence over variance-aware mode when both are set.
+
+    Enabled mode treats a sampling unit as indivisible; if a unit does not fit
+    the remaining per-step scenario budget, it is skipped rather than split.
     """
 
+    if config.learnability_pool_enabled:
+        return _select_learnability_step_scenarios(
+            scenarios,
+            step=step,
+            groups_per_step=groups_per_step,
+            config=config,
+        )
     if not config.variance_aware:
         return natural_cyclic_select(scenarios, step=step, groups_per_step=groups_per_step)
     if not scenarios or groups_per_step <= 0:
@@ -86,7 +114,9 @@ def select_train_step_scenarios(
     baseline_pool = units
     if config.baseline_mode == "reduced_zero_signal":
         baseline_pool = [
-            unit for unit in units if not _unit_is_only_excluded_bucket(unit, config.baseline_excluded_buckets)
+            unit
+            for unit in units
+            if not _unit_is_only_excluded_bucket(unit, config.baseline_excluded_buckets)
         ]
     elif config.baseline_mode != "natural":
         raise ValueError(f"unsupported baseline_mode={config.baseline_mode!r}")
@@ -172,13 +202,16 @@ def selected_bucket_metrics(batch: Sequence[RLTaskScenario]) -> dict[str, float]
 def sampler_config_metrics(config: ScenarioSamplerConfig) -> dict[str, float]:
     """Return numeric sampler config values suitable for W&B/history logging."""
 
-    return {
+    metrics: dict[str, float] = {
         "sampler/variance_aware_enabled": 1.0 if config.variance_aware else 0.0,
         "sampler/target_fraction": float(config.target_fraction),
-        "sampler/boundary_canary_interval_steps": float(
-            config.boundary_canary_interval_steps
-        ),
+        "sampler/boundary_canary_interval_steps": float(config.boundary_canary_interval_steps),
+        "sampler/learnability_pool_enabled": 1.0 if config.learnability_pool_enabled else 0.0,
+        "sampler/learnable_fraction": float(config.learnable_fraction),
+        "sampler/easy_canary_fraction": float(config.easy_canary_fraction),
+        "sampler/curriculum_bridge_fraction": float(config.curriculum_bridge_fraction),
     }
+    return metrics
 
 
 def bucket_key(scenario: RLTaskScenario) -> BucketKey:
@@ -331,6 +364,120 @@ def _unit_is_only_excluded_bucket(
     if not unit or not excluded:
         return False
     return all(bucket_key(scenario) in excluded for scenario in unit)
+
+
+# ---------------------------------------------------------------------------
+# Learnability pool selection path (Phase 6 Tier 1 T3)
+# ---------------------------------------------------------------------------
+
+
+def _select_learnability_step_scenarios(
+    scenarios: Sequence[RLTaskScenario],
+    *,
+    step: int,
+    groups_per_step: int,
+    config: ScenarioSamplerConfig,
+) -> list[RLTaskScenario]:
+    """Select scenarios for one step using learnability-bucket proportional allocation.
+
+    Allocates per-step budget across three learnability buckets (learnable /
+    easy canary / curriculum bridge) according to the configured fractions.
+    Within each bucket, weighted selection is applied if ``bucket_weights``
+    is set, followed by cyclic fill.  Escalate buckets are formal weighted
+    buckets (not baseline-excluded); boundary canaries are regular buckets
+    (not periodic probes).
+    """
+
+    if not scenarios or groups_per_step <= 0:
+        return []
+
+    units = [unit for unit in sampling_units_for_phase6(scenarios) if unit]
+    if not units:
+        return []
+
+    bucket_map = config.learnability_bucket_by_unit_key
+    units_by_learn: dict[str, list[list[RLTaskScenario]]] = {
+        LEARNABLE: [],
+        EASY: [],
+        CURRICULUM_BRIDGE: [],
+    }
+    for unit in units:
+        key = sampling_unit_key(unit[0])
+        learn_bucket = bucket_map.get(key, CURRICULUM_BRIDGE)
+        units_by_learn.setdefault(learn_bucket, []).append(list(unit))
+
+    rng = random.Random(config.seed + step)
+
+    f_l = config.learnable_fraction
+    f_e = config.easy_canary_fraction
+    f_c = config.curriculum_bridge_fraction
+    total_f = f_l + f_e + f_c
+    if total_f <= 0:
+        f_l = f_e = f_c = 1.0 / 3.0
+    else:
+        f_l, f_e, f_c = f_l / total_f, f_e / total_f, f_c / total_f
+
+    learnable_budget = max(0, round(groups_per_step * f_l))
+    easy_budget = max(0, round(groups_per_step * f_e))
+    curriculum_budget = max(0, groups_per_step - learnable_budget - easy_budget)
+
+    selected: list[list[RLTaskScenario]] = []
+    selected_keys: set[str] = set()
+    selected_count = 0
+
+    for learn_bucket, budget in (
+        (LEARNABLE, learnable_budget),
+        (EASY, easy_budget),
+        (CURRICULUM_BRIDGE, curriculum_budget),
+    ):
+        pool = units_by_learn.get(learn_bucket, [])
+        if not pool or budget <= 0:
+            continue
+
+        # Weighted selection within this learnability bucket.
+        selected_count = _select_weighted_target_units(
+            bucket_units=_bucket_unit_index(pool),
+            weights=config.bucket_weights,
+            step=step,
+            rng=rng,
+            budget=budget,
+            groups_per_step=groups_per_step,
+            selected=selected,
+            selected_keys=selected_keys,
+            selected_count=selected_count,
+        )
+        # Cyclic fill from the remaining pool.
+        selected_count = _select_cyclic_units(
+            pool,
+            step=step,
+            budget=max(0, budget - (selected_count - _count_scenarios(selected))),
+            groups_per_step=groups_per_step,
+            selected=selected,
+            selected_keys=selected_keys,
+            selected_count=selected_count,
+        )
+
+    # Underflow fill from any remaining units.
+    remaining = groups_per_step - selected_count
+    if remaining > 0:
+        all_remaining = [unit for unit in units if sampling_unit_key(unit[0]) not in selected_keys]
+        selected_count = _select_cyclic_units(
+            all_remaining,
+            step=step + 1,
+            budget=remaining,
+            groups_per_step=groups_per_step,
+            selected=selected,
+            selected_keys=selected_keys,
+            selected_count=selected_count,
+        )
+
+    rng.shuffle(selected)
+    flattened = [scenario for unit in selected for scenario in unit]
+    return flattened[:groups_per_step]
+
+
+def _count_scenarios(units: list[list[RLTaskScenario]]) -> int:
+    return sum(len(unit) for unit in units)
 
 
 __all__ = [
