@@ -1,0 +1,14 @@
+{
+  "candidate_count": 400,
+  "family_disjoint": {
+    "new_family_count": 400,
+    "ok": true,
+    "overlap_count": 0,
+    "overlap_sample": [],
+    "reserved_family_count": 0
+  },
+  "source_artifact": "hard_instances_v1",
+  "source_version": "v1",
+  "unique_family_ids": 400,
+  "unique_task_ids": 400
+}
