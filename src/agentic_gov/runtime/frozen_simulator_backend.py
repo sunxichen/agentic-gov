@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from agentic_gov.runtime.batch_generate_queue import BatchedGenerateQueue
 from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dir
 
 
@@ -63,6 +64,25 @@ class FrozenSimulatorBackend:
             kwargs.setdefault("enable_lora", True)
             kwargs.setdefault("max_lora_rank", max_lora_rank)
         self.llm = LLM(**kwargs)
+        self._batch_queue: BatchedGenerateQueue | None = None
+
+    def enable_request_batching(
+        self,
+        *,
+        max_batch_size: int = 8,
+        max_wait_ms: float = 5.0,
+    ) -> BatchedGenerateQueue:
+        """Enable coalesced multi-prompt generate via a single offline call."""
+
+        if self._batch_queue is not None:
+            return self._batch_queue
+        self._batch_queue = BatchedGenerateQueue(
+            self.generate_batch,
+            max_batch_size=max_batch_size,
+            max_wait_ms=max_wait_ms,
+            name="vllm_simulator_batch_queue",
+        )
+        return self._batch_queue
 
     def render_prompt(self, task: Any, history: list[dict[str, str]]) -> str:
         return render_simulator_prompt(task, history, tokenizer=getattr(self, "tokenizer", None))
@@ -85,8 +105,15 @@ class FrozenSimulatorBackend:
 
     async def respond(self, task: Any, history: list[dict[str, str]]) -> str:
         prompt = self.render_prompt(task, history)
+        if self._batch_queue is not None:
+            return await self._batch_queue.submit(prompt)
         texts = await asyncio.to_thread(self.generate_batch, [prompt])
         return texts[0]
+
+    async def aclose_batch_queue(self) -> None:
+        if self._batch_queue is not None:
+            await self._batch_queue.stop()
+            self._batch_queue = None
 
 
 def render_simulator_prompt(

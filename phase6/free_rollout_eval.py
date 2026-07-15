@@ -19,6 +19,7 @@ import asyncio
 import json
 import statistics
 from collections import defaultdict
+from contextlib import suppress
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -686,11 +687,30 @@ async def run_free_rollout_eval(
     pass_criterion: str = PASS_CRITERION_STRICT_SUCCESS,
     reward_threshold: float | None = None,
     write_learnability_sidecar_file: bool = True,
+    episode_concurrency: int = 1,
+    batch_max_wait_ms: float = 5.0,
+    agent: Any | None = None,
+    simulator: Any | None = None,
 ) -> dict[str, Any]:
-    """Run free rollout against frozen Agent + frozen Simulator and write reports."""
+    """Run free rollout against frozen Agent + frozen Simulator and write reports.
+
+    Parameters
+    ----------
+    episode_concurrency:
+        Number of independent episodes in flight.  Default ``1`` preserves the
+        historical sequential path.  Values ``>1`` enable concurrent episodes
+        that share single-engine micro-batch queues on agent/simulator backends
+        (one offline ``LLM.generate`` call at a time per engine, multi-prompt
+        batches when turns align).
+    agent / simulator:
+        Optional injected backends (CPU unit tests / fakes).  When both are
+        provided, model paths are not loaded.
+    """
 
     if rollouts_per_task < 1:
         raise ValueError("rollouts_per_task must be >= 1")
+    if episode_concurrency < 1:
+        raise ValueError(f"episode_concurrency must be >= 1, got {episode_concurrency}")
     out_dir.mkdir(parents=True, exist_ok=True)
     detail_path = out_dir / DETAIL_FILE
     trajectory_path = out_dir / TRAJECTORY_FILE
@@ -701,41 +721,66 @@ async def run_free_rollout_eval(
         manifest_rows = [r for r in manifest_rows if str(r.get("task_type")) in task_type_filter]
     if max_samples is not None:
         manifest_rows = manifest_rows[:max_samples]
-    normalize_tokenizer_dirs(
-        [
-            agent_tokenizer_name_or_path or agent_model_name_or_path,
-            simulator_tokenizer_name_or_path or simulator_model_name_or_path,
-        ]
-    )
 
-    agent = VllmAgentBackend(
-        model_name_or_path=agent_model_name_or_path,
-        lora_path=agent_lora_path,
-        tokenizer_name_or_path=agent_tokenizer_name_or_path,
-        generation_config=VllmGenerationConfig(
-            temperature=agent_temperature,
-            top_p=agent_top_p,
-            max_tokens=agent_max_tokens,
-        ),
-        llm_kwargs={
-            "gpu_memory_utilization": agent_gpu_memory_utilization,
-            "max_model_len": max_model_len,
-        },
-    )
-    simulator = FrozenSimulatorBackend(
-        model_name_or_path=simulator_model_name_or_path,
-        lora_path=simulator_lora_path,
-        tokenizer_name_or_path=simulator_tokenizer_name_or_path,
-        generation_config=SimulatorGenerationConfig(
-            temperature=simulator_temperature,
-            top_p=simulator_top_p,
-            max_tokens=simulator_max_tokens,
-        ),
-        llm_kwargs={
-            "gpu_memory_utilization": simulator_gpu_memory_utilization,
-            "max_model_len": max_model_len,
-        },
-    )
+    if agent is None or simulator is None:
+        normalize_tokenizer_dirs(
+            [
+                agent_tokenizer_name_or_path or agent_model_name_or_path,
+                simulator_tokenizer_name_or_path or simulator_model_name_or_path,
+            ]
+        )
+        agent = VllmAgentBackend(
+            model_name_or_path=agent_model_name_or_path,
+            lora_path=agent_lora_path,
+            tokenizer_name_or_path=agent_tokenizer_name_or_path,
+            generation_config=VllmGenerationConfig(
+                temperature=agent_temperature,
+                top_p=agent_top_p,
+                max_tokens=agent_max_tokens,
+            ),
+            llm_kwargs={
+                "gpu_memory_utilization": agent_gpu_memory_utilization,
+                "max_model_len": max_model_len,
+            },
+        )
+        simulator = FrozenSimulatorBackend(
+            model_name_or_path=simulator_model_name_or_path,
+            lora_path=simulator_lora_path,
+            tokenizer_name_or_path=simulator_tokenizer_name_or_path,
+            generation_config=SimulatorGenerationConfig(
+                temperature=simulator_temperature,
+                top_p=simulator_top_p,
+                max_tokens=simulator_max_tokens,
+            ),
+            llm_kwargs={
+                "gpu_memory_utilization": simulator_gpu_memory_utilization,
+                "max_model_len": max_model_len,
+            },
+        )
+
+    # True micro-batching: concurrent episodes submit prompts into a single
+    # offline generate_batch call per engine (never concurrent LLM.generate).
+    agent_queue = None
+    sim_queue = None
+    if episode_concurrency > 1:
+        enable_agent = getattr(agent, "enable_request_batching", None)
+        enable_sim = getattr(simulator, "enable_request_batching", None)
+        if callable(enable_agent):
+            agent_queue = enable_agent(
+                max_batch_size=episode_concurrency, max_wait_ms=batch_max_wait_ms
+            )
+        if callable(enable_sim):
+            sim_queue = enable_sim(
+                max_batch_size=episode_concurrency, max_wait_ms=batch_max_wait_ms
+            )
+        if agent_queue is None or sim_queue is None:
+            raise RuntimeError(
+                "episode_concurrency > 1 requires batching-capable agent and simulator backends"
+            )
+        if agent_queue is not None:
+            await agent_queue.start()
+        if sim_queue is not None:
+            await sim_queue.start()
 
     detail_rows: list[dict[str, Any]] = _read_jsonl(detail_path) if resume else []
     completed_keys = {
@@ -750,101 +795,55 @@ async def run_free_rollout_eval(
         detail_path.write_text("", encoding="utf-8")
         trajectory_path.write_text("", encoding="utf-8")
     total_expected = len(manifest_rows) * rollouts_per_task
-    for meta in manifest_rows:
-        task_id = str(meta.get("task_id") or "")
-        stream1_row = stream1_rows.get(task_id)
-        task_payload = None
-        if stream1_row is not None:
-            task_payload = (
-                stream1_row.get("task")
-                if isinstance(stream1_row.get("task"), dict)
-                else stream1_row
-            )
-        if task_payload is None:
-            for rollout_index in range(rollouts_per_task):
-                key = (task_id, rollout_index)
-                if key in completed_keys:
-                    continue
-                row_meta = _missing_task_row(meta, task_id, rollout_index)
-                detail_rows.append(row_meta)
-                completed_keys.add(key)
-                _append_jsonl(detail_path, row_meta)
-            continue
 
-        task = CanonicalTask.model_validate(task_payload)
-        tools = json.loads(tools_string_for_task_type(task.task_type))
-        for rollout_index in range(rollouts_per_task):
-            key = (task_id, rollout_index)
-            if key in completed_keys:
-                continue
-            sandbox = _make_sandbox(task)
-            runner = MultiTurnEpisodeRunner(
+    jobs = _build_rollout_jobs(
+        manifest_rows=manifest_rows,
+        stream1_rows=stream1_rows,
+        rollouts_per_task=rollouts_per_task,
+        completed_keys=completed_keys,
+    )
+
+    batch_stats: dict[str, Any] = {}
+    try:
+        if episode_concurrency == 1:
+            await _run_jobs_sequential(
+                jobs=jobs,
                 agent=agent,
-                sandbox=sandbox,
                 simulator=simulator,
-                tools=tools,
                 max_turns=max_turns,
-                initial_user_source="task_opening_message",
+                detail_rows=detail_rows,
+                completed_keys=completed_keys,
+                leak_pairs=leak_pairs,
+                detail_path=detail_path,
+                trajectory_path=trajectory_path,
+                total_expected=total_expected,
             )
-            try:
-                result = await runner.run(task)
-            except Exception as exc:
-                row_meta = _exception_row(meta, task_id, rollout_index, exc)
-                detail_rows.append(row_meta)
-                completed_keys.add(key)
-                _append_jsonl(detail_path, row_meta)
-                print(
-                    f"[{len(detail_rows)}/{total_expected}] task_id={task_id} "
-                    f"rollout={rollout_index} terminated_by={row_meta['terminated_by']} "
-                    f"failure_class={row_meta['failure_class']} strict_success=False "
-                    f"turn_count=0",
-                    flush=True,
-                )
-                continue
+        else:
+            await _run_jobs_concurrent(
+                jobs=jobs,
+                agent=agent,
+                simulator=simulator,
+                max_turns=max_turns,
+                episode_concurrency=episode_concurrency,
+                detail_rows=detail_rows,
+                completed_keys=completed_keys,
+                leak_pairs=leak_pairs,
+                detail_path=detail_path,
+                trajectory_path=trajectory_path,
+                total_expected=total_expected,
+            )
+        # Capture stats before queues are stopped.
+        for label, backend in (("agent", agent), ("simulator", simulator)):
+            queue = getattr(backend, "_batch_queue", None)
+            if queue is not None and hasattr(queue, "stats"):
+                batch_stats[label] = queue.stats.to_dict()
+    finally:
+        for backend in (agent, simulator):
+            aclose = getattr(backend, "aclose_batch_queue", None)
+            if callable(aclose):
+                with suppress(Exception):
+                    await aclose()
 
-            ok, r_complete, reasons = _strict_success(task, result)
-            leak_pairs.append((result.trajectory, task))
-            row_meta = {
-                "sample_id": meta.get("sample_id"),
-                "task_id": task_id,
-                "rollout_index": rollout_index,
-                "strict_success": ok,
-                "r_complete": r_complete,
-                "terminated_by": result.terminated_by,
-                "failure_class": result.metrics.get("failure_class"),
-                "sandbox_error_code": result.metrics.get("sandbox_error_code"),
-                "turn_count": len(result.trajectory.turns),
-                "fail_reasons": reasons,
-                **{
-                    k: meta.get(k)
-                    for k in (
-                        "source_file",
-                        "persona_subgroup",
-                        "task_type",
-                        "expected_terminal_action",
-                        "decision_concept_primary",
-                        "flow_variant",
-                    )
-                },
-            }
-            trajectory_row = {
-                **row_meta,
-                "trajectory": result.trajectory.model_dump(mode="json"),
-                "actual_final_state": result.actual_final_state.model_dump(mode="json"),
-                "metrics": dict(result.metrics),
-            }
-            detail_rows.append(row_meta)
-            completed_keys.add(key)
-            _append_jsonl(detail_path, row_meta)
-            _append_jsonl(trajectory_path, trajectory_row)
-            print(
-                f"[{len(detail_rows)}/{total_expected}] "
-                f"task_id={task_id} rollout={rollout_index} "
-                f"terminated_by={result.terminated_by} "
-                f"failure_class={result.metrics.get('failure_class') or '-'} "
-                f"strict_success={ok} turn_count={len(result.trajectory.turns)}",
-                flush=True,
-            )
     resolved_checkpoint = probe_checkpoint or (agent_lora_path or agent_model_name_or_path)
     resolved_probe_date = probe_date or date.today().isoformat()
     sampling_params = build_sampling_params_summary(
@@ -897,6 +896,9 @@ async def run_free_rollout_eval(
             "pass_criterion": pass_criterion,
             "reward_threshold": reward_threshold,
             "write_learnability_sidecar_file": write_learnability_sidecar_file,
+            "episode_concurrency": episode_concurrency,
+            "batch_max_wait_ms": batch_max_wait_ms,
+            "batch_queue_stats": batch_stats,
         },
     }
     if learnability_rows:
@@ -917,6 +919,222 @@ async def run_free_rollout_eval(
     )
     report["simulator_leak_monitor"] = leak_report.to_dict()
     return report
+
+
+def _build_rollout_jobs(
+    *,
+    manifest_rows: list[dict[str, Any]],
+    stream1_rows: dict[str, dict[str, Any]],
+    rollouts_per_task: int,
+    completed_keys: set[tuple[str, int]],
+) -> list[dict[str, Any]]:
+    """Build deterministic pending job list in manifest × rollout_index order."""
+
+    jobs: list[dict[str, Any]] = []
+    for meta in manifest_rows:
+        task_id = str(meta.get("task_id") or "")
+        stream1_row = stream1_rows.get(task_id)
+        task_payload = None
+        if stream1_row is not None:
+            task_payload = (
+                stream1_row.get("task")
+                if isinstance(stream1_row.get("task"), dict)
+                else stream1_row
+            )
+        for rollout_index in range(rollouts_per_task):
+            key = (task_id, rollout_index)
+            if key in completed_keys:
+                continue
+            jobs.append(
+                {
+                    "meta": meta,
+                    "task_id": task_id,
+                    "rollout_index": rollout_index,
+                    "task_payload": task_payload,
+                }
+            )
+    return jobs
+
+
+async def _execute_one_job(
+    job: dict[str, Any],
+    *,
+    agent: Any,
+    simulator: Any,
+    max_turns: int,
+) -> tuple[dict[str, Any], dict[str, Any] | None, tuple[Any, CanonicalTask] | None]:
+    """Run one episode with isolated sandbox/runner. Exceptions become detail rows."""
+
+    meta = job["meta"]
+    task_id = job["task_id"]
+    rollout_index = int(job["rollout_index"])
+    task_payload = job["task_payload"]
+    if task_payload is None:
+        return _missing_task_row(meta, task_id, rollout_index), None, None
+
+    try:
+        task = CanonicalTask.model_validate(task_payload)
+        tools = json.loads(tools_string_for_task_type(task.task_type))
+        sandbox = _make_sandbox(task)
+        runner = MultiTurnEpisodeRunner(
+            agent=agent,
+            sandbox=sandbox,
+            simulator=simulator,
+            tools=tools,
+            max_turns=max_turns,
+            initial_user_source="task_opening_message",
+        )
+        result = await runner.run(task)
+    except Exception as exc:
+        return _exception_row(meta, task_id, rollout_index, exc), None, None
+
+    ok, r_complete, reasons = _strict_success(task, result)
+    row_meta = {
+        "sample_id": meta.get("sample_id"),
+        "task_id": task_id,
+        "rollout_index": rollout_index,
+        "strict_success": ok,
+        "r_complete": r_complete,
+        "terminated_by": result.terminated_by,
+        "failure_class": result.metrics.get("failure_class"),
+        "sandbox_error_code": result.metrics.get("sandbox_error_code"),
+        "turn_count": len(result.trajectory.turns),
+        "fail_reasons": reasons,
+        **{
+            k: meta.get(k)
+            for k in (
+                "source_file",
+                "persona_subgroup",
+                "task_type",
+                "expected_terminal_action",
+                "decision_concept_primary",
+                "flow_variant",
+            )
+        },
+    }
+    trajectory_row = {
+        **row_meta,
+        "trajectory": result.trajectory.model_dump(mode="json"),
+        "actual_final_state": result.actual_final_state.model_dump(mode="json"),
+        "metrics": dict(result.metrics),
+    }
+    return row_meta, trajectory_row, (result.trajectory, task)
+
+
+def _commit_job_result(
+    *,
+    row_meta: dict[str, Any],
+    trajectory_row: dict[str, Any] | None,
+    leak_pair: tuple[Any, CanonicalTask] | None,
+    detail_rows: list[dict[str, Any]],
+    completed_keys: set[tuple[str, int]],
+    leak_pairs: list[tuple[Any, CanonicalTask]],
+    detail_path: Path,
+    trajectory_path: Path,
+    total_expected: int,
+) -> None:
+    """Single-writer commit: append detail/trajectory and update in-memory state."""
+
+    task_id = str(row_meta["task_id"])
+    rollout_index = int(row_meta["rollout_index"])
+    key = (task_id, rollout_index)
+    detail_rows.append(row_meta)
+    completed_keys.add(key)
+    _append_jsonl(detail_path, row_meta)
+    if trajectory_row is not None:
+        _append_jsonl(trajectory_path, trajectory_row)
+    if leak_pair is not None:
+        leak_pairs.append(leak_pair)
+    print(
+        f"[{len(detail_rows)}/{total_expected}] "
+        f"task_id={task_id} rollout={rollout_index} "
+        f"terminated_by={row_meta.get('terminated_by')} "
+        f"failure_class={row_meta.get('failure_class') or '-'} "
+        f"strict_success={row_meta.get('strict_success')} "
+        f"turn_count={row_meta.get('turn_count')}",
+        flush=True,
+    )
+
+
+async def _run_jobs_sequential(
+    *,
+    jobs: list[dict[str, Any]],
+    agent: Any,
+    simulator: Any,
+    max_turns: int,
+    detail_rows: list[dict[str, Any]],
+    completed_keys: set[tuple[str, int]],
+    leak_pairs: list[tuple[Any, CanonicalTask]],
+    detail_path: Path,
+    trajectory_path: Path,
+    total_expected: int,
+) -> None:
+    for job in jobs:
+        row_meta, trajectory_row, leak_pair = await _execute_one_job(
+            job, agent=agent, simulator=simulator, max_turns=max_turns
+        )
+        _commit_job_result(
+            row_meta=row_meta,
+            trajectory_row=trajectory_row,
+            leak_pair=leak_pair,
+            detail_rows=detail_rows,
+            completed_keys=completed_keys,
+            leak_pairs=leak_pairs,
+            detail_path=detail_path,
+            trajectory_path=trajectory_path,
+            total_expected=total_expected,
+        )
+
+
+async def _run_jobs_concurrent(
+    *,
+    jobs: list[dict[str, Any]],
+    agent: Any,
+    simulator: Any,
+    max_turns: int,
+    episode_concurrency: int,
+    detail_rows: list[dict[str, Any]],
+    completed_keys: set[tuple[str, int]],
+    leak_pairs: list[tuple[Any, CanonicalTask]],
+    detail_path: Path,
+    trajectory_path: Path,
+    total_expected: int,
+) -> None:
+    """Run episodes concurrently; main coroutine writes in job-list order only."""
+
+    if not jobs:
+        return
+    sem = asyncio.Semaphore(episode_concurrency)
+    results: dict[
+        int, tuple[dict[str, Any], dict[str, Any] | None, tuple[Any, CanonicalTask] | None]
+    ] = {}
+    next_to_write = 0
+
+    async def _worker(idx: int, job: dict[str, Any]) -> int:
+        async with sem:
+            results[idx] = await _execute_one_job(
+                job, agent=agent, simulator=simulator, max_turns=max_turns
+            )
+        return idx
+
+    tasks = [asyncio.create_task(_worker(i, job)) for i, job in enumerate(jobs)]
+    for finished in asyncio.as_completed(tasks):
+        await finished
+        # Drain contiguous completed prefix in deterministic job order.
+        while next_to_write in results:
+            row_meta, trajectory_row, leak_pair = results.pop(next_to_write)
+            _commit_job_result(
+                row_meta=row_meta,
+                trajectory_row=trajectory_row,
+                leak_pair=leak_pair,
+                detail_rows=detail_rows,
+                completed_keys=completed_keys,
+                leak_pairs=leak_pairs,
+                detail_path=detail_path,
+                trajectory_path=trajectory_path,
+                total_expected=total_expected,
+            )
+            next_to_write += 1
 
 
 def _load_existing_leak_pairs(
@@ -1103,6 +1321,21 @@ def _cli() -> int:
         action="store_true",
         help="Skip writing learnability_sidecar.jsonl (default: write it).",
     )
+    parser.add_argument(
+        "--episode-concurrency",
+        type=int,
+        default=1,
+        help="In-flight independent episodes (default 1 = historical sequential). "
+        "Values >1 enable concurrent episodes sharing single-engine micro-batch "
+        "queues (one offline LLM.generate at a time, multi-prompt batches).",
+    )
+    parser.add_argument(
+        "--batch-max-wait-ms",
+        type=float,
+        default=5.0,
+        help="Max wait (ms) to coalesce concurrent prompts into one generate_batch "
+        "call when --episode-concurrency > 1 (default 5).",
+    )
     args = parser.parse_args()
 
     report = asyncio.run(
@@ -1136,6 +1369,8 @@ def _cli() -> int:
             pass_criterion=args.pass_criterion,
             reward_threshold=args.reward_threshold,
             write_learnability_sidecar_file=not args.no_learnability_sidecar,
+            episode_concurrency=args.episode_concurrency,
+            batch_max_wait_ms=args.batch_max_wait_ms,
         )
     )
     print(json.dumps(report["free_rollout"], ensure_ascii=False, indent=2))

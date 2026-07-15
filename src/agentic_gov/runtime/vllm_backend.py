@@ -13,6 +13,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, cast
 
+from agentic_gov.runtime.batch_generate_queue import BatchedGenerateQueue
 from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dir
 from agentic_gov.schemas.trajectory import AssistantTurn
 
@@ -82,6 +83,32 @@ class VllmAgentBackend:
             kwargs.setdefault("enable_lora", True)
             kwargs.setdefault("max_lora_rank", max_lora_rank)
         self.llm = LLM(**kwargs)
+        # Optional single-engine micro-batch queue.  Disabled by default so
+        # concurrency=1 paths keep the historical single-prompt generate call.
+        self._batch_queue: BatchedGenerateQueue | None = None
+
+    def enable_request_batching(
+        self,
+        *,
+        max_batch_size: int = 8,
+        max_wait_ms: float = 5.0,
+    ) -> BatchedGenerateQueue:
+        """Enable coalesced multi-prompt ``LLM.generate`` via a single worker.
+
+        Concurrent ``generate`` callers share one offline generate call at a
+        time; prompts that arrive within ``max_wait_ms`` are packed into one
+        ``generate_batch(prompts)`` invocation.
+        """
+
+        if self._batch_queue is not None:
+            return self._batch_queue
+        self._batch_queue = BatchedGenerateQueue(
+            self.generate_batch,
+            max_batch_size=max_batch_size,
+            max_wait_ms=max_wait_ms,
+            name="vllm_agent_batch_queue",
+        )
+        return self._batch_queue
 
     def render_prompt(self, messages: list[dict[str, str]], tools: list[dict[str, Any]]) -> str:
         template_tools = cast(list[dict[Any, Any] | Callable[..., Any]] | None, tools or None)
@@ -141,15 +168,33 @@ class VllmAgentBackend:
         tools: list[dict[str, Any]],
     ) -> AssistantTurn:
         prompt = self.render_prompt(messages, tools)
-        # vLLM offline API is sync; run in a thread so MultiTurnEpisodeRunner's
-        # async contract remains usable by Phase 6 later.
-        texts = await asyncio.to_thread(self.generate_batch, [prompt])
-        return AssistantTurn(turn_index=len(messages), content=texts[0])
+        # vLLM offline API is sync.  When request batching is enabled, prompts
+        # from concurrent episodes are coalesced into one generate_batch call
+        # (single in-flight LLM.generate).  Otherwise keep the historical
+        # single-prompt path for default concurrency=1.
+        if self._batch_queue is not None:
+            text = await self._batch_queue.submit(prompt)
+        else:
+            texts = await asyncio.to_thread(self.generate_batch, [prompt])
+            text = texts[0]
+        return AssistantTurn(turn_index=len(messages), content=text)
+
+    async def aclose_batch_queue(self) -> None:
+        if self._batch_queue is not None:
+            await self._batch_queue.stop()
+            self._batch_queue = None
 
     def close(self) -> None:
         """Best-effort shutdown for vLLM worker processes after eval."""
 
-        for obj in (self.llm, getattr(self.llm, "llm_engine", None), getattr(self.llm, "engine", None)):
+        # Prefer ``aclose_batch_queue`` from async callers.  Sync close only
+        # drops the reference; the worker exits when the process ends.
+        self._batch_queue = None
+        for obj in (
+            self.llm,
+            getattr(self.llm, "llm_engine", None),
+            getattr(self.llm, "engine", None),
+        ):
             shutdown = getattr(obj, "shutdown", None)
             if callable(shutdown):
                 with suppress(Exception):

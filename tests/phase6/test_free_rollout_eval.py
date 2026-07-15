@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -14,8 +15,12 @@ from phase6.free_rollout_eval import (
     learnability_bucket,
     merge_pass_at_32_into_sidecar,
     row_passes_criterion,
+    run_free_rollout_eval,
     write_learnability_sidecar,
 )
+
+from agentic_gov.runtime.batch_generate_queue import BatchedGenerateQueue
+from agentic_gov.schemas.trajectory import AssistantTurn
 
 
 def _detail_rows(
@@ -663,3 +668,397 @@ def test_k32_merge_requires_matching_task_type_and_expected_terminal() -> None:
     assert merged[0]["success_count_k32"] == 2
     assert merged[0]["task_type"] == "loan_repayment_query"
     assert merged[0]["expected_terminal_action"] == "Escalate"
+
+
+# ---------------------------------------------------------------------------
+# True micro-batching + episode concurrency (CPU fake backends)
+# ---------------------------------------------------------------------------
+
+
+class _CountingBatchAgent:
+    """AgentBackend that records true generate_batch sizes via BatchedGenerateQueue."""
+
+    def __init__(self, *, reply: str, delay_s: float = 0.02) -> None:
+        self.reply = reply
+        self.delay_s = delay_s
+        self.batch_sizes: list[int] = []
+        self.in_flight_generate = 0
+        self.max_in_flight_generate = 0
+        self._batch_queue: BatchedGenerateQueue | None = None
+
+    def enable_request_batching(
+        self, *, max_batch_size: int = 8, max_wait_ms: float = 5.0
+    ) -> BatchedGenerateQueue:
+        if self._batch_queue is None:
+            self._batch_queue = BatchedGenerateQueue(
+                self.generate_batch,
+                max_batch_size=max_batch_size,
+                max_wait_ms=max_wait_ms,
+                name="test_agent_queue",
+            )
+        return self._batch_queue
+
+    def generate_batch(self, prompts: list[str]) -> list[str]:
+        import time
+
+        self.in_flight_generate += 1
+        self.max_in_flight_generate = max(self.max_in_flight_generate, self.in_flight_generate)
+        try:
+            self.batch_sizes.append(len(prompts))
+            time.sleep(self.delay_s)
+            return [self.reply for _ in prompts]
+        finally:
+            self.in_flight_generate -= 1
+
+    async def generate(
+        self, messages: list[dict[str, str]], tools: list[dict[str, Any]]
+    ) -> AssistantTurn:
+        del tools
+        prompt = json.dumps(messages, ensure_ascii=False)
+        if self._batch_queue is not None:
+            text = await self._batch_queue.submit(prompt)
+        else:
+            texts = self.generate_batch([prompt])
+            text = texts[0]
+        return AssistantTurn(turn_index=len(messages), content=text)
+
+    async def aclose_batch_queue(self) -> None:
+        if self._batch_queue is not None:
+            await self._batch_queue.stop()
+            self._batch_queue = None
+
+
+class _CountingBatchSimulator:
+    def __init__(self, *, reply: str = "好的", delay_s: float = 0.01) -> None:
+        self.reply = reply
+        self.delay_s = delay_s
+        self.batch_sizes: list[int] = []
+        self.in_flight_generate = 0
+        self.max_in_flight_generate = 0
+        self._batch_queue: BatchedGenerateQueue | None = None
+
+    def enable_request_batching(
+        self, *, max_batch_size: int = 8, max_wait_ms: float = 5.0
+    ) -> BatchedGenerateQueue:
+        if self._batch_queue is None:
+            self._batch_queue = BatchedGenerateQueue(
+                self.generate_batch,
+                max_batch_size=max_batch_size,
+                max_wait_ms=max_wait_ms,
+                name="test_sim_queue",
+            )
+        return self._batch_queue
+
+    def generate_batch(self, prompts: list[str]) -> list[str]:
+        import time
+
+        self.in_flight_generate += 1
+        self.max_in_flight_generate = max(self.max_in_flight_generate, self.in_flight_generate)
+        try:
+            self.batch_sizes.append(len(prompts))
+            time.sleep(self.delay_s)
+            return [self.reply for _ in prompts]
+        finally:
+            self.in_flight_generate -= 1
+
+    async def respond(self, task: Any, history: list[dict[str, str]]) -> str:
+        del task
+        prompt = json.dumps(history, ensure_ascii=False)
+        if self._batch_queue is not None:
+            return await self._batch_queue.submit(prompt)
+        return self.generate_batch([prompt])[0]
+
+    async def aclose_batch_queue(self) -> None:
+        if self._batch_queue is not None:
+            await self._batch_queue.stop()
+            self._batch_queue = None
+
+
+def test_batched_generate_queue_coalesces_and_serializes_llm_generate() -> None:
+    async def _run() -> None:
+        batches: list[int] = []
+        in_flight = 0
+        max_in_flight = 0
+
+        def gen(prompts: list[str]) -> list[str]:
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            try:
+                import time
+
+                batches.append(len(prompts))
+                time.sleep(0.03)
+                return [f"out:{p}" for p in prompts]
+            finally:
+                in_flight -= 1
+
+        q = BatchedGenerateQueue(gen, max_batch_size=8, max_wait_ms=40.0, name="t")
+        await q.start()
+        outs = await asyncio.gather(*[q.submit(f"p{i}") for i in range(8)])
+        await q.stop()
+        assert outs == [f"out:p{i}" for i in range(8)]
+        assert max(batches) > 1
+        assert q.stats.max_batch_size > 1
+        assert max_in_flight == 1  # single in-flight generate
+
+    asyncio.run(_run())
+
+
+def _write_stream1_and_manifest(
+    tmp_path: Path,
+    tasks: list[dict[str, Any]],
+) -> tuple[Path, Path]:
+    stream1 = tmp_path / "stream1"
+    stream1.mkdir(parents=True, exist_ok=True)
+    # STREAM1_FILES maps task_type -> file; write all into agent_sft_main.jsonl
+    main = stream1 / "agent_sft_main.jsonl"
+    # also create empty others referenced by STREAM1_FILES if needed
+    for name in (
+        "agent_sft_main.jsonl",
+        "agent_sft_adversarial.jsonl",
+        "agent_sft_contrast_pairs.jsonl",
+        "agent_sft_naturalized_pairs.jsonl",
+    ):
+        p = stream1 / name
+        if not p.exists():
+            p.write_text("", encoding="utf-8")
+    with main.open("w", encoding="utf-8") as fh:
+        for task in tasks:
+            fh.write(json.dumps({"task": task}, ensure_ascii=False) + "\n")
+    manifest = tmp_path / "manifest.jsonl"
+    with manifest.open("w", encoding="utf-8") as fh:
+        for task in tasks:
+            fh.write(
+                json.dumps(
+                    {
+                        "sample_id": f"traj_{task['task_id']}",
+                        "task_id": task["task_id"],
+                        "task_type": task["task_type"],
+                        "expected_terminal_action": task.get("expected_terminal_action", "Finish"),
+                        "source_file": "agent_sft_main.jsonl",
+                        "persona_subgroup": "non_vulnerable",
+                        "decision_concept_primary": "DC-01",
+                        "flow_variant": None,
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    return stream1, manifest
+
+
+def _minimal_balance_task(task_id: str) -> dict[str, Any]:
+    """Minimal account_balance_query-shaped task that CanonicalTask accepts."""
+    # Load a real fixture and rewrite task_id for isolation.
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/tasks/hf_balance_happy.json"
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    # fixture may be the task itself or wrap it
+    task = data.get("task", data)
+    task = dict(task)
+    task["task_id"] = task_id
+    task.pop("expected_terminal_action", None)  # not a CanonicalTask field
+    if "opening_message" not in task or not task["opening_message"]:
+        task["opening_message"] = "你好，我想查一下公积金余额。"
+    return task
+
+
+def test_episode_concurrency_true_batch_gt1_order_exception_missing_resume(tmp_path: Path) -> None:
+    # Finish-on-first-assistant-turn so episodes are short and turns align for batching.
+    finish_xml = '<analysis>done</analysis><action type="Finish">已办结</action>'
+    # Use a deliberately incomplete final_state; strict_success may be False but
+    # rollout should complete without exception.
+    agent = _CountingBatchAgent(reply=finish_xml, delay_s=0.02)
+    simulator = _CountingBatchSimulator(reply="嗯", delay_s=0.01)
+
+    tasks = [_minimal_balance_task(f"t{i}") for i in range(4)]
+    # Missing task id present only in manifest
+    stream1, manifest = _write_stream1_and_manifest(tmp_path, tasks)
+    with manifest.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "sample_id": "traj_missing",
+                    "task_id": "missing_task_xyz",
+                    "task_type": "account_balance_query",
+                    "expected_terminal_action": "Finish",
+                    "source_file": "agent_sft_main.jsonl",
+                    "persona_subgroup": "non_vulnerable",
+                    "decision_concept_primary": "DC-01",
+                    "flow_variant": None,
+                }
+            )
+            + "\n"
+        )
+
+    out1 = tmp_path / "out1"
+    report = asyncio.run(
+        run_free_rollout_eval(
+            stream1_dir=stream1,
+            split_manifest=manifest,
+            out_dir=out1,
+            agent_model_name_or_path="unused",
+            agent_lora_path=None,
+            simulator_model_name_or_path="unused",
+            simulator_lora_path=None,
+            rollouts_per_task=2,
+            max_turns=3,
+            episode_concurrency=4,
+            batch_max_wait_ms=50.0,
+            agent=agent,
+            simulator=simulator,
+            write_learnability_sidecar_file=True,
+            probe_checkpoint="test-ckpt",
+            probe_date="2026-07-14",
+            pass_criterion="strict_success",
+        )
+    )
+
+    detail = [
+        json.loads(line)
+        for line in (out1 / "free_rollout_detail.jsonl").read_text().splitlines()
+        if line
+    ]
+    # 4 tasks * 2 + 1 missing * 2 = 10 rows
+    assert len(detail) == 10
+    # Deterministic write order: missing jobs are after real tasks in job list
+    # (manifest order). Check no duplicate keys.
+    keys = [(r["task_id"], r["rollout_index"]) for r in detail]
+    assert len(keys) == len(set(keys))
+    assert ("missing_task_xyz", 0) in keys
+    assert ("missing_task_xyz", 1) in keys
+    missing_rows = [r for r in detail if r["task_id"] == "missing_task_xyz"]
+    assert all(r["failure_class"] == "missing_task" for r in missing_rows)
+
+    # True batching: at least one multi-prompt generate_batch
+    assert max(agent.batch_sizes) > 1, agent.batch_sizes
+    assert agent.max_in_flight_generate == 1
+    assert report["run_config"]["episode_concurrency"] == 4
+    assert report["run_config"]["batch_queue_stats"]["agent"]["max_batch_size"] > 1
+
+    # Exception isolation: poison agent after resume baseline
+    class _BoomAgent(_CountingBatchAgent):
+        async def generate(self, messages, tools):  # type: ignore[no-untyped-def]
+            if "boom" in json.dumps(messages):
+                raise RuntimeError("boom")
+            return await super().generate(messages, tools)
+
+    # Resume: re-run same out dir should skip completed, add nothing new
+    n_before = len(detail)
+    agent2 = _CountingBatchAgent(reply=finish_xml, delay_s=0.01)
+    sim2 = _CountingBatchSimulator(delay_s=0.005)
+    asyncio.run(
+        run_free_rollout_eval(
+            stream1_dir=stream1,
+            split_manifest=manifest,
+            out_dir=out1,
+            agent_model_name_or_path="unused",
+            agent_lora_path=None,
+            simulator_model_name_or_path="unused",
+            simulator_lora_path=None,
+            rollouts_per_task=2,
+            max_turns=3,
+            episode_concurrency=4,
+            batch_max_wait_ms=30.0,
+            agent=agent2,
+            simulator=sim2,
+            resume=True,
+            write_learnability_sidecar_file=True,
+            probe_checkpoint="test-ckpt",
+            probe_date="2026-07-14",
+        )
+    )
+    detail2 = [
+        json.loads(line)
+        for line in (out1 / "free_rollout_detail.jsonl").read_text().splitlines()
+        if line
+    ]
+    assert len(detail2) == n_before  # no duplicates on resume
+
+    # Exception isolation with concurrent jobs: one bad task does not kill others
+    boom_task = _minimal_balance_task("boom_task")
+    boom_task["opening_message"] = "boom please fail"  # not actually used by agent check
+    tasks_b = [_minimal_balance_task("ok1"), boom_task, _minimal_balance_task("ok2")]
+    stream1b, manifest_b = _write_stream1_and_manifest(tmp_path / "b", tasks_b)
+
+    class _SelectiveBoom(_CountingBatchAgent):
+        async def generate(self, messages, tools):  # type: ignore[no-untyped-def]
+            # Fail only for boom_task by checking trajectory id not available;
+            # fail on second concurrent call counter for boom via task open msg in history
+            blob = json.dumps(messages, ensure_ascii=False)
+            if "boom please fail" in blob or any(
+                "boom" in str(m.get("content", "")) for m in messages if isinstance(m, dict)
+            ):
+                # first user is opening from task_opening_message source
+                if messages and messages[0].get("content") == "boom please fail":
+                    raise RuntimeError("isolated-boom")
+            return await super().generate(messages, tools)
+
+    agent_b = _SelectiveBoom(reply=finish_xml, delay_s=0.02)
+    sim_b = _CountingBatchSimulator(delay_s=0.01)
+    out_b = tmp_path / "out_boom"
+    asyncio.run(
+        run_free_rollout_eval(
+            stream1_dir=stream1b,
+            split_manifest=manifest_b,
+            out_dir=out_b,
+            agent_model_name_or_path="unused",
+            agent_lora_path=None,
+            simulator_model_name_or_path="unused",
+            simulator_lora_path=None,
+            rollouts_per_task=1,
+            max_turns=3,
+            episode_concurrency=3,
+            batch_max_wait_ms=40.0,
+            agent=agent_b,
+            simulator=sim_b,
+            write_learnability_sidecar_file=False,
+            probe_checkpoint="test-ckpt",
+            probe_date="2026-07-14",
+        )
+    )
+    rows_b = [
+        json.loads(line)
+        for line in (out_b / "free_rollout_detail.jsonl").read_text().splitlines()
+        if line
+    ]
+    assert len(rows_b) == 3
+    by_id = {r["task_id"]: r for r in rows_b}
+    assert by_id["boom_task"]["failure_class"] == "rollout_exception"
+    assert by_id["ok1"]["failure_class"] in (None, "state_mismatch") or by_id["ok1"][
+        "terminated_by"
+    ] in {"Finish", "hard_violation", "max_turns"}
+    assert by_id["ok2"]["task_id"] == "ok2"
+
+
+def test_episode_concurrency_default_one_no_batch_queue_stats_required(tmp_path: Path) -> None:
+    finish_xml = '<analysis>done</analysis><action type="Finish">已办结</action>'
+    agent = _CountingBatchAgent(reply=finish_xml, delay_s=0.0)
+    sim = _CountingBatchSimulator(delay_s=0.0)
+    tasks = [_minimal_balance_task("solo")]
+    stream1, manifest = _write_stream1_and_manifest(tmp_path, tasks)
+    out = tmp_path / "out_seq"
+    report = asyncio.run(
+        run_free_rollout_eval(
+            stream1_dir=stream1,
+            split_manifest=manifest,
+            out_dir=out,
+            agent_model_name_or_path="unused",
+            agent_lora_path=None,
+            simulator_model_name_or_path="unused",
+            simulator_lora_path=None,
+            rollouts_per_task=2,
+            max_turns=2,
+            episode_concurrency=1,
+            agent=agent,
+            simulator=sim,
+            write_learnability_sidecar_file=False,
+            probe_checkpoint="c",
+            probe_date="2026-07-14",
+        )
+    )
+    assert report["run_config"]["episode_concurrency"] == 1
+    # sequential path does not enable batch queue
+    assert report["run_config"]["batch_queue_stats"] == {}
+    assert agent.batch_sizes  # still called single-prompt
+    assert max(agent.batch_sizes) == 1
