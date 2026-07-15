@@ -35,7 +35,9 @@ from agentic_gov.schemas.task import CanonicalTask
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def _load_stream1_rows(stream1_dir: Path) -> dict[str, dict[str, Any]]:
@@ -87,7 +89,10 @@ def _turn_to_runtime_message(turn: dict[str, Any]) -> dict[str, str] | None:
     if role == "user":
         return {"role": "user", "content": str(turn.get("content") or "")}
     if role == "assistant":
-        return {"role": "assistant", "content": str(turn.get("raw_output") or turn.get("content") or "")}
+        return {
+            "role": "assistant",
+            "content": str(turn.get("raw_output") or turn.get("content") or ""),
+        }
     if role in {"tool", "observation"}:
         # Runtime stores tool results as ShareGPT observation; vLLM/HF Qwen
         # templates render them after observation->tool remapping.
@@ -102,7 +107,9 @@ def _observation_as_tool(messages: list[dict[str, str]]) -> list[dict[str, str]]
     ]
 
 
-def _assistant_prefixes_from_gold(row: dict[str, Any], *, max_prefixes: int | None) -> list[dict[str, Any]]:
+def _assistant_prefixes_from_gold(
+    row: dict[str, Any], *, max_prefixes: int | None
+) -> list[dict[str, Any]]:
     raw_traj = row.get("trajectory") or row.get("gold_trajectory") or {}
     turns = raw_traj.get("turns") if isinstance(raw_traj, dict) else None
     if not isinstance(turns, list):
@@ -149,7 +156,9 @@ def _render_chat(
     return cast(str, result)
 
 
-def _diff_ids(a: list[int], b: list[int], tokenizer: Any, *, label_a: str, label_b: str) -> dict[str, Any]:
+def _diff_ids(
+    a: list[int], b: list[int], tokenizer: Any, *, label_a: str, label_b: str
+) -> dict[str, Any]:
     common = 0
     for x, y in zip(a, b, strict=False):
         if x != y:
@@ -198,7 +207,9 @@ def run_prompt_diff(
     if task_ids:
         selected_ids = task_ids
     else:
-        selected_ids = [str(r.get("task_id")) for r in manifest_rows[:max_tasks] if r.get("task_id")]
+        selected_ids = [
+            str(r.get("task_id")) for r in manifest_rows[:max_tasks] if r.get("task_id")
+        ]
 
     tokenizers = {
         "base_tokenizer": _load_tokenizer(base_tokenizer),
@@ -234,9 +245,18 @@ def run_prompt_diff(
         }
         for prefix in prefixes:
             messages = cast(list[dict[str, str]], prefix["history"])
-            ids_agent = cast(list[int], _render_chat(tokenizers["agent_tokenizer"], messages, tools=tools, tokenize=True))
-            ids_merged = cast(list[int], _render_chat(tokenizers["merged_tokenizer"], messages, tools=tools, tokenize=True))
-            ids_base = cast(list[int], _render_chat(tokenizers["base_tokenizer"], messages, tools=tools, tokenize=True))
+            ids_agent = cast(
+                list[int],
+                _render_chat(tokenizers["agent_tokenizer"], messages, tools=tools, tokenize=True),
+            )
+            ids_merged = cast(
+                list[int],
+                _render_chat(tokenizers["merged_tokenizer"], messages, tools=tools, tokenize=True),
+            )
+            ids_base = cast(
+                list[int],
+                _render_chat(tokenizers["base_tokenizer"], messages, tools=tools, tokenize=True),
+            )
             ids_think_false = cast(
                 list[int],
                 _render_chat(
@@ -305,8 +325,15 @@ def run_prompt_diff(
         "tasks": reports,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"wrote": str(output_path), "aggregate": aggregate}, ensure_ascii=False, indent=2), flush=True)
+    output_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        json.dumps(
+            {"wrote": str(output_path), "aggregate": aggregate}, ensure_ascii=False, indent=2
+        ),
+        flush=True,
+    )
     return payload
 
 
@@ -434,10 +461,13 @@ def run_hf_logits(
                 "prompt_head": prompt_text[:2000],
                 "max_abs_logit_diff": float(diff.max().item()),
                 "mean_abs_logit_diff": float(diff.mean().item()),
-                "rmse_logit_diff": float(math.sqrt(torch.mean((logits_lora - logits_merged) ** 2).item())),
+                "rmse_logit_diff": float(
+                    math.sqrt(torch.mean((logits_lora - logits_merged) ** 2).item())
+                ),
                 "top_lora": _topk_from_logits(logits_lora, tok, k=top_k),
                 "top_merged": _topk_from_logits(logits_merged, tok, k=top_k),
-                "argmax_equal": int(torch.argmax(logits_lora).item()) == int(torch.argmax(logits_merged).item()),
+                "argmax_equal": int(torch.argmax(logits_lora).item())
+                == int(torch.argmax(logits_merged).item()),
             }
         )
 
@@ -451,8 +481,15 @@ def run_hf_logits(
         "cases": cases,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"wrote": str(output_path), "n_cases": len(cases)}, ensure_ascii=False, indent=2), flush=True)
+    output_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        json.dumps(
+            {"wrote": str(output_path), "n_cases": len(cases)}, ensure_ascii=False, indent=2
+        ),
+        flush=True,
+    )
     return payload
 
 

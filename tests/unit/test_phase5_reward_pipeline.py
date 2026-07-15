@@ -296,9 +296,14 @@ def test_runtime_glue_attaches_serialized_reward_breakdown() -> None:
     assert breakdown.success_strict is True
 
 
-def _finish_perfect_episode(task: CanonicalTask, *, turns: list[Any] | None = None) -> EpisodeResult:
+def _finish_perfect_episode(
+    task: CanonicalTask, *, turns: list[Any] | None = None
+) -> EpisodeResult:
     trajectory = _trajectory(
-        *(turns or [UserTurn(turn_index=0, content="u"), _assistant("预计3个工作日到账，申请已提交。")])
+        *(
+            turns
+            or [UserTurn(turn_index=0, content="u"), _assistant("预计3个工作日到账，申请已提交。")]
+        )
     )
     return EpisodeResult(
         trajectory=trajectory,

@@ -163,7 +163,9 @@ def load_corpus(path: Path) -> list[CorpusItem]:
         for group in payload["groups"]:
             if not isinstance(group, dict):
                 raise ValueError("each corpus group must be an object")
-            group_id = str(group.get("group_id") or group.get("scenario_id") or f"group_{len(records)}")
+            group_id = str(
+                group.get("group_id") or group.get("scenario_id") or f"group_{len(records)}"
+            )
             requests = group.get("requests")
             if not isinstance(requests, list):
                 raise ValueError(f"group {group_id!r} missing requests list")
@@ -475,7 +477,9 @@ def _run_one_behind_semaphore(
         semaphore.release()
 
 
-def compute_burst_metrics(*, makespan_s: float, t_overlap_s: float, t_rollout_s: float) -> dict[str, float]:
+def compute_burst_metrics(
+    *, makespan_s: float, t_overlap_s: float, t_rollout_s: float
+) -> dict[str, float]:
     judge_extra_s = max(0.0, makespan_s - t_overlap_s)
     epsilon = judge_extra_s / t_rollout_s if t_rollout_s > 0 else 0.0
     return {"makespan_s": makespan_s, "judge_extra_s": judge_extra_s, "epsilon": epsilon}
@@ -518,7 +522,10 @@ def run_burst(
             "t_window_s": t_window_s,
             "within_t_window": makespan_s <= t_window_s,
             "timeout_count": summary["errors_by_type"].get("timeout", 0),
-            "timeout_requires_production_fallback_check": summary["errors_by_type"].get("timeout", 0) > 0,
+            "timeout_requires_production_fallback_check": summary["errors_by_type"].get(
+                "timeout", 0
+            )
+            > 0,
             **compute_burst_metrics(
                 makespan_s=makespan_s,
                 t_overlap_s=t_overlap_s,
@@ -586,7 +593,9 @@ def run_cache_ab(
         group_makespans: list[float] = []
         for group_items in grouped_items:
             if arm_name == "concurrent":
-                results, wall_s = _run_group_concurrent(shared_adjudicator, group_items, concurrency)
+                results, wall_s = _run_group_concurrent(
+                    shared_adjudicator, group_items, concurrency
+                )
             else:
                 results, wall_s = _run_group_staged(shared_adjudicator, group_items, concurrency)
             all_results.extend(results)
@@ -620,11 +629,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--env-file", type=Path, default=None)
     parser.add_argument("--mode", choices=("sweep", "burst", "cache-ab"), default="sweep")
     parser.add_argument("--corpus", type=Path, default=None)
-    parser.add_argument("--groups", type=int, default=8, help="synthetic groups when --corpus is absent")
-    parser.add_argument("--k", type=int, default=8, help="synthetic rollouts per group when --corpus is absent")
+    parser.add_argument(
+        "--groups", type=int, default=8, help="synthetic groups when --corpus is absent"
+    )
+    parser.add_argument(
+        "--k", type=int, default=8, help="synthetic rollouts per group when --corpus is absent"
+    )
     parser.add_argument("--requests", type=int, default=200, help="measured requests per sweep run")
     parser.add_argument("--burst-requests", type=int, default=None)
-    parser.add_argument("--concurrency", type=parse_concurrency, default=parse_concurrency("1,2,4,8,16,32"))
+    parser.add_argument(
+        "--concurrency", type=parse_concurrency, default=parse_concurrency("1,2,4,8,16,32")
+    )
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--warmup", type=int, default=0)

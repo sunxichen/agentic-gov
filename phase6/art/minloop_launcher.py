@@ -532,7 +532,7 @@ async def train() -> dict[str, Any]:
 
 def _log_adjudicator_metrics(metrics: dict[str, float]) -> None:
     try:
-        import wandb  # type: ignore[import-not-found]
+        import wandb
     except ImportError:
         return
     if getattr(wandb, "run", None) is None:  # pragma: no cover - server optional
@@ -541,7 +541,9 @@ def _log_adjudicator_metrics(metrics: dict[str, float]) -> None:
         define_metric = getattr(wandb, "define_metric", None)
         if callable(define_metric):
             define_metric("adjudicator/*")
-        wandb.log(metrics)
+        log = getattr(wandb, "log", None)
+        if callable(log):
+            log(metrics)
     except Exception:
         return
 

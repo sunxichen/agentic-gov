@@ -197,9 +197,8 @@ class FuseDecision:
     def probe_message(self, *, step: int) -> str | None:
         if not self.probe_requested:
             return None
-        return (
-            f"Phase 6 train fuse PROBE requested at step {step}: "
-            + "; ".join(self.probe_reasons)
+        return f"Phase 6 train fuse PROBE requested at step {step}: " + "; ".join(
+            self.probe_reasons
         )
 
 
@@ -383,14 +382,10 @@ class TrainFuseState:
         triggered = False
         if fmt_value is not None and fmt_value > fmt_threshold:
             triggered = True
-            reasons.append(
-                f"probe format_failure={fmt_value:g} > {fmt_threshold:g}"
-            )
+            reasons.append(f"probe format_failure={fmt_value:g} > {fmt_threshold:g}")
         if hv_value is not None and hv_value > hv_threshold:
             triggered = True
-            reasons.append(
-                f"probe hard_violation={hv_value:g} > {hv_threshold:g}"
-            )
+            reasons.append(f"probe hard_violation={hv_value:g} > {hv_threshold:g}")
 
         if triggered:
             self._probe_fail_count += 1
@@ -437,12 +432,8 @@ class TrainFuseState:
     # Internal: D-class calibration
     # ------------------------------------------------------------------
 
-    def _maybe_arm_calibration(
-        self, step: int | None, telemetry: dict[str, float | str]
-    ) -> None:
-        telemetry["fuse/calibration_enabled"] = (
-            1.0 if self.config.calibration_enabled else 0.0
-        )
+    def _maybe_arm_calibration(self, step: int | None, telemetry: dict[str, float | str]) -> None:
+        telemetry["fuse/calibration_enabled"] = 1.0 if self.config.calibration_enabled else 0.0
         telemetry["fuse/calibration_steps"] = float(self.config.calibration_steps)
         if (
             self.config.calibration_enabled
@@ -513,27 +504,17 @@ class TrainFuseState:
                 detail = f"{key}={value:g} > {threshold:g}"
 
                 if streak >= required:
-                    reasons.append(
-                        f"{detail} (A-class: consecutive {streak}/{required})"
-                    )
+                    reasons.append(f"{detail} (A-class: consecutive {streak}/{required})")
                 elif self.config.probe_enabled and not self._probe_in_cooldown(step):
-                    probe_reasons.append(
-                        f"{detail} (A-class: single-step breach, probe requested)"
-                    )
+                    probe_reasons.append(f"{detail} (A-class: single-step breach, probe requested)")
                 elif self.config.probe_enabled and self._probe_in_cooldown(step):
-                    warnings.append(
-                        f"{detail} (A-class: single-step breach, probe in cooldown)"
-                    )
+                    warnings.append(f"{detail} (A-class: single-step breach, probe in cooldown)")
                 else:
-                    warnings.append(
-                        f"{detail} (A-class: single-step breach, probe disabled)"
-                    )
+                    warnings.append(f"{detail} (A-class: single-step breach, probe disabled)")
             else:
                 if is_post:
                     setattr(self, streak_attr, 0)
-                telemetry[f"fuse/breach_streak/{canonical}"] = float(
-                    getattr(self, streak_attr)
-                )
+                telemetry[f"fuse/breach_streak/{canonical}"] = float(getattr(self, streak_attr))
 
         # Only mark clean step when *both* quality metrics are clean
         if is_post and both_clean:
@@ -643,22 +624,17 @@ class TrainFuseState:
                         f"B-class {canonical} breach (streak={current_streak}/{required}, "
                         f"upgraded → quality probe)"
                     )
-                    probe_reasons.append(
-                        f"B-class {canonical} breach upgraded to quality probe"
-                    )
+                    probe_reasons.append(f"B-class {canonical} breach upgraded to quality probe")
                 else:
                     warnings.append(
                         f"B-class {canonical} breach (streak={current_streak}/{required}, "
                         f"upgraded but probe in cooldown)"
                     )
             elif not self._calibration_armed:
-                warnings.append(
-                    f"B-class {canonical} breach (calibration mode, warn-only)"
-                )
+                warnings.append(f"B-class {canonical} breach (calibration mode, warn-only)")
             else:
                 warnings.append(
-                    f"B-class {canonical} breach (streak={current_streak}/{required}, "
-                    f"warn-only)"
+                    f"B-class {canonical} breach (streak={current_streak}/{required}, warn-only)"
                 )
 
         history.append(value)
@@ -687,9 +663,7 @@ class TrainFuseState:
             telemetry["fuse/value/prob_ratio_max"] = value
             telemetry["fuse/threshold/prob_ratio_max"] = threshold
             if value > threshold:
-                reasons.append(
-                    f"{key}={value:g} > {threshold:g} (C-class hard fuse)"
-                )
+                reasons.append(f"{key}={value:g} > {threshold:g} (C-class hard fuse)")
 
         # clip_frac_high — hard stop or warn depending on config
         found = _first_numeric(metrics, _ALIASES_CLIP_FRAC_HIGH)
@@ -891,9 +865,7 @@ def record_probe_result(
 # ----------------------------------------------------------------------
 
 
-def _first_numeric(
-    metrics: dict[str, Any], aliases: tuple[str, ...]
-) -> tuple[str, float] | None:
+def _first_numeric(metrics: dict[str, Any], aliases: tuple[str, ...]) -> tuple[str, float] | None:
     for key in aliases:
         value = metrics.get(key)
         if isinstance(value, bool):

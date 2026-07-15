@@ -706,9 +706,7 @@ def test_c_class_clip_frac_high_warn_only_by_default() -> None:
 def test_c_class_clip_frac_high_hard_stop_when_enabled() -> None:
     """C-class: clip_frac_high is a hard stop when explicitly enabled."""
 
-    state = TrainFuseState(
-        TrainFuseConfig(enabled=True, clip_frac_high_hard_stop=True)
-    )
+    state = TrainFuseState(TrainFuseConfig(enabled=True, clip_frac_high_hard_stop=True))
 
     decision = state.evaluate(
         {

@@ -47,7 +47,9 @@ def normalize_tokenizer_dir(
         if not fixed_template_path.exists():
             raise FileNotFoundError(f"fixed chat template not found: {fixed_template_path}")
         fixed_text = fixed_template_path.read_text(encoding="utf-8")
-        existing = chat_template_path.read_text(encoding="utf-8") if chat_template_path.exists() else None
+        existing = (
+            chat_template_path.read_text(encoding="utf-8") if chat_template_path.exists() else None
+        )
         if existing != fixed_text:
             _backup_file(chat_template_path, backup)
             chat_template_path.write_text(fixed_text, encoding="utf-8")

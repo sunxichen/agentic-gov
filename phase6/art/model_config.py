@@ -46,9 +46,11 @@ class Phase6ModelConfig:
     # WandbCallback crashes here (wandb.config.update before an active run exists
     # in the dedicated unsloth train context); ART already logs all step metrics
     # via model.log(), so the HF wandb integration is redundant.
-    extra_trainer_args: dict[str, Any] = field(default_factory=lambda: {
-        "report_to": "none",
-    })
+    extra_trainer_args: dict[str, Any] = field(
+        default_factory=lambda: {
+            "report_to": "none",
+        }
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +84,9 @@ def _install_art_optional_import_stubs() -> None:
     if art_model_support_name not in sys.modules:
         art_model_support = types.ModuleType(art_model_support_name)
 
-        def default_target_modules_for_model(*args: Any, **kwargs: Any) -> list[str]:  # pragma: no cover
+        def default_target_modules_for_model(
+            *args: Any, **kwargs: Any
+        ) -> list[str]:  # pragma: no cover
             del args, kwargs
             return list(DEFAULT_LORA_TARGET_MODULES)
 
@@ -226,7 +230,9 @@ def create_trainable_model(config: Phase6ModelConfig) -> Any:
     try:
         import art  # type: ignore[import-not-found]
     except ImportError as exc:  # pragma: no cover - server-only dependency
-        raise RuntimeError("create_trainable_model requires openpipe-art in the server venv") from exc
+        raise RuntimeError(
+            "create_trainable_model requires openpipe-art in the server venv"
+        ) from exc
 
     kwargs: dict[str, Any] = {
         "name": config.name,
@@ -314,7 +320,9 @@ def _install_agent_vllm_log_alias_patch() -> None:
     if not callable(original_start):
         return
 
-    async def patched_start(self: Any, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover - server integration
+    async def patched_start(
+        self: Any, *args: Any, **kwargs: Any
+    ) -> Any:  # pragma: no cover - server integration
         result = await original_start(self, *args, **kwargs)
         src = getattr(self, "log_path", None)
         dst = _agent_vllm_log_path()
@@ -352,7 +360,9 @@ def _alias_log_file(src: Path, dst: Path) -> None:
         print(f"[phase6] failed to alias agent vLLM server log {dst}: {exc}", flush=True)
 
 
-async def register_model_with_backend(model_config: Phase6ModelConfig, backend_config: Phase6BackendConfig | None = None) -> tuple[Any, Any]:
+async def register_model_with_backend(
+    model_config: Phase6ModelConfig, backend_config: Phase6BackendConfig | None = None
+) -> tuple[Any, Any]:
     """Create backend/model and register the model."""
 
     backend = create_local_backend(backend_config)
@@ -420,7 +430,7 @@ async def close_backend(backend: Any) -> None:
 
     try:
         await asyncio.wait_for(_close(), timeout=timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         print(
             f"[phase6] ART backend.close timed out after {timeout:.0f}s; "
             "abandoning close to preserve failure diagnostics / avoid hang",

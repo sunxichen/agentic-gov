@@ -139,7 +139,12 @@ def test_episode_runner_can_seed_first_user_from_task_opening_message() -> None:
 
     assert simulator.calls == 1
     assert result.terminated_by == "Finish"
-    assert [turn.role for turn in result.trajectory.turns] == ["user", "assistant", "user", "assistant"]
+    assert [turn.role for turn in result.trajectory.turns] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
     first_user = result.trajectory.turns[0]
     second_user = result.trajectory.turns[2]
     assert isinstance(first_user, UserTurn)

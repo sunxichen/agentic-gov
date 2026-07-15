@@ -20,10 +20,10 @@ import hashlib
 import json
 import os
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
-
+from typing import TextIO
 
 DEFAULT_IGNORES = [
     ".git/",
@@ -62,9 +62,7 @@ def load_patterns(paths: Iterable[str], root: Path) -> list[str]:
                 if not line or line.startswith("#"):
                     continue
                 if line.startswith("!"):
-                    raise SystemExit(
-                        f"{path}: negation patterns are not supported: {line!r}"
-                    )
+                    raise SystemExit(f"{path}: negation patterns are not supported: {line!r}")
                 patterns.append(line)
 
     return patterns
@@ -207,12 +205,15 @@ def main() -> int:
     patterns = load_patterns(args.ignore, root)
     rows = iter_rows(root, patterns, args.include_path)
 
-    out = sys.stdout if args.output == "-" else open(args.output, "w", encoding="utf-8")
-    with out:
+    def write_rows(out: TextIO) -> None:
         for row in rows:
-            out.write(
-                json.dumps(row.__dict__, ensure_ascii=False, sort_keys=True) + "\n"
-            )
+            out.write(json.dumps(row.__dict__, ensure_ascii=False, sort_keys=True) + "\n")
+
+    if args.output == "-":
+        write_rows(sys.stdout)
+    else:
+        with open(args.output, "w", encoding="utf-8") as out:
+            write_rows(out)
 
     return 0
 

@@ -25,7 +25,7 @@ def load_manifest(path: str | None) -> dict[str, dict[str, Any]]:
         return {}
 
     data: dict[str, dict[str, Any]] = {}
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for lineno, line in enumerate(f, start=1):
             if not line.strip():
                 continue

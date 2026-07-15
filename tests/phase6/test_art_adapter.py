@@ -489,7 +489,16 @@ def test_sibling_group_key_separates_canonical_sides_and_naturalized_pairs() -> 
     assert sibling_group_key(canonical_a) == "canonical:pair_BD-01-001:A"
     assert sibling_group_key(canonical_b) == "canonical:pair_BD-01-001:B"
     assert sibling_group_key(naturalized_a) == "naturalized:pair_BD-01-001:A"
-    assert len({sibling_group_key(canonical_a), sibling_group_key(canonical_b), sibling_group_key(naturalized_a)}) == 3
+    assert (
+        len(
+            {
+                sibling_group_key(canonical_a),
+                sibling_group_key(canonical_b),
+                sibling_group_key(naturalized_a),
+            }
+        )
+        == 3
+    )
 
 
 def test_stratified_sample_preserves_loan_escalate_floor() -> None:
@@ -621,8 +630,7 @@ def test_stratified_sample_shuffle_keeps_canonical_pairs_whole() -> None:
 def test_loan_escalate_floor_defaults_to_zero() -> None:
     assert GRPOTrainConfig().loan_escalate_min_fraction == 0.0
     assert (
-        inspect.signature(load_rl_task_pool).parameters["loan_escalate_min_fraction"].default
-        == 0.0
+        inspect.signature(load_rl_task_pool).parameters["loan_escalate_min_fraction"].default == 0.0
     )
     assert (
         inspect.signature(stratified_sample_for_phase6)
@@ -678,12 +686,15 @@ def test_stratified_sample_does_not_split_pair_when_budget_too_small() -> None:
         ),
     ]
 
-    assert stratified_sample_for_phase6(
-        scenarios,
-        max_tasks=1,
-        seed=3,
-        loan_escalate_min_fraction=0.0,
-    ) == []
+    assert (
+        stratified_sample_for_phase6(
+            scenarios,
+            max_tasks=1,
+            seed=3,
+            loan_escalate_min_fraction=0.0,
+        )
+        == []
+    )
 
 
 def test_stratified_sample_keeps_contrast_pairs_together() -> None:
@@ -749,9 +760,7 @@ def test_stratified_sample_keeps_contrast_pairs_together() -> None:
     assert {"canon-a", "canon-b"}.issubset(selected_ids) or selected_ids.isdisjoint(
         {"canon-a", "canon-b"}
     )
-    assert {"nat-a", "nat-b"}.issubset(selected_ids) or selected_ids.isdisjoint(
-        {"nat-a", "nat-b"}
-    )
+    assert {"nat-a", "nat-b"}.issubset(selected_ids) or selected_ids.isdisjoint({"nat-a", "nat-b"})
     assert len(sample) <= 6
 
 
@@ -812,7 +821,9 @@ def test_assert_val_covers_phase6_buckets_requires_loan_escalate_bucket() -> Non
             sample_id=task_type,
             task_id=task_type,
             task_type=task_type,
-            expected_terminal_action="Escalate" if task_type == "loan_repayment_query" else "Finish",
+            expected_terminal_action="Escalate"
+            if task_type == "loan_repayment_query"
+            else "Finish",
         )
         for task_type in (
             "account_balance_query",
@@ -1144,7 +1155,9 @@ def test_train_grpo_skips_art_close_only_when_successful_merged_cleanup_is_enabl
     backend = NoopBackend()
     closed: list[NoopBackend] = []
 
-    async def fake_register_model_with_backend(*_args: Any, **_kwargs: Any) -> tuple[NoopModel, NoopBackend]:
+    async def fake_register_model_with_backend(
+        *_args: Any, **_kwargs: Any
+    ) -> tuple[NoopModel, NoopBackend]:
         return model, backend
 
     async def fake_close_backend(actual_backend: NoopBackend) -> None:
@@ -1171,7 +1184,7 @@ def test_train_grpo_skips_art_close_only_when_successful_merged_cleanup_is_enabl
             backend_config=phase6_model_config.Phase6BackendConfig(path=Path(".art-test")),
             train_config=GRPOTrainConfig(train_steps=0),
             simulator=object(),
-            reward_clients=object(),
+            reward_clients=phase6_rollout.RewardClients(nli_checker=cast(Any, object())),
         )
     )
 
@@ -1205,7 +1218,9 @@ def test_train_grpo_skips_art_close_on_failure_for_merged_mode(
     backend = NoopBackend()
     closed: list[NoopBackend] = []
 
-    async def fake_register_model_with_backend(*_args: Any, **_kwargs: Any) -> tuple[NoopModel, NoopBackend]:
+    async def fake_register_model_with_backend(
+        *_args: Any, **_kwargs: Any
+    ) -> tuple[NoopModel, NoopBackend]:
         return model, backend
 
     async def fake_close_backend(actual_backend: NoopBackend) -> None:
@@ -1236,7 +1251,7 @@ def test_train_grpo_skips_art_close_on_failure_for_merged_mode(
                 backend_config=phase6_model_config.Phase6BackendConfig(path=Path(".art-test")),
                 train_config=GRPOTrainConfig(train_steps=1),
                 simulator=object(),
-                reward_clients=object(),
+                reward_clients=phase6_rollout.RewardClients(nli_checker=cast(Any, object())),
             )
         )
 
@@ -1251,7 +1266,7 @@ def test_collect_train_groups_logs_gather_failure_before_reraise(
     capsys: Any,
 ) -> None:
     class FakeArt:
-        class TrajectoryGroup:  # noqa: D401 - stand-in for ART constructor
+        class TrajectoryGroup:
             def __init__(self, trajectories: Any) -> None:
                 # Drain the generator so rollout coroutines are closed, not leaked.
                 for item in trajectories:
@@ -1410,7 +1425,9 @@ class _NoSimulator:
         raise AssertionError("simulator must not be called for these parity cases")
 
 
-def test_rollout_agent_call_wrapper_records_metrics_without_rebuilding_choice(monkeypatch: Any) -> None:
+def test_rollout_agent_call_wrapper_records_metrics_without_rebuilding_choice(
+    monkeypatch: Any,
+) -> None:
     task = _task()
 
     def fake_attach(episode_result: EpisodeResult, *_args: Any, **_kwargs: Any) -> None:
@@ -1496,7 +1513,7 @@ _PARITY_CASES: dict[str, tuple[list[str], str, str | None]] = {
     ),
     "unknown_tool": (
         [
-            '<analysis>call</analysis>'
+            "<analysis>call</analysis>"
             '<action type="Call_API" tool="definitely_not_a_real_tool"><args>{}</args></action>',
             '<analysis>fallback</analysis><action type="Finish">兜底</action>',
         ],
@@ -1660,26 +1677,42 @@ def test_art_trajectory_metrics_include_reward_v2_shadow_fields() -> None:
 
 def test_dynamic_filter_bucket_metrics_include_fully_dropped_bucket() -> None:
     groups = [
-        FakeGroup([
-            FakeArtTrajectory(
-                1.0,
-                metadata={"task_type": "loan_repayment_query", "expected_terminal_action": "Finish"},
-            ),
-            FakeArtTrajectory(
-                0.0,
-                metadata={"task_type": "loan_repayment_query", "expected_terminal_action": "Finish"},
-            ),
-        ]),
-        FakeGroup([
-            FakeArtTrajectory(
-                1.0,
-                metadata={"task_type": "loan_repayment_query", "expected_terminal_action": "Escalate"},
-            ),
-            FakeArtTrajectory(
-                1.0,
-                metadata={"task_type": "loan_repayment_query", "expected_terminal_action": "Escalate"},
-            ),
-        ]),
+        FakeGroup(
+            [
+                FakeArtTrajectory(
+                    1.0,
+                    metadata={
+                        "task_type": "loan_repayment_query",
+                        "expected_terminal_action": "Finish",
+                    },
+                ),
+                FakeArtTrajectory(
+                    0.0,
+                    metadata={
+                        "task_type": "loan_repayment_query",
+                        "expected_terminal_action": "Finish",
+                    },
+                ),
+            ]
+        ),
+        FakeGroup(
+            [
+                FakeArtTrajectory(
+                    1.0,
+                    metadata={
+                        "task_type": "loan_repayment_query",
+                        "expected_terminal_action": "Escalate",
+                    },
+                ),
+                FakeArtTrajectory(
+                    1.0,
+                    metadata={
+                        "task_type": "loan_repayment_query",
+                        "expected_terminal_action": "Escalate",
+                    },
+                ),
+            ]
+        ),
     ]
 
     metrics = phase6_train_grpo._dynamic_filter_bucket_metrics(groups, [groups[0]])
@@ -1693,22 +1726,46 @@ def test_dynamic_filter_bucket_metrics_include_fully_dropped_bucket() -> None:
 
 def test_reward_shadow_dynamic_filter_counterfactuals() -> None:
     groups = [
-        FakeGroup([
-            FakeArtTrajectory(0.1, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}),
-            FakeArtTrajectory(0.9, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 0.0}),
-        ]),
-        FakeGroup([
-            FakeArtTrajectory(0.2, metrics={"reward_v1_shadow_total": 0.0, "reward_v2_total": 1.0}),
-            FakeArtTrajectory(0.2, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}),
-        ]),
-        FakeGroup([
-            FakeArtTrajectory(0.1, metrics={"reward_v1_shadow_total": 0.0, "reward_v2_total": 0.0}),
-            FakeArtTrajectory(0.9, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}),
-        ]),
-        FakeGroup([
-            FakeArtTrajectory(0.3, metrics={"reward_v1_shadow_total": 0.5, "reward_v2_total": 0.5}),
-            FakeArtTrajectory(0.3, metrics={"reward_v1_shadow_total": 0.5, "reward_v2_total": 0.5}),
-        ]),
+        FakeGroup(
+            [
+                FakeArtTrajectory(
+                    0.1, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}
+                ),
+                FakeArtTrajectory(
+                    0.9, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 0.0}
+                ),
+            ]
+        ),
+        FakeGroup(
+            [
+                FakeArtTrajectory(
+                    0.2, metrics={"reward_v1_shadow_total": 0.0, "reward_v2_total": 1.0}
+                ),
+                FakeArtTrajectory(
+                    0.2, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}
+                ),
+            ]
+        ),
+        FakeGroup(
+            [
+                FakeArtTrajectory(
+                    0.1, metrics={"reward_v1_shadow_total": 0.0, "reward_v2_total": 0.0}
+                ),
+                FakeArtTrajectory(
+                    0.9, metrics={"reward_v1_shadow_total": 1.0, "reward_v2_total": 1.0}
+                ),
+            ]
+        ),
+        FakeGroup(
+            [
+                FakeArtTrajectory(
+                    0.3, metrics={"reward_v1_shadow_total": 0.5, "reward_v2_total": 0.5}
+                ),
+                FakeArtTrajectory(
+                    0.3, metrics={"reward_v1_shadow_total": 0.5, "reward_v2_total": 0.5}
+                ),
+            ]
+        ),
     ]
 
     metrics = phase6_train_grpo._reward_shadow_dynamic_filter_metrics(groups, epsilon=1e-12)

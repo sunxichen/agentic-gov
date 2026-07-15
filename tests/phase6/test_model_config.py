@@ -169,7 +169,9 @@ def test_rollout_weights_mode_env_rejects_unknown_mode(monkeypatch: pytest.Monke
         phase6_model_config._env_rollout_weights_mode()
 
 
-def test_create_trainable_model_omits_rollout_weights_mode_by_default(fake_art_module: None) -> None:
+def test_create_trainable_model_omits_rollout_weights_mode_by_default(
+    fake_art_module: None,
+) -> None:
     phase6_model_config.create_trainable_model(phase6_model_config.Phase6ModelConfig())
 
     assert _FakeInternalModelConfig.last_kwargs is not None

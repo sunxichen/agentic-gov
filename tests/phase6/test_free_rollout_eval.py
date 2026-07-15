@@ -938,7 +938,7 @@ def test_episode_concurrency_true_batch_gt1_order_exception_missing_resume(tmp_p
 
     # Exception isolation: poison agent after resume baseline
     class _BoomAgent(_CountingBatchAgent):
-        async def generate(self, messages, tools):  # type: ignore[no-untyped-def]
+        async def generate(self, messages, tools):
             if "boom" in json.dumps(messages):
                 raise RuntimeError("boom")
             return await super().generate(messages, tools)
@@ -982,7 +982,7 @@ def test_episode_concurrency_true_batch_gt1_order_exception_missing_resume(tmp_p
     stream1b, manifest_b = _write_stream1_and_manifest(tmp_path / "b", tasks_b)
 
     class _SelectiveBoom(_CountingBatchAgent):
-        async def generate(self, messages, tools):  # type: ignore[no-untyped-def]
+        async def generate(self, messages, tools):
             # Fail only for boom_task by checking trajectory id not available;
             # fail on second concurrent call counter for boom via task open msg in history
             blob = json.dumps(messages, ensure_ascii=False)

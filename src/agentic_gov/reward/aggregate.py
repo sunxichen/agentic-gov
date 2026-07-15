@@ -50,7 +50,9 @@ def compute_reward(
     efficiency = compute_efficiency(episode_result, task, cfg)
 
     v1_total = _compute_v1_total(cfg, complete, disclosure, escalate, efficiency)
-    v2_total = _compute_v2_quality_ceiling_1_total(cfg, task, complete, disclosure, escalate, efficiency)
+    v2_total = _compute_v2_quality_ceiling_1_total(
+        cfg, task, complete, disclosure, escalate, efficiency
+    )
     if hard.hard_violation:
         r_total = 0.0
         v1_shadow_total = 0.0

@@ -134,7 +134,9 @@ def reward_metrics(breakdown: RewardBreakdown, episode_result: EpisodeResult) ->
     return metrics
 
 
-def task_metadata(task: CanonicalTask, episode_result: EpisodeResult | None = None) -> dict[str, Any]:
+def task_metadata(
+    task: CanonicalTask, episode_result: EpisodeResult | None = None
+) -> dict[str, Any]:
     """Return task metadata used for slicing Phase 6 training metrics."""
 
     metadata = task.metadata

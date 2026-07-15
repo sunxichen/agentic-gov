@@ -162,7 +162,9 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 sample_quotas[dim] += 1
 
-        print(json.dumps({"event": "sample_gate_start", "quotas": sample_quotas}, ensure_ascii=False))
+        print(
+            json.dumps({"event": "sample_gate_start", "quotas": sample_quotas}, ensure_ascii=False)
+        )
         sample = generate_hard_instances(
             target_count=args.sample_count,
             seed=args.seed,
@@ -195,7 +197,8 @@ def main(argv: list[str] | None = None) -> int:
             "model_counts": sample.quality_report["model_counts"],
             "quality_flag_histogram": sample.quality_report["quality_flag_histogram"],
             "reject_counts": sample.quality_report["reject_counts"],
-            "pass": accept_rate >= 0.5 and sample.quality_report["accepted"] >= max(8, args.sample_count // 3),
+            "pass": accept_rate >= 0.5
+            and sample.quality_report["accepted"] >= max(8, args.sample_count // 3),
         }
         print(json.dumps(gate, ensure_ascii=False, indent=2))
         if not gate["pass"]:
@@ -217,7 +220,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if gate["pass"] else 2
 
     # ------------------------------------------------------------------ full batch
-    print(json.dumps({"event": "full_batch_start", "target": args.target_count}, ensure_ascii=False))
+    print(
+        json.dumps({"event": "full_batch_start", "target": args.target_count}, ensure_ascii=False)
+    )
     # Prefer full DEFAULT quotas scaled to target.
     result = generate_hard_instances(
         target_count=args.target_count,

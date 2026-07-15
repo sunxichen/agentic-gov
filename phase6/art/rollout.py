@@ -132,8 +132,7 @@ async def rollout(
         # still leaves a durable type/message/task_id in the run log before any
         # later NCCL close hang can mask the traceback.
         print(
-            f"[phase6] rollout FAILED task_id={task_id} "
-            f"type={type(exc).__name__} message={exc!s}",
+            f"[phase6] rollout FAILED task_id={task_id} type={type(exc).__name__} message={exc!s}",
             flush=True,
         )
         traceback.print_exc()

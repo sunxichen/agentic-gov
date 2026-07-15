@@ -291,7 +291,9 @@ def assert_val_covers_phase6_buckets(scenarios: Sequence[RLTaskScenario]) -> Non
 def _task_source_dirs(dataset_root: Path, stream1_task_dir: Path | None) -> list[Path]:
     if stream1_task_dir is not None:
         return [stream1_task_dir]
-    repo_root = dataset_root.resolve().parents[2] if len(dataset_root.resolve().parents) > 2 else Path(".")
+    repo_root = (
+        dataset_root.resolve().parents[2] if len(dataset_root.resolve().parents) > 2 else Path(".")
+    )
     return [
         dataset_root,
         dataset_root / "stream1_final",

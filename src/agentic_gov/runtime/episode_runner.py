@@ -274,7 +274,9 @@ class MultiTurnEpisodeRunner:
                     error_detail=result.error_detail,
                 )
                 turns.append(tool_turn)
-                history.append({"role": "observation", "content": sandbox_observation_content(result)})
+                history.append(
+                    {"role": "observation", "content": sandbox_observation_content(result)}
+                )
                 turn_index += 1
                 if is_hard_sandbox_result(result):
                     error_code = result.error_code

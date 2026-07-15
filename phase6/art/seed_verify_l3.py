@@ -248,7 +248,10 @@ async def _run_l3_eval_with_agent(
             task_id = str(row.get("task_id") or "")
             if task_id:
                 existing_by_task_id[task_id] = row
-        print(f"[resume] loaded {len(existing_by_task_id)} completed rows from {detail_path}", flush=True)
+        print(
+            f"[resume] loaded {len(existing_by_task_id)} completed rows from {detail_path}",
+            flush=True,
+        )
     else:
         detail_path.write_text("", encoding="utf-8")
 
@@ -329,7 +332,9 @@ async def _run_one_l3_row(
             "fail_reasons": ["missing_task"],
         }
 
-    task_payload = stream1_row.get("task") if isinstance(stream1_row.get("task"), dict) else stream1_row
+    task_payload = (
+        stream1_row.get("task") if isinstance(stream1_row.get("task"), dict) else stream1_row
+    )
     raw_traj = stream1_row.get("trajectory") or stream1_row.get("gold_trajectory") or {}
     user_turns = _extract_scripted_user_turns(raw_traj)
     if not user_turns:
@@ -405,7 +410,9 @@ def write_balanced_manifest(
             {
                 "wrote": str(output_manifest),
                 "per_task_type": per_task_type,
-                "counts": {key: min(len(value), per_task_type) for key, value in sorted(groups.items())},
+                "counts": {
+                    key: min(len(value), per_task_type) for key, value in sorted(groups.items())
+                },
             },
             ensure_ascii=False,
             indent=2,
@@ -502,9 +509,7 @@ def _load_report(run_dir: Path) -> dict[str, Any]:
 def _load_detail_rows(run_dir: Path) -> list[dict[str, Any]]:
     return [
         cast(dict[str, Any], json.loads(line))
-        for line in (run_dir / "l3_scripted_detail.jsonl")
-        .read_text(encoding="utf-8")
-        .splitlines()
+        for line in (run_dir / "l3_scripted_detail.jsonl").read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
 
@@ -517,7 +522,9 @@ def _add_common_eval_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--top-p", type=float, default=1.0)
     parser.add_argument("--max-tokens", type=int, default=1024)
-    parser.add_argument("--resume", action="store_true", help="Resume from existing l3_scripted_detail.jsonl rows.")
+    parser.add_argument(
+        "--resume", action="store_true", help="Resume from existing l3_scripted_detail.jsonl rows."
+    )
 
 
 def _hard_exit_after_report(code: int) -> None:

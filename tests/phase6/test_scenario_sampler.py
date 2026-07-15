@@ -92,7 +92,9 @@ def test_targeted_mixture_prefers_loan_and_purchase_not_rent_or_escalate() -> No
             key = (item.task_type, item.expected_terminal_action or "unknown")
             counts[key] = counts.get(key, 0) + 1
 
-    assert counts[("loan_repayment_query", "Finish")] > counts[("withdrawal_for_purchase", "Finish")]
+    assert (
+        counts[("loan_repayment_query", "Finish")] > counts[("withdrawal_for_purchase", "Finish")]
+    )
     assert counts[("withdrawal_for_purchase", "Finish")] > 0
     assert counts[("withdrawal_for_rent", "Finish")] > 0  # baseline coverage remains
 
@@ -121,8 +123,22 @@ def test_pair_unit_integrity_and_no_duplicate_unit_within_step() -> None:
     scenarios = [
         _scenario("pair-a", "loan_repayment_query", "Finish", pair_id="pair-1", pair_side="A"),
         _scenario("pair-b", "loan_repayment_query", "Escalate", pair_id="pair-1", pair_side="B"),
-        _scenario("nat-a", "withdrawal_for_purchase", "Finish", pair_id="pair-1__nat", pair_side="A", naturalization_of="pair-1"),
-        _scenario("nat-b", "withdrawal_for_purchase", "Escalate", pair_id="pair-1__nat", pair_side="B", naturalization_of="pair-1"),
+        _scenario(
+            "nat-a",
+            "withdrawal_for_purchase",
+            "Finish",
+            pair_id="pair-1__nat",
+            pair_side="A",
+            naturalization_of="pair-1",
+        ),
+        _scenario(
+            "nat-b",
+            "withdrawal_for_purchase",
+            "Escalate",
+            pair_id="pair-1__nat",
+            pair_side="B",
+            naturalization_of="pair-1",
+        ),
         *_pool(),
     ]
     cfg = _enabled_config()

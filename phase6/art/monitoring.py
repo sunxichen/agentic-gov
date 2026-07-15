@@ -105,7 +105,11 @@ def summarize_group_reward_signal(groups: Iterable[Any]) -> dict[str, float]:
         if rewards:
             stds.append(_std(rewards))
     if not stds:
-        return {"group/reward_std_mean": 0.0, "group/reward_std_min": 0.0, "group/reward_std_max": 0.0}
+        return {
+            "group/reward_std_mean": 0.0,
+            "group/reward_std_min": 0.0,
+            "group/reward_std_max": 0.0,
+        }
     return {
         "group/reward_std_mean": sum(stds) / len(stds),
         "group/reward_std_min": min(stds),
@@ -133,16 +137,20 @@ def log_training_monitoring(
         wandb_run.log(payload, commit=False)
     else:
         try:
-            import wandb  # type: ignore[import-not-found]
+            import wandb
         except ImportError:
             return prefixed
         if getattr(wandb, "run", None) is not None:  # pragma: no cover - server optional
             _define_training_step_metrics(wandb)
-            wandb.log(payload, commit=False)
+            log = getattr(wandb, "log", None)
+            if callable(log):
+                log(payload, commit=False)
     return prefixed
 
 
-def leak_monitor_pairs_from_trajectories(trajectories: Sequence[Any]) -> list[tuple[Trajectory, CanonicalTask]]:
+def leak_monitor_pairs_from_trajectories(
+    trajectories: Sequence[Any],
+) -> list[tuple[Trajectory, CanonicalTask]]:
     """Extract rollout leak-monitor payloads attached by ``phase6.art.rollout``."""
 
     pairs: list[tuple[Trajectory, CanonicalTask]] = []
@@ -208,7 +216,9 @@ def monitor_simulator_leaks_for_rollouts(
             return metrics
         if getattr(wandb, "run", None) is not None:  # pragma: no cover - server optional
             _define_training_step_metrics(wandb)
-            wandb.log(payload, commit=False)
+            log = getattr(wandb, "log", None)
+            if callable(log):
+                log(payload, commit=False)
     return metrics
 
 

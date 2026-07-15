@@ -69,10 +69,7 @@ def _parse_tools(tools_field: Any) -> tuple[list[dict[str, Any]] | None, str | N
 def _remap_observation_to_tool(messages: list[dict[str, str]]) -> list[dict[str, str]]:
     """LlamaFactory ShareGPT ``observation`` role -> model-native ``tool`` role."""
 
-    return [
-        {**m, "role": "tool"} if m.get("role") == "observation" else dict(m)
-        for m in messages
-    ]
+    return [{**m, "role": "tool"} if m.get("role") == "observation" else dict(m) for m in messages]
 
 
 def _parse_role_map(spec: str | None) -> dict[str, str]:
@@ -206,7 +203,10 @@ def lf_train_text(
     """Decode the LF training token sequence back to text for eyeball diffing."""
 
     ids = lf_train_ids(
-        tokenizer, messages, tools_str=tools_str, lf_template=lf_template,
+        tokenizer,
+        messages,
+        tools_str=tools_str,
+        lf_template=lf_template,
         system_override=system_override,
     )
     return cast(str, tokenizer.decode(ids, skip_special_tokens=False))
@@ -310,12 +310,18 @@ def run(
 
         if mode == "lf-vs-jinja":
             train = lf_train_ids(
-                tokenizer, messages, tools_str=tools_str, lf_template=lf_template,
+                tokenizer,
+                messages,
+                tools_str=tools_str,
+                lf_template=lf_template,
                 system_override=system_text,
             )
             infer = jinja_render_ids(
-                tokenizer, messages, tools=tools_list,
-                enable_thinking=jinja_enable_thinking, system=system_text,
+                tokenizer,
+                messages,
+                tools=tools_list,
+                enable_thinking=jinja_enable_thinking,
+                system=system_text,
             )
             rep = diff_ids(
                 train,
@@ -342,12 +348,18 @@ def run(
             # Eyeball the full rendered strings side by side so we can author an
             # equivalent jinja (tools / observation segments included).
             train_txt = lf_train_text(
-                tokenizer, messages, tools_str=tools_str, lf_template=lf_template,
+                tokenizer,
+                messages,
+                tools_str=tools_str,
+                lf_template=lf_template,
                 system_override=system_text,
             )
             infer_txt = jinja_render_text(
-                tokenizer, messages, tools=tools_list,
-                enable_thinking=jinja_enable_thinking, system=system_text,
+                tokenizer,
+                messages,
+                tools=tools_list,
+                enable_thinking=jinja_enable_thinking,
+                system=system_text,
             )
             print(f"\n========== row {i} sample_id={row.get('sample_id')} ==========")
             print(f"---------- TRAIN[lf:{lf_template}] ----------")

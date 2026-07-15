@@ -933,9 +933,7 @@ def golden_chain_temporary_unavailable_recovery(task: Any) -> list[ExpectedActio
     chain = list(_select_happy_chain(task)(task))
     write_idx = _last_write_index(chain)
     if write_idx is None:
-        raise ValueError(
-            "TEMPORARY_UNAVAILABLE recovery requires a write tool in the happy chain"
-        )
+        raise ValueError("TEMPORARY_UNAVAILABLE recovery requires a write tool in the happy chain")
     write_step = chain[write_idx]
     error_step = ExpectedAction(
         write_step.tool,
@@ -958,9 +956,7 @@ def golden_chain_missing_required_arg_recovery(task: Any) -> list[ExpectedAction
     chain = list(_select_happy_chain(task)(task))
     write_idx = _last_write_index(chain)
     if write_idx is None:
-        raise ValueError(
-            "MISSING_REQUIRED_ARG recovery requires a write tool in the happy chain"
-        )
+        raise ValueError("MISSING_REQUIRED_ARG recovery requires a write tool in the happy chain")
     write_step = chain[write_idx]
     incomplete_args = dict(write_step.args)
     # Drop a non-identity required field so the engine returns MISSING_REQUIRED_ARG.
