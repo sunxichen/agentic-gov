@@ -98,7 +98,7 @@ def test_val_metrics_aggregates_detail_rows() -> None:
             expected_terminal_action="Finish",
             strict_success=False,
             rollouts_per_task=8,
-            success_count=3,
+            success_count=0,
             synthesis_dimension="policy_limit_boundary",
             family_id="fam_hard_val_v1_def",
         ),
@@ -106,6 +106,8 @@ def test_val_metrics_aggregates_detail_rows() -> None:
     metrics = build_val_metrics(rows, rollouts_per_task=8)
     assert metrics["status"] == "evaluated"
     assert metrics["strict_success_rate"] == 0.5
+    assert metrics["task_pass_at_k_rate"] == 0.5
+    assert metrics["rollout_strict_success_rate"] == 5 / 16
     assert metrics["n_evaluated"] == 2
     assert metrics["rollouts_per_task"] == 8
     assert "loan_repayment_query" in metrics["by_task_type"]
@@ -138,13 +140,13 @@ def test_bootstrap_ci_spec_is_pending() -> None:
     assert spec["hard_val_lift_vs_sft_baseline"]["point_estimate"] is None
 
 
-def test_validate_rejects_fabricated_sft_baseline() -> None:
-    """A report with a non-pending SFT baseline must be rejected."""
+def test_validate_rejects_incomplete_evaluated_sft_baseline() -> None:
+    """An evaluated SFT baseline must carry every real metric."""
 
     report = build_dual_val_report()
     report["sft_baseline"]["status"] = "evaluated"
     report["sft_baseline"]["hard_val_strict_success_rate"] = 0.42
-    with pytest.raises(ValueError, match=r"sft_baseline\.status"):
+    with pytest.raises(ValueError, match=r"sft_baseline\.old_val_strict_success_rate"):
         validate_dual_val_report(report)
 
 
@@ -220,7 +222,7 @@ def test_evaluated_report_with_detail_rows_round_trip(tmp_path: Path) -> None:
             expected_terminal_action="Finish",
             strict_success=False,
             rollouts_per_task=8,
-            success_count=2,
+            success_count=0,
             synthesis_dimension="policy_limit_boundary",
             family_id="fam_hard_val_v1_def",
         ),
@@ -237,6 +239,84 @@ def test_evaluated_report_with_detail_rows_round_trip(tmp_path: Path) -> None:
     assert loaded["hard_val_primary"]["status"] == "evaluated"
     assert loaded["hard_val_primary"]["strict_success_rate"] == 0.5
     assert loaded["sft_baseline"]["status"] == PENDING_S3_CUDA
+
+
+def test_s3_evaluated_sft_baseline_round_trip(tmp_path: Path) -> None:
+    hard_rows = [
+        build_task_detail_row(
+            task_id="hard-1",
+            task_type="loan_repayment_query",
+            expected_terminal_action="Escalate",
+            strict_success=True,
+            rollouts_per_task=8,
+            success_count=5,
+            synthesis_dimension="bank_not_linked",
+            family_id="fam_hard_val_v1_abc",
+        ),
+        build_task_detail_row(
+            task_id="hard-2",
+            task_type="withdrawal_for_rent",
+            expected_terminal_action="Finish",
+            strict_success=False,
+            rollouts_per_task=8,
+            success_count=0,
+            synthesis_dimension="policy_limit_boundary",
+            family_id="fam_hard_val_v1_def",
+        ),
+    ]
+    old_rows = [
+        build_task_detail_row(
+            task_id="old-1",
+            task_type="withdrawal_for_purchase",
+            expected_terminal_action="Finish",
+            strict_success=True,
+            rollouts_per_task=8,
+            success_count=7,
+        )
+    ]
+    report = build_dual_val_report(
+        checkpoint_lineage=build_checkpoint_lineage(
+            checkpoint_name="merged_4b_ckpt720",
+            sft_baseline_checkpoint="merged_4b_ckpt720",
+            eval_date="2026-07-15",
+            eval_run_id="t6-baseline",
+        ),
+        hard_val_detail_rows=hard_rows,
+        old_val_detail_rows=old_rows,
+        hard_val_rollouts_per_task=8,
+        old_val_rollouts_per_task=8,
+        record_current_checkpoint_as_sft_baseline=True,
+    )
+
+    path = tmp_path / "dual_val_sft_baseline.json"
+    write_dual_val_report(report, path)
+    loaded = load_dual_val_report(path)
+    baseline = loaded["sft_baseline"]
+    assert baseline["status"] == "evaluated"
+    assert baseline["hard_val_strict_success_rate"] == 5 / 16
+    assert baseline["hard_val_task_pass_at_k_rate"] == 0.5
+    assert baseline["old_val_strict_success_rate"] == 7 / 8
+    assert baseline["old_val_task_pass_at_k_rate"] == 1.0
+
+
+def test_s3_evaluated_sft_baseline_requires_checkpoint_lineage() -> None:
+    row = build_task_detail_row(
+        task_id="t1",
+        task_type="loan_repayment_query",
+        expected_terminal_action="Escalate",
+        strict_success=True,
+        rollouts_per_task=1,
+        success_count=1,
+    )
+    report = build_dual_val_report(
+        hard_val_detail_rows=[row],
+        old_val_detail_rows=[{**row, "task_id": "t2"}],
+        hard_val_rollouts_per_task=1,
+        old_val_rollouts_per_task=1,
+        record_current_checkpoint_as_sft_baseline=True,
+    )
+    with pytest.raises(ValueError, match=r"sft_baseline_checkpoint"):
+        validate_dual_val_report(report)
 
 
 def test_no_absolute_paths_in_written_report(tmp_path: Path) -> None:
@@ -365,7 +445,7 @@ def test_validate_task_detail_rows_rejects_duplicates() -> None:
             expected_terminal_action="Escalate",
             strict_success=False,
             rollouts_per_task=8,
-            success_count=3,
+            success_count=0,
         ),
     ]
     with pytest.raises(ValueError, match=r"duplicate task_id"):
@@ -376,6 +456,19 @@ def test_validate_task_detail_rows_rejects_missing_fields() -> None:
     rows = [{"task_id": "t1"}]
     with pytest.raises(ValueError, match=r"missing fields"):
         validate_task_detail_rows(rows)
+
+
+def test_validate_task_detail_rows_rejects_inconsistent_success_flag() -> None:
+    row = build_task_detail_row(
+        task_id="t1",
+        task_type="loan_repayment_query",
+        expected_terminal_action="Escalate",
+        strict_success=False,
+        rollouts_per_task=8,
+        success_count=3,
+    )
+    with pytest.raises(ValueError, match=r"strict_success is inconsistent"):
+        validate_task_detail_rows([row])
 
 
 def test_build_val_metrics_validates_unique_task_ids() -> None:

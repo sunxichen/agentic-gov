@@ -547,25 +547,23 @@ def filter_covered_scenarios(
     scenarios: Sequence[RLTaskScenario],
     sidecar: LearnabilitySidecar,
 ) -> tuple[list[RLTaskScenario], list[str]]:
-    """Filter scenarios to only those with sidecar coverage.
+    """Filter scenarios to fully covered sampling units.
 
-    Returns ``(covered, uncovered_task_ids)``.  This is the explicit
-    covered-task filtering path for T2 sampled sidecars where only a subset
-    of tasks were probed.  Uncovered tasks are never silently mixed into
-    the pool as too_hard; they are explicitly excluded.
+    Returns ``(covered, excluded_task_ids)``.  This is the explicit
+    covered-unit filtering path for T2 sampled sidecars where only a subset
+    of tasks were probed.  A contrast pair is admitted only when every member
+    has a sidecar row.  Incomplete units are excluded whole, so covered-only
+    operation cannot split a pair or admit an unprobed sibling.
     """
 
     covered: list[RLTaskScenario] = []
-    uncovered: list[str] = []
-    seen_uncovered: set[str] = set()
-    for scenario in scenarios:
-        if sidecar.get(scenario.task_id) is not None:
-            covered.append(scenario)
+    excluded: list[str] = []
+    for unit in sampling_units_for_phase6(scenarios):
+        if all(sidecar.get(scenario.task_id) is not None for scenario in unit):
+            covered.extend(unit)
         else:
-            if scenario.task_id not in seen_uncovered:
-                uncovered.append(scenario.task_id)
-                seen_uncovered.add(scenario.task_id)
-    return covered, uncovered
+            excluded.extend(scenario.task_id for scenario in unit)
+    return covered, excluded
 
 
 def build_learnability_pool(
@@ -587,9 +585,10 @@ def build_learnability_pool(
       sidecar.  Missing tasks raise :class:`SidecarError`, which triggers
       whole-pool legacy fallback in the caller when ``allow_legacy_fallback``
       is set.
-    * ``require_full_coverage=False``: scenarios without sidecar coverage are
-      explicitly filtered out before bucketing.  Only probed tasks enter the
-      pool.  The uncovered task_ids are printed for audit.
+    * ``require_full_coverage=False``: sampling units with any missing sidecar
+      row are explicitly filtered out before bucketing.  Only fully probed
+      units enter the pool, preserving contrast-pair atomicity.  Excluded task
+      IDs are counted in the startup audit log.
     """
 
     if config.require_full_coverage:
@@ -599,11 +598,12 @@ def build_learnability_pool(
         )
     else:
         # Explicit filtering: only probed tasks enter the pool.
-        covered, uncovered = filter_covered_scenarios(scenarios, sidecar)
-        if uncovered:
+        covered, excluded = filter_covered_scenarios(scenarios, sidecar)
+        if excluded:
             print(
-                f"[phase6] learnability pool: {len(uncovered)} task(s) without sidecar "
-                f"coverage explicitly excluded from pool (require_full_coverage=False)",
+                f"[phase6] learnability pool: {len(excluded)} task(s) in incomplete "
+                "sidecar sampling unit(s) explicitly excluded from pool "
+                "(require_full_coverage=False)",
                 flush=True,
             )
         if not covered:

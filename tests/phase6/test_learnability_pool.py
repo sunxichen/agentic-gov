@@ -945,6 +945,59 @@ def test_build_pool_partial_coverage_without_require_explicitly_filters(
     assert "hard-0" not in all_task_ids
 
 
+def test_build_pool_partial_coverage_excludes_incomplete_pair_unit(tmp_path: Path) -> None:
+    scenarios = [
+        _scenario("pair-a", pair_id="pair-1", pair_side="A"),
+        _scenario("pair-b", pair_id="pair-1", pair_side="B"),
+        _scenario("solo"),
+    ]
+    path = _write_sidecar(
+        tmp_path,
+        [
+            _sidecar_row_dict("pair-a", LEARNABLE),
+            _sidecar_row_dict("solo", LEARNABLE),
+        ],
+    )
+    sidecar = load_learnability_sidecar(path)
+    pool = build_learnability_pool(
+        scenarios,
+        sidecar,
+        LearnabilityPoolConfig(
+            enabled=True,
+            sidecar_path=path,
+            require_full_coverage=False,
+        ),
+    )
+
+    assert [scenario.task_id for scenario in pool.all_scenarios] == ["solo"]
+
+
+def test_build_pool_partial_coverage_keeps_fully_covered_pair_unit(tmp_path: Path) -> None:
+    scenarios = [
+        _scenario("pair-a", pair_id="pair-1", pair_side="A"),
+        _scenario("pair-b", pair_id="pair-1", pair_side="B"),
+    ]
+    path = _write_sidecar(
+        tmp_path,
+        [
+            _sidecar_row_dict("pair-a", LEARNABLE),
+            _sidecar_row_dict("pair-b", EASY),
+        ],
+    )
+    sidecar = load_learnability_sidecar(path)
+    pool = build_learnability_pool(
+        scenarios,
+        sidecar,
+        LearnabilityPoolConfig(
+            enabled=True,
+            sidecar_path=path,
+            require_full_coverage=False,
+        ),
+    )
+
+    assert {scenario.task_id for scenario in pool.learnable} == {"pair-a", "pair-b"}
+
+
 # ---------------------------------------------------------------------------
 # Blocker 3 regression: validate sidecar task_type/expected vs scenarios
 # ---------------------------------------------------------------------------
