@@ -870,10 +870,13 @@ def test_sampler_80_10_10_preserved_with_non_empty_bucket_weights(tmp_path: Path
         batch = select_train_step_scenarios(
             pool.all_scenarios, step=step, groups_per_step=groups_per_step, config=cfg
         )
+        step_counts: dict[str, int] = {}
         for item in batch:
             key = sampling_unit_key(item)
             bucket = pool.bucket_by_unit_key.get(key, "unknown")
             counts[bucket] = counts.get(bucket, 0) + 1
+            step_counts[bucket] = step_counts.get(bucket, 0) + 1
+        assert step_counts == {LEARNABLE: 8, EASY: 1, TOO_HARD: 1}
 
     total = sum(counts.values())
     # Learnable must be approximately 80% of total, not doubled by weights.

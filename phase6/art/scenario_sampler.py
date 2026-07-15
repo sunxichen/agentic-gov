@@ -22,9 +22,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from phase6.art.learnability_pool import (
-    CURRICULUM_BRIDGE,
     EASY,
     LEARNABLE,
+    TOO_HARD,
 )
 from phase6.art.rl_task_pool import RLTaskScenario, sampling_unit_key, sampling_units_for_phase6
 
@@ -399,11 +399,11 @@ def _select_learnability_step_scenarios(
     units_by_learn: dict[str, list[list[RLTaskScenario]]] = {
         LEARNABLE: [],
         EASY: [],
-        CURRICULUM_BRIDGE: [],
+        TOO_HARD: [],
     }
     for unit in units:
         key = sampling_unit_key(unit[0])
-        learn_bucket = bucket_map.get(key, CURRICULUM_BRIDGE)
+        learn_bucket = bucket_map.get(key, TOO_HARD)
         units_by_learn.setdefault(learn_bucket, []).append(list(unit))
 
     rng = random.Random(config.seed + step)
@@ -428,7 +428,7 @@ def _select_learnability_step_scenarios(
     for learn_bucket, budget in (
         (LEARNABLE, learnable_budget),
         (EASY, easy_budget),
-        (CURRICULUM_BRIDGE, curriculum_budget),
+        (TOO_HARD, curriculum_budget),
     ):
         pool = units_by_learn.get(learn_bucket, [])
         if not pool or budget <= 0:
