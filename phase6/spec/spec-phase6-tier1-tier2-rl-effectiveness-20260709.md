@@ -121,3 +121,41 @@ Run 类交付（B1/B2/C 系列、probe run、booster）不写单测，验收走 
 - **数字预期**：zero-variance drop_rate 从 22–44% 压到 <10%；train reward 出现超越 sampler 噪声的上升趋势；hard val strict_success 相对 SFT baseline 统计显著提升；`val/r_escalate` 0.15 → >0.5；loan/Escalate 桶 drop_rate 从 1.0 → <0.5。
 - **probe 保鲜**：pass@8 是对特定 checkpoint 的估计，训练成功本身会让 learnable 漂向 easy——这正是滚动重筛（D8）存在的原因，也是本 spec 与 handoff 相比唯一的机制性补充。
 - **一句话收束**：任务层面"旧类型、新实例"；训练层面"能学的直接 RL、学不动的先 booster 点火再 RL"；机制层面把 pass@K probe 从一次性诊断升级为训练循环里的滚动筛池。
+
+---
+
+## Amendment A1（2026-07-15，owner 批准）
+
+> 依据：S3 T4-B1 rejection 的独立 RCA（证据见
+> `phase6/runs/s3_control/cuda-t4-b1/evidence/` 与
+> `handoff/handoff-phase6-s3-acceptance-20260715.md`）。
+> 本 Amendment 只修正验收口径与桶定义，不改动 reward、verifier、
+> sampler 算法或任何 D1–D17 的其余内容。B1 按旧口径 rejected 的
+> 结论保持不变，不得用新口径追溯改判。
+
+- **A1-1（修正 D16 的 drop 口径）**：zero-variance drop rate 一律定义为
+  `dropped / (dropped + kept)`，分母是过滤前提交的组数。B1 按此口径为
+  12/120 = 10.0%；其报告中的 11.11% 是把过滤后的 kept 当分母的计算错误。
+- **A1-2（drop 极性分离）**：dropped group 必须区分 **all-fail**（死区，
+  组内全败）与 **all-pass**（饱和，组内全对）。验收上限只约束
+  all-fail drop；all-pass drop 单列报告，归 D8 滚动重筛路径处理
+  （连续全对 → easy canary）。依据：B1 的 12 个 drop 中 11 个是
+  probe 成绩 7/8 的 Escalate 任务全对饱和，不是学不动。
+- **A1-3（learnable-core 定义，收紧 D3 分桶的训练用途）**：主训练桶
+  收紧为 `2 <= success_count <= 6`；`s=7` 归 easy canary 桶；`s=1`
+  必须先过 K=16 复检（>=1 成功留 core，0 成功转 curriculum 队列）。
+  依据：s=1/7 任务在 K=8 下单组零方差概率约 34%，B1 池 27% 为此类
+  边界任务，静态期望 drop 约 12.9%，高于 10% 验收线，旧口径对该池
+  在统计上不可达。
+- **A1-4（短程趋势判据去构成化）**：10–15 步短程 run 不再使用原始
+  `last5 > first5 且 OLS slope > 0`（该判据在无分层采样时被 task
+  构成噪声支配，接近抛硬币）。改用**构成校正残差**：
+  `residual(step) = strict_success(step) − mean(该步 selected 任务的
+  probe pass_rate)`。正残差表示 policy 在被选任务上优于 probe
+  checkpoint 的静态期望。具体阈值由对应 ticket 冻结。
+- **A1-5（grad-guard 判据数值化）**："出现 manual-intervention WARN
+  即失败"改为数值门：全 run skip 事件率 <= 2%、单个 outer step 内
+  skip <= 4、无熔断；每个 skip 事件必须带 `seq_len` /
+  `assistant_tokens` 等批次元数据。依据：B1 实际 skip 为 7/855
+  （0.8%），全部是 seq_len 6144/8192 的单轨迹批次，防护按设计工作；
+  旧判据被已修复的累计计数遥测 bug（4/10/.../54）放大。
