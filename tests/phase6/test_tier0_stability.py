@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from phase6.art import minloop_launcher
 from phase6.art.tier0_stability import (
@@ -11,6 +13,25 @@ from phase6.art.tier0_stability import (
     grad_guard_telemetry,
 )
 from phase6.art.train_grpo import GRPOTrainConfig
+
+
+def test_launch_scripts_preserve_agent_vllm_json_across_nested_launchers() -> None:
+    scripts_dir = Path(__file__).parents[2] / "scripts"
+    script_names = (
+        "phase6_full_grpo.sh",
+        "launch_phase6_strict_4b_tier0.sh",
+        "launch_phase6_strict_4b_tier0_autoshutdown.sh",
+        "launch_phase6_strict_4b_baseline.sh",
+    )
+    safe_default = "export AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON='{\"gpu_memory_utilization\":0.70}'"
+
+    for script_name in script_names:
+        script = (scripts_dir / script_name).read_text()
+        assert safe_default in script
+        assert (
+            'AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON="${AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON:-' not in script
+        )
+
 
 # ----------------------------------------------------------------------
 # Defaults & LR schedule (unchanged from legacy)

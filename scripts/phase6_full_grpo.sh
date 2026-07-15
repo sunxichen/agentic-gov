@@ -76,7 +76,9 @@ export SIM_SERVER_READY_TIMEOUT="${SIM_SERVER_READY_TIMEOUT:-600}"
 export NLI_GPU_ID="${NLI_GPU_ID:-1}"
 export NLI_DEVICE="${NLI_DEVICE:-cuda}"
 export REWARD_MAX_CONCURRENCY="${REWARD_MAX_CONCURRENCY:-16}"
-export AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON="${AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON:-{\"gpu_memory_utilization\":0.70}}"
+if [ -z "${AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON:-}" ]; then
+  export AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON='{"gpu_memory_utilization":0.70}'
+fi
 export NLI_HOST="${NLI_HOST:-127.0.0.1}"
 export NLI_PORT="${NLI_PORT:-8097}"
 if [ -n "${NLI_ENDPOINT:-}" ]; then

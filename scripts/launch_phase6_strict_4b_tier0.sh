@@ -26,7 +26,9 @@ export NLI_GPU_ID="${NLI_GPU_ID:-1}"
 export START_NLI_SERVICE="${START_NLI_SERVICE:-1}"
 export NLI_ENDPOINT="${NLI_ENDPOINT:-http://127.0.0.1:8097}"
 export REWARD_MAX_CONCURRENCY="${REWARD_MAX_CONCURRENCY:-16}"
-export AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON="${AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON:-{\"gpu_memory_utilization\":0.70}}"
+if [ -z "${AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON:-}" ]; then
+  export AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON='{"gpu_memory_utilization":0.70}'
+fi
 
 # Tier 0 primary run: strict 50-step stop-loss.
 export TRAIN_STEPS="${TRAIN_STEPS:-50}"
