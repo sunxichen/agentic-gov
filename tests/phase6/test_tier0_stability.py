@@ -1251,6 +1251,61 @@ def test_grad_guard_skip_window_rolls_off_after_window_size() -> None:
     assert decision.telemetry["grad_guard/skip_warn"] == 0.0
 
 
+def test_grad_guard_skip_window_uses_current_step_count() -> None:
+    state = TrainFuseState(
+        TrainFuseConfig(
+            enabled=True,
+            grad_guard_skip_warn_window=20,
+            grad_guard_skip_warn_threshold=3,
+        )
+    )
+
+    common = {
+        "train/format_failure": 0.0,
+        "train/hard_violation": 0.0,
+        "loss/grad_norm": 0.3,
+        "loss/entropy": 0.2,
+        "loss/prob_ratio_max": 1.0,
+        "loss/clip_frac_high": 0.0,
+    }
+    first = state.evaluate(
+        {
+            **common,
+            "data/step_num_gradient_steps": 56.0,
+            "grad_guard/skipped_step": 1.0 / 56.0,
+            "grad_guard/skipped_steps": 0.375,
+        },
+        step=0,
+    )
+    assert first.telemetry["grad_guard/skip_current_count"] == 1.0
+    assert first.telemetry["grad_guard/skip_window_count"] == 1.0
+
+    no_skip = state.evaluate(
+        {
+            **common,
+            "data/step_num_gradient_steps": 43.0,
+            "grad_guard/skipped_step": 0.0,
+            "grad_guard/skipped_steps": 1.0,
+        },
+        step=1,
+    )
+    assert no_skip.telemetry["grad_guard/skip_current_count"] == 0.0
+    assert no_skip.telemetry["grad_guard/skip_window_count"] == 1.0
+
+    five_skips = state.evaluate(
+        {
+            **common,
+            "data/step_num_gradient_steps": 56.0,
+            "grad_guard/skipped_step": 5.0 / 56.0,
+            "grad_guard/skipped_steps": 3.9107142857142856,
+        },
+        step=2,
+    )
+    assert five_skips.telemetry["grad_guard/skip_current_count"] == 5.0
+    assert five_skips.telemetry["grad_guard/skip_window_count"] == 6.0
+    assert five_skips.telemetry["grad_guard/skip_warn"] == 1.0
+
+
 # ----------------------------------------------------------------------
 # Pre-fuse evaluation (light, no streak update)
 # ----------------------------------------------------------------------

@@ -696,9 +696,23 @@ class TrainFuseState:
     def _update_skip_window(
         self, metrics: dict[str, Any], telemetry: dict[str, float | str]
     ) -> None:
-        skipped = metrics.get("grad_guard/skipped_steps")
-        if isinstance(skipped, (bool, int, float)):
-            self._skip_history.append(int(skipped))
+        skipped_this_step = metrics.get("grad_guard/skipped_step")
+        gradient_steps = metrics.get("data/step_num_gradient_steps")
+        if isinstance(skipped_this_step, (bool, int, float)):
+            if isinstance(gradient_steps, (bool, int, float)):
+                skipped_count = round(
+                    max(0.0, float(skipped_this_step)) * max(0.0, float(gradient_steps))
+                )
+            else:
+                skipped_count = int(float(skipped_this_step) > 0.0)
+            self._skip_history.append(skipped_count)
+            telemetry["grad_guard/skip_current_count"] = float(skipped_count)
+        else:
+            skipped = metrics.get("grad_guard/skipped_steps")
+            if isinstance(skipped, (bool, int, float)):
+                skipped_count = max(0, int(skipped))
+                self._skip_history.append(skipped_count)
+                telemetry["grad_guard/skip_current_count"] = float(skipped_count)
 
         window_count = sum(self._skip_history)
         telemetry["grad_guard/skip_window_count"] = float(window_count)
