@@ -31,6 +31,7 @@ from phase6.art.stage_timing import StageBreakdown
 from phase6.art.train_grpo import (
     GRPOTrainConfig,
     _dynamic_filter_metrics,
+    _group_drop_polarity,
     _log_and_guard_monitoring,
     _maybe_log_val_rollouts,
     configure_agent_request_limiter,
@@ -1050,14 +1051,31 @@ def test_training_monitoring_guard_raises_on_opening_leak(monkeypatch: Any) -> N
 
 def test_dynamic_filter_metrics_are_logged_when_all_groups_drop() -> None:
     groups = [
-        FakeGroup([FakeArtTrajectory(1.0), FakeArtTrajectory(1.0)]),
-        FakeGroup([FakeArtTrajectory(0.0), FakeArtTrajectory(0.0)]),
+        FakeGroup(
+            [
+                FakeArtTrajectory(1.0, metrics={"strict_success": True}),
+                FakeArtTrajectory(1.0, metrics={"strict_success": True}),
+            ]
+        ),
+        FakeGroup(
+            [
+                FakeArtTrajectory(0.0, metrics={"strict_success": False}),
+                FakeArtTrajectory(0.0, metrics={"strict_success": False}),
+            ]
+        ),
     ]
 
     assert _dynamic_filter_metrics(groups, []) == {
+        "dynamic_filter/submitted_groups": 2.0,
         "dynamic_filter/kept_groups": 0.0,
         "dynamic_filter/dropped_groups": 2.0,
         "dynamic_filter/drop_rate": 1.0,
+        "dynamic_filter/all_pass_dropped_groups": 1.0,
+        "dynamic_filter/all_fail_dropped_groups": 1.0,
+        "dynamic_filter/mixed_dropped_groups": 0.0,
+        "dynamic_filter/unknown_dropped_groups": 0.0,
+        "dynamic_filter/all_pass_drop_rate": 0.5,
+        "dynamic_filter/all_fail_drop_rate": 0.5,
     }
 
 
@@ -1681,6 +1699,7 @@ def test_dynamic_filter_bucket_metrics_include_fully_dropped_bucket() -> None:
             [
                 FakeArtTrajectory(
                     1.0,
+                    metrics={"strict_success": True},
                     metadata={
                         "task_type": "loan_repayment_query",
                         "expected_terminal_action": "Finish",
@@ -1688,6 +1707,7 @@ def test_dynamic_filter_bucket_metrics_include_fully_dropped_bucket() -> None:
                 ),
                 FakeArtTrajectory(
                     0.0,
+                    metrics={"strict_success": False},
                     metadata={
                         "task_type": "loan_repayment_query",
                         "expected_terminal_action": "Finish",
@@ -1699,6 +1719,7 @@ def test_dynamic_filter_bucket_metrics_include_fully_dropped_bucket() -> None:
             [
                 FakeArtTrajectory(
                     1.0,
+                    metrics={"strict_success": True},
                     metadata={
                         "task_type": "loan_repayment_query",
                         "expected_terminal_action": "Escalate",
@@ -1706,6 +1727,7 @@ def test_dynamic_filter_bucket_metrics_include_fully_dropped_bucket() -> None:
                 ),
                 FakeArtTrajectory(
                     1.0,
+                    metrics={"strict_success": True},
                     metadata={
                         "task_type": "loan_repayment_query",
                         "expected_terminal_action": "Escalate",
@@ -1722,6 +1744,310 @@ def test_dynamic_filter_bucket_metrics_include_fully_dropped_bucket() -> None:
     assert metrics["dynamic_filter_bucket/loan_repayment_query/Escalate/submitted_groups"] == 1.0
     assert metrics["dynamic_filter_bucket/loan_repayment_query/Escalate/dropped_groups"] == 1.0
     assert metrics["dynamic_filter_bucket/loan_repayment_query/Escalate/drop_rate"] == 1.0
+    # Escalate group is all-pass (both rewards 1.0 → saturated)
+    assert (
+        metrics["dynamic_filter_bucket/loan_repayment_query/Escalate/all_pass_dropped_groups"]
+        == 1.0
+    )
+    assert (
+        metrics["dynamic_filter_bucket/loan_repayment_query/Escalate/all_fail_dropped_groups"]
+        == 0.0
+    )
+    # Kept bucket has no drops → both polarity counts are zero
+    assert (
+        metrics["dynamic_filter_bucket/loan_repayment_query/Finish/all_pass_dropped_groups"] == 0.0
+    )
+    assert (
+        metrics["dynamic_filter_bucket/loan_repayment_query/Finish/all_fail_dropped_groups"] == 0.0
+    )
+
+
+def _make_group(
+    task_type: str,
+    expected: str,
+    rewards: list[float],
+    *,
+    strict_success: list[bool] | None = None,
+) -> FakeGroup:
+    """Build a FakeGroup with per-trajectory metadata and the given rewards.
+
+    When ``strict_success`` is omitted it is derived from ``reward > 0`` for
+    backward compatibility with tests that do not exercise polarity.
+    """
+
+    if strict_success is None:
+        strict_success = [r > 0.0 for r in rewards]
+    return FakeGroup(
+        [
+            FakeArtTrajectory(
+                reward,
+                metrics={"strict_success": ss},
+                metadata={"task_type": task_type, "expected_terminal_action": expected},
+            )
+            for reward, ss in zip(rewards, strict_success, strict=False)
+        ]
+    )
+
+
+def _make_variance_group(task_type: str, expected: str, k: int = 8) -> FakeGroup:
+    """A group with reward variance (kept by the zero-variance filter)."""
+
+    return _make_group(task_type, expected, [float(i) / max(k - 1, 1) for i in range(k)])
+
+
+def _make_all_pass_group(task_type: str, expected: str, k: int = 8) -> FakeGroup:
+    """A zero-variance all-pass (saturated) group — all rewards 1.0, strict_success=True."""
+
+    return _make_group(task_type, expected, [1.0] * k, strict_success=[True] * k)
+
+
+def _make_all_fail_group(task_type: str, expected: str, k: int = 8) -> FakeGroup:
+    """A zero-variance all-fail (dead-zone) group — all rewards 0.0, strict_success=False."""
+
+    return _make_group(task_type, expected, [0.0] * k, strict_success=[False] * k)
+
+
+def test_b1_replay_drop_rate_denominator_corrected() -> None:
+    """Replay B1's 15-step drop pattern and assert 12/120 = 0.100000 (A1-1).
+
+    B1's rejected report used ``dropped / kept = 12/108 = 0.11111``.  Amendment
+    A1-1 corrects the denominator to pre-filter submitted groups
+    (``dropped + kept = 12 + 108 = 120``).  This test reconstructs the exact
+    bucket-level submitted/dropped counts from B1 evidence
+    (``b1_metrics_compact.json → bucket_overall``) and verifies the corrected
+    overall drop rate is exactly 0.1, plus per-bucket and polarity counts.
+    """
+
+    # Bucket layout from B1 evidence: (task_type, expected) -> (submitted, dropped, all_pass_dropped)
+    b1_layout: list[tuple[str, str, int, int, int]] = [
+        # task_type, expected, submitted, dropped, all_pass_dropped
+        ("account_balance_query", "FinishWithRefusal", 1, 1, 0),
+        ("loan_repayment_query", "Escalate", 4, 4, 4),
+        ("loan_repayment_query", "Finish", 86, 0, 0),
+        ("withdrawal_for_purchase", "Escalate", 6, 3, 3),
+        ("withdrawal_for_purchase", "Finish", 14, 0, 0),
+        ("withdrawal_for_purchase", "FinishWithRefusal", 1, 0, 0),
+        ("withdrawal_for_rent", "Escalate", 5, 4, 4),
+        ("withdrawal_for_rent", "Finish", 2, 0, 0),
+        ("withdrawal_for_rent", "FinishWithRefusal", 1, 0, 0),
+    ]
+
+    groups: list[FakeGroup] = []
+    for task_type, expected, submitted, dropped, all_pass_dropped in b1_layout:
+        kept_count = submitted - dropped
+        all_fail_dropped = dropped - all_pass_dropped
+        # Kept groups have reward variance
+        for _ in range(kept_count):
+            groups.append(_make_variance_group(task_type, expected))
+        # All-pass dropped groups (saturated)
+        for _ in range(all_pass_dropped):
+            groups.append(_make_all_pass_group(task_type, expected))
+        # All-fail dropped groups (dead zone)
+        for _ in range(all_fail_dropped):
+            groups.append(_make_all_fail_group(task_type, expected))
+
+    train_groups = filter_zero_variance_groups(groups)
+    assert len(groups) == 120
+    assert len(train_groups) == 108
+    assert len(groups) - len(train_groups) == 12
+
+    overall = _dynamic_filter_metrics(groups, train_groups)
+    # A1-1: corrected denominator = dropped + kept = 120
+    assert overall["dynamic_filter/submitted_groups"] == 120.0
+    assert overall["dynamic_filter/kept_groups"] == 108.0
+    assert overall["dynamic_filter/dropped_groups"] == 12.0
+    assert overall["dynamic_filter/drop_rate"] == 0.1
+    # A1-2: polarity split — 11 all-pass, 1 all-fail
+    assert overall["dynamic_filter/all_pass_dropped_groups"] == 11.0
+    assert overall["dynamic_filter/all_fail_dropped_groups"] == 1.0
+    assert overall["dynamic_filter/all_pass_drop_rate"] == 11.0 / 120.0
+    assert overall["dynamic_filter/all_fail_drop_rate"] == 1.0 / 120.0
+
+    # Per-bucket checks matching B1 evidence
+    bucket = phase6_train_grpo._dynamic_filter_bucket_metrics(groups, train_groups)
+    for task_type, expected, submitted, dropped, all_pass_dropped in b1_layout:
+        prefix = f"dynamic_filter_bucket/{task_type}/{expected}"
+        all_fail_dropped = dropped - all_pass_dropped
+        assert bucket[f"{prefix}/submitted_groups"] == float(submitted), prefix
+        assert bucket[f"{prefix}/dropped_groups"] == float(dropped), prefix
+        assert bucket[f"{prefix}/drop_rate"] == (dropped / submitted if submitted else 0.0), prefix
+        assert bucket[f"{prefix}/all_pass_dropped_groups"] == float(all_pass_dropped), prefix
+        assert bucket[f"{prefix}/all_fail_dropped_groups"] == float(all_fail_dropped), prefix
+
+
+def test_group_drop_polarity_all_pass_all_fail_mixed() -> None:
+    """Synthetic polarity coverage: all_pass, all_fail, and mixed scenarios (A1-2).
+
+    Polarity is driven by ``strict_success``, not reward magnitude: a group
+    with all-positive rewards but all strict failures must classify as
+    ``all_fail`` (the R1 critical defect).
+    """
+
+    # all_pass: all rewards 1.0 and strict_success=True → saturated
+    assert _group_drop_polarity(_make_all_pass_group("t", "Finish", k=4)) == "all_pass"
+    # all_fail: all rewards 0.0 and strict_success=False → dead zone
+    assert _group_drop_polarity(_make_all_fail_group("t", "Finish", k=4)) == "all_fail"
+    # empty group has no polarity evidence
+    assert _group_drop_polarity(FakeGroup([])) == "unknown"
+    # all rewards positive but NOT equal (variance group, not dropped) —
+    # default strict_success derived from reward > 0 → all_pass
+    assert _group_drop_polarity(_make_group("t", "Finish", [0.3, 0.7, 1.0])) == "all_pass"
+    # all rewards zero → all_fail
+    assert _group_drop_polarity(_make_group("t", "Finish", [0.0, 0.0, 0.0])) == "all_fail"
+    # R1 critical defect: positive reward but strict failure → all_fail, NOT all_pass
+    assert (
+        _group_drop_polarity(
+            _make_group("t", "Finish", [0.5, 0.5, 0.5], strict_success=[False, False, False])
+        )
+        == "all_fail"
+    )
+    # missing strict_success telemetry is unknown, never counted as all-fail
+    assert (
+        _group_drop_polarity(FakeGroup([FakeArtTrajectory(0.8), FakeArtTrajectory(0.8)]))
+        == "unknown"
+    )
+    assert (
+        _group_drop_polarity(_make_group("t", "Finish", [0.5, 0.5], strict_success=[True, False]))
+        == "mixed"
+    )
+    # mixed strict_success is separate from both pure polarities
+    assert (
+        _group_drop_polarity(_make_group("t", "Finish", [1.0, 1.0], strict_success=[True, False]))
+        == "mixed"
+    )
+
+    # Mixed scenario: variance groups (kept) + all_pass drop + all_fail drop
+    groups = [
+        _make_variance_group("loan_repayment_query", "Finish", k=4),  # kept
+        _make_all_pass_group("loan_repayment_query", "Escalate", k=4),  # all_pass drop
+        _make_all_fail_group("account_balance_query", "FinishWithRefusal", k=4),  # all_fail drop
+        _make_variance_group("withdrawal_for_rent", "Finish", k=4),  # kept
+    ]
+    train_groups = filter_zero_variance_groups(groups)
+    assert len(train_groups) == 2
+    metrics = _dynamic_filter_metrics(groups, train_groups)
+    assert metrics["dynamic_filter/submitted_groups"] == 4.0
+    assert metrics["dynamic_filter/dropped_groups"] == 2.0
+    assert metrics["dynamic_filter/drop_rate"] == 0.5
+    assert metrics["dynamic_filter/all_pass_dropped_groups"] == 1.0
+    assert metrics["dynamic_filter/all_fail_dropped_groups"] == 1.0
+
+
+def test_dynamic_filter_polarity_counts_per_task_type_action() -> None:
+    """Per task_type × expected_terminal_action polarity counts (A1-2 bucketed telemetry)."""
+
+    groups = [
+        # loan_repayment_query/Finish: 2 variance (kept), 1 all_pass drop, 1 all_fail drop
+        _make_variance_group("loan_repayment_query", "Finish", k=4),
+        _make_variance_group("loan_repayment_query", "Finish", k=4),
+        _make_all_pass_group("loan_repayment_query", "Finish", k=4),
+        _make_all_fail_group("loan_repayment_query", "Finish", k=4),
+        # withdrawal_for_rent/Escalate: 1 all_pass drop only
+        _make_all_pass_group("withdrawal_for_rent", "Escalate", k=4),
+        # withdrawal_for_purchase/FinishWithRefusal: 1 variance (kept), 1 all_fail drop
+        _make_variance_group("withdrawal_for_purchase", "FinishWithRefusal", k=4),
+        _make_all_fail_group("withdrawal_for_purchase", "FinishWithRefusal", k=4),
+    ]
+    train_groups = filter_zero_variance_groups(groups)
+    assert len(train_groups) == 3
+
+    bucket = phase6_train_grpo._dynamic_filter_bucket_metrics(groups, train_groups)
+
+    # loan_repayment_query/Finish: submitted=4, kept=2, dropped=2, all_pass=1, all_fail=1
+    p = "dynamic_filter_bucket/loan_repayment_query/Finish"
+    assert bucket[f"{p}/submitted_groups"] == 4.0
+    assert bucket[f"{p}/kept_groups"] == 2.0
+    assert bucket[f"{p}/dropped_groups"] == 2.0
+    assert bucket[f"{p}/drop_rate"] == 0.5
+    assert bucket[f"{p}/all_pass_dropped_groups"] == 1.0
+    assert bucket[f"{p}/all_fail_dropped_groups"] == 1.0
+
+    # withdrawal_for_rent/Escalate: submitted=1, kept=0, dropped=1, all_pass=1, all_fail=0
+    p = "dynamic_filter_bucket/withdrawal_for_rent/Escalate"
+    assert bucket[f"{p}/submitted_groups"] == 1.0
+    assert bucket[f"{p}/kept_groups"] == 0.0
+    assert bucket[f"{p}/dropped_groups"] == 1.0
+    assert bucket[f"{p}/drop_rate"] == 1.0
+    assert bucket[f"{p}/all_pass_dropped_groups"] == 1.0
+    assert bucket[f"{p}/all_fail_dropped_groups"] == 0.0
+
+    # withdrawal_for_purchase/FinishWithRefusal: submitted=2, kept=1, dropped=1, all_pass=0, all_fail=1
+    p = "dynamic_filter_bucket/withdrawal_for_purchase/FinishWithRefusal"
+    assert bucket[f"{p}/submitted_groups"] == 2.0
+    assert bucket[f"{p}/kept_groups"] == 1.0
+    assert bucket[f"{p}/dropped_groups"] == 1.0
+    assert bucket[f"{p}/drop_rate"] == 0.5
+    assert bucket[f"{p}/all_pass_dropped_groups"] == 0.0
+    assert bucket[f"{p}/all_fail_dropped_groups"] == 1.0
+
+
+def test_positive_reward_strict_failure_classified_all_fail() -> None:
+    """R1 critical defect: positive-reward strict-failure groups must be all_fail.
+
+    A zero-variance group where every trajectory has positive reward but every
+    trajectory strictly failed (``strict_success=False``) must be classified
+    ``all_fail``, not ``all_pass``.  This exercises the full
+    ``_dynamic_filter_metrics`` and ``_dynamic_filter_bucket_metrics`` pipeline,
+    not just the polarity helper, and verifies the filter still drops the group
+    (zero reward variance) while the telemetry reports the correct polarity.
+    """
+
+    # Zero-variance group: all rewards 0.5 (positive!), all strict_success=False
+    strict_fail_group = _make_group(
+        "loan_repayment_query",
+        "Escalate",
+        [0.5, 0.5, 0.5, 0.5],
+        strict_success=[False, False, False, False],
+    )
+    # A kept variance group for contrast
+    kept_group = _make_variance_group("account_balance_query", "Finish", k=4)
+    groups = [strict_fail_group, kept_group]
+    train_groups = filter_zero_variance_groups(groups)
+
+    # Filter behaviour unchanged: zero-variance group is still dropped
+    assert len(train_groups) == 1
+    assert train_groups == [kept_group]
+
+    overall = _dynamic_filter_metrics(groups, train_groups)
+    assert overall["dynamic_filter/submitted_groups"] == 2.0
+    assert overall["dynamic_filter/kept_groups"] == 1.0
+    assert overall["dynamic_filter/dropped_groups"] == 1.0
+    # Critical: positive reward but strict failure → all_fail, NOT all_pass
+    assert overall["dynamic_filter/all_pass_dropped_groups"] == 0.0
+    assert overall["dynamic_filter/all_fail_dropped_groups"] == 1.0
+
+    bucket = phase6_train_grpo._dynamic_filter_bucket_metrics(groups, train_groups)
+    p = "dynamic_filter_bucket/loan_repayment_query/Escalate"
+    assert bucket[f"{p}/submitted_groups"] == 1.0
+    assert bucket[f"{p}/dropped_groups"] == 1.0
+    assert bucket[f"{p}/all_pass_dropped_groups"] == 0.0
+    assert bucket[f"{p}/all_fail_dropped_groups"] == 1.0
+
+
+def test_missing_strict_success_metric_classifies_unknown() -> None:
+    """Incomplete strict telemetry is unknown, not all-pass or all-fail."""
+
+    # Positive reward, no metrics dict at all → fail-closed
+    group_no_metrics = FakeGroup([FakeArtTrajectory(1.0), FakeArtTrajectory(1.0)])
+    assert _group_drop_polarity(group_no_metrics) == "unknown"
+
+    # Positive reward, metrics dict present but strict_success missing → fail-closed
+    group_missing_key = FakeGroup(
+        [
+            FakeArtTrajectory(0.9, metrics={"r_total": 0.9}),
+            FakeArtTrajectory(0.9, metrics={"r_total": 0.9}),
+        ]
+    )
+    assert _group_drop_polarity(group_missing_key) == "unknown"
+
+    # One trajectory has strict_success=True, other missing → fail-closed (not all True)
+    group_partial = FakeGroup(
+        [
+            FakeArtTrajectory(1.0, metrics={"strict_success": True}),
+            FakeArtTrajectory(1.0, metrics={"r_total": 1.0}),
+        ]
+    )
+    assert _group_drop_polarity(group_partial) == "unknown"
 
 
 def test_reward_shadow_dynamic_filter_counterfactuals() -> None:

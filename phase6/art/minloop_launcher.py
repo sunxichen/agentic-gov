@@ -54,7 +54,7 @@ from phase6.art.model_config import (
 )
 from phase6.art.rl_task_pool import load_rl_task_pool
 from phase6.art.rollout import RewardClients, RolloutConfig, rollout_spec
-from phase6.art.scenario_sampler import parse_bucket_list, parse_bucket_weights
+from phase6.art.scenario_sampler import BucketKey, parse_bucket_list, parse_bucket_weights
 from phase6.art.sim_server import SimServerHandle, start_sim_server
 from phase6.art.tier0_stability import GradGuardConfig, TrainFuseConfig, normalize_lr_schedule
 from phase6.art.train_grpo import GRPOTrainConfig, should_skip_art_close_on_success, train_grpo
@@ -93,6 +93,23 @@ def _env_optional_float(name: str, default: float | None = None) -> float | None
     if value == "" or value.lower() in {"none", "null"}:
         return None
     return float(value)
+
+
+def _env_optional_path(name: str) -> Path | None:
+    value = os.getenv(name)
+    if value is None:
+        return None
+    value = value.strip()
+    if value == "" or value.lower() in {"none", "null"}:
+        return None
+    return Path(value)
+
+
+def _env_optional_bucket_weights(name: str) -> dict[BucketKey, float] | None:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return None
+    return parse_bucket_weights(value)
 
 
 def _train_fuse_config() -> TrainFuseConfig:
@@ -435,7 +452,7 @@ async def train() -> dict[str, Any]:
     simulator, sim_server = build_simulator()
     adjudicator = make_adjudicator()
     try:
-        await train_grpo(
+        run_metadata = await train_grpo(
             model_config=model_config(),
             backend_config=backend_config(),
             train_config=GRPOTrainConfig(
@@ -463,8 +480,8 @@ async def train() -> dict[str, Any]:
                 variance_aware_sampling=_env_bool("VARIANCE_AWARE_SAMPLING", False),
                 variance_aware_target_fraction=_env_float("VARIANCE_AWARE_TARGET_FRACTION", 0.0),
                 variance_aware_baseline_mode=os.getenv("VARIANCE_AWARE_BASELINE_MODE", "natural"),
-                variance_aware_bucket_weights=parse_bucket_weights(
-                    os.getenv("VARIANCE_AWARE_BUCKET_WEIGHTS")
+                variance_aware_bucket_weights=_env_optional_bucket_weights(
+                    "VARIANCE_AWARE_BUCKET_WEIGHTS"
                 ),
                 variance_aware_baseline_excluded_buckets=frozenset(
                     parse_bucket_list(os.getenv("VARIANCE_AWARE_BASELINE_EXCLUDED_BUCKETS"))
@@ -496,6 +513,23 @@ async def train() -> dict[str, Any]:
                 learnability_allow_legacy_fallback=_env_bool(
                     "LEARNABILITY_ALLOW_LEGACY_FALLBACK", False
                 ),
+                learnability_v2_route_path=_env_optional_path("LEARNABILITY_V2_ROUTE_PATH"),
+                learnability_selection_audit_path=_env_optional_path(
+                    "LEARNABILITY_SELECTION_AUDIT_PATH"
+                ),
+                learnability_v2_t7_task_path=Path(
+                    os.getenv(
+                        "LEARNABILITY_V2_T7_TASK_PATH",
+                        "phase6/data/hard_instances_v1/hard_tasks_v1.jsonl",
+                    )
+                ),
+                learnability_v2_t7_manifest_path=Path(
+                    os.getenv(
+                        "LEARNABILITY_V2_T7_MANIFEST_PATH",
+                        "phase6/runs/s3_control/cuda-t7-hard-probe/evidence/"
+                        "classification/training_manifest.jsonl",
+                    )
+                ),
             ),
             simulator=simulator,
             reward_clients=RewardClients(
@@ -511,6 +545,8 @@ async def train() -> dict[str, Any]:
         if sim_server is not None:
             sim_server.terminate()
     summary: dict[str, Any] = {"status": "train_completed"}
+    if run_metadata:
+        summary.update(run_metadata)
     if should_skip_art_close_on_success():
         summary.update(
             {

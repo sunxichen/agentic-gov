@@ -1,0 +1,9 @@
+{
+  "core_task_list.jsonl": "08d71f8dd1ac0694d39ae50bebb7c78cc4582590d5a5860d9a0297268d8fdfe0",
+  "curriculum_task_list.jsonl": "39014df0f17355927844f28d8c2953ef7ca1aed26f72a2361ea8d36c7823ad92",
+  "easy_canary_task_list.jsonl": "7abdd95f7c6e4d2406d111a96f394daf5c83dc1d924678c08a56249478642754",
+  "learnability_v2_composition_report.json": "14ee094af7922b47d4367acf055abc0671cc680a904668b4ddeedc4c6d52e47e",
+  "learnability_v2_route.jsonl": "8d742095457770a8fd894eaf8317145979ad1d844b3e5c08454abd1383c6989e",
+  "r3_queue.jsonl": "485b105139c4bd07c5c9e407bb659b0f0e4502a999ac3d8ec4a7267ced96f227",
+  "stratified_weights.json": "74e93eeb6c52182e4976a88856ede358d754ccba5dfafec1599d30dedab60355"
+}

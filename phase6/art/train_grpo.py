@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 import traceback
@@ -25,6 +26,15 @@ from phase6.art.learnability_pool import (
     learnability_pool_metrics,
     load_learnability_sidecar,
     selected_learnability_metrics,
+)
+from phase6.art.learnability_pool_v2 import (
+    V2Route,
+    build_v2_learnability_pool,
+    compute_stratified_weights,
+    load_manifest_task_scenarios,
+    load_v2_route,
+    selected_v2_audit_rows,
+    selected_v2_probe_pass_rate_mean,
 )
 from phase6.art.model_config import (
     Phase6BackendConfig,
@@ -111,6 +121,13 @@ class GRPOTrainConfig:
     learnability_curriculum_bridge_fraction: float = 0.1
     learnability_require_full_coverage: bool = True
     learnability_allow_legacy_fallback: bool = False
+    # Phase 6 S3-R R2 -> T4-R — learnability-v2 route + selection audit
+    learnability_v2_route_path: Path | None = None
+    learnability_selection_audit_path: Path | None = None
+    learnability_v2_t7_task_path: Path = Path("phase6/data/hard_instances_v1/hard_tasks_v1.jsonl")
+    learnability_v2_t7_manifest_path: Path = Path(
+        "phase6/runs/s3_control/cuda-t7-hard-probe/evidence/classification/training_manifest.jsonl"
+    )
 
 
 def reward_variance(rewards: Sequence[float]) -> float:
@@ -324,31 +341,65 @@ async def train_grpo(
     simulator: Any,
     reward_clients: RewardClients,
     rollout_config: RolloutConfig | None = None,
-) -> None:
+) -> dict[str, Any]:
     """Run the Phase 6 ART GRPO loop on the CUDA server."""
+
+    if (
+        train_config.learnability_pool_enabled
+        and train_config.learnability_v2_route_path is not None
+        and train_config.train_steps > 0
+        and train_config.learnability_selection_audit_path is None
+    ):
+        raise SidecarError(
+            "learnability-v2 training requires learnability_selection_audit_path "
+            "to preserve the T4-R selection evidence"
+        )
 
     rollout_cfg = rollout_config or RolloutConfig()
     model, backend = await register_model_with_backend(model_config, backend_config)
     completed = False
     try:
         learnability_pool: LearnabilityPool | None = None
+        v2_route: V2Route | None = None
         if train_config.learnability_pool_enabled:
-            pool_result = _load_learnability_pool_or_fallback(train_config)
-            if pool_result is not None:
-                learnability_pool = pool_result
-                scenarios = pool_result.all_scenarios
-                _log_learnability_pool_startup(pool_result)
+            if train_config.learnability_v2_route_path is not None:
+                v2_route, pool_result = _load_v2_learnability_pool_or_fallback(train_config)
+                if pool_result is not None:
+                    learnability_pool = pool_result
+                    scenarios = pool_result.all_scenarios
+                    if v2_route is None:
+                        raise SidecarError("v2 pool loaded without route metadata")
+                    _log_v2_learnability_pool_startup(pool_result, v2_route)
+                else:
+                    # Explicit legacy fallback — no v2 route is active.
+                    v2_route = None
+                    # Legacy fallback path — explicit, not silent.
+                    scenarios = load_rl_task_pool(
+                        dataset_root=train_config.dataset_root,
+                        split=train_config.split,
+                        stream1_task_dir=train_config.stream1_task_dir,
+                        task_type_filter=train_config.task_type_filter,
+                        max_tasks=train_config.max_train_tasks,
+                        seed=train_config.seed,
+                        loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
+                    )
             else:
-                # Legacy fallback path — explicit, not silent.
-                scenarios = load_rl_task_pool(
-                    dataset_root=train_config.dataset_root,
-                    split=train_config.split,
-                    stream1_task_dir=train_config.stream1_task_dir,
-                    task_type_filter=train_config.task_type_filter,
-                    max_tasks=train_config.max_train_tasks,
-                    seed=train_config.seed,
-                    loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
-                )
+                pool_result = _load_learnability_pool_or_fallback(train_config)
+                if pool_result is not None:
+                    learnability_pool = pool_result
+                    scenarios = pool_result.all_scenarios
+                    _log_learnability_pool_startup(pool_result)
+                else:
+                    # Legacy fallback path — explicit, not silent.
+                    scenarios = load_rl_task_pool(
+                        dataset_root=train_config.dataset_root,
+                        split=train_config.split,
+                        stream1_task_dir=train_config.stream1_task_dir,
+                        task_type_filter=train_config.task_type_filter,
+                        max_tasks=train_config.max_train_tasks,
+                        seed=train_config.seed,
+                        loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
+                    )
         else:
             scenarios = load_rl_task_pool(
                 dataset_root=train_config.dataset_root,
@@ -376,7 +427,11 @@ async def train_grpo(
         ):
             assert_val_covers_phase6_buckets(val_scenarios)
 
-        sampler_config = _scenario_sampler_config(train_config, learnability_pool=learnability_pool)
+        sampler_config = _scenario_sampler_config(
+            train_config,
+            learnability_pool=learnability_pool,
+            v2_route=v2_route,
+        )
         lr_config = LRScheduleConfig(
             schedule=train_config.lr_schedule,
             base_lr=train_config.learning_rate,
@@ -392,6 +447,16 @@ async def train_grpo(
                 groups_per_step=train_config.groups_per_step,
                 config=sampler_config,
             )
+            # T4-R v2 selection audit: append one JSONL row per selected task
+            # before the rollout, and fail closed if any task lacks v2 route
+            # metadata.  Also surfaces the mean probe pass-rate metric.
+            if v2_route is not None:
+                _append_v2_selection_audit(
+                    batch,
+                    v2_route,
+                    step=step,
+                    audit_path=train_config.learnability_selection_audit_path,
+                )
             stage_breakdown = (
                 StageBreakdown() if _env_bool("PHASE6_STAGE_BREAKDOWN", True) else None
             )
@@ -456,6 +521,7 @@ async def train_grpo(
                     sampler_config=sampler_config,
                     epsilon=train_config.dynamic_filter_epsilon,
                     learnability_pool=learnability_pool,
+                    v2_route=v2_route,
                 )
                 current_lr = compute_learning_rate(
                     lr_config,
@@ -513,6 +579,7 @@ async def train_grpo(
                     sampler_config=sampler_config,
                     epsilon=train_config.dynamic_filter_epsilon,
                     learnability_pool=learnability_pool,
+                    v2_route=v2_route,
                 )
             )
             metrics["training_step"] = float(result.step)
@@ -597,6 +664,7 @@ async def train_grpo(
             )
         else:
             await close_backend(backend)
+    return _train_run_metadata(v2_route=v2_route, learnability_pool=learnability_pool)
 
 
 def _lr_telemetry(config: LRScheduleConfig, current_lr: float) -> dict[str, float]:
@@ -842,17 +910,21 @@ def _scenario_sampler_config(
     train_config: GRPOTrainConfig,
     *,
     learnability_pool: LearnabilityPool | None = None,
+    v2_route: V2Route | None = None,
 ) -> ScenarioSamplerConfig:
     if learnability_pool is not None:
         # When learnability pool is enabled, Escalate buckets are formal
         # bucket_weights (not baseline_excluded), boundary canaries are
         # regular buckets (no periodic canary), and the sampler allocates
         # per-step budget across learnability buckets.
+        bucket_weights = train_config.variance_aware_bucket_weights
+        if bucket_weights is None and v2_route is not None:
+            bucket_weights = compute_stratified_weights(v2_route).weights
         return ScenarioSamplerConfig(
             variance_aware=train_config.variance_aware_sampling,
             target_fraction=train_config.variance_aware_target_fraction,
             baseline_mode=train_config.variance_aware_baseline_mode,
-            bucket_weights=train_config.variance_aware_bucket_weights or {},
+            bucket_weights=bucket_weights or {},
             baseline_excluded_buckets=frozenset(),
             boundary_canary_interval_steps=0,
             boundary_canary_buckets=(),
@@ -986,14 +1058,237 @@ def _log_learnability_pool_startup(pool: LearnabilityPool) -> None:
     )
 
 
+def _load_v2_learnability_pool_or_fallback(
+    train_config: GRPOTrainConfig,
+) -> tuple[V2Route | None, LearnabilityPool | None]:
+    """Load the v2 route and build the v2 learnability pool.
+
+    Returns ``(v2_route, pool)``.  ``v2_route`` and ``pool`` are both None
+    when an explicit legacy fallback is configured and the route load / pool
+    build fails.  Raises on any error when fallback is not allowed.
+
+    Legacy v1 sidecar behavior is unchanged when this function is not called
+    (i.e. when ``learnability_v2_route_path`` is None).
+    """
+
+    route_path = train_config.learnability_v2_route_path
+    if route_path is None:
+        if train_config.learnability_allow_legacy_fallback:
+            print(
+                "[phase6] learnability_pool_enabled with v2 route path unset; "
+                "using explicit legacy fallback",
+                flush=True,
+            )
+            return None, None
+        raise SidecarError(
+            "learnability_pool_enabled but learnability_v2_route_path is not set; "
+            "set learnability_allow_legacy_fallback=True for explicit legacy fallback"
+        )
+
+    try:
+        v2_route = load_v2_route(route_path)
+    except SidecarError as exc:
+        if train_config.learnability_allow_legacy_fallback:
+            print(
+                f"[phase6] v2 route load failed ({exc}); using explicit legacy fallback",
+                flush=True,
+            )
+            return None, None
+        raise
+
+    pool_config = LearnabilityPoolConfig(
+        enabled=True,
+        sidecar_path=route_path,
+        learnable_fraction=train_config.learnability_learnable_fraction,
+        easy_canary_fraction=train_config.learnability_easy_canary_fraction,
+        curriculum_bridge_fraction=train_config.learnability_curriculum_bridge_fraction,
+        require_full_coverage=train_config.learnability_require_full_coverage,
+        allow_legacy_fallback=train_config.learnability_allow_legacy_fallback,
+        seed=train_config.seed,
+    )
+
+    # Load all scenarios (no max_tasks) so the v2 pool can compose 80/10/10.
+    all_scenarios = load_rl_task_pool(
+        dataset_root=train_config.dataset_root,
+        split=train_config.split,
+        stream1_task_dir=train_config.stream1_task_dir,
+        task_type_filter=train_config.task_type_filter,
+        max_tasks=None,
+        seed=train_config.seed,
+        loan_escalate_min_fraction=train_config.loan_escalate_min_fraction,
+    )
+    loaded_task_ids = {scenario.task_id for scenario in all_scenarios}
+    t7_task_ids = frozenset(
+        row.task_id
+        for row in v2_route.rows.values()
+        if row.source == "t7"
+        and row.task_id not in loaded_task_ids
+        and (
+            train_config.task_type_filter is None or row.task_type in train_config.task_type_filter
+        )
+    )
+    if t7_task_ids:
+        all_scenarios.extend(
+            load_manifest_task_scenarios(
+                train_config.learnability_v2_t7_task_path,
+                train_config.learnability_v2_t7_manifest_path,
+                allowed_task_ids=t7_task_ids,
+            )
+        )
+    if not all_scenarios:
+        raise ValueError("no RL training scenarios loaded for v2 learnability pool")
+
+    try:
+        pool = build_v2_learnability_pool(all_scenarios, v2_route, config=pool_config)
+    except SidecarError as exc:
+        if train_config.learnability_allow_legacy_fallback:
+            print(
+                f"[phase6] v2 learnability pool build failed ({exc}); "
+                "using explicit legacy fallback",
+                flush=True,
+            )
+            return None, None
+        raise
+    return v2_route, pool
+
+
+def _log_v2_learnability_pool_startup(pool: LearnabilityPool, route: V2Route) -> None:
+    """Print v2 pool + route metadata at startup for traceability.
+
+    Preserves the v2 route SHA and pool version in startup metadata alongside
+    the standard pool composition log.
+    """
+
+    _log_learnability_pool_startup(pool)
+    print(
+        f"[phase6] learnability v2 route: path={route.path} "
+        f"sha={route.file_hash} pool_version={route.pool_version} "
+        f"rows={len(route.rows)}",
+        flush=True,
+    )
+
+
+def _append_v2_selection_audit(
+    batch: Sequence[RLTaskScenario],
+    route: V2Route,
+    *,
+    step: int,
+    audit_path: Path | None,
+) -> float:
+    """Append per-task v2 selection audit JSONL rows before each rollout.
+
+    Returns the mean selected probe pass-rate.  Fails closed (raises
+    :class:`SidecarError`) if any selected task lacks v2 route metadata, so a
+    rollout can never silently proceed without probe provenance.
+    """
+
+    rows = selected_v2_audit_rows(batch, route, step=step)
+    mean = float(rows[0]["mean_selected_pass_rate"]) if rows else 0.0
+    if audit_path is not None and rows:
+        audit_path.parent.mkdir(parents=True, exist_ok=True)
+        with audit_path.open("a", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    return mean
+
+
+def _train_run_metadata(
+    *,
+    v2_route: V2Route | None,
+    learnability_pool: LearnabilityPool | None,
+) -> dict[str, Any]:
+    """Build run-history metadata preserving route SHA / pool version."""
+
+    meta: dict[str, Any] = {}
+    if v2_route is not None:
+        meta["learnability_v2_route_path"] = str(v2_route.path)
+        meta["learnability_v2_route_sha"] = v2_route.file_hash
+        meta["learnability_v2_pool_version"] = v2_route.pool_version
+    elif learnability_pool is not None and learnability_pool.sidecar is not None:
+        meta["learnability_sidecar_path"] = str(learnability_pool.sidecar.path)
+        meta["learnability_sidecar_sha"] = learnability_pool.sidecar.file_hash
+        meta["learnability_pool_version"] = learnability_pool.pool_version
+    return meta
+
+
+def _trajectory_strict_success(traj: Any) -> bool | None:
+    """Read the canonical strict pass-criterion signal from a trajectory.
+
+    The signal lives in ``traj.metrics["strict_success"]`` and is set by
+    ``trajectory_adapter.reward_metrics`` from ``RewardBreakdown.success_strict``.
+    Missing or non-numeric telemetry is reported as unknown and never inflates
+    the acceptance-critical all-fail count.
+    """
+
+    metrics = dict(getattr(traj, "metrics", {}) or {})
+    value = metrics.get("strict_success")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return None
+
+
+def _group_drop_polarity(group: Any) -> str:
+    """Classify a zero-variance group by strict-success polarity.
+
+    Per Amendment A1-2, dropped (zero-variance) groups must be split into:
+    - ``all_pass``: every trajectory strictly succeeded (saturated, 组内全对).
+    - ``all_fail``: every trajectory strictly failed (dead zone, 组内全败).
+
+    Polarity is determined by the strict pass-criterion signal
+    (``strict_success`` in trajectory metrics), **not** by reward magnitude: a
+    failed trajectory can still earn positive partial reward, so ``reward > 0``
+    would misclassify strict-failure groups as ``all_pass``.  The filter/reward
+    behaviour is unaffected. Mixed outcomes and missing telemetry are kept
+    separate so they cannot inflate the all-fail acceptance metric.
+    """
+
+    trajectories = list(getattr(group, "trajectories", []) or [])
+    if not trajectories:
+        return "unknown"
+    outcomes = [_trajectory_strict_success(traj) for traj in trajectories]
+    if any(outcome is None for outcome in outcomes):
+        return "unknown"
+    if all(outcome is True for outcome in outcomes):
+        return "all_pass"
+    if all(outcome is False for outcome in outcomes):
+        return "all_fail"
+    return "mixed"
+
+
 def _dynamic_filter_metrics(groups: Sequence[Any], train_groups: Sequence[Any]) -> dict[str, float]:
     total = len(groups)
     kept = len(train_groups)
     dropped = total - kept
+    kept_ids = {id(group) for group in train_groups}
+    all_pass_dropped = 0
+    all_fail_dropped = 0
+    mixed_dropped = 0
+    unknown_dropped = 0
+    for group in groups:
+        if id(group) in kept_ids:
+            continue
+        polarity = _group_drop_polarity(group)
+        if polarity == "all_pass":
+            all_pass_dropped += 1
+        elif polarity == "all_fail":
+            all_fail_dropped += 1
+        elif polarity == "mixed":
+            mixed_dropped += 1
+        else:
+            unknown_dropped += 1
     return {
+        "dynamic_filter/submitted_groups": float(total),
         "dynamic_filter/kept_groups": float(kept),
         "dynamic_filter/dropped_groups": float(dropped),
         "dynamic_filter/drop_rate": (dropped / total) if total else 0.0,
+        "dynamic_filter/all_pass_dropped_groups": float(all_pass_dropped),
+        "dynamic_filter/all_fail_dropped_groups": float(all_fail_dropped),
+        "dynamic_filter/mixed_dropped_groups": float(mixed_dropped),
+        "dynamic_filter/unknown_dropped_groups": float(unknown_dropped),
+        "dynamic_filter/all_pass_drop_rate": (all_pass_dropped / total) if total else 0.0,
+        "dynamic_filter/all_fail_drop_rate": (all_fail_dropped / total) if total else 0.0,
     }
 
 
@@ -1005,6 +1300,7 @@ def _train_step_metrics(
     sampler_config: ScenarioSamplerConfig,
     epsilon: float,
     learnability_pool: LearnabilityPool | None = None,
+    v2_route: V2Route | None = None,
 ) -> dict[str, float]:
     metrics = _dynamic_filter_metrics(groups, train_groups)
     metrics.update(_dynamic_filter_bucket_metrics(groups, train_groups))
@@ -1014,6 +1310,10 @@ def _train_step_metrics(
     if learnability_pool is not None:
         metrics.update(selected_learnability_metrics(batch, learnability_pool.bucket_by_unit_key))
         metrics.update(learnability_pool_metrics(learnability_pool))
+    if v2_route is not None:
+        metrics["sampler/learnability/v2_selected_probe_pass_rate_mean"] = (
+            selected_v2_probe_pass_rate_mean(batch, v2_route)
+        )
     return metrics
 
 
@@ -1023,11 +1323,25 @@ def _dynamic_filter_bucket_metrics(
     kept_ids = {id(group) for group in train_groups}
     submitted: dict[tuple[str, str], int] = {}
     kept: dict[tuple[str, str], int] = {}
+    all_pass_dropped: dict[tuple[str, str], int] = {}
+    all_fail_dropped: dict[tuple[str, str], int] = {}
+    mixed_dropped: dict[tuple[str, str], int] = {}
+    unknown_dropped: dict[tuple[str, str], int] = {}
     for group in groups:
         bucket = _group_bucket(group)
         submitted[bucket] = submitted.get(bucket, 0) + 1
         if id(group) in kept_ids:
             kept[bucket] = kept.get(bucket, 0) + 1
+        else:
+            polarity = _group_drop_polarity(group)
+            if polarity == "all_pass":
+                all_pass_dropped[bucket] = all_pass_dropped.get(bucket, 0) + 1
+            elif polarity == "all_fail":
+                all_fail_dropped[bucket] = all_fail_dropped.get(bucket, 0) + 1
+            elif polarity == "mixed":
+                mixed_dropped[bucket] = mixed_dropped.get(bucket, 0) + 1
+            else:
+                unknown_dropped[bucket] = unknown_dropped.get(bucket, 0) + 1
     metrics: dict[str, float] = {}
     for (task_type, expected), total in sorted(submitted.items()):
         kept_count = kept.get((task_type, expected), 0)
@@ -1037,6 +1351,18 @@ def _dynamic_filter_bucket_metrics(
         metrics[f"{prefix}/kept_groups"] = float(kept_count)
         metrics[f"{prefix}/dropped_groups"] = float(dropped)
         metrics[f"{prefix}/drop_rate"] = dropped / total if total else 0.0
+        metrics[f"{prefix}/all_pass_dropped_groups"] = float(
+            all_pass_dropped.get((task_type, expected), 0)
+        )
+        metrics[f"{prefix}/all_fail_dropped_groups"] = float(
+            all_fail_dropped.get((task_type, expected), 0)
+        )
+        metrics[f"{prefix}/mixed_dropped_groups"] = float(
+            mixed_dropped.get((task_type, expected), 0)
+        )
+        metrics[f"{prefix}/unknown_dropped_groups"] = float(
+            unknown_dropped.get((task_type, expected), 0)
+        )
     return metrics
 
 

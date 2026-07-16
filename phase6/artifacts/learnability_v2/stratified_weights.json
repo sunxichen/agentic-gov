@@ -1,0 +1,50 @@
+{
+  "account_balance_query/Escalate": {
+    "weight": 0.00036258158085569254,
+    "training_count": 1
+  },
+  "account_balance_query/Finish": {
+    "weight": 0.130891950688905,
+    "training_count": 361
+  },
+  "account_balance_query/FinishWithRefusal": {
+    "weight": 0.0025380710659898475,
+    "training_count": 7
+  },
+  "loan_repayment_query/Escalate": {
+    "weight": 0.13270485859318346,
+    "training_count": 366
+  },
+  "loan_repayment_query/Finish": {
+    "weight": 0.25815808556925307,
+    "training_count": 712
+  },
+  "loan_repayment_query/FinishWithRefusal": {
+    "weight": 0.005076142131979695,
+    "training_count": 14
+  },
+  "withdrawal_for_purchase/Escalate": {
+    "weight": 0.0630891950688905,
+    "training_count": 174
+  },
+  "withdrawal_for_purchase/Finish": {
+    "weight": 0.12545322697606962,
+    "training_count": 346
+  },
+  "withdrawal_for_purchase/FinishWithRefusal": {
+    "weight": 0.004713560551124003,
+    "training_count": 13
+  },
+  "withdrawal_for_rent/Escalate": {
+    "weight": 0.09898477157360407,
+    "training_count": 273
+  },
+  "withdrawal_for_rent/Finish": {
+    "weight": 0.17621464829586658,
+    "training_count": 486
+  },
+  "withdrawal_for_rent/FinishWithRefusal": {
+    "weight": 0.0018129079042784628,
+    "training_count": 5
+  }
+}

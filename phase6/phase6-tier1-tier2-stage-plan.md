@@ -27,24 +27,26 @@
 | S1 契约与首批数据 | T1 sidecar contract；T5 hard instances v1 | 仅 Dev | A1(T1)、A3(T5) | T1 单测通过；T5 300–500 条数据及 invariant 通过 | **done** |
 | S2 全池诊断与下游开发 | T2 全池 probe；并行开发 T3 pool/sampler、T6 hard val、T7 manifests | Dev + CUDA | Dev：A2/A3/A4；CUDA：`cuda-t2-probe` | 正式 sidecar、Escalate 三岔结论；T3/T6/T7 Dev 产物验证通过 | **done**（ledger：`handoff/`，commit `c99318d`） |
 | S3 Tier 1 前置验证 | T3 smoke → T7 hard probe → T6 baseline eval → T4 B1，GPU 严格串行 | Dev + CUDA | `cuda-t3-smoke` → `cuda-t7-hard-probe` → `cuda-t6-baseline-eval` → `cuda-t4-b1` | T3 生效；新实例分桶完成；双 val baseline 完成；B1 drop rate 等门槛通过 | **executed, rejected**（T3/T7/T6 accepted；T4 三项失败；ledger：`handoff/handoff-phase6-s3-acceptance-20260715.md`，commit `65b0792`） |
-| **S3-R T4 recovery** | RCA 落地：R1 drop 口径修正 → R2 池重组 learnability-v2 → R3 s=1 复检 → T4-R B1-R 15 步 → R5 step-7 取证 | Dev + CUDA | Dev：R1/R2/R5；CUDA：`cuda-r3-edge-reprobe` → `cuda-t4r-b1r` | `tickets-phase6-s3r-t4-recovery-20260715.md` 的 S3-R 退出门全勾 | **current**（ticket 已冻结，待执行） |
+| **S3-R T4 recovery** | RCA 落地：R1 drop 口径修正 → R2 池重组 learnability-v2 → R3 s=1 复检 → T4-R B1-R 15 步 → R5 step-7 取证 | Dev + CUDA | Dev：R1/R2/R5；CUDA：`cuda-r3-edge-reprobe` → `cuda-t4r-b1r` | `tickets-phase6-s3r-t4-recovery-20260715.md` 的 S3-R 退出门全勾 | **executed, rejected**（R1/R5 accepted；R2 实现完成但静态 all-fail `11.04% > 6%`；R3/T4-R 按 DAG 未启动；ledger：`handoff/handoff-phase6-s3r-acceptance-20260716.md`） |
 | S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → A4 bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | blocked（等 S3-R） |
 | S5 Escalate curriculum 诊断 | T9 L1/L2/L3 生成、闸门与 probe | Dev + CUDA | Dev A5；随后仅 `cuda-t9-escalate-probe` | 得到 direct RL / T10 / T11 的唯一分支结论 | blocked |
 | S6 条件修复路径 | 按 S5 证据执行：直接 RL 则跳过；否则 T10 K boost 或 T11 booster | 视分支而定 | 只启动被实际触发的 Agent；T11 按 data → patch → reprobe 串行 | Escalate pass@8 脱离 0，checkpoint/配置血缘冻结 | blocked |
 | S7 滚动重筛验收 | T12 online success_count、bucket migration、30+ step run | Dev + CUDA | Dev A2；随后 `cuda-t12-rescreen` | 迁移事件可审计，drop rate（修正口径）不回升至 >10% | blocked |
 | S8 Tier 2 正式验收与收口 | T13 C-series train → eval → 最终统计与 experiment note | Dev + CUDA，最终汇总仅 Dev | `cuda-t13-c-run` 归档后启动 `cuda-t13-c-eval`，A4 最终分析 | Tier 2 指标裁决、完整 handoff、所有 Agent stop/archive | blocked |
 
-## 当前状态快照（2026-07-15）
+## 当前状态快照（2026-07-16）
 
-- 分支：`sunxichen/phase6-rl-exp`；S3 收口 commit：`65b0792`。
+- 分支：`sunxichen/phase6-rl-exp`；S3-R Dev 基线：`64d5b3a`。
 - S3 结论：execution complete, acceptance rejected。T4-B1 三项失败经
   独立 RCA 归因为口径错位 + 池边界噪声 + 构成噪声 + 遥测通胀，详见
   S3 ledger 与 Amendment A1。
-- S3-R ticket 已冻结：`phase6/tickets/tickets-phase6-s3r-t4-recovery-20260715.md`。
+- S3-R 结论：R1/R5 accepted；R2 代码与证据完整，但实际 15 步 sampler
+  replay 的静态 all-fail 期望为 `11.037543%`，未满足冻结的 `<= 6%`
+  门。R3 与 T4-R 因依赖门未启动，详见 S3-R ledger。
 - CUDA server：两卡空闲，无 lease owner；unsafe async worktree
   （`agentic-gov-async-pipeline`）保留未动。
-- S4/T8 及之后所有阶段保持 blocked，直到 S3-R 退出门全部通过并获
-  owner 批准。
+- S4/T8 及之后所有阶段保持 blocked。继续执行需要 owner 批准 Amendment，
+  解决 80/10/10 curriculum 语义与 6% 静态 all-fail 门的冲突。
 
 ## 更新规则
 
