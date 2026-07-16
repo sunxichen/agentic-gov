@@ -159,3 +159,40 @@ Run 类交付（B1/B2/C 系列、probe run、booster）不写单测，验收走 
   `assistant_tokens` 等批次元数据。依据：B1 实际 skip 为 7/855
   （0.8%），全部是 seq_len 6144/8192 的单轨迹批次，防护按设计工作；
   旧判据被已修复的累计计数遥测 bug（4/10/.../54）放大。
+
+---
+
+## Amendment A2（2026-07-16，owner 批准）
+
+> 依据：S3-R T4-R rejection 的独立 RCA
+> （`handoff/handoff-phase6-t4r-rejection-rca-20260716.md`，证据见
+> `phase6/runs/s3_control/cuda-t4r-b1r/evidence/`）。
+> 执行 ticket：`phase6/tickets/tickets-phase6-s3r2-t4r2-recovery-20260716.md`。
+> 本 Amendment 只修正验收口径，向前生效；T4-R 按旧口径 rejected 的
+> 结论保持不变，不得追溯改判。
+
+- **A2-1（drop 门与 A1-2 对齐）**：取消把 all-pass 计入分子的
+  overall drop 硬门。验收硬门只保留 `all-fail drop < 5%`
+  （分母 = 过滤前提交组数）。all-pass drop 设 **15% 软上限**：
+  超过时 run 仍可 accepted，但必须同步建立 D8 滚动重筛执行
+  ticket（accepted-with-action）。overall drop 继续按修正分母
+  报告，仅作观测。依据：A1-2 已确立"验收上限只约束 all-fail"，
+  T4-R ticket 中残留的 overall<10% 硬门与其自相矛盾，且在含
+  canary 通道的冻结采样设计下存在 >=10% 的结构地板（T4-R 静态
+  期望 all-pass 23.8%，实测 11.67%，全部 all-pass、all-fail 为
+  0）；all-pass drop 的正确处理路径是 D8 重筛与采样面控制，
+  不是判死训练 run。
+- **A2-2（skip 集中度按组计）**：A1-5 的"单个 outer step 内
+  skip <= 4"改为"单个 outer step 内出现 actual skip 的
+  **distinct group 数 <= 1**，且单组内 skip <= K；连续两个 outer
+  step 出现整组 skip 视为 operational failure"。全 run skip 事件
+  率 <= 2% 与元数据要求不变。依据：batch_size=1、K=8 下一个整组
+  尖峰必然产生最多 8 次批次级 skip，按批次计数的 <=4 门对任何
+  整组事件恒失败（T4-R step 14 的 8 次 skip 全部来自
+  `adv_identity_impersonation_027` 单组），度量的是批次结构而非
+  训练健康度；按组计才与 guard 的设计意图（隔离孤立尖峰事件、
+  保护其余更新）一致。
+- **A2-3（canary 遥测标记）**：easy canary 的 selection 与 group
+  必须带 `canary = true` 标签进入 selection audit 与 dynamic
+  filter 遥测，使 canary 与 core 的 drop 极性可分开报告。canary
+  是否计入梯度由 run packet 显式声明，不允许隐式行为。
