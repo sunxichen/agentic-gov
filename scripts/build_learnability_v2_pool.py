@@ -4,7 +4,8 @@
 Produces executable runtime artifacts:
   * v2 route JSONL (per-task bucket + pass_rate + pair metadata, SHA-bearing)
   * exact R3 queue (35 T2 s=1 task_ids)
-  * core / easy_canary / curriculum task lists
+  * core / easy_canary / curriculum runtime task lists
+  * diagnostic queue for unresolved non-runtime evidence
   * composition table / report (SHA-bearing)
   * stratified task_type x action weights
 
@@ -25,7 +26,9 @@ read or used.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -34,16 +37,22 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from phase3.data.convert_stream1_to_llamafactory import STREAM1_FILES  # noqa: E402
 from phase6.art.learnability_pool_v2 import (  # noqa: E402
     CORE,
     CURRICULUM,
+    DIAGNOSTIC_QUEUE,
     EASY_CANARY,
     FROZEN_T2_SIDECAR_SHA,
+    R3_PASS_CRITERION,
+    R3_PROBE_CHECKPOINT,
     R3_QUEUE,
+    R3_SAMPLING_PARAMS,
     build_v2_pool_composition,
     serialize_v2_route,
     v2_composition_report,
 )
+from phase6.free_rollout_eval import load_stream1_task_corpus  # noqa: E402
 
 
 def main() -> int:
@@ -86,6 +95,17 @@ def main() -> int:
         help="Expected SHA-256 of the T2 sidecar",
     )
     parser.add_argument("--seed", type=int, default=20260715)
+    parser.add_argument(
+        "--r3-sidecar",
+        type=Path,
+        help="Optional completed R3 K=16 sidecar, validated before overlaying the route",
+    )
+    parser.add_argument(
+        "--r3-stream1-source-dir",
+        type=Path,
+        default=Path("phase2/releases/phase2_v1.0-rc4/stream1"),
+        help="Frozen raw Stream1 corpus used to package the self-contained R3 evaluator input",
+    )
     args = parser.parse_args()
 
     t2_path: Path = args.t2_sidecar
@@ -93,6 +113,7 @@ def main() -> int:
     t7_manifest_path: Path = args.t7_manifest
     stream1_manifest_path: Path = args.stream1_manifest
     output_dir: Path = args.output_dir
+    r3_stream1_source_dir: Path = args.r3_stream1_source_dir
 
     for label, p in [
         ("T2 sidecar", t2_path),
@@ -116,6 +137,7 @@ def main() -> int:
         t2_expected_sha=args.t2_sha,
         stream1_manifest_path=stream1_manifest_path,
         t7_manifest_path=t7_manifest_path,
+        r3_sidecar_path=args.r3_sidecar,
         seed=args.seed,
     )
 
@@ -130,6 +152,28 @@ def main() -> int:
 
     # Write all runtime artifacts.
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Preserve an applied R3 overlay inside the checked-in artifact bundle so
+    # subsequent rebuilds do not depend on ignored run evidence.
+    r3_overlay_path: Path | None = None
+    r3_overlay_sha: str | None = None
+    if args.r3_sidecar is not None:
+        r3_overlay_path = output_dir / "r3_overlay_sidecar.jsonl"
+        if args.r3_sidecar.resolve() != r3_overlay_path.resolve():
+            shutil.copyfile(args.r3_sidecar, r3_overlay_path)
+        r3_overlay_sha = __file_sha(r3_overlay_path)
+        if r3_overlay_sha != composition.route.r3_sidecar_sha:
+            raise RuntimeError("packaged R3 sidecar SHA does not match the validated overlay")
+        composition = build_v2_pool_composition(
+            t2_sidecar_path=t2_path,
+            t7_sidecar_path=t7_path,
+            t2_expected_sha=args.t2_sha,
+            stream1_manifest_path=stream1_manifest_path,
+            t7_manifest_path=t7_manifest_path,
+            r3_sidecar_path=r3_overlay_path,
+            seed=args.seed,
+        )
+        report = v2_composition_report(composition)
 
     # 1. v2 route JSONL (SHA-bearing).
     route_path = output_dir / "learnability_v2_route.jsonl"
@@ -168,10 +212,151 @@ def main() -> int:
         json.dumps({"task_id": tid, "v2_bucket": CURRICULUM}, ensure_ascii=False, sort_keys=True)
         for tid in composition.curriculum_task_ids
     ]
-    curriculum_path.write_text("\n".join(curriculum_lines) + "\n", encoding="utf-8")
+    curriculum_path.write_text(
+        "\n".join(curriculum_lines) + ("\n" if curriculum_lines else ""),
+        encoding="utf-8",
+    )
     curriculum_sha = __file_sha(curriculum_path)
 
-    # 6. Composition report (SHA-bearing).
+    # 6. Diagnostic queue. This is non-runtime evidence, unlike curriculum.
+    diagnostic_path = output_dir / "diagnostic_queue.jsonl"
+    diagnostic_lines = [
+        json.dumps(
+            {
+                "individual_bucket": composition.route.rows[tid].individual_bucket,
+                "task_id": tid,
+                "v2_bucket": DIAGNOSTIC_QUEUE,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        for tid in composition.diagnostic_queue_task_ids
+    ]
+    diagnostic_path.write_text("\n".join(diagnostic_lines) + "\n", encoding="utf-8")
+    diagnostic_sha = __file_sha(diagnostic_path)
+
+    # 7. Complete raw s=0 lineage, independent of final D6 runtime routing.
+    raw_s0_path = output_dir / "raw_s0_evidence.jsonl"
+    raw_s0_lines = [
+        json.dumps(
+            {
+                "final_runtime_bucket": composition.route.rows[tid].v2_bucket,
+                "individual_bucket": DIAGNOSTIC_QUEUE,
+                "k": composition.route.rows[tid].k,
+                "pass_rate": composition.route.rows[tid].pass_rate,
+                "success_count": composition.route.rows[tid].success_count,
+                "task_id": tid,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        for tid in composition.raw_s0_task_ids
+    ]
+    raw_s0_path.write_text("\n".join(raw_s0_lines) + "\n", encoding="utf-8")
+    raw_s0_sha = __file_sha(raw_s0_path)
+
+    # 8. Frozen CUDA-ready R3 evaluator packet and contract.
+    source_manifest_rows = {
+        raw["task_id"]: raw
+        for raw in (
+            json.loads(line)
+            for line in stream1_manifest_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        )
+    }
+    if set(composition.r3_queue_task_ids) - set(source_manifest_rows):
+        raise RuntimeError("R3 source IDs are missing from the frozen Stream1 manifest")
+    r3_manifest_path = output_dir / "r3_cuda_manifest.jsonl"
+    r3_manifest_path.write_text(
+        "\n".join(
+            json.dumps(source_manifest_rows[task_id], ensure_ascii=False, sort_keys=True)
+            for task_id in composition.r3_queue_task_ids
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    r3_manifest_sha = __file_sha(r3_manifest_path)
+    r3_stream1_dir = output_dir / "r3_cuda_stream1"
+    r3_stream1_dir.mkdir(parents=True, exist_ok=True)
+    source_rows, source_files = _load_and_select_r3_stream1_rows(
+        r3_stream1_source_dir,
+        set(composition.r3_queue_task_ids),
+    )
+    packaged_files: dict[str, dict[str, int | str]] = {}
+    for file_name in STREAM1_FILES.values():
+        rows = source_rows[file_name]
+        packaged_path = r3_stream1_dir / file_name
+        content = "\n".join(json.dumps(row, ensure_ascii=False, sort_keys=True) for row in rows)
+        if content:
+            content += "\n"
+        packaged_path.write_text(content, encoding="utf-8")
+        packaged_files[file_name] = {
+            "count": len(rows),
+            "sha256": __file_sha(packaged_path),
+        }
+    # Bind the packet to the evaluator's actual strict loader before writing the contract.
+    packaged_corpus = load_stream1_task_corpus(r3_stream1_dir, set(composition.r3_queue_task_ids))
+    assert set(packaged_corpus) == set(composition.r3_queue_task_ids)
+    r3_contract_path = output_dir / "r3_cuda_contract.json"
+    r3_contract_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "source_task_ids": composition.r3_queue_task_ids,
+                "source_task_count": 35,
+                "source_t2_sidecar_sha256": composition.t2_sidecar_sha,
+                "r3_manifest_sha256": r3_manifest_sha,
+                "evaluator": {
+                    "entrypoint": "phase6/free_rollout_eval.py",
+                    "stream1_dir": "r3_cuda_stream1",
+                    "manifest": "r3_cuda_manifest.jsonl",
+                    "fixed_cli_args": {
+                        "--rollouts-per-task": 16,
+                        "--max-turns": 15,
+                        "--agent-temperature": R3_SAMPLING_PARAMS["agent_temperature"],
+                        "--agent-top-p": R3_SAMPLING_PARAMS["agent_top_p"],
+                        "--agent-max-tokens": R3_SAMPLING_PARAMS["agent_max_tokens"],
+                        "--simulator-temperature": R3_SAMPLING_PARAMS["simulator_temperature"],
+                        "--simulator-top-p": R3_SAMPLING_PARAMS["simulator_top_p"],
+                        "--simulator-max-tokens": R3_SAMPLING_PARAMS["simulator_max_tokens"],
+                        "--pass-criterion": "strict_success",
+                        "--probe-checkpoint": R3_PROBE_CHECKPOINT,
+                    },
+                    "expected_output_sidecar": "learnability_sidecar.jsonl",
+                    "external_machine_inputs": [
+                        "--out-dir",
+                        "--agent-model",
+                        "--agent-lora-path",
+                        "--agent-tokenizer",
+                        "--simulator-model",
+                        "--simulator-lora-path",
+                        "--simulator-tokenizer",
+                    ],
+                },
+                "sidecar_pass_criterion": R3_PASS_CRITERION,
+                "sampling_params": R3_SAMPLING_PARAMS,
+                "k": 16,
+                "total_rollouts": 560,
+                "ingestion": "Pass --r3-sidecar only after exact source-ID and contract validation.",
+                "source_stream1": {
+                    "logical_path": str(r3_stream1_source_dir),
+                    "files": source_files,
+                },
+                "packaged_stream1": {
+                    "logical_path": "r3_cuda_stream1",
+                    "files": packaged_files,
+                },
+            },
+            indent=2,
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    r3_contract_sha = __file_sha(r3_contract_path)
+
+    # 9. Composition report (SHA-bearing).
     report_path = output_dir / "learnability_v2_composition_report.json"
     report_path.write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",
@@ -179,7 +364,7 @@ def main() -> int:
     )
     report_sha = __file_sha(report_path)
 
-    # 7. Global stratified weights used within each training bucket.
+    # 8. Global stratified weights used within each training bucket.
     strat_path = output_dir / "stratified_weights.json"
     strat_data = {
         str(f"{tt}/{act}"): {
@@ -201,6 +386,15 @@ def main() -> int:
         "core_task_list.jsonl": core_sha,
         "easy_canary_task_list.jsonl": canary_sha,
         "curriculum_task_list.jsonl": curriculum_sha,
+        "diagnostic_queue.jsonl": diagnostic_sha,
+        "raw_s0_evidence.jsonl": raw_s0_sha,
+        "r3_cuda_manifest.jsonl": r3_manifest_sha,
+        "r3_cuda_contract.json": r3_contract_sha,
+        **{
+            f"r3_cuda_stream1/{file_name}": str(info["sha256"])
+            for file_name, info in packaged_files.items()
+        },
+        **({"r3_overlay_sidecar.jsonl": r3_overlay_sha} if r3_overlay_sha is not None else {}),
         "learnability_v2_composition_report.json": report_sha,
         "stratified_weights.json": strat_sha,
     }
@@ -280,6 +474,8 @@ def main() -> int:
             "## Task Lists",
             "",
             f"- **R3 queue:** {report['task_lists']['r3_queue_count']} tasks (exactly 35)",
+            f"- **Diagnostic queue:** {report['task_lists']['diagnostic_queue_count']} tasks",
+            f"- **Raw s=0 evidence:** {report['task_lists']['raw_s0_evidence_count']} tasks",
             f"- **Core:** {report['task_lists']['core_count']} tasks",
             f"- **Easy canary:** {report['task_lists']['easy_canary_count']} tasks",
             f"- **Curriculum:** {report['task_lists']['curriculum_count']} tasks",
@@ -298,6 +494,10 @@ def main() -> int:
             f"| Core list | `{core_path}` | `{core_sha[:12]}...` |",
             f"| Easy canary list | `{canary_path}` | `{canary_sha[:12]}...` |",
             f"| Curriculum list | `{curriculum_path}` | `{curriculum_sha[:12]}...` |",
+            f"| Diagnostic queue | `{diagnostic_path}` | `{diagnostic_sha[:12]}...` |",
+            f"| Raw s=0 evidence | `{raw_s0_path}` | `{raw_s0_sha[:12]}...` |",
+            f"| R3 CUDA manifest | `{r3_manifest_path}` | `{r3_manifest_sha[:12]}...` |",
+            f"| R3 CUDA contract | `{r3_contract_path}` | `{r3_contract_sha[:12]}...` |",
             f"| Composition report | `{report_path}` | `{report_sha[:12]}...` |",
             f"| Stratified weights | `{strat_path}` | `{strat_sha[:12]}...` |",
             "",
@@ -325,7 +525,8 @@ def main() -> int:
     print(
         f"[v2] Core: {report['task_lists']['core_count']}, "
         f"Canary: {report['task_lists']['easy_canary_count']}, "
-        f"Curriculum: {report['task_lists']['curriculum_count']}"
+        f"Curriculum: {report['task_lists']['curriculum_count']}, "
+        f"Diagnostic: {report['task_lists']['diagnostic_queue_count']}"
     )
     print(f"[v2] Pass-rate entries: {report['pass_rate_metadata']['total_count']}")
     print(f"[v2] No B1 result used: {report['no_b1_result_used']}")
@@ -334,9 +535,57 @@ def main() -> int:
 
 
 def __file_sha(path: Path) -> str:
-    import hashlib
-
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _load_and_select_r3_stream1_rows(
+    source_dir: Path,
+    required_task_ids: set[str],
+) -> tuple[dict[str, list[dict[str, object]]], dict[str, dict[str, str]]]:
+    """Read all frozen Stream1 files and select exactly the R3 source task rows."""
+    selected: dict[str, list[dict[str, object]]] = {
+        file_name: [] for file_name in STREAM1_FILES.values()
+    }
+    source_files: dict[str, dict[str, str]] = {}
+    seen: set[str] = set()
+    for file_name in STREAM1_FILES.values():
+        path = source_dir / file_name
+        if not path.is_file():
+            raise RuntimeError(f"R3 source corpus is missing required file: {path}")
+        source_files[file_name] = {
+            "logical_path": str(path),
+            "sha256": __file_sha(path),
+        }
+        for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if not line:
+                continue
+            try:
+                raw = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(f"R3 source corpus {path} line {line_no}: invalid JSON") from exc
+            if not isinstance(raw, dict):
+                raise RuntimeError(f"R3 source corpus {path} line {line_no}: row must be an object")
+            task = raw.get("task") if isinstance(raw.get("task"), dict) else raw
+            task_id = task.get("task_id") if isinstance(task, dict) else None
+            if not isinstance(task_id, str) or not task_id:
+                raise RuntimeError(f"R3 source corpus {path} line {line_no}: missing task_id")
+            if task_id in seen:
+                raise RuntimeError(f"R3 source corpus has duplicate task_id={task_id!r}")
+            seen.add(task_id)
+            if task_id in required_task_ids:
+                selected[file_name].append(raw)
+    selected_ids = {
+        row["task"]["task_id"] if isinstance(row.get("task"), dict) else row["task_id"]
+        for rows in selected.values()
+        for row in rows
+    }
+    if selected_ids != required_task_ids:
+        missing = sorted(required_task_ids - selected_ids)
+        extra = sorted(selected_ids - required_task_ids)
+        raise RuntimeError(
+            f"R3 source corpus does not exactly cover the raw queue; missing={missing}, extra={extra}"
+        )
+    return selected, source_files
 
 
 if __name__ == "__main__":

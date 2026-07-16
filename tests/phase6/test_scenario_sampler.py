@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from phase6.art.learnability_pool import EASY, LEARNABLE
 from phase6.art.rl_task_pool import RLTaskScenario, sampling_unit_key
 from phase6.art.scenario_sampler import (
     ScenarioSamplerConfig,
@@ -179,3 +180,31 @@ def test_env_bucket_parsers() -> None:
     )
     assert parse_bucket_weights("") == {}
     assert parse_bucket_list(None) == ()
+
+
+def test_empty_curriculum_lane_underflows_deterministically_to_runtime_units() -> None:
+    scenarios = [_scenario(f"core-{idx}", "loan_repayment_query", "Finish") for idx in range(8)] + [
+        _scenario(f"easy-{idx}", "withdrawal_for_rent", "Finish") for idx in range(8)
+    ]
+    bucket_by_unit_key = {
+        sampling_unit_key(scenario): LEARNABLE if scenario.task_id.startswith("core") else EASY
+        for scenario in scenarios
+    }
+    config = ScenarioSamplerConfig(
+        seed=20260609,
+        learnability_pool_enabled=True,
+        learnability_bucket_by_unit_key=bucket_by_unit_key,
+        learnable_fraction=0.8,
+        easy_canary_fraction=0.1,
+        curriculum_bridge_fraction=0.1,
+    )
+
+    first = select_train_step_scenarios(scenarios, step=0, groups_per_step=8, config=config)
+    second = select_train_step_scenarios(scenarios, step=0, groups_per_step=8, config=config)
+
+    assert [scenario.task_id for scenario in first] == [scenario.task_id for scenario in second]
+    assert len(first) == 8
+    assert {scenario.task_id for scenario in first} <= {scenario.task_id for scenario in scenarios}
+    assert config.learnable_fraction == 0.8
+    assert config.easy_canary_fraction == 0.1
+    assert config.curriculum_bridge_fraction == 0.1

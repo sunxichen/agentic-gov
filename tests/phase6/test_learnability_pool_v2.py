@@ -12,11 +12,14 @@ exercises the real frozen artifacts.
 
 from __future__ import annotations
 
+import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from phase3.data.convert_stream1_to_llamafactory import STREAM1_FILES
 from phase6.art import train_grpo as phase6_train_grpo
 from phase6.art.learnability_pool import (
     CURRICULUM_BRIDGE as V1_CURRICULUM_BRIDGE,
@@ -37,9 +40,12 @@ from phase6.art.learnability_pool import (
 from phase6.art.learnability_pool_v2 import (
     CORE,
     CURRICULUM,
+    DIAGNOSTIC_QUEUE,
     EASY_CANARY,
     FROZEN_T2_SIDECAR_SHA,
+    R3_PROBE_CHECKPOINT,
     R3_QUEUE,
+    R3_SAMPLING_PARAMS,
     V2Route,
     V2RouteRow,
     build_composition_table,
@@ -49,9 +55,12 @@ from phase6.art.learnability_pool_v2 import (
     collect_pass_rates,
     compute_expected_drop,
     compute_stratified_weights,
+    load_r3_overlay_sidecar,
     load_t2_sidecar,
     load_t7_learnable_sidecar,
     load_v2_route,
+    selected_v2_audit_rows,
+    selected_v2_probe_pass_rate_mean,
     serialize_v2_route,
     v2_bucket_for_success_count,
     v2_composition_report,
@@ -60,6 +69,7 @@ from phase6.art.learnability_pool_v2 import (
     v2_unit_key_from_metadata,
 )
 from phase6.art.rl_task_pool import RLTaskScenario
+from phase6.free_rollout_eval import LEARNABILITY_SIDECAR_FILE, load_stream1_task_corpus
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -248,14 +258,30 @@ def _scenario(
     )
 
 
+def _r3_sidecar_row(row: V2RouteRow, success_count: int) -> dict[str, Any]:
+    return {
+        "task_id": row.task_id,
+        "task_type": row.task_type,
+        "expected_terminal_action": row.expected_terminal_action,
+        "k": 16,
+        "success_count": success_count,
+        "pass_rate": success_count / 16,
+        "learnability_bucket": V1_LEARNABLE if success_count else V1_TOO_HARD,
+        "pass_criterion": "strict_success==1",
+        "probe_checkpoint": R3_PROBE_CHECKPOINT,
+        "probe_date": "2026-07-16",
+        "sampling_params": R3_SAMPLING_PARAMS,
+    }
+
+
 # ---------------------------------------------------------------------------
 # v2 bucket assignment tests (individual)
 # ---------------------------------------------------------------------------
 
 
 class TestV2BucketForSuccessCount:
-    def test_s0_is_curriculum(self) -> None:
-        assert v2_bucket_for_success_count(0, k=8) == CURRICULUM
+    def test_s0_is_diagnostic_queue(self) -> None:
+        assert v2_bucket_for_success_count(0, k=8) == DIAGNOSTIC_QUEUE
 
     def test_s1_is_r3_queue(self) -> None:
         assert v2_bucket_for_success_count(1, k=8) == R3_QUEUE
@@ -270,8 +296,8 @@ class TestV2BucketForSuccessCount:
     def test_s8_is_easy_canary(self) -> None:
         assert v2_bucket_for_success_count(8, k=8) == EASY_CANARY
 
-    def test_s0_k4_is_curriculum(self) -> None:
-        assert v2_bucket_for_success_count(0, k=4) == CURRICULUM
+    def test_s0_k4_is_diagnostic_queue(self) -> None:
+        assert v2_bucket_for_success_count(0, k=4) == DIAGNOSTIC_QUEUE
 
     def test_s1_k4_is_r3_queue(self) -> None:
         assert v2_bucket_for_success_count(1, k=4) == R3_QUEUE
@@ -352,6 +378,13 @@ class TestV2UnitBucketForSampler:
         ]
         assert v2_unit_bucket_for_sampler(members) == CORE
 
+    def test_any_core_with_s0_diagnostic_dominates(self) -> None:
+        members = [
+            _v2_route_row("pair_a", 3),
+            _v2_route_row("pair_b", 0),
+        ]
+        assert v2_unit_bucket_for_sampler(members) == CORE
+
     def test_no_core_easy_canary_dominates(self) -> None:
         members = [
             _v2_route_row("pair_a", 7),
@@ -359,12 +392,19 @@ class TestV2UnitBucketForSampler:
         ]
         assert v2_unit_bucket_for_sampler(members) == EASY_CANARY
 
-    def test_curriculum_dominates_r3_queue(self) -> None:
+    def test_unresolved_unit_is_diagnostic(self) -> None:
         members = [
             _v2_route_row("pair_a", 0),
             _v2_route_row("pair_b", 1),
         ]
-        assert v2_unit_bucket_for_sampler(members) == CURRICULUM
+        assert v2_unit_bucket_for_sampler(members) == DIAGNOSTIC_QUEUE
+
+    def test_easy_and_s0_routes_to_diagnostic(self) -> None:
+        members = [
+            _v2_route_row("pair_a", 8),
+            _v2_route_row("pair_b", 0),
+        ]
+        assert v2_unit_bucket_for_sampler(members) == DIAGNOSTIC_QUEUE
 
     def test_all_easy_canary(self) -> None:
         members = [
@@ -415,8 +455,8 @@ class TestV2Route:
         t2_rows = [
             _sidecar_dict("pair_a", 4),  # core
             _sidecar_dict("pair_b", 8),  # easy_canary (NOT pulled into core)
-            _sidecar_dict("pair_c", 1),  # r3_queue (NOT pulled into core)
-            _sidecar_dict("pair_d", 0),  # curriculum (NOT pulled into core)
+            _sidecar_dict("pair_c", 1),  # unresolved R3 evidence
+            _sidecar_dict("pair_d", 0),  # raw diagnostic evidence
         ]
         t7_rows = [
             _sidecar_dict("t7-1", 7),  # T7 learnable -> core (not easy_canary)
@@ -446,11 +486,12 @@ class TestV2Route:
         # Runtime buckets are atomic by pair.
         assert route.rows["pair_a"].v2_bucket == CORE
         assert route.rows["pair_b"].v2_bucket == CORE
-        assert route.rows["pair_c"].v2_bucket == CURRICULUM
-        assert route.rows["pair_d"].v2_bucket == CURRICULUM
+        assert route.rows["pair_c"].v2_bucket == DIAGNOSTIC_QUEUE
+        assert route.rows["pair_d"].v2_bucket == DIAGNOSTIC_QUEUE
         # Raw Amendment A1-3 buckets remain auditable.
         assert route.rows["pair_b"].individual_bucket == EASY_CANARY
         assert route.rows["pair_c"].individual_bucket == R3_QUEUE
+        assert route.rows["pair_d"].individual_bucket == DIAGNOSTIC_QUEUE
         # T7 learnable always core
         assert route.rows["t7-1"].v2_bucket == CORE
         assert route.rows["t7-1"].source == "t7"
@@ -830,7 +871,7 @@ class TestReport:
             _sidecar_dict("t1", 4),
             _sidecar_dict("t2", 1),  # r3_queue
             _sidecar_dict("t3", 8),  # easy_canary
-            _sidecar_dict("t4", 0),  # curriculum
+            _sidecar_dict("t4", 0),  # diagnostic
         ]
         t7_rows = [_sidecar_dict("t7-1", 3)]
         t2_path = _write_sidecar(tmp_path, t2_rows, "t2.jsonl")
@@ -852,7 +893,9 @@ class TestReport:
         assert "t2" in report["task_lists"]["r3_queue_task_ids"]
         assert report["task_lists"]["core_count"] == 2  # t1 + t7-1
         assert report["task_lists"]["easy_canary_count"] == 1
-        assert report["task_lists"]["curriculum_count"] == 1
+        assert report["task_lists"]["curriculum_count"] == 0
+        assert report["task_lists"]["diagnostic_queue_count"] == 2
+        assert report["task_lists"]["diagnostic_queue_task_ids"] == ["t2", "t4"]
 
 
 # ---------------------------------------------------------------------------
@@ -861,8 +904,8 @@ class TestReport:
 
 
 class TestV2LearnabilityPool:
-    def test_pool_filters_r3_queue(self) -> None:
-        """r3_queue tasks must be excluded from the training pool."""
+    def test_pool_excludes_unresolved_diagnostic_evidence(self) -> None:
+        """Raw s=0/s=1 evidence must not enter normal-K runtime training."""
         route = _make_route(
             [
                 _v2_route_row("core-1", 4),
@@ -877,8 +920,8 @@ class TestV2LearnabilityPool:
         all_ids = {s.task_id for s in pool.all_scenarios}
         assert "core-1" in all_ids
         assert "canary-1" in all_ids
-        assert "curr-1" in all_ids
-        assert "r3-1" not in all_ids  # excluded
+        assert "curr-1" not in all_ids
+        assert "r3-1" not in all_ids
 
     def test_pool_bucket_assignment(self) -> None:
         route = _make_route(
@@ -893,10 +936,10 @@ class TestV2LearnabilityPool:
 
         assert len(pool.learnable) == 1
         assert len(pool.easy_canary) == 1
-        assert len(pool.curriculum_bridge) == 1
+        assert len(pool.curriculum_bridge) == 0
         assert pool.learnable[0].task_id == "core-1"
         assert pool.easy_canary[0].task_id == "canary-1"
-        assert pool.curriculum_bridge[0].task_id == "curr-1"
+        assert {scenario.task_id for scenario in pool.all_scenarios} == {"core-1", "canary-1"}
 
     def test_pool_preserves_pass_rate_via_route(self) -> None:
         """The route's pass_rate values are accessible and not falsified."""
@@ -955,7 +998,7 @@ class TestV2LearnabilityPool:
 
         assert pool.observed_counts[V1_LEARNABLE] == 5
         assert pool.observed_counts[V1_EASY] == 3
-        assert pool.observed_counts[V1_CURRICULUM_BRIDGE] == 2
+        assert pool.observed_counts[V1_CURRICULUM_BRIDGE] == 0
         assert pool.pool_version == "learnability-v2-test"
 
 
@@ -979,6 +1022,8 @@ _T7_MANIFEST = (
 _STREAM1_MANIFEST = (
     _REPO_ROOT / "phase3/datasets/stream1_v1.0/splits/train/agent_sft_train.manifest.jsonl"
 )
+_ARTIFACT_DIR = _REPO_ROOT / "phase6/artifacts/learnability_v2"
+_R3_SIDECAR = _ARTIFACT_DIR / "r3_overlay_sidecar.jsonl"
 
 _INTEGRATION_AVAILABLE = all(
     p.exists() for p in [_T2_SIDECAR, _T7_SIDECAR, _T7_MANIFEST, _STREAM1_MANIFEST]
@@ -1015,7 +1060,7 @@ class TestIntegrationFrozenArtifacts:
             stream1_manifest_path=_STREAM1_MANIFEST,
             t7_manifest_path=_T7_MANIFEST,
         )
-        assert comp.bucket_counts[R3_QUEUE] == 34
+        assert comp.bucket_counts[R3_QUEUE] == 0
         assert len(comp.r3_queue_task_ids) == 35
 
     def test_v2_pool_easy_canary_count(self) -> None:
@@ -1028,15 +1073,18 @@ class TestIntegrationFrozenArtifacts:
         )
         assert comp.bucket_counts[EASY_CANARY] == 1915
 
-    def test_v2_pool_curriculum_count(self) -> None:
-        """One mixed pair adds its easy partner to curriculum."""
+    def test_v2_pool_diagnostic_count_and_empty_runtime_curriculum(self) -> None:
+        """Unresolved s=0/s=1 evidence is diagnostic-only at R2."""
         comp = build_v2_pool_composition(
             t2_sidecar_path=_T2_SIDECAR,
             t7_sidecar_path=_T7_SIDECAR,
             stream1_manifest_path=_STREAM1_MANIFEST,
             t7_manifest_path=_T7_MANIFEST,
         )
-        assert comp.bucket_counts[CURRICULUM] == 16
+        assert comp.bucket_counts[CURRICULUM] == 0
+        assert comp.bucket_counts[DIAGNOSTIC_QUEUE] == 50
+        assert len(comp.curriculum_task_ids) == 0
+        assert len(comp.diagnostic_queue_task_ids) == 50
 
     def test_v2_pool_total_matches_t2_plus_t7(self) -> None:
         comp = build_v2_pool_composition(
@@ -1058,31 +1106,32 @@ class TestIntegrationFrozenArtifacts:
         report = v2_composition_report(comp)
         assert report["raw_bucket_counts"] == {
             CORE: 799,
-            CURRICULUM: 15,
+            CURRICULUM: 0,
+            DIAGNOSTIC_QUEUE: 15,
             EASY_CANARY: 1943,
             R3_QUEUE: 35,
         }
         assert report["runtime_bucket_counts"] == comp.bucket_counts
 
-    def test_expected_all_fail_drop_exposes_frozen_contract_blocker(self) -> None:
+    def test_expected_all_fail_drop_passes_unchanged_frozen_gate(self) -> None:
         comp = build_v2_pool_composition(
             t2_sidecar_path=_T2_SIDECAR,
             t7_sidecar_path=_T7_SIDECAR,
             stream1_manifest_path=_STREAM1_MANIFEST,
             t7_manifest_path=_T7_MANIFEST,
         )
-        assert comp.expected_drop.expected_all_fail == pytest.approx(0.11037542770306269)
-        assert comp.expected_drop.fractions == pytest.approx((0.775, 0.125, 0.1))
+        assert comp.expected_drop.expected_all_fail == pytest.approx(0.00984663317600886)
+        assert comp.expected_drop.fractions == pytest.approx((0.875, 0.125, 0.0))
         assert comp.expected_drop.selection_counts == {
-            CORE: 93,
+            CORE: 105,
             EASY_CANARY: 15,
-            CURRICULUM: 12,
+            CURRICULUM: 0,
         }
         assert comp.expected_drop.seed == 20260609
-        assert comp.expected_drop.gate_passes is False
+        assert comp.expected_drop.gate_passes is True
         report = v2_composition_report(comp)
-        assert report["expected_drop"]["all_fail_passes"] is False
-        assert report["expected_drop"]["blocker"]
+        assert report["expected_drop"]["all_fail_passes"] is True
+        assert report["expected_drop"]["blocker"] is None
 
     def test_stratified_weights_sum_to_one(self) -> None:
         comp = build_v2_pool_composition(
@@ -1230,3 +1279,259 @@ class TestIntegrationFrozenArtifacts:
         t7_ids = {row.task_id for row in route.rows.values() if row.source == "t7"}
         assert len(t7_ids) == 207
         assert t7_ids <= runtime_ids
+
+    def test_checked_in_artifacts_preserve_route_queue_report_and_checksums(self) -> None:
+        comp = build_v2_pool_composition(
+            t2_sidecar_path=_T2_SIDECAR,
+            t7_sidecar_path=_T7_SIDECAR,
+            stream1_manifest_path=_STREAM1_MANIFEST,
+            t7_manifest_path=_T7_MANIFEST,
+            r3_sidecar_path=_R3_SIDECAR,
+        )
+        checksums = json.loads((_ARTIFACT_DIR / "checksums.json").read_text(encoding="utf-8"))
+        for filename, expected_sha in checksums.items():
+            content = (_ARTIFACT_DIR / filename).read_bytes()
+            assert hashlib.sha256(content).hexdigest() == expected_sha
+
+        route = load_v2_route(_ARTIFACT_DIR / "learnability_v2_route.jsonl")
+        assert route.bucket_counts() == comp.bucket_counts
+        expected_report = v2_composition_report(comp)
+        for key in (
+            "t2_sidecar_path",
+            "t7_sidecar_path",
+            "stream1_manifest_path",
+            "t7_manifest_path",
+            "r3_sidecar_path",
+        ):
+            value = expected_report["inputs"][key]
+            if value is not None:
+                expected_report["inputs"][key] = str(Path(value).relative_to(_REPO_ROOT))
+        expected_report["r3_overlay"]["sidecar_path"] = expected_report["inputs"]["r3_sidecar_path"]
+        assert (
+            json.loads(
+                (_ARTIFACT_DIR / "learnability_v2_composition_report.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            == expected_report
+        )
+        assert [
+            json.loads(line)["task_id"]
+            for line in (_ARTIFACT_DIR / "r3_queue.jsonl").read_text(encoding="utf-8").splitlines()
+        ] == comp.r3_queue_task_ids
+        assert len(comp.r3_queue_task_ids) == 35
+        assert (_ARTIFACT_DIR / "curriculum_task_list.jsonl").read_text(
+            encoding="utf-8"
+        ).splitlines() == []
+        assert [
+            json.loads(line)["task_id"]
+            for line in (_ARTIFACT_DIR / "diagnostic_queue.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ] == comp.diagnostic_queue_task_ids
+        raw_s0_rows = [
+            json.loads(line)
+            for line in (_ARTIFACT_DIR / "raw_s0_evidence.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+        assert [row["task_id"] for row in raw_s0_rows] == comp.raw_s0_task_ids
+        assert len(raw_s0_rows) == 15
+        assert next(row for row in raw_s0_rows if row["task_id"] == "BD-N2-007_A") == {
+            "final_runtime_bucket": CORE,
+            "individual_bucket": DIAGNOSTIC_QUEUE,
+            "k": 8,
+            "pass_rate": 0.0,
+            "success_count": 0,
+            "task_id": "BD-N2-007_A",
+        }
+        contract = json.loads((_ARTIFACT_DIR / "r3_cuda_contract.json").read_text(encoding="utf-8"))
+        assert contract["evaluator"]["expected_output_sidecar"] == LEARNABILITY_SIDECAR_FILE
+        assert contract["evaluator"]["fixed_cli_args"]["--pass-criterion"] == "strict_success"
+        assert set(contract["packaged_stream1"]["files"]) == set(STREAM1_FILES.values())
+        corpus = load_stream1_task_corpus(
+            _ARTIFACT_DIR / contract["evaluator"]["stream1_dir"],
+            set(comp.r3_queue_task_ids),
+        )
+        assert set(corpus) == set(comp.r3_queue_task_ids)
+        assert sum(info["count"] for info in contract["packaged_stream1"]["files"].values()) == 35
+
+
+class TestR3OverlayContract:
+    def test_expected_drop_uses_effective_probability_with_runtime_group_k(self) -> None:
+        one_of_sixteen = replace(
+            _v2_route_row("r3-one", 2),
+            r3_k=16,
+            r3_success_count=1,
+            r3_pass_rate=1 / 16,
+        )
+        zero_of_sixteen = replace(
+            _v2_route_row("r3-zero", 2),
+            r3_k=16,
+            r3_success_count=0,
+            r3_pass_rate=0.0,
+            individual_bucket=DIAGNOSTIC_QUEUE,
+        )
+        drop = compute_expected_drop(_make_route([one_of_sixteen, zero_of_sixteen]))
+        per_task = {row["task_id"]: row for row in drop.per_task}
+        assert per_task["r3-one"]["effective_k"] == 16
+        assert per_task["r3-one"]["runtime_group_k"] == 8
+        assert per_task["r3-one"]["p_all_fail"] == pytest.approx((15 / 16) ** 8)
+        assert per_task["r3-one"]["p_all_pass"] == pytest.approx((1 / 16) ** 8)
+        assert per_task["r3-zero"]["p_all_fail"] == 1.0
+        assert per_task["r3-zero"]["p_all_pass"] == 0.0
+
+    @pytest.mark.parametrize(
+        ("parameter", "invalid_value"),
+        [
+            ("agent_temperature", 0.0),
+            ("agent_top_p", 0.1),
+            ("agent_max_tokens", 1),
+            ("simulator_temperature", 0.0),
+            ("simulator_top_p", 0.1),
+            ("simulator_max_tokens", 1),
+            ("max_turns", 1),
+            ("rollouts_per_task", 8),
+        ],
+    )
+    def test_rejects_each_sampling_contract_mismatch(
+        self, tmp_path: Path, parameter: str, invalid_value: float | int
+    ) -> None:
+        source_rows = {
+            f"r3-{index:02d}": _v2_route_row(f"r3-{index:02d}", 1) for index in range(35)
+        }
+        rows = [_r3_sidecar_row(row, 1) for row in source_rows.values()]
+        rows[0]["sampling_params"] = {**R3_SAMPLING_PARAMS, parameter: invalid_value}
+        sidecar = _write_sidecar(tmp_path, rows)
+        with pytest.raises(SidecarError, match="sampling_params"):
+            load_r3_overlay_sidecar(sidecar, source_rows)
+
+    def test_validates_exact_sources_and_contract(self, tmp_path: Path) -> None:
+        source_rows = {
+            f"r3-{index:02d}": _v2_route_row(f"r3-{index:02d}", 1) for index in range(35)
+        }
+        sidecar = _write_sidecar(
+            tmp_path,
+            [_r3_sidecar_row(row, 1) for row in source_rows.values()],
+            "r3.jsonl",
+        )
+        results, sha = load_r3_overlay_sidecar(sidecar, source_rows)
+        assert len(results) == 35
+        assert sha == hashlib.sha256(sidecar.read_bytes()).hexdigest()
+
+        valid_rows = [_r3_sidecar_row(row, 1) for row in source_rows.values()]
+        missing = _write_sidecar(tmp_path, valid_rows[:-1], "missing-r3.jsonl")
+        with pytest.raises(SidecarError, match="exactly match"):
+            load_r3_overlay_sidecar(missing, source_rows)
+        duplicate = _write_sidecar(tmp_path, [*valid_rows, valid_rows[0]], "duplicate-r3.jsonl")
+        with pytest.raises(SidecarError, match="duplicate"):
+            load_r3_overlay_sidecar(duplicate, source_rows)
+        extra_rows = [*valid_rows[:-1], {**valid_rows[-1], "task_id": "unexpected-r3"}]
+        extra = _write_sidecar(tmp_path, extra_rows, "extra-r3.jsonl")
+        with pytest.raises(SidecarError, match="unexpected"):
+            load_r3_overlay_sidecar(extra, source_rows)
+
+    def test_overlay_preserves_raw_r3_sources_and_serializes_lineage(self, tmp_path: Path) -> None:
+        base = build_v2_pool_composition(
+            _T2_SIDECAR,
+            _T7_SIDECAR,
+            stream1_manifest_path=_STREAM1_MANIFEST,
+            t7_manifest_path=_T7_MANIFEST,
+        )
+        sidecar = _write_sidecar(
+            tmp_path,
+            [
+                _r3_sidecar_row(base.route.rows[task_id], index % 2)
+                for index, task_id in enumerate(base.r3_queue_task_ids)
+            ],
+            "r3.jsonl",
+        )
+        overlaid = build_v2_pool_composition(
+            _T2_SIDECAR,
+            _T7_SIDECAR,
+            stream1_manifest_path=_STREAM1_MANIFEST,
+            t7_manifest_path=_T7_MANIFEST,
+            r3_sidecar_path=sidecar,
+        )
+        assert overlaid.r3_queue_task_ids == base.r3_queue_task_ids
+        assert overlaid.route.r3_sidecar_sha == hashlib.sha256(sidecar.read_bytes()).hexdigest()
+        assert overlaid.route.r3_outcome_counts == {CORE: 17, DIAGNOSTIC_QUEUE: 18}
+        sample = overlaid.route.rows[base.r3_queue_task_ids[0]]
+        assert (sample.k, sample.success_count, sample.r3_k) == (8, 1, 16)
+        route_path = tmp_path / "overlaid-route.jsonl"
+        serialize_v2_route(overlaid.route, route_path)
+        loaded = load_v2_route(route_path)
+        assert loaded.r3_source_task_ids == tuple(base.r3_queue_task_ids)
+        assert loaded.r3_sidecar_sha == overlaid.route.r3_sidecar_sha
+        one_id = base.r3_queue_task_ids[1]
+        zero_id = base.r3_queue_task_ids[0]
+        assert loaded.rows[one_id].effective_probe_evidence == (16, 1, 1 / 16)
+        assert loaded.rows[zero_id].effective_probe_evidence == (16, 0, 0.0)
+        assert collect_pass_rates(loaded)[one_id] == 1 / 16
+        selected = [_scenario(one_id), _scenario(zero_id)]
+        assert selected_v2_probe_pass_rate_mean(selected, loaded) == 1 / 32
+        audit = selected_v2_audit_rows(selected, loaded, step=1)
+        assert [(row["effective_probe_k"], row["probe_pass_rate"]) for row in audit] == [
+            (16, 1 / 16),
+            (16, 0.0),
+        ]
+        assert (
+            compute_expected_drop(loaded).expected_all_fail
+            != compute_expected_drop(base.route).expected_all_fail
+        )
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("r3_k", 8),
+            ("r3_success_count", 17),
+            ("r3_pass_rate", 0.5),
+        ],
+    )
+    def test_loaded_route_rejects_corrupt_r3_row(
+        self, tmp_path: Path, field: str, value: int | float
+    ) -> None:
+        route = _overlaid_route(tmp_path)
+        route_path = tmp_path / "route.jsonl"
+        serialize_v2_route(route, route_path)
+        records = [json.loads(line) for line in route_path.read_text(encoding="utf-8").splitlines()]
+        records[1][field] = value
+        route_path.write_text(
+            "\n".join(json.dumps(record, sort_keys=True) for record in records) + "\n"
+        )
+        with pytest.raises(SidecarError):
+            load_v2_route(route_path)
+
+    def test_loaded_route_rejects_corrupt_r3_metadata(self, tmp_path: Path) -> None:
+        route = _overlaid_route(tmp_path)
+        route_path = tmp_path / "route.jsonl"
+        serialize_v2_route(route, route_path)
+        records = [json.loads(line) for line in route_path.read_text(encoding="utf-8").splitlines()]
+        records[0]["_meta"]["r3_source_task_ids"].append("duplicate")
+        records[0]["_meta"]["r3_source_task_ids"][1] = records[0]["_meta"]["r3_source_task_ids"][0]
+        route_path.write_text(
+            "\n".join(json.dumps(record, sort_keys=True) for record in records) + "\n"
+        )
+        with pytest.raises(SidecarError, match="35 unique"):
+            load_v2_route(route_path)
+
+
+def _overlaid_route(tmp_path: Path) -> V2Route:
+    base = build_v2_pool_composition(
+        _T2_SIDECAR,
+        _T7_SIDECAR,
+        stream1_manifest_path=_STREAM1_MANIFEST,
+        t7_manifest_path=_T7_MANIFEST,
+    )
+    sidecar = _write_sidecar(
+        tmp_path,
+        [_r3_sidecar_row(base.route.rows[task_id], 1) for task_id in base.r3_queue_task_ids],
+        "complete-r3.jsonl",
+    )
+    return build_v2_pool_composition(
+        _T2_SIDECAR,
+        _T7_SIDECAR,
+        stream1_manifest_path=_STREAM1_MANIFEST,
+        t7_manifest_path=_T7_MANIFEST,
+        r3_sidecar_path=sidecar,
+    ).route

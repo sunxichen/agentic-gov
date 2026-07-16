@@ -33,7 +33,7 @@ from phase6.art.learnability_pool import (
 from phase6.art.learnability_pool import SidecarError
 from phase6.art.learnability_pool_v2 import (
     CORE,
-    CURRICULUM,
+    DIAGNOSTIC_QUEUE,
     EASY_CANARY,
     V2Route,
     V2RouteRow,
@@ -93,7 +93,7 @@ def _v2_route_row(
 
 def _bucket_for(success_count: int, k: int) -> str:
     if success_count <= 0:
-        return CURRICULUM
+        return DIAGNOSTIC_QUEUE
     if success_count == 1:
         return "r3_queue"
     if success_count >= k or success_count == k - 1:
@@ -280,6 +280,8 @@ class TestV2AuditRows:
                 "source",
                 "v2_bucket",
                 "probe_pass_rate",
+                "effective_probe_k",
+                "effective_probe_success_count",
                 "mean_selected_pass_rate",
             }
             assert row["outer_step"] == 3
@@ -310,16 +312,21 @@ class TestV2AuditRows:
             [
                 _v2_route_row("core-1", 4, source="t2"),
                 _v2_route_row("canary-1", 8, source="t2"),
-                _v2_route_row("curr-1", 0, source="t2"),
+                _v2_route_row("diagnostic-1", 0, source="t2"),
                 _v2_route_row("t7-1", 7, source="t7"),
             ]
         )
-        batch = [_scenario("core-1"), _scenario("canary-1"), _scenario("curr-1"), _scenario("t7-1")]
+        batch = [
+            _scenario("core-1"),
+            _scenario("canary-1"),
+            _scenario("diagnostic-1"),
+            _scenario("t7-1"),
+        ]
         rows = selected_v2_audit_rows(batch, route, step=1)
         by_id = {r["task_id"]: r for r in rows}
         assert by_id["core-1"]["v2_bucket"] == CORE
         assert by_id["canary-1"]["v2_bucket"] == EASY_CANARY
-        assert by_id["curr-1"]["v2_bucket"] == CURRICULUM
+        assert by_id["diagnostic-1"]["v2_bucket"] == DIAGNOSTIC_QUEUE
         assert by_id["t7-1"]["v2_bucket"] == CORE
         assert by_id["t7-1"]["source"] == "t7"
         assert by_id["core-1"]["source"] == "t2"
@@ -497,7 +504,7 @@ class TestV2LoadAndV1Unchanged:
         route_rows = [
             _v2_route_row("core-1", 4, source="t2"),
             _v2_route_row("canary-1", 8, source="t2"),
-            _v2_route_row("curr-1", 0, source="t2"),
+            _v2_route_row("diagnostic-1", 0, source="t2"),
             _v2_route_row("r3-1", 1, source="t2"),
             _v2_route_row("t7-1", 5, source="t7"),
         ]
@@ -506,7 +513,7 @@ class TestV2LoadAndV1Unchanged:
         scenarios = [
             _scenario("core-1"),
             _scenario("canary-1"),
-            _scenario("curr-1"),
+            _scenario("diagnostic-1"),
             _scenario("r3-1"),
             _scenario("t7-1"),
         ]
@@ -530,7 +537,7 @@ class TestV2LoadAndV1Unchanged:
         all_ids = {s.task_id for s in pool.all_scenarios}
         assert "core-1" in all_ids
         assert "canary-1" in all_ids
-        assert "curr-1" in all_ids
+        assert "diagnostic-1" not in all_ids
         assert "t7-1" in all_ids
         assert "r3-1" not in all_ids  # r3_queue excluded from training pool
 

@@ -1,9 +1,18 @@
 {
-  "core_task_list.jsonl": "08d71f8dd1ac0694d39ae50bebb7c78cc4582590d5a5860d9a0297268d8fdfe0",
-  "curriculum_task_list.jsonl": "39014df0f17355927844f28d8c2953ef7ca1aed26f72a2361ea8d36c7823ad92",
+  "core_task_list.jsonl": "eedd312e9a70c743e0dc466d58bd7ea25bcdabb95a79bf9b752654103fbc887d",
+  "curriculum_task_list.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "diagnostic_queue.jsonl": "09f8376f438af5d86660822e9df625b36c99b8e0831119841924029c008d35cd",
   "easy_canary_task_list.jsonl": "7abdd95f7c6e4d2406d111a96f394daf5c83dc1d924678c08a56249478642754",
-  "learnability_v2_composition_report.json": "14ee094af7922b47d4367acf055abc0671cc680a904668b4ddeedc4c6d52e47e",
-  "learnability_v2_route.jsonl": "8d742095457770a8fd894eaf8317145979ad1d844b3e5c08454abd1383c6989e",
+  "learnability_v2_composition_report.json": "04bdbb933a5c967ef9680e70aa74c70671758c0d2ce6f613422079a619a72b05",
+  "learnability_v2_route.jsonl": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+  "r3_cuda_contract.json": "7c81ae695c284fc32ff5a2205ba5e058ab83f789a0ed340aa0c3bff22be44319",
+  "r3_cuda_manifest.jsonl": "ed6f0028fb5b9b74d47caa69e3c487b582c7c1b15328cd181df644e06434c45e",
+  "r3_cuda_stream1/agent_sft_adversarial.jsonl": "caf854e29f3a73fcd6d9e68b83b165a991bdd6b11397a407b2e7efc2d72cf93a",
+  "r3_cuda_stream1/agent_sft_contrast_pairs.jsonl": "3172f5a37af0417c75cd1c38ab6eb866f8d8ad7dac45bfb66b5116691e75eb20",
+  "r3_cuda_stream1/agent_sft_main.jsonl": "fce2a2cf834f38a1e9cfa2ef13f650f7000378b5cd680e9259df6572b529dd24",
+  "r3_cuda_stream1/agent_sft_naturalized_pairs.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "r3_overlay_sidecar.jsonl": "2af03118596105829826c466bfd4f08352cc1ba7692039e1a9798a516874dfab",
   "r3_queue.jsonl": "485b105139c4bd07c5c9e407bb659b0f0e4502a999ac3d8ec4a7267ced96f227",
-  "stratified_weights.json": "74e93eeb6c52182e4976a88856ede358d754ccba5dfafec1599d30dedab60355"
+  "raw_s0_evidence.jsonl": "bb6b0569707f1cadacc23c4b226e9bcc337ba0e0ed0c97074db58ac0979ac650",
+  "stratified_weights.json": "46e0a3b809c0c181464c49bb14ae6956e48eff8e08b6197e4f53d8ccd3d58da1"
 }

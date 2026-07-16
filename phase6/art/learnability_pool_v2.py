@@ -15,12 +15,14 @@ v2 rules (Amendment A1-3 plus D6 pair-unit routing):
   (both downgraded saturated / near-saturated canary).
 * ``r3_queue``: T2 ``success_count == 1`` (exactly 35 tasks, pending
   K=16 reprobe by R3).  Excluded from the training pool.
-* ``curriculum``: T2 ``success_count == 0`` (curriculum bridge).
+* ``diagnostic_queue``: T2 ``success_count == 0``.  These raw zero-success
+  rows remain auditable but do not enter normal-K runtime training.
 
 The raw Amendment A1-3 bucket is retained as ``individual_bucket``.  The
 runtime ``v2_bucket`` is then resolved atomically for each contrast-pair unit:
-any core member keeps the whole unit in core; otherwise mixed easy/curriculum
-units route to curriculum, and pending s=1 units remain in the R3 queue.
+any core member keeps the whole unit in core; all-easy units remain easy; and
+every other non-core unit containing unresolved evidence is diagnostic-only.
+``curriculum`` is reserved for separately qualified runtime bridge tasks.
 Pair metadata is read from frozen manifests, never inferred from task IDs.
 
 This module depends **only** on the T2 sidecar
@@ -69,10 +71,17 @@ from phase6.art.scenario_sampler import ScenarioSamplerConfig, select_train_step
 CORE = "core"  # 2 <= s <= 6 (T2) or all T7 learnable
 EASY_CANARY = "easy_canary"  # s == 7 or s == k (T2)
 R3_QUEUE = "r3_queue"  # s == 1 (T2, pending K=16 reprobe)
-CURRICULUM = "curriculum"  # s == 0 (T2, curriculum bridge)
+CURRICULUM = "curriculum"  # separately qualified runtime curriculum bridge
+DIAGNOSTIC_QUEUE = "diagnostic_queue"  # s == 0 / unresolved non-core units
 
 # All v2 buckets (for iteration / display).
-ALL_V2_BUCKETS: tuple[str, ...] = (CORE, EASY_CANARY, R3_QUEUE, CURRICULUM)
+ALL_V2_BUCKETS: tuple[str, ...] = (
+    CORE,
+    EASY_CANARY,
+    R3_QUEUE,
+    CURRICULUM,
+    DIAGNOSTIC_QUEUE,
+)
 
 # Buckets that participate in the 80/10/10 training pool composition.
 # r3_queue is excluded (pending K=16 reprobe).
@@ -84,6 +93,7 @@ V2_TO_V1_BUCKET: dict[str, str] = {
     EASY_CANARY: V1_EASY,
     CURRICULUM: V1_TOO_HARD,  # curriculum_bridge == too_hard in v1
     R3_QUEUE: V1_TOO_HARD,  # not in pool; mapped for safety
+    DIAGNOSTIC_QUEUE: V1_TOO_HARD,  # not in pool; mapped for safety
 }
 
 POOL_VERSION_PREFIX_V2 = "learnability-v2"
@@ -93,6 +103,18 @@ DEFAULT_V2_FRACTIONS: tuple[float, float, float] = (0.8, 0.1, 0.1)
 
 # The frozen T2 sidecar SHA (pre-B1, referenced by ticket R2).
 FROZEN_T2_SIDECAR_SHA = "6dcd1ed7d7ade5c8b580dc865f6e51898404bb1beac136c51ca063b84ce94b5c"
+R3_PROBE_CHECKPOINT = "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720"
+R3_PASS_CRITERION = "strict_success==1"
+R3_SAMPLING_PARAMS: dict[str, float | int] = {
+    "agent_temperature": 1.0,
+    "agent_top_p": 0.95,
+    "agent_max_tokens": 1024,
+    "simulator_temperature": 0.6,
+    "simulator_top_p": 0.9,
+    "simulator_max_tokens": 512,
+    "max_turns": 15,
+    "rollouts_per_task": 16,
+}
 
 # ---------------------------------------------------------------------------
 # Data structures
@@ -124,6 +146,18 @@ class V2RouteRow:
     naturalization_of: str | None = None
     sampling_params: dict[str, Any] | None = None
     individual_bucket: str | None = None
+    r3_k: int | None = None
+    r3_success_count: int | None = None
+    r3_pass_rate: float | None = None
+
+    @property
+    def effective_probe_evidence(self) -> tuple[int, int, float]:
+        """Return the active probe ``(k, success_count, pass_rate)`` evidence."""
+        if self.r3_k is not None:
+            if self.r3_success_count is None or self.r3_pass_rate is None:
+                raise SidecarError(f"task_id={self.task_id!r} has incomplete R3 probe evidence")
+            return self.r3_k, self.r3_success_count, self.r3_pass_rate
+        return self.k, self.success_count, self.pass_rate
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +174,10 @@ class V2Route:
     stream1_manifest_sha: str | None = None
     t7_manifest_path: str | None = None
     t7_manifest_sha: str | None = None
+    r3_sidecar_path: str | None = None
+    r3_sidecar_sha: str | None = None
+    r3_source_task_ids: tuple[str, ...] = ()
+    r3_outcome_counts: dict[str, int] = field(default_factory=dict)
 
     def get(self, task_id: str) -> V2RouteRow | None:
         return self.rows.get(task_id)
@@ -188,6 +226,7 @@ class V2ExpectedDrop:
     selection_counts: dict[str, int]
     train_steps: int
     seed: int
+    runtime_group_k: int
     gate_threshold: float = 0.06
 
     @property
@@ -215,6 +254,8 @@ class V2PoolComposition:
     stratified_weights: V2StratifiedWeights
     pass_rates: dict[str, float]  # task_id -> actual probe pass_rate (all tasks)
     r3_queue_task_ids: list[str]  # exact 35 T2 s=1 task_ids
+    diagnostic_queue_task_ids: list[str]
+    raw_s0_task_ids: list[str]
     core_task_ids: list[str]
     easy_canary_task_ids: list[str]
     curriculum_task_ids: list[str]
@@ -240,16 +281,17 @@ def v2_bucket_for_success_count(success_count: int, k: int = 8) -> str:
     """Determine the v2 bucket from success_count and k (individual assignment).
 
     Rules (Amendment A1-3):
-    * s == 0 -> curriculum (curriculum bridge)
+    * s == 0 -> diagnostic_queue (raw diagnostic evidence, not runtime training)
     * s == 1 -> r3_queue (pending K=16 reprobe)
     * 2 <= s <= k-2 -> core (training-learnable)
     * s == k-1 -> easy_canary (downgraded from v1 learnable)
     * s == k -> easy_canary (saturated, canary pool)
 
-    For k=8: s=0→curriculum, s=1→r3_queue, s=2..6→core, s=7→easy_canary, s=8→easy_canary.
+    For k=8: s=0→diagnostic_queue, s=1→r3_queue, s=2..6→core,
+    s=7→easy_canary, s=8→easy_canary.
     """
     if success_count <= 0:
-        return CURRICULUM
+        return DIAGNOSTIC_QUEUE
     if success_count == 1:
         return R3_QUEUE
     if success_count >= k:
@@ -283,21 +325,23 @@ def v2_unit_key_from_metadata(
 def v2_unit_bucket_for_sampler(unit_members: Sequence[V2RouteRow]) -> str:
     """Resolve one pair-safe unit to a single runtime bucket.
 
-    D6 keeps the whole pair when any member is learnable/core.  Without a
-    core member, any curriculum member routes the unit to curriculum, then
-    pending R3 members route it to the R3 queue.  Only all-easy units remain
-    easy canaries.
+    This preserves the exact historical D6 branch order from ``6c79f87``:
+    any core member keeps the complete unit in core; only all-easy units
+    remain easy; every other unit is non-core.  Unresolved s=0/s=1 evidence
+    routes that non-core unit to the diagnostic queue.  ``curriculum`` is
+    retained only for a separately qualified bridge unit with no unresolved
+    evidence.
     """
     if not unit_members:
         raise ValueError("cannot bucket an empty unit")
     buckets = {m.individual_bucket or m.v2_bucket for m in unit_members}
     if CORE in buckets:
         return CORE
-    if CURRICULUM in buckets:
-        return CURRICULUM
-    if R3_QUEUE in buckets:
-        return R3_QUEUE
-    return EASY_CANARY
+    if buckets == {EASY_CANARY}:
+        return EASY_CANARY
+    if DIAGNOSTIC_QUEUE in buckets or R3_QUEUE in buckets:
+        return DIAGNOSTIC_QUEUE
+    return CURRICULUM
 
 
 def _apply_pair_atomic_buckets(rows: dict[str, V2RouteRow]) -> dict[str, V2RouteRow]:
@@ -563,6 +607,7 @@ def build_v2_route(
     t2_expected_sha: str | None = FROZEN_T2_SIDECAR_SHA,
     stream1_manifest_path: Path | None = None,
     t7_manifest_path: Path | None = None,
+    r3_sidecar_path: Path | None = None,
 ) -> V2Route:
     """Build the v2 route from frozen T2/T7 sidecars + manifest metadata.
 
@@ -608,8 +653,38 @@ def build_v2_route(
             raise SidecarError(f"duplicate task_id {row.task_id!r} across T2 and T7 sidecars")
         rows[row.task_id] = _t7_route_row(row, t7_pair_meta.get(row.task_id, {}))
 
+    r3_source_task_ids = tuple(
+        sorted(
+            row.task_id
+            for row in rows.values()
+            if row.source == "t2" and row.individual_bucket == R3_QUEUE
+        )
+    )
+    r3_sidecar_sha: str | None = None
+    r3_outcome_counts: dict[str, int] = {}
+    if r3_sidecar_path is not None:
+        r3_results, r3_sidecar_sha = load_r3_overlay_sidecar(
+            r3_sidecar_path,
+            {task_id: rows[task_id] for task_id in r3_source_task_ids},
+        )
+        for task_id, result in r3_results.items():
+            result_bucket = CORE if result["success_count"] >= 1 else DIAGNOSTIC_QUEUE
+            rows[task_id] = replace(
+                rows[task_id],
+                individual_bucket=result_bucket,
+                r3_k=int(result["k"]),
+                r3_success_count=int(result["success_count"]),
+                r3_pass_rate=result["pass_rate"],
+            )
+            r3_outcome_counts[result_bucket] = r3_outcome_counts.get(result_bucket, 0) + 1
+        r3_outcome_counts = {
+            CORE: r3_outcome_counts.get(CORE, 0),
+            DIAGNOSTIC_QUEUE: r3_outcome_counts.get(DIAGNOSTIC_QUEUE, 0),
+        }
     rows = _apply_pair_atomic_buckets(rows)
     pool_version = f"{POOL_VERSION_PREFIX_V2}-{t2_hash[:8]}"
+    if r3_sidecar_sha is not None:
+        pool_version = f"{pool_version}-r3-{r3_sidecar_sha[:8]}"
     stream1_manifest_sha = (
         sidecar_file_hash(stream1_manifest_path)
         if stream1_manifest_path is not None and stream1_manifest_path.exists()
@@ -636,7 +711,76 @@ def build_v2_route(
         stream1_manifest_sha=stream1_manifest_sha,
         t7_manifest_path=str(t7_manifest_path) if t7_manifest_path is not None else None,
         t7_manifest_sha=t7_manifest_sha,
+        r3_sidecar_path=str(r3_sidecar_path) if r3_sidecar_path is not None else None,
+        r3_sidecar_sha=r3_sidecar_sha,
+        r3_source_task_ids=r3_source_task_ids,
+        r3_outcome_counts=r3_outcome_counts,
     )
+
+
+def load_r3_overlay_sidecar(
+    path: Path,
+    source_rows: dict[str, V2RouteRow],
+) -> tuple[dict[str, dict[str, float | int]], str]:
+    """Fail closed unless a K=16 R3 sidecar exactly matches frozen R3 sources."""
+    if not path.is_file():
+        raise SidecarError(f"R3 sidecar file not found: {path}")
+    expected_ids = set(source_rows)
+    if len(expected_ids) != 35:
+        raise SidecarError(
+            f"R3 overlay requires exactly 35 frozen source IDs, got {len(expected_ids)}"
+        )
+    results: dict[str, dict[str, float | int]] = {}
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise SidecarError(f"R3 sidecar {path} line {line_no}: invalid JSON") from exc
+        task_id = raw.get("task_id")
+        if not isinstance(task_id, str) or task_id in results:
+            raise SidecarError(f"R3 sidecar {path} line {line_no}: duplicate or invalid task_id")
+        if task_id not in expected_ids:
+            raise SidecarError(f"R3 sidecar has unexpected task_id={task_id!r}")
+        source = source_rows[task_id]
+        for key, expected in {
+            "k": 16,
+            "probe_checkpoint": R3_PROBE_CHECKPOINT,
+            "pass_criterion": R3_PASS_CRITERION,
+            "task_type": source.task_type,
+            "expected_terminal_action": source.expected_terminal_action,
+        }.items():
+            if raw.get(key) != expected:
+                raise SidecarError(
+                    f"R3 sidecar task_id={task_id!r} {key} must be {expected!r}, got {raw.get(key)!r}"
+                )
+        if raw.get("sampling_params") != R3_SAMPLING_PARAMS:
+            raise SidecarError(
+                f"R3 sidecar task_id={task_id!r} sampling_params must exactly match the frozen R3 contract"
+            )
+        success_count = raw.get("success_count")
+        if type(success_count) is not int or not 0 <= success_count <= 16:
+            raise SidecarError(
+                f"R3 sidecar task_id={task_id!r} success_count must be an int in [0, 16]"
+            )
+        pass_rate = raw.get("pass_rate")
+        if (
+            not isinstance(pass_rate, (int, float))
+            or isinstance(pass_rate, bool)
+            or abs(pass_rate - success_count / 16) > 1e-9
+        ):
+            raise SidecarError(
+                f"R3 sidecar task_id={task_id!r} pass_rate must equal success_count / 16"
+            )
+        results[task_id] = {"k": 16, "success_count": success_count, "pass_rate": float(pass_rate)}
+    if set(results) != expected_ids:
+        missing = sorted(expected_ids - set(results))
+        extra = sorted(set(results) - expected_ids)
+        raise SidecarError(
+            f"R3 sidecar task IDs must exactly match frozen sources; missing={missing}, extra={extra}"
+        )
+    return results, sidecar_file_hash(path)
 
 
 # ---------------------------------------------------------------------------
@@ -661,6 +805,10 @@ def serialize_v2_route(route: V2Route, output_path: Path) -> str:
             "stream1_manifest_sha": route.stream1_manifest_sha,
             "t7_manifest_path": route.t7_manifest_path,
             "t7_manifest_sha": route.t7_manifest_sha,
+            "r3_sidecar_path": route.r3_sidecar_path,
+            "r3_sidecar_sha": route.r3_sidecar_sha,
+            "r3_source_task_ids": list(route.r3_source_task_ids),
+            "r3_outcome_counts": route.r3_outcome_counts,
         }
     }
     lines: list[str] = [json.dumps(metadata, ensure_ascii=False, sort_keys=True)]
@@ -723,8 +871,7 @@ def load_v2_route(path: Path) -> V2Route:
     t7_sha = str(metadata.get("t7_sidecar_sha") or "")
     if not pool_version or not t2_sha or not t7_sha:
         raise SidecarError(f"v2 route {path} metadata is missing pool version or source SHAs")
-
-    return V2Route(
+    route = V2Route(
         rows=rows,
         path=path,
         file_hash=file_hash,
@@ -735,7 +882,79 @@ def load_v2_route(path: Path) -> V2Route:
         stream1_manifest_sha=_opt_str(metadata.get("stream1_manifest_sha")),
         t7_manifest_path=_opt_str(metadata.get("t7_manifest_path")),
         t7_manifest_sha=_opt_str(metadata.get("t7_manifest_sha")),
+        r3_sidecar_path=_opt_str(metadata.get("r3_sidecar_path")),
+        r3_sidecar_sha=_opt_str(metadata.get("r3_sidecar_sha")),
+        r3_source_task_ids=tuple(metadata.get("r3_source_task_ids") or ()),
+        r3_outcome_counts=dict(metadata.get("r3_outcome_counts") or {}),
     )
+    _validate_loaded_r3_metadata(route, metadata)
+    return route
+
+
+def _validate_loaded_r3_metadata(route: V2Route, metadata: dict[str, Any]) -> None:
+    """Validate post-R3 lineage atomically after all route rows are available."""
+    has_r3_sha = route.r3_sidecar_sha is not None
+    if not has_r3_sha:
+        if route.r3_sidecar_path is not None:
+            raise SidecarError("pre-R3 route cannot declare r3_sidecar_path without r3_sidecar_sha")
+        if any(row.r3_k is not None for row in route.rows.values()):
+            raise SidecarError("pre-R3 route cannot contain R3 row evidence")
+        return
+    if not isinstance(metadata.get("r3_sidecar_path"), str) or not route.r3_sidecar_path:
+        raise SidecarError("post-R3 route requires a nonempty r3_sidecar_path")
+    if not isinstance(metadata.get("r3_sidecar_sha"), str) or not route.r3_sidecar_sha:
+        raise SidecarError("post-R3 route requires a nonempty r3_sidecar_sha")
+    if len(route.r3_sidecar_sha) != 64 or any(
+        char not in "0123456789abcdef" for char in route.r3_sidecar_sha.lower()
+    ):
+        raise SidecarError("post-R3 route r3_sidecar_sha must be a SHA-256 hex digest")
+    raw_ids = metadata.get("r3_source_task_ids")
+    if (
+        not isinstance(raw_ids, list)
+        or len(raw_ids) != 35
+        or any(not isinstance(task_id, str) or not task_id for task_id in raw_ids)
+        or len(set(raw_ids)) != 35
+    ):
+        raise SidecarError("post-R3 route requires exactly 35 unique valid r3_source_task_ids")
+    source_ids = set(raw_ids)
+    if not route.pool_version.endswith(f"-r3-{route.r3_sidecar_sha[:8]}"):
+        raise SidecarError("post-R3 route pool_version does not match r3_sidecar_sha prefix")
+    expected_outcomes = {CORE: 0, DIAGNOSTIC_QUEUE: 0}
+    for task_id, row in route.rows.items():
+        r3_values = (row.r3_k, row.r3_success_count, row.r3_pass_rate)
+        if task_id not in source_ids:
+            if any(value is not None for value in r3_values):
+                raise SidecarError(f"non-R3 source task_id={task_id!r} carries R3 evidence")
+            continue
+        if task_id not in route.rows or row.source != "t2" or row.k != 8 or row.success_count != 1:
+            raise SidecarError(f"invalid R3 source task_id={task_id!r}")
+        if any(value is None for value in r3_values):
+            raise SidecarError(f"R3 source task_id={task_id!r} has incomplete R3 evidence")
+        assert row.r3_k is not None
+        assert row.r3_success_count is not None
+        assert row.r3_pass_rate is not None
+        if row.r3_k != 16 or not 0 <= row.r3_success_count <= 16:
+            raise SidecarError(f"R3 source task_id={task_id!r} has invalid K or success_count")
+        if abs(row.r3_pass_rate - row.r3_success_count / 16) > 1e-9:
+            raise SidecarError(f"R3 source task_id={task_id!r} has invalid pass_rate")
+        expected_bucket = CORE if row.r3_success_count >= 1 else DIAGNOSTIC_QUEUE
+        if row.individual_bucket != expected_bucket:
+            raise SidecarError(f"R3 source task_id={task_id!r} has invalid individual_bucket")
+        expected_outcomes[expected_bucket] += 1
+    if set(route.rows) < source_ids:
+        raise SidecarError("post-R3 route source IDs are absent from route rows")
+    raw_outcomes = metadata.get("r3_outcome_counts")
+    if (
+        not isinstance(raw_outcomes, dict)
+        or set(raw_outcomes) != set(expected_outcomes)
+        or any(type(value) is not int for value in raw_outcomes.values())
+        or raw_outcomes != expected_outcomes
+    ):
+        raise SidecarError("post-R3 route r3_outcome_counts do not match R3 row outcomes")
+    effective = _apply_pair_atomic_buckets(route.rows)
+    for task_id, row in route.rows.items():
+        if row.v2_bucket != effective[task_id].v2_bucket:
+            raise SidecarError(f"post-R3 route task_id={task_id!r} does not match D6 pair routing")
 
 
 def _parse_v2_route_row(raw: dict[str, Any]) -> V2RouteRow:
@@ -788,6 +1007,23 @@ def _parse_v2_route_row(raw: dict[str, Any]) -> V2RouteRow:
             f"success_count/k={success_count}/{k}={expected_rate!r}"
         )
 
+    r3_raw_values = (raw.get("r3_k"), raw.get("r3_success_count"), raw.get("r3_pass_rate"))
+    if any(value is not None for value in r3_raw_values) and any(
+        value is None for value in r3_raw_values
+    ):
+        raise SidecarError(f"v2 route row task_id={task_id!r} has partial R3 evidence")
+    if all(value is not None for value in r3_raw_values):
+        r3_k, r3_success_count, r3_pass_rate = r3_raw_values
+        if (
+            type(r3_k) is not int
+            or r3_k != 16
+            or type(r3_success_count) is not int
+            or not 0 <= r3_success_count <= 16
+            or not isinstance(r3_pass_rate, (int, float))
+            or isinstance(r3_pass_rate, bool)
+            or abs(float(r3_pass_rate) - r3_success_count / 16) > 1e-9
+        ):
+            raise SidecarError(f"v2 route row task_id={task_id!r} has invalid R3 evidence")
     return V2RouteRow(
         task_id=task_id,
         task_type=str(raw["task_type"]),
@@ -807,6 +1043,14 @@ def _parse_v2_route_row(raw: dict[str, Any]) -> V2RouteRow:
         if isinstance(raw.get("sampling_params"), dict)
         else None,
         individual_bucket=_opt_str(raw.get("individual_bucket")) or bucket,
+        r3_k=raw.get("r3_k") if type(raw.get("r3_k")) is int else None,
+        r3_success_count=raw.get("r3_success_count")
+        if type(raw.get("r3_success_count")) is int
+        else None,
+        r3_pass_rate=float(raw["r3_pass_rate"])
+        if isinstance(raw.get("r3_pass_rate"), (int, float))
+        and not isinstance(raw.get("r3_pass_rate"), bool)
+        else None,
     )
 
 
@@ -849,9 +1093,7 @@ def compute_expected_drop(
     for row in route.rows.values():
         if row.v2_bucket not in bucket_values:
             continue
-        s = row.success_count
-        kk = row.k
-        p = s / kk
+        kk, s, p = row.effective_probe_evidence
         p_all_fail = (1 - p) ** k
         p_all_pass = p**k
         bucket_values[row.v2_bucket].append((p_all_fail, p_all_pass))
@@ -861,9 +1103,13 @@ def compute_expected_drop(
                 "source": row.source,
                 "task_type": row.task_type,
                 "expected_terminal_action": row.expected_terminal_action,
-                "success_count": s,
-                "k": kk,
+                "effective_success_count": s,
+                "effective_k": kk,
+                "effective_pass_rate": p,
                 "runtime_group_k": k,
+                "base_success_count": row.success_count,
+                "base_k": row.k,
+                "base_pass_rate": row.pass_rate,
                 "v2_bucket": row.v2_bucket,
                 "individual_bucket": row.individual_bucket or row.v2_bucket,
                 "p_all_fail": p_all_fail,
@@ -957,8 +1203,9 @@ def compute_expected_drop(
     selected_all_pass = 0.0
     for row in selected_rows:
         selection_counts[row.v2_bucket] += 1
-        selected_all_fail += (1 - row.pass_rate) ** k
-        selected_all_pass += row.pass_rate**k
+        _kk, _s, p = row.effective_probe_evidence
+        selected_all_fail += (1 - p) ** k
+        selected_all_pass += p**k
     selected_total = len(selected_rows)
     if selected_total:
         expected_all_fail = selected_all_fail / selected_total
@@ -986,6 +1233,7 @@ def compute_expected_drop(
         selection_counts=selection_counts,
         train_steps=train_steps,
         seed=seed,
+        runtime_group_k=k,
     )
 
 
@@ -1057,7 +1305,7 @@ def collect_pass_rates(route: V2Route) -> dict[str, float]:
     in the route (not just T7).  The pass_rate is the actual probe value,
     never falsified.
     """
-    return {row.task_id: row.pass_rate for row in route.rows.values()}
+    return {row.task_id: row.effective_probe_evidence[2] for row in route.rows.values()}
 
 
 # ---------------------------------------------------------------------------
@@ -1072,6 +1320,7 @@ def build_v2_pool_composition(
     t2_expected_sha: str | None = FROZEN_T2_SIDECAR_SHA,
     stream1_manifest_path: Path | None = None,
     t7_manifest_path: Path | None = None,
+    r3_sidecar_path: Path | None = None,
     fractions: tuple[float, float, float] = DEFAULT_V2_FRACTIONS,
     seed: int = 20260715,
     k: int = 8,
@@ -1093,6 +1342,7 @@ def build_v2_pool_composition(
         t2_expected_sha=t2_expected_sha,
         stream1_manifest_path=stream1_manifest_path,
         t7_manifest_path=t7_manifest_path,
+        r3_sidecar_path=r3_sidecar_path,
     )
 
     # Composition table.
@@ -1118,10 +1368,12 @@ def build_v2_pool_composition(
     pass_rates = collect_pass_rates(route)
 
     # Task lists by bucket (sorted for determinism).
-    r3_queue_ids = sorted(
-        row.task_id
-        for row in route.rows.values()
-        if row.source == "t2" and (row.individual_bucket or row.v2_bucket) == R3_QUEUE
+    r3_queue_ids = list(route.r3_source_task_ids)
+    raw_s0_ids = sorted(
+        row.task_id for row in route.rows.values() if row.source == "t2" and row.success_count == 0
+    )
+    diagnostic_queue_ids = sorted(
+        row.task_id for row in route.rows.values() if row.v2_bucket == DIAGNOSTIC_QUEUE
     )
     core_ids = sorted(row.task_id for row in route.rows.values() if row.v2_bucket == CORE)
     canary_ids = sorted(row.task_id for row in route.rows.values() if row.v2_bucket == EASY_CANARY)
@@ -1149,6 +1401,8 @@ def build_v2_pool_composition(
         stratified_weights=strat_weights,
         pass_rates=dict(sorted(pass_rates.items())),
         r3_queue_task_ids=r3_queue_ids,
+        diagnostic_queue_task_ids=diagnostic_queue_ids,
+        raw_s0_task_ids=raw_s0_ids,
         core_task_ids=core_ids,
         easy_canary_task_ids=canary_ids,
         curriculum_task_ids=curriculum_ids,
@@ -1178,6 +1432,8 @@ def build_v2_pool_composition(
         stratified_weights=strat_weights,
         pass_rates=dict(sorted(pass_rates.items())),
         r3_queue_task_ids=r3_queue_ids,
+        diagnostic_queue_task_ids=diagnostic_queue_ids,
+        raw_s0_task_ids=raw_s0_ids,
         core_task_ids=core_ids,
         easy_canary_task_ids=canary_ids,
         curriculum_task_ids=curriculum_ids,
@@ -1211,7 +1467,8 @@ def v2_composition_report(comp: V2PoolComposition) -> dict[str, Any]:
     * Stratified weights (task_type x action, core bucket)
     * Binomial expected all-fail / all-pass / total drop
     * 80/10/10 target fractions
-    * Exact R3 queue, core, easy_canary, curriculum task lists
+    * Exact raw R3 queue plus runtime core, easy_canary, curriculum, and
+      diagnostic queue task lists
     * Pass-rate metadata (actual probe pass_rate for every task)
     * Explicit declaration that no B1 result was used
     """
@@ -1235,15 +1492,25 @@ def v2_composition_report(comp: V2PoolComposition) -> dict[str, Any]:
             "stream1_manifest_sha256": comp.stream1_manifest_sha,
             "t7_manifest_path": str(comp.t7_manifest_path) if comp.t7_manifest_path else None,
             "t7_manifest_sha256": comp.t7_manifest_sha,
+            "r3_sidecar_path": comp.route.r3_sidecar_path,
+            "r3_sidecar_sha256": comp.route.r3_sidecar_sha,
         },
         "v2_bucket_rules": {
             "core": "T2 2<=s<=6 + all 207 T7 learnable, then D6 pair-unit routing",
             "easy_canary": "T2 s==7 or s==k, then D6 pair-unit routing",
             "r3_queue": "T2 s==1 (exactly 35, pending K=16 reprobe)",
-            "curriculum": "T2 s==0, then D6 pair-unit routing",
+            "diagnostic_queue": (
+                "T2 s==0 and unresolved non-core units; retained as diagnostic evidence, "
+                "excluded from normal-K runtime training"
+            ),
+            "curriculum": "separately qualified runtime bridge tasks only",
         },
         "pair_atomicity": {
-            "rule": "raw individual bucket retained; runtime bucket is resolved once per pair-safe unit (any core keeps the whole unit)",
+            "rule": (
+                "raw individual bucket retained; runtime bucket is resolved once per "
+                "pair-safe unit (any core keeps the whole unit; all-easy remains easy; "
+                "all other non-core units are diagnostic)"
+            ),
             "metadata_source": "Stream1/T7 manifests (actual pair_id/naturalization_of, not task-id suffix guesses)",
             "source_commit": "6c79f87",
         },
@@ -1267,7 +1534,8 @@ def v2_composition_report(comp: V2PoolComposition) -> dict[str, Any]:
         },
         "expected_drop": {
             "model": "binomial",
-            "k": 8,
+            "k": comp.expected_drop.runtime_group_k,
+            "runtime_group_k": comp.expected_drop.runtime_group_k,
             "core_count": comp.expected_drop.core_count,
             "expected_all_fail": round(comp.expected_drop.expected_all_fail, 6),
             "expected_all_pass": round(comp.expected_drop.expected_all_pass, 6),
@@ -1286,9 +1554,8 @@ def v2_composition_report(comp: V2PoolComposition) -> dict[str, Any]:
             "blocker": (
                 None
                 if comp.expected_drop.gate_passes
-                else "The frozen curriculum bridge contains zero-success tasks. "
-                "The deterministic pair-atomic 15-step sampler replay still "
-                "exceeds the <=6% all-fail gate."
+                else "The deterministic pair-atomic 15-step sampler replay exceeds "
+                "the unchanged <=6% all-fail gate."
             ),
         },
         "composition_80_10_10": {
@@ -1303,18 +1570,23 @@ def v2_composition_report(comp: V2PoolComposition) -> dict[str, Any]:
             "groups_per_step": comp.expected_drop.groups_per_step,
             "train_steps": comp.expected_drop.train_steps,
             "selected_group_counts": comp.expected_drop.selection_counts,
-            "raw_counts": {
+            "runtime_counts": {
                 "core": comp.bucket_counts.get(CORE, 0),
                 "easy_canary": comp.bucket_counts.get(EASY_CANARY, 0),
                 "curriculum": comp.bucket_counts.get(CURRICULUM, 0),
             },
-            "r3_queue_excluded": comp.bucket_counts.get(R3_QUEUE, 0),
+            "runtime_diagnostic_queue_excluded": comp.bucket_counts.get(DIAGNOSTIC_QUEUE, 0),
+            "runtime_r3_queue_excluded": comp.bucket_counts.get(R3_QUEUE, 0),
             "sampler_seed": comp.expected_drop.seed,
             "artifact_build_seed": comp.seed,
         },
         "task_lists": {
             "r3_queue_count": len(comp.r3_queue_task_ids),
             "r3_queue_task_ids": comp.r3_queue_task_ids,
+            "raw_s0_evidence_count": len(comp.raw_s0_task_ids),
+            "raw_s0_task_ids": comp.raw_s0_task_ids,
+            "diagnostic_queue_count": len(comp.diagnostic_queue_task_ids),
+            "diagnostic_queue_task_ids": comp.diagnostic_queue_task_ids,
             "core_count": len(comp.core_task_ids),
             "easy_canary_count": len(comp.easy_canary_task_ids),
             "curriculum_count": len(comp.curriculum_task_ids),
@@ -1322,7 +1594,24 @@ def v2_composition_report(comp: V2PoolComposition) -> dict[str, Any]:
         "pass_rate_metadata": {
             "total_count": len(comp.pass_rates),
             "t7_count": sum(1 for r in comp.route.rows.values() if r.source == "t7"),
+            "effective_r3_count": sum(
+                1 for row in comp.route.rows.values() if row.r3_k is not None
+            ),
+            "evidence_accessor": "V2RouteRow.effective_probe_evidence",
             "sample": dict(list(comp.pass_rates.items())[:5]),
+        },
+        "r3_overlay": {
+            "status": "applied" if comp.route.r3_sidecar_sha else "pending_cuda",
+            "sidecar_path": comp.route.r3_sidecar_path,
+            "sidecar_sha256": comp.route.r3_sidecar_sha,
+            "source_task_ids": list(comp.route.r3_source_task_ids),
+            "outcome_counts": comp.route.r3_outcome_counts,
+            "contract": {
+                "k": 16,
+                "probe_checkpoint": R3_PROBE_CHECKPOINT,
+                "pass_criterion": R3_PASS_CRITERION,
+                "sampling_params": R3_SAMPLING_PARAMS,
+            },
         },
         "no_b1_result_used": True,
         "evidence_sources": [
@@ -1348,8 +1637,8 @@ def build_v2_learnability_pool(
 
     This is the runtime loader for T4-R.  It:
     1. Joins scenarios with the v2 route by task_id.
-    2. Filters to training-pool tasks (core + easy_canary + curriculum).
-       r3_queue tasks are excluded (pending K=16 reprobe).
+    2. Filters to training-pool tasks (core + easy_canary + separately
+       qualified curriculum).  r3_queue and diagnostic_queue tasks are excluded.
     3. Assigns each scenario to its individual v2 bucket.
     4. Computes ``bucket_by_unit_key`` for sampler budget allocation
        (highest-priority bucket among pool members in each unit).
@@ -1416,7 +1705,7 @@ def build_v2_learnability_pool(
         route_row = effective_rows.get(scenario.task_id)
         if route_row is None:
             continue
-        if route_row.v2_bucket == R3_QUEUE:
+        if route_row.v2_bucket not in TRAINING_BUCKETS:
             continue
         if route_row.v2_bucket == CORE:
             learnable.append(scenario)
@@ -1504,7 +1793,7 @@ def selected_v2_probe_pass_rate_mean(
                 f"v2 route missing metadata for selected task_id={scenario.task_id!r}; "
                 "fail-closed: every selected task must have v2 route metadata"
             )
-        rates.append(float(row.pass_rate))
+        rates.append(float(row.effective_probe_evidence[2]))
     return sum(rates) / len(rates) if rates else 0.0
 
 
@@ -1534,14 +1823,16 @@ def selected_v2_audit_rows(
                 "fail-closed: every selected task must have v2 route metadata"
             )
         rows.append(row)
-    mean_pass_rate = sum(r.pass_rate for r in rows) / len(rows) if rows else 0.0
+    mean_pass_rate = sum(r.effective_probe_evidence[2] for r in rows) / len(rows) if rows else 0.0
     return [
         {
             "outer_step": int(step),
             "task_id": r.task_id,
             "source": r.source,
             "v2_bucket": r.v2_bucket,
-            "probe_pass_rate": float(r.pass_rate),
+            "probe_pass_rate": float(r.effective_probe_evidence[2]),
+            "effective_probe_k": r.effective_probe_evidence[0],
+            "effective_probe_success_count": r.effective_probe_evidence[1],
             "mean_selected_pass_rate": float(mean_pass_rate),
         }
         for r in rows
@@ -1558,10 +1849,14 @@ __all__ = [
     "CORE",
     "CURRICULUM",
     "DEFAULT_V2_FRACTIONS",
+    "DIAGNOSTIC_QUEUE",
     "EASY_CANARY",
     "FROZEN_T2_SIDECAR_SHA",
     "POOL_VERSION_PREFIX_V2",
+    "R3_PASS_CRITERION",
+    "R3_PROBE_CHECKPOINT",
     "R3_QUEUE",
+    "R3_SAMPLING_PARAMS",
     "TRAINING_BUCKETS",
     "V2_TO_V1_BUCKET",
     "V2CompositionTable",
@@ -1577,6 +1872,7 @@ __all__ = [
     "collect_pass_rates",
     "compute_expected_drop",
     "compute_stratified_weights",
+    "load_r3_overlay_sidecar",
     "load_stream1_pair_metadata",
     "load_t2_sidecar",
     "load_t7_learnable_sidecar",

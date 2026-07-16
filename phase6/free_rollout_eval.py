@@ -65,15 +65,48 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
-def _load_stream1_rows(stream1_dir: Path) -> dict[str, dict[str, Any]]:
+def load_stream1_task_corpus(
+    stream1_dir: Path,
+    required_task_ids: set[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Load a complete Stream1 corpus and fail closed on packet integrity errors."""
     rows_by_task_id: dict[str, dict[str, Any]] = {}
     for file_name in STREAM1_FILES.values():
-        for row in _read_jsonl(stream1_dir / file_name):
+        path = stream1_dir / file_name
+        if not path.is_file():
+            raise ValueError(f"Stream1 corpus is missing required file: {path}")
+        for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{path} line {line_no}: invalid JSON") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"{path} line {line_no}: task row must be an object")
             task = row.get("task") if isinstance(row.get("task"), dict) else row
             task_id = task.get("task_id") if isinstance(task, dict) else None
-            if isinstance(task_id, str):
-                rows_by_task_id[task_id] = row
+            if not isinstance(task_id, str) or not task_id:
+                raise ValueError(f"{path} line {line_no}: missing task.task_id")
+            if task_id in rows_by_task_id:
+                raise ValueError(f"Stream1 corpus has duplicate task_id={task_id!r}")
+            try:
+                CanonicalTask.model_validate(task)
+            except Exception as exc:
+                raise ValueError(f"{path} line {line_no}: invalid canonical task") from exc
+            rows_by_task_id[task_id] = row
+    if required_task_ids is not None and set(rows_by_task_id) != required_task_ids:
+        missing = sorted(required_task_ids - set(rows_by_task_id))
+        extra = sorted(set(rows_by_task_id) - required_task_ids)
+        raise ValueError(
+            f"Stream1 corpus task IDs differ from required set; missing={missing}, extra={extra}"
+        )
     return rows_by_task_id
+
+
+def _load_stream1_rows(stream1_dir: Path) -> dict[str, dict[str, Any]]:
+    """Backward-compatible private alias for the strict corpus loader."""
+    return load_stream1_task_corpus(stream1_dir)
 
 
 def _make_sandbox(task: CanonicalTask) -> Sandbox:
