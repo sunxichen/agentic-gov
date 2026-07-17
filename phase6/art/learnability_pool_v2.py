@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -100,6 +100,22 @@ POOL_VERSION_PREFIX_V2 = "learnability-v2"
 
 # Default 80/10/10 fractions (spec D6).
 DEFAULT_V2_FRACTIONS: tuple[float, float, float] = (0.8, 0.1, 0.1)
+
+# Phase 6 S3-R2 F2 — gradient surface de-saturation (probe evidence only).
+# individual_bucket != core and effective probe p >= 7/8 → not gradient-eligible.
+# Threshold uses exact 7/8 so k=8 s>=7 and k=16 s>=14 both qualify.
+GRADIENT_ELIGIBLE_MIN_P = 7.0 / 8.0
+# w ∝ p*(1-p) + w_floor with w_floor = W_FLOOR_RATIO * max_i p_i(1-p_i)
+DIFFICULTY_W_FLOOR_RATIO = 0.1
+# Offline 15-step replay gates (ticket F2).
+F2_REPLAY_EXPECTED_ALL_PASS_MAX = 0.08
+F2_REPLAY_EXPECTED_ALL_FAIL_MAX = 0.02
+# Evidence declaration: F2 rules never read T4-R run results.
+F2_EVIDENCE_SOURCES_NOTE = (
+    "F2 gradient_eligible / difficulty weights reference only frozen "
+    "T2/T7/R3 probe evidence via V2RouteRow.effective_probe_evidence; "
+    "no T4-R drop/reward/selection outcomes are used."
+)
 
 # The frozen T2 sidecar SHA (pre-B1, referenced by ticket R2).
 FROZEN_T2_SIDECAR_SHA = "6dcd1ed7d7ade5c8b580dc865f6e51898404bb1beac136c51ca063b84ce94b5c"
@@ -228,6 +244,11 @@ class V2ExpectedDrop:
     seed: int
     runtime_group_k: int
     gate_threshold: float = 0.06
+    # S3-R2 F2 gradient-surface metrics (non-canary). Defaults preserve S3-R.
+    f2_desat_surface: bool = False
+    gradient_expected_all_pass: float = 0.0
+    gradient_expected_all_fail: float = 0.0
+    gradient_selected_count: int = 0
 
     @property
     def gate_passes(self) -> bool:
@@ -1081,8 +1102,15 @@ def compute_expected_drop(
     groups_per_step: int = 8,
     train_steps: int = 15,
     seed: int = 20260609,
+    f2_desat_surface: bool = False,
+    w_floor_ratio: float = DIFFICULTY_W_FLOOR_RATIO,
 ) -> V2ExpectedDrop:
-    """Replay the deterministic sampler and compute its static drop expectation."""
+    """Replay the deterministic sampler and compute its static drop expectation.
+
+    When ``f2_desat_surface=True``, applies S3-R2 F2 core exclusions and
+    difficulty-aware unit weights.  Historical S3-R callers keep the default
+    ``False`` so frozen acceptance numbers are unchanged.
+    """
     per_task: list[dict[str, Any]] = []
     bucket_values: dict[str, list[tuple[float, float]]] = {
         CORE: [],
@@ -1112,6 +1140,7 @@ def compute_expected_drop(
                 "base_pass_rate": row.pass_rate,
                 "v2_bucket": row.v2_bucket,
                 "individual_bucket": row.individual_bucket or row.v2_bucket,
+                "gradient_eligible": is_gradient_eligible(row),
                 "p_all_fail": p_all_fail,
                 "p_all_pass": p_all_pass,
             }
@@ -1179,6 +1208,9 @@ def compute_expected_drop(
         for row in route.rows.values()
         if row.v2_bucket in TRAINING_BUCKETS
     }
+    f2_fields: dict[str, Any] = {}
+    if f2_desat_surface:
+        f2_fields = build_f2_sampler_config_fields(route, w_floor_ratio=w_floor_ratio)
     sampler_config = ScenarioSamplerConfig(
         seed=seed,
         bucket_weights=compute_stratified_weights(route).weights,
@@ -1187,6 +1219,11 @@ def compute_expected_drop(
         learnable_fraction=fractions[0],
         easy_canary_fraction=fractions[1],
         curriculum_bridge_fraction=fractions[2],
+        f2_desat_surface_enabled=bool(f2_fields.get("f2_desat_surface_enabled", False)),
+        unit_sampling_weights=dict(f2_fields.get("unit_sampling_weights", {})),
+        gradient_ineligible_unit_keys=frozenset(
+            f2_fields.get("gradient_ineligible_unit_keys", frozenset())
+        ),
     )
     selected_rows: list[V2RouteRow] = []
     for step in range(train_steps):
@@ -1201,11 +1238,19 @@ def compute_expected_drop(
     selection_counts = {bucket: 0 for bucket in TRAINING_BUCKETS}
     selected_all_fail = 0.0
     selected_all_pass = 0.0
+    # Gradient-surface (non-canary) expectations for F2 gates.
+    grad_all_fail = 0.0
+    grad_all_pass = 0.0
+    grad_count = 0
     for row in selected_rows:
         selection_counts[row.v2_bucket] += 1
         _kk, _s, p = row.effective_probe_evidence
         selected_all_fail += (1 - p) ** k
         selected_all_pass += p**k
+        if row.v2_bucket != EASY_CANARY:
+            grad_all_fail += (1 - p) ** k
+            grad_all_pass += p**k
+            grad_count += 1
     selected_total = len(selected_rows)
     if selected_total:
         expected_all_fail = selected_all_fail / selected_total
@@ -1234,7 +1279,104 @@ def compute_expected_drop(
         train_steps=train_steps,
         seed=seed,
         runtime_group_k=k,
+        f2_desat_surface=f2_desat_surface,
+        gradient_expected_all_pass=(grad_all_pass / grad_count) if grad_count else 0.0,
+        gradient_expected_all_fail=(grad_all_fail / grad_count) if grad_count else 0.0,
+        gradient_selected_count=grad_count,
     )
+
+
+def replay_f2_sampling_surface(
+    route: V2Route,
+    *,
+    k: int = 8,
+    groups_per_step: int = 8,
+    train_steps: int = 15,
+    seed: int = 20260609,
+    w_floor_ratio: float = DIFFICULTY_W_FLOOR_RATIO,
+) -> dict[str, Any]:
+    """Offline 15-step F2 surface replay under Amendment A3.
+
+    **Accepted gates** (owner 2026-07-17 / A3-1): expected all-pass < 8% and
+    all-fail < 2% on **gradient-eligible non-canary** selections only.
+
+    **Overall** AP/AF (including the frozen 1/step easy canary) remains
+    observational and does not drive ``accepted``.
+    """
+
+    surface = derive_f2_gradient_surface(route, w_floor_ratio=w_floor_ratio)
+    drop = compute_expected_drop(
+        route,
+        k=k,
+        groups_per_step=groups_per_step,
+        train_steps=train_steps,
+        seed=seed,
+        f2_desat_surface=True,
+        w_floor_ratio=w_floor_ratio,
+    )
+    overall_ap = float(drop.expected_all_pass)
+    overall_af = float(drop.expected_all_fail)
+    grad_ap = float(drop.gradient_expected_all_pass)
+    grad_af = float(drop.gradient_expected_all_fail)
+    grad_n = int(drop.gradient_selected_count)
+
+    observational_overall = {
+        "overall_expected_all_pass": overall_ap,
+        "overall_expected_all_fail": overall_af,
+        "overall_expected_all_pass_lt_0_08": overall_ap < F2_REPLAY_EXPECTED_ALL_PASS_MAX,
+        "overall_expected_all_fail_lt_0_02": overall_af < F2_REPLAY_EXPECTED_ALL_FAIL_MAX,
+        "role": "observational_only_per_amendment_a3",
+    }
+    gradient_gates = {
+        "gradient_expected_all_pass_lt_0_08": grad_ap < F2_REPLAY_EXPECTED_ALL_PASS_MAX,
+        "gradient_expected_all_fail_lt_0_02": grad_af < F2_REPLAY_EXPECTED_ALL_FAIL_MAX,
+    }
+    d6 = surface.get("d6_derivation") or {}
+    structural_gates = {
+        "ineligible_core_tasks_excluded": True,
+        "pair_atomic": True,
+        "d6_promoted_total_is_26": d6.get("d6_promoted_total") == 26,
+        "d6_rule_hit_p_ge_7_8_is_25": d6.get("d6_promoted_p_ge_7_8") == 25,
+        "d6_exception_is_bd_n2_007_a": d6.get("d6_promoted_p_lt_7_8_task_ids") == ["BD-N2-007_A"],
+    }
+    gates = {**gradient_gates, **structural_gates}
+    accepted = all(gates.values())
+
+    return {
+        "pool_version": route.pool_version,
+        "route_sha256": route.file_hash,
+        "amendment": "A3",
+        "train_steps": train_steps,
+        "groups_per_step": groups_per_step,
+        "runtime_group_k": k,
+        "seed": seed,
+        "w_floor_ratio": w_floor_ratio,
+        "ineligible_core_task_count": len(surface["ineligible_task_ids"]),
+        "ineligible_core_task_ids": surface["ineligible_task_ids"],
+        "ineligible_unit_count": len(surface["ineligible_unit_keys"]),
+        "eligible_core_unit_count": surface["eligible_core_unit_count"],
+        "d6_derivation": d6,
+        "selection_counts": drop.selection_counts,
+        "overall_expected_all_pass": overall_ap,
+        "overall_expected_all_fail": overall_af,
+        "observational_overall": observational_overall,
+        "gradient_selected_count": grad_n,
+        "gradient_expected_all_pass": grad_ap,
+        "gradient_expected_all_fail": grad_af,
+        "gates": gates,
+        "gradient_gates": gradient_gates,
+        "accepted_gradient_surface": accepted,
+        "accepted": accepted,
+        "blocker": None,
+        "evidence_note": F2_EVIDENCE_SOURCES_NOTE,
+        "canary_note": (
+            "Amendment A3: F2 offline <8% all-pass / <2% all-fail gates apply "
+            "to gradient-eligible non-canary groups only. Overall (with the "
+            "frozen 1/step easy canary) is observational. Canary remains "
+            "selected and audited, excluded from gradient and drop-gate "
+            "numerator/denominator, reported separately by polarity."
+        ),
+    }
 
 
 def _route_rows_in_runtime_source_order(route: V2Route) -> list[V2RouteRow]:
@@ -1770,7 +1912,232 @@ def v2_pass_rate_map(route: V2Route) -> dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
-# Runtime selection audit + mean probe pass-rate (T4-R)
+# S3-R2 F2 — gradient eligibility + difficulty weights (probe evidence only)
+# ---------------------------------------------------------------------------
+
+
+def is_gradient_eligible(row: V2RouteRow) -> bool:
+    """Return whether a task may enter the core gradient sampling surface.
+
+    Rule (ticket F2, derived — never hard-coded task_id lists):
+    * ``individual_bucket != core`` **and** effective probe ``p >= 7/8``
+      → ``False`` (D6-promoted saturated / near-saturated individuals).
+    * otherwise → ``True``.
+
+    Uses only ``individual_bucket`` + ``effective_probe_evidence`` from the
+    frozen v2 route (T2/T7/R3).  Does not read any T4-R run artifact.
+    """
+
+    individual = row.individual_bucket or row.v2_bucket
+    _k, _s, p = row.effective_probe_evidence
+    return not (individual != CORE and float(p) >= GRADIENT_ELIGIBLE_MIN_P - 1e-12)
+
+
+def difficulty_raw_weight(pass_rate: float) -> float:
+    """Bernoulli variance term ``p * (1 - p)`` used for difficulty weighting."""
+
+    p = float(pass_rate)
+    if p < 0.0 or p > 1.0:
+        raise ValueError(f"pass_rate must be in [0, 1], got {p}")
+    return p * (1.0 - p)
+
+
+def difficulty_weights_for_pass_rates(
+    pass_rates: Sequence[float],
+    *,
+    w_floor_ratio: float = DIFFICULTY_W_FLOOR_RATIO,
+) -> list[float]:
+    """Return ``w_i = p_i(1-p_i) + w_floor`` with ``w_floor = ratio * max raw``.
+
+    When all raw weights are zero (every p in {0,1}), falls back to uniform
+    weights of ``1.0`` so the surface remains sampleable.
+    """
+
+    raw = [difficulty_raw_weight(p) for p in pass_rates]
+    if not raw:
+        return []
+    max_raw = max(raw)
+    if max_raw <= 0.0:
+        return [1.0 for _ in raw]
+    floor = float(w_floor_ratio) * max_raw
+    return [value + floor for value in raw]
+
+
+def f2_unit_key(row: V2RouteRow) -> str:
+    """Pair-safe unit key for a route row (manifest metadata only)."""
+
+    return v2_unit_key_from_metadata(
+        row.pair_id,
+        row.pair_side,
+        row.naturalization_of,
+        row.task_id,
+    )
+
+
+def derive_d6_promoted_counts(route: V2Route) -> dict[str, Any]:
+    """Explicit D6-promoted count derivation (ticket 26 vs rule p≥7/8).
+
+    Definitions (frozen route only; no T4-R run results):
+
+    * **D6-promoted member**: ``v2_bucket == core`` and
+      ``individual_bucket != core`` (pair-unit lift into core).
+    * **Gradient-ineligible under ticket rule**: D6-promoted **and**
+      effective probe ``p >= 7/8``.
+
+    RCA narrative count of **26** is the D6-promoted **total**
+    (25 ``easy_canary`` + 1 ``diagnostic_queue``). Ticket prose also wrote
+    "26" next to the p≥7/8 filter; applying the filter to the frozen
+    post-R3 route yields **25** (all easy_canary). The single diagnostic
+    promote has ``p < 7/8`` and remains gradient-eligible under the rule.
+    This function freezes that derivation so the off-by-one is auditable
+    rather than silently rewritten.
+    """
+
+    promoted: list[dict[str, Any]] = []
+    for row in route.rows.values():
+        individual = row.individual_bucket or row.v2_bucket
+        if row.v2_bucket != CORE or individual == CORE:
+            continue
+        _k, _s, p = row.effective_probe_evidence
+        promoted.append(
+            {
+                "task_id": row.task_id,
+                "individual_bucket": individual,
+                "effective_pass_rate": float(p),
+                "p_ge_7_8": float(p) >= GRADIENT_ELIGIBLE_MIN_P - 1e-12,
+                "gradient_eligible": is_gradient_eligible(row),
+            }
+        )
+    promoted_sorted = sorted(promoted, key=lambda d: d["task_id"])
+    p_ge = [d for d in promoted_sorted if d["p_ge_7_8"]]
+    p_lt = [d for d in promoted_sorted if not d["p_ge_7_8"]]
+    by_individual = Counter(d["individual_bucket"] for d in promoted_sorted)
+    return {
+        "d6_promoted_total": len(promoted_sorted),
+        "d6_promoted_by_individual_bucket": dict(sorted(by_individual.items())),
+        "d6_promoted_p_ge_7_8": len(p_ge),
+        "d6_promoted_p_lt_7_8": len(p_lt),
+        "d6_promoted_p_lt_7_8_task_ids": [d["task_id"] for d in p_lt],
+        "gradient_ineligible_core_count": len(p_ge),
+        "ticket_narrative_26": 26,
+        "rca_d6_promoted_total_matches_26": len(promoted_sorted) == 26,
+        "ticket_p_ge_7_8_count_is_25_not_26": len(p_ge) == 25,
+        "derivation_note": (
+            "RCA/ticket '26' = D6-promoted total into core "
+            f"({len(promoted_sorted)}). Ticket rule "
+            "'individual_bucket != core AND p >= 7/8' selects "
+            f"{len(p_ge)} tasks on the frozen post-R3 route; the remaining "
+            f"{len(p_lt)} promoted diagnostic member(s) have p < 7/8 and stay "
+            "gradient-eligible. Implementation follows the rule, not a "
+            "hard-coded count of 26 ineligible task_ids."
+        ),
+        "promoted_members": promoted_sorted,
+    }
+
+
+def derive_f2_gradient_surface(
+    route: V2Route,
+    *,
+    w_floor_ratio: float = DIFFICULTY_W_FLOOR_RATIO,
+) -> dict[str, Any]:
+    """Derive F2 gradient surface maps from a frozen v2 route.
+
+    Returns
+    -------
+    dict with:
+      * ``task_gradient_eligible``: task_id -> bool
+      * ``ineligible_task_ids``: sorted list (D6-promoted with p≥7/8)
+      * ``ineligible_unit_keys``: frozenset of pair-atomic unit keys to exclude
+        from core sampling (unit excluded if **any** member is ineligible,
+        preserving pair atomicity — mixed core+promoted units are not split)
+      * ``unit_sampling_weights``: unit_key -> difficulty weight for eligible
+        core units only
+      * ``d6_derivation``: explicit 26-vs-25 count derivation
+      * ``evidence_note``: frozen-evidence declaration
+    """
+
+    d6 = derive_d6_promoted_counts(route)
+    task_eligible = {task_id: is_gradient_eligible(row) for task_id, row in route.rows.items()}
+    ineligible_task_ids = sorted(
+        task_id
+        for task_id, eligible in task_eligible.items()
+        if not eligible and route.rows[task_id].v2_bucket == CORE
+    )
+    if len(ineligible_task_ids) != d6["d6_promoted_p_ge_7_8"]:
+        raise SidecarError(
+            "F2 surface ineligible count diverged from D6 p>=7/8 derivation: "
+            f"{len(ineligible_task_ids)} vs {d6['d6_promoted_p_ge_7_8']}"
+        )
+
+    units: dict[str, list[V2RouteRow]] = defaultdict(list)
+    for row in route.rows.values():
+        units[f2_unit_key(row)].append(row)
+
+    ineligible_units: set[str] = set()
+    eligible_core_units: dict[str, list[V2RouteRow]] = {}
+    for unit_key, members in units.items():
+        if not any(m.v2_bucket == CORE for m in members):
+            continue
+        # Pair-atomic: if any member is gradient-ineligible, exclude the unit
+        # from the core gradient surface (do not split pairs).
+        if any(not task_eligible[m.task_id] for m in members):
+            ineligible_units.add(unit_key)
+            continue
+        eligible_core_units[unit_key] = members
+
+    # Unit difficulty uses mean effective pass_rate across unit members.
+    unit_pass_rates = {
+        unit_key: sum(m.effective_probe_evidence[2] for m in members) / len(members)
+        for unit_key, members in eligible_core_units.items()
+    }
+    ordered_keys = sorted(unit_pass_rates)
+    weights_list = difficulty_weights_for_pass_rates(
+        [unit_pass_rates[key] for key in ordered_keys],
+        w_floor_ratio=w_floor_ratio,
+    )
+    unit_weights = dict(zip(ordered_keys, weights_list, strict=True))
+
+    return {
+        "task_gradient_eligible": task_eligible,
+        "ineligible_task_ids": ineligible_task_ids,
+        "ineligible_unit_keys": frozenset(ineligible_units),
+        "unit_sampling_weights": unit_weights,
+        "eligible_core_unit_count": len(unit_weights),
+        "w_floor_ratio": float(w_floor_ratio),
+        "d6_derivation": {k: v for k, v in d6.items() if k != "promoted_members"},
+        "evidence_note": F2_EVIDENCE_SOURCES_NOTE,
+    }
+
+
+def build_f2_sampler_config_fields(
+    route: V2Route,
+    *,
+    w_floor_ratio: float = DIFFICULTY_W_FLOOR_RATIO,
+) -> dict[str, Any]:
+    """Fields to merge into :class:`ScenarioSamplerConfig` when F2 is enabled."""
+
+    surface = derive_f2_gradient_surface(route, w_floor_ratio=w_floor_ratio)
+    return {
+        "f2_desat_surface_enabled": True,
+        "unit_sampling_weights": dict(surface["unit_sampling_weights"]),
+        "gradient_ineligible_unit_keys": frozenset(surface["ineligible_unit_keys"]),
+        "f2_surface": surface,
+    }
+
+
+def task_sampling_weight(
+    row: V2RouteRow,
+    surface: dict[str, Any],
+) -> float:
+    """Lookup the unit difficulty weight for audit (0 if unit ineligible)."""
+
+    unit_key = f2_unit_key(row)
+    weights: dict[str, float] = surface.get("unit_sampling_weights", {})
+    return float(weights.get(unit_key, 0.0))
+
+
+# ---------------------------------------------------------------------------
+# Runtime selection audit + mean probe pass-rate (T4-R / T4-R2)
 # ---------------------------------------------------------------------------
 
 
@@ -1802,6 +2169,7 @@ def selected_v2_audit_rows(
     route: V2Route,
     *,
     step: int,
+    f2_surface: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Build per-task JSONL audit rows for one outer step's selected batch.
 
@@ -1809,6 +2177,10 @@ def selected_v2_audit_rows(
     ``probe_pass_rate`` (the task's actual probe pass_rate), and
     ``mean_selected_pass_rate`` (the batch mean).  Together these enable the
     per-step residual ``residual = strict_success - mean_selected_pass_rate``.
+
+    S3-R2 F2 adds ``gradient_eligible``, ``canary``, and ``sampling_weight``
+    when ``f2_surface`` is provided (or always via route-derived eligibility
+    for the first two fields so audit stays self-describing).
 
     Fails closed: any selected task without a v2 route row raises
     :class:`SidecarError` before the rollout is allowed to proceed.
@@ -1824,19 +2196,39 @@ def selected_v2_audit_rows(
             )
         rows.append(row)
     mean_pass_rate = sum(r.effective_probe_evidence[2] for r in rows) / len(rows) if rows else 0.0
-    return [
-        {
-            "outer_step": int(step),
-            "task_id": r.task_id,
-            "source": r.source,
-            "v2_bucket": r.v2_bucket,
-            "probe_pass_rate": float(r.effective_probe_evidence[2]),
-            "effective_probe_k": r.effective_probe_evidence[0],
-            "effective_probe_success_count": r.effective_probe_evidence[1],
-            "mean_selected_pass_rate": float(mean_pass_rate),
+    surface = f2_surface
+    if surface is None:
+        # Derive eligibility/canary without requiring the caller to enable F2
+        # sampling; sampling_weight is 0 when surface not supplied for weights.
+        surface = {
+            "task_gradient_eligible": {
+                r.task_id: is_gradient_eligible(r) for r in route.rows.values()
+            },
+            "unit_sampling_weights": {},
         }
-        for r in rows
-    ]
+    audit: list[dict[str, Any]] = []
+    for r in rows:
+        eligible_map: dict[str, bool] = surface.get("task_gradient_eligible", {})
+        gradient_eligible = bool(eligible_map.get(r.task_id, is_gradient_eligible(r)))
+        canary = r.v2_bucket == EASY_CANARY
+        sampling_weight = task_sampling_weight(r, surface) if not canary else 0.0
+        audit.append(
+            {
+                "outer_step": int(step),
+                "task_id": r.task_id,
+                "source": r.source,
+                "v2_bucket": r.v2_bucket,
+                "probe_pass_rate": float(r.effective_probe_evidence[2]),
+                "effective_probe_k": r.effective_probe_evidence[0],
+                "effective_probe_success_count": r.effective_probe_evidence[1],
+                "mean_selected_pass_rate": float(mean_pass_rate),
+                "gradient_eligible": gradient_eligible,
+                "canary": canary,
+                "sampling_weight": float(sampling_weight),
+                "individual_bucket": r.individual_bucket or r.v2_bucket,
+            }
+        )
+    return audit
 
 
 # ---------------------------------------------------------------------------
@@ -1850,8 +2242,13 @@ __all__ = [
     "CURRICULUM",
     "DEFAULT_V2_FRACTIONS",
     "DIAGNOSTIC_QUEUE",
+    "DIFFICULTY_W_FLOOR_RATIO",
     "EASY_CANARY",
+    "F2_EVIDENCE_SOURCES_NOTE",
+    "F2_REPLAY_EXPECTED_ALL_FAIL_MAX",
+    "F2_REPLAY_EXPECTED_ALL_PASS_MAX",
     "FROZEN_T2_SIDECAR_SHA",
+    "GRADIENT_ELIGIBLE_MIN_P",
     "POOL_VERSION_PREFIX_V2",
     "R3_PASS_CRITERION",
     "R3_PROBE_CHECKPOINT",
@@ -1866,21 +2263,30 @@ __all__ = [
     "V2RouteRow",
     "V2StratifiedWeights",
     "build_composition_table",
+    "build_f2_sampler_config_fields",
     "build_v2_learnability_pool",
     "build_v2_pool_composition",
     "build_v2_route",
     "collect_pass_rates",
     "compute_expected_drop",
     "compute_stratified_weights",
+    "derive_d6_promoted_counts",
+    "derive_f2_gradient_surface",
+    "difficulty_raw_weight",
+    "difficulty_weights_for_pass_rates",
+    "f2_unit_key",
+    "is_gradient_eligible",
     "load_r3_overlay_sidecar",
     "load_stream1_pair_metadata",
     "load_t2_sidecar",
     "load_t7_learnable_sidecar",
     "load_t7_manifest_pair_metadata",
     "load_v2_route",
+    "replay_f2_sampling_surface",
     "selected_v2_audit_rows",
     "selected_v2_probe_pass_rate_mean",
     "serialize_v2_route",
+    "task_sampling_weight",
     "v2_bucket_for_success_count",
     "v2_composition_report",
     "v2_pass_rate_map",

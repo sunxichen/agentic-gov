@@ -112,7 +112,8 @@ assistant_tokens。
 `select_step_scenarios` 的选择权重：
 
 1. **D6 提升个体退出梯度采样面**：individual_bucket ≠ core 且
-   probe p ≥ 7/8 的 26 个 D6 提升成员保留在 core 单元语义与
+   probe p ≥ 7/8 的 D6 提升成员（描述性总数 26；规则命中 /
+   排除数见下方 **Erratum 2026-07-17**）保留在 core 单元语义与
    route/report 中（pair 原子性与审计不变），但标记
    `gradient_eligible = false`，不再被 step 采样选中。
 2. **core 内难度感知加权**：以 probe 元数据 p 为输入，按
@@ -120,21 +121,21 @@ assistant_tokens。
    为 k=16 口径）加权抽样，替代均匀抽样；`w_floor` 保证任何
    gradient-eligible 任务不被饿死（建议 `w_floor = 0.1 · max(w)`，
    由实现者在单测里冻结）。
-3. **canary 语义改造（与 A2-1 配套）**：easy canary 保留每步 1 个
-   selection（回归监控职责不变），但其 group 在遥测中打
-   `canary = true` 标签，drop 极性照常记录。是否进梯度由 A2-1 的
-   口径决定，不在本 ticket 里私自决定。
+3. **canary 语义改造（A2-3 + Amendment A3）**：easy canary 保留每步
+   1 个 selection（回归监控职责不变），group 打 `canary = true`；
+   **不进梯度**；drop 极性单独报告；**不计入** F2 离线 / T4-R2
+   drop 门分子与分母（overall 仅观测）。packet 必须显式声明。
 
 **Blocked by:** None — can start immediately（与 F1 并行）。
 
-- [ ] 26 个 D6 提升个体在新采样面中不可被选中；route/report/
-      审计中仍完整存在；有单测锁定数量与名单派生规则（从
-      individual_bucket + p 派生，不硬编码 task_id）
+- [ ] D6 提升：描述性 total=26；规则命中 p≥7/8 排除 **25** 个；
+      唯一例外 `BD-N2-007_A` 见 Erratum；route/report/审计仍完整；
+      名单由 individual_bucket + p 派生，不硬编码 task_id
 - [ ] 加权抽样确定性可复现（种子固定）；单测验证权重公式、
       w_floor 生效、pair 单元原子性不被破坏
-- [ ] 用冻结池离线重放 15 步选择：报告新采样面下的静态期望
-      all-pass / all-fail drop（二项模型），要求期望 all-pass
-      < 8%（留验收余量）、all-fail 仍 < 2%
+- [ ] 用冻结池离线重放 15 步选择：按 **A3** 在
+      gradient-eligible non-canary 组上期望 all-pass < 8%、
+      all-fail < 2%；overall AP/AF 照常报告为观测项
 - [ ] selection audit 新增 `gradient_eligible` / `canary` /
       `sampling_weight` 字段；构成表可由脚本从冻结输入复算
 - [ ] 文档显式声明：规则只引用 T2/T7/R3 冻结 probe 证据，未引用
@@ -152,24 +153,70 @@ assistant_tokens。
 - [x] A2 定稿并入 spec（owner 2026-07-16 批准，原文无修改）
 - [x] 本 ticket 状态从 draft-for-owner-review 改为 ready-for-agent
 
-## T4-R2. B1-R2 短程训练（15 步，A2 口径）
+## Erratum 2026-07-17（owner 批准；独立核验）
+
+> 独立会话仅用冻结 route/overlay 复算。Route SHA
+> `38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3`，
+> R3 overlay SHA
+> `2af03118596105829826c466bfd4f08352cc1ba7692039e1a9798a516874dfab`，
+> pool_version `learnability-v2-6dcd1ed7-r3-2af03118`。
+> **不修改 spec 科学阈值以外的历史 T4-R 证据；本 erratum 只校正 F2
+> 描述性计数与 A3 门径澄清。**
+
+### E1 — D6 提升计数（26 vs 25）
+
+| 量 | 值 | 定义 |
+|---|---|---|
+| D6-promoted **total**（描述性） | **26** | `v2_bucket==core` 且 `individual_bucket≠core` |
+| 其中 easy_canary / diagnostic_queue | 25 / 1 | individual_bucket 分解 |
+| 规则命中 p≥7/8 → **排除** | **25** | `individual≠core` 且 effective `p≥7/8` |
+| 规则未命中（仍 gradient-eligible） | **1** | 见下 |
+
+**唯一例外（计入 26 但不计入 25 排除）：**
+
+- `task_id`：`BD-N2-007_A`
+- `individual_bucket`：`diagnostic_queue`（pair-unit 提升进 core）
+- effective probe：`k=8`，`success_count=0`，`p=0.0`（非 p≥7/8）
+- pair：`pair_BD-N2-007`
+
+实现与单测必须：描述性 total=26 锁定；排除名单长度=25；
+例外 task_id 与证据字段可复算；**禁止**把 26 硬编码为排除数。
+
+### E2 — F2 离线 all-pass/all-fail 门径 → Amendment A3
+
+Owner 批准：F2 离线重放的 **all-pass < 8%** 与 **all-fail < 2%**
+在 **gradient-eligible non-canary** 组上计算；**overall** 含 canary
+仅作观测。独立复算冻结 15 步 replay（seed 20260609，K=8）：
+
+| 口径 | all-pass | all-fail |
+|---|---|---|
+| overall（含 canary，观测） | 15.873% | 1.316% |
+| gradient-only non-canary（门） | 5.730% | 1.504% |
+
+Canary 仍每步选 1 组、审计、分极性报告；不进梯度；不进 drop 门
+分子/分母。T4-R2 packet 必须显式声明上述口径。
+
+## T4-R2. B1-R2 短程训练（15 步，A2 + A3 口径）
 
 **What to build:** 与 T4-R 同 checkpoint `merged_4b_ckpt720`、K=8、
-15 outer 步、Tier 0 配置原样、同 post-R3 冻结池；差异仅两点：
-(a) CUDA ART checkout 应用 F1 patch 并开启 flag；(b) 启用 F2 的
-新采样面与权重。packet 逐步落盘 selected task_id、probe p、
+15 outer 步、Tier 0 配置原样、同 post-R3 冻结池；差异：
+(a) CUDA ART checkout 应用 F1 patch 并开启 flag；(b) 启用 F2
+采样面与权重；(c) packet 显式声明 **A3 canary 不进梯度 / drop 门
+排除 canary**。packet 逐步落盘 selected task_id、probe p、
 `gradient_eligible`、`canary`、sampling_weight。
 
-**Blocked by:** F1-V + F2 + F3。Agent：`cuda-t4r2-b1r2`。
+**Blocked by:** F1-V + F2 + F3 + A3。Agent：`cuda-t4r2-b1r2`。
 
-冻结验收（按 A2；全部满足才 accepted）：
+冻结验收（按 A2 + A3；全部满足才 accepted）：
 
 - [ ] 15/15 outer 步完成，无 OOM / 致命挂起
-- [ ] **all-fail drop < 5%**（修正分母：dropped/(dropped+kept)）
-- [ ] **all-pass drop < 15% 软上限**：超过则 accepted-with-action，
-      必须开 D8 滚动重筛 ticket；不作为 REJECT 依据（A2-1）
-- [ ] 不再设含 all-pass 的 overall drop 硬门（A2-1）；overall 数值
-      照常报告
+- [ ] **all-fail drop < 5%**（A3：分母 = 过滤前 **非 canary**
+      提交组数；canary 单独报告）
+- [ ] **all-pass drop < 15% 软上限**（A3：同样仅非 canary）：
+      超过则 accepted-with-action，必须开 D8 滚动重筛 ticket；
+      不作为 REJECT 依据（A2-1）
+- [ ] 不再设含 all-pass 的 overall drop 硬门（A2-1）；**overall
+      （含 canary）数值照常报告，仅观测**（A3）
 - [ ] 残差趋势门不变：`mean residual(11–15) > 0` 且
       `mean residual(11–15) ≥ mean residual(1–5) − 0.02`；另增
       **单步崩塌熔断报告项**：任何一步 residual < −0.15 时必须在
@@ -250,3 +297,15 @@ merged in-flight 语义**（ADR H4 §5.5 的禁止项与前置条件仍然有效
   必须带 `canary = true` 标签进入 selection audit 与 dynamic
   filter 遥测，使 canary 与 core 的 drop 极性可分开报告。canary
   是否计入梯度由 run packet 显式声明，不允许隐式行为。
+
+## Amendment A3（已批准；正文以 spec 为准，此处为提案存档）
+
+> owner 于 2026-07-17 批准；定稿并入
+> `phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`。
+> 与 Erratum 2026-07-17 配套；只向前生效。
+
+- **A3-1**：F2 离线 expected all-pass < 8% / all-fail < 2% 在
+  gradient-eligible non-canary 组上计算；overall 仅观测。
+- **A3-2**：canary 选+审、不进梯度、不计 drop 门分子/分母；极性单列。
+- **A3-3**：T4-R2 packet 必须显式声明 A3。
+- **A3-4**：D6 total=26 描述；规则排除 25；例外 `BD-N2-007_A`。

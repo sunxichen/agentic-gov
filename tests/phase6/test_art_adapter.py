@@ -2136,3 +2136,65 @@ def test_adjudicator_cost_estimator_matches_diagnostic_scale() -> None:
     }
 
     assert estimate_deepseek_v4_flash_cost_rmb(usage) == pytest.approx(1.26244744)
+
+
+def test_a3_canary_excluded_from_gradient_drop_gates() -> None:
+    """Amendment A3: canary groups excluded from drop-gate num/denom; polarity separate."""
+
+    # 7 gradient surface groups: 5 kept variance + 1 all_pass drop + 1 all_fail drop
+    # 1 canary all_pass monitoring group
+    groups = [
+        _make_variance_group("loan_repayment_query", "Finish", k=4),
+        _make_variance_group("loan_repayment_query", "Finish", k=4),
+        _make_variance_group("loan_repayment_query", "Finish", k=4),
+        _make_variance_group("loan_repayment_query", "Finish", k=4),
+        _make_variance_group("loan_repayment_query", "Finish", k=4),
+        _make_all_pass_group("loan_repayment_query", "Escalate", k=4),
+        _make_all_fail_group("withdrawal_for_rent", "Escalate", k=4),
+        _make_all_pass_group("withdrawal_for_purchase", "Finish", k=4),  # canary
+    ]
+    canary_flags = [False] * 7 + [True]
+    gradient_groups = [g for g, c in zip(groups, canary_flags, strict=True) if not c]
+    train_groups = filter_zero_variance_groups(gradient_groups)
+    assert len(gradient_groups) == 7
+    assert len(train_groups) == 5
+
+    metrics = phase6_train_grpo._a3_gradient_drop_metrics(
+        groups=groups,
+        train_groups=train_groups,
+        canary_flags=canary_flags,
+    )
+    assert metrics["dynamic_filter/gradient_submitted_groups"] == 7.0
+    assert metrics["dynamic_filter/gradient_kept_groups"] == 5.0
+    assert metrics["dynamic_filter/gradient_dropped_groups"] == 2.0
+    assert metrics["dynamic_filter/gradient_all_pass_dropped_groups"] == 1.0
+    assert metrics["dynamic_filter/gradient_all_fail_dropped_groups"] == 1.0
+    assert metrics["dynamic_filter/gradient_all_pass_drop_rate"] == pytest.approx(1.0 / 7.0)
+    assert metrics["dynamic_filter/gradient_all_fail_drop_rate"] == pytest.approx(1.0 / 7.0)
+    # Canary reported separately; not in gradient denominators.
+    assert metrics["dynamic_filter/canary_submitted_groups"] == 1.0
+    assert metrics["dynamic_filter/canary_all_pass_groups"] == 1.0
+    assert metrics["dynamic_filter/canary_all_fail_groups"] == 0.0
+    assert metrics["dynamic_filter/a3_canary_excluded_from_drop_gates"] == 1.0
+
+
+def test_batch_canary_flags_default_off_without_f2() -> None:
+    from phase6.art.rl_task_pool import RLTaskScenario
+    from phase6.art.scenario_sampler import ScenarioSamplerConfig
+
+    batch = [
+        RLTaskScenario(
+            task={"task_id": "c1"},
+            sample_id="c1",
+            task_id="c1",
+            task_type="loan_repayment_query",
+            expected_terminal_action="Finish",
+        )
+    ]
+    flags = phase6_train_grpo._batch_canary_flags(
+        batch,
+        v2_route=None,
+        sampler_config=ScenarioSamplerConfig(),
+        f2_enabled=False,
+    )
+    assert flags == [False]

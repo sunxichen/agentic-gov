@@ -1,0 +1,110 @@
+From: Phase 6 S3-R2 F1 recovery
+Subject: [art] Env-gated POLICY-ONLY mean-denominator floor (entropy/KL unchanged)
+
+ART base/version target: openpipe-art (src/art/loss.py loss_fn)
+Local reference checkout: Projects/ART (same loss_fn anchors as CUDA OpenPipe-ART-main)
+Target file on CUDA server: src/art/loss.py
+Generated: 2026-07-17
+
+Why (corrected vs older RCA wording — test the code, do not assume):
+
+T4-R step 14 produced 8 actual grad-guard skips on adv_identity_impersonation_027
+with metadata assistant_tokens in [139,241] and seq_len=4096. Older RCA prose said
+"packing window full + masked_mean over few assistant tokens". Code inspection shows:
+
+1. seq_len=4096 is pad width, not proof the packing window is full. pack.py always
+   pads to seq_len. Unsloth LocalBackend sets _supports_result_packing=False, so each
+   trajectory is a singleton sequence. Grad-guard logs tokens.shape[1], not non-pad
+   length.
+
+2. Policy loss reduction uses AlignedLossInputs.denominator (stock mean path
+   mask.sum()+1e-18 after causal shift). masked_mean is used for KL avg.
+
+3. Tokenize sets trajectory weight=1/total_assistant_tokens. Pack mean-normalizes
+   assistant weights so singletons land at weight~=1, then mean reduction is a pure
+   token-mean. The floor intervenes ONLY on the policy-loss division:
+   reduced_policy = sum(token_loss * w * mask) / max(stock_denom, N_norm).
+
+4. Entropy and KL MUST keep stock denominators so telemetry scale and grad-guard
+   semantics are unchanged. Do NOT floor AlignedLossInputs.denominator itself
+   (that path is shared by entropy).
+
+5. N_norm default 512 is an F1-V candidate starting point, NOT the observed T4-R
+   assistant-token P50 (~160) and NOT a Dev proof that the 16.4 outlier falls
+   under the guard floor. CUDA F1-V remains the acceptance unit for grad_norm effect.
+
+Behavior:
+- Opt-in via PHASE6_LOSS_NORM_FLOOR=1 (default off).
+- Optional PHASE6_LOSS_NORM_N (default 512) as the policy-only floor.
+- policy_loss uses floored denom when enabled; entropy uses stock denominator;
+  KL via masked_mean unchanged; grad-guard unchanged.
+- reduction="sum" unchanged.
+
+Patch format: unified diff with non-blank context lines only (no space-only
+context blanks), so the repository file passes git trailing-whitespace checks
+while remaining a valid patch for stock `git apply --check`.
+
+Apply only on the CUDA server ART checkout, e.g.:
+  cd /root/autodl-tmp/src/OpenPipe-ART-main
+  git apply /root/agentic-gov/patches/art/phase6-s3r2-loss-norm-floor.patch
+  export PHASE6_LOSS_NORM_FLOOR=1
+  # optional F1-V candidate: export PHASE6_LOSS_NORM_N=512
+
+Do not apply this to the dev-machine project repo; it patches ART internals.
+Dev mirror + tests: phase6/art/loss_norm_floor.py, tests/phase6/test_loss_norm_floor.py.
+
+---
+--- a/src/art/loss.py
++++ b/src/art/loss.py
+@@ -3,2 +3,3 @@
+ from pydantic import BaseModel, ConfigDict
++import os
+ import torch
+@@ -8,3 +9,39 @@
+ from . import dev
+-
++
++def _phase6_loss_norm_floor_enabled() -> bool:
++    value = os.environ.get("PHASE6_LOSS_NORM_FLOOR")
++    if value is None:
++        return False
++    return value.strip().lower() in {"1", "true", "yes", "on"}
++
++
++def _phase6_loss_norm_n() -> float:
++    raw = os.environ.get("PHASE6_LOSS_NORM_N", "512")
++    try:
++        value = float(raw)
++    except (TypeError, ValueError):
++        value = 512.0
++    if value <= 0:
++        return 512.0
++    return value
++
++
++def _phase6_policy_denominator(
++    stock_denominator: torch.Tensor | float,
++    reduction: Literal["mean", "sum"],
++) -> torch.Tensor | float:
++    """Phase 6 S3-R2 F1: floor only the policy-loss mean denominator.
++
++    Default off. Entropy and KL continue to use stock ``denominator`` /
++    ``masked_mean`` so telemetry and guard semantics are unchanged.
++    """
++    if reduction == "sum" or not _phase6_loss_norm_floor_enabled():
++        return stock_denominator
++    n_norm = _phase6_loss_norm_n()
++    if isinstance(stock_denominator, torch.Tensor):
++        floor = stock_denominator.new_tensor(n_norm) + stock_denominator.new_tensor(1e-18)
++        return torch.maximum(stock_denominator, floor.to(dtype=stock_denominator.dtype))
++    return max(float(stock_denominator), float(n_norm) + 1e-18)
++
++
+ if TYPE_CHECKING:
+@@ -206,3 +243,5 @@
+     denominator = aligned_inputs.denominator(assistant_mask, reduction)
+-    reduced_policy_loss = policy_loss.sum() / denominator
++    # Phase 6 F1: floor policy mean denom only; entropy keeps stock denominator.
++    policy_denominator = _phase6_policy_denominator(denominator, reduction)
++    reduced_policy_loss = policy_loss.sum() / policy_denominator
+     # Compute reduced entropy for the current step.

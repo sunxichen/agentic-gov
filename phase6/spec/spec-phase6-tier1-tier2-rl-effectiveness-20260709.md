@@ -196,3 +196,31 @@ Run 类交付（B1/B2/C 系列、probe run、booster）不写单测，验收走 
   必须带 `canary = true` 标签进入 selection audit 与 dynamic
   filter 遥测，使 canary 与 core 的 drop 极性可分开报告。canary
   是否计入梯度由 run packet 显式声明，不允许隐式行为。
+
+---
+
+## Amendment A3（2026-07-17，owner 批准）
+
+> 依据：独立核验（仅冻结 route/overlay）确认 F2 离线门若把
+> canary 计入 overall all-pass 则存在结构地板（复算 overall AP
+> 15.873% vs gradient-only 5.730%）；owner 批准将 F2 离线门与
+> T4-R2 drop 验收分子/分母对齐到 **gradient-eligible non-canary**。
+> 执行 ticket erratum：
+> `phase6/tickets/tickets-phase6-s3r2-t4r2-recovery-20260716.md`
+> （Erratum 2026-07-17）。只向前生效；不追溯改判 T4-R。
+
+- **A3-1（F2 离线 drop 期望门）**：F2 冻结池 15 步离线重放的
+  **expected all-pass < 8%** 与 **expected all-fail < 2%** 在
+  **gradient-eligible 且 non-canary** 的被选组上用二项模型计算。
+  **Overall**（含 easy canary 每步 1 组）继续报告 AP/AF，**仅作
+  观测**，不构成 F2 离线 REJECT 依据。
+- **A3-2（canary：选、审、不进梯度、不计门）**：easy canary 保留
+  每步 selection 与 selection-audit / 分极性 drop 报告（监控回归）；
+  **不进入梯度更新**；**不计入** T4-R2（及同口径后续短程）drop 门
+  的分子与分母。canary pass/drop 极性必须单独字段报告。
+- **A3-3（packet 显式声明）**：启用 F2 表面的 run packet（含 T4-R2）
+  必须显式写出 A3-1/A3-2，禁止隐式行为。未声明则 fail-closed。
+- **A3-4（D6 计数澄清，非阈值变更）**：D6-promoted 描述性 total=26；
+  规则 `individual_bucket≠core ∧ p≥7/8` 排除数=25；唯一例外
+  `BD-N2-007_A`（diagnostic_queue，effective k=8 s=0 p=0.0，
+  pair `pair_BD-N2-007`）仍 gradient-eligible。不改变池 bucket 归属。

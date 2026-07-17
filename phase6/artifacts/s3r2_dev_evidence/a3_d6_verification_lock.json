@@ -1,0 +1,71 @@
+{
+  "d6_derivation": {
+    "d6_promoted_by_individual_bucket": {
+      "diagnostic_queue": 1,
+      "easy_canary": 25
+    },
+    "d6_promoted_p_ge_7_8": 25,
+    "d6_promoted_p_lt_7_8": 1,
+    "d6_promoted_p_lt_7_8_task_ids": [
+      "BD-N2-007_A"
+    ],
+    "d6_promoted_total": 26,
+    "derivation_note": "RCA/ticket '26' = D6-promoted total into core (26). Ticket rule 'individual_bucket != core AND p >= 7/8' selects 25 tasks on the frozen post-R3 route; the remaining 1 promoted diagnostic member(s) have p < 7/8 and stay gradient-eligible. Implementation follows the rule, not a hard-coded count of 26 ineligible task_ids.",
+    "gradient_ineligible_core_count": 25,
+    "rca_d6_promoted_total_matches_26": true,
+    "ticket_narrative_26": 26,
+    "ticket_p_ge_7_8_count_is_25_not_26": true
+  },
+  "exception_task": {
+    "effective_pass_rate": 0.0,
+    "effective_probe_k": 8,
+    "effective_probe_success_count": 0,
+    "gradient_eligible": true,
+    "individual_bucket": "diagnostic_queue",
+    "pair_id": "pair_BD-N2-007",
+    "task_id": "BD-N2-007_A",
+    "v2_bucket": "core"
+  },
+  "f1_n_norm": {
+    "default": 512,
+    "role": "F1-V candidate only; not observed P50; not Dev proof for 16.4 outlier"
+  },
+  "f2_replay_summary": {
+    "accepted": true,
+    "amendment": "A3",
+    "gradient_expected_all_fail": 0.015037152031436563,
+    "gradient_expected_all_pass": 0.05730387313247082,
+    "ineligible_core_task_count": 25,
+    "overall_expected_all_fail": 0.013157509517623112,
+    "overall_expected_all_pass": 0.15873111188605737,
+    "selection_counts": {
+      "core": 105,
+      "curriculum": 0,
+      "easy_canary": 15
+    }
+  },
+  "frozen_inputs": {
+    "groups_per_step": 8,
+    "overlay_path": "phase6/artifacts/learnability_v2/r3_overlay_sidecar.jsonl",
+    "overlay_sha256": "2af03118596105829826c466bfd4f08352cc1ba7692039e1a9798a516874dfab",
+    "pool_version": "learnability-v2-6dcd1ed7-r3-2af03118",
+    "route_path": "phase6/artifacts/learnability_v2/learnability_v2_route.jsonl",
+    "route_sha256": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+    "runtime_group_k": 8,
+    "seed": 20260609,
+    "train_steps": 15
+  },
+  "generated_at": "2026-07-17",
+  "independent_verification_targets": {
+    "d6_promoted_total": 26,
+    "exception": "BD-N2-007_A",
+    "gradient_af_pct": 1.504,
+    "gradient_ap_pct": 5.73,
+    "overall_af_pct": 1.316,
+    "overall_ap_pct": 15.873,
+    "overlay_sha": "2af03118596105829826c466bfd4f08352cc1ba7692039e1a9798a516874dfab",
+    "route_sha": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+    "rule_hit_p_ge_7_8": 25
+  },
+  "purpose": "S3-R2 owner-approved A3 + D6 erratum reproducible evidence"
+}

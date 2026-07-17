@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 
+from phase6.art.learnability_pool import EASY as V1_EASY
 from phase6.art.learnability_pool import (
     LearnabilityPool,
     LearnabilityPoolConfig,
@@ -28,9 +29,12 @@ from phase6.art.learnability_pool import (
     selected_learnability_metrics,
 )
 from phase6.art.learnability_pool_v2 import (
+    EASY_CANARY,
     V2Route,
+    build_f2_sampler_config_fields,
     build_v2_learnability_pool,
     compute_stratified_weights,
+    derive_f2_gradient_surface,
     load_manifest_task_scenarios,
     load_v2_route,
     selected_v2_audit_rows,
@@ -53,6 +57,7 @@ from phase6.art.rl_task_pool import (
     RLTaskScenario,
     assert_val_covers_phase6_buckets,
     load_rl_task_pool,
+    sampling_unit_key,
 )
 from phase6.art.rollout import RewardClients, RolloutConfig, rollout
 from phase6.art.scenario_sampler import (
@@ -128,6 +133,8 @@ class GRPOTrainConfig:
     learnability_v2_t7_manifest_path: Path = Path(
         "phase6/runs/s3_control/cuda-t7-hard-probe/evidence/classification/training_manifest.jsonl"
     )
+    # Phase 6 S3-R2 F2 — gradient surface de-sat (default off; T4-R2 enables)
+    f2_desat_surface_enabled: bool = False
 
 
 def reward_variance(rewards: Sequence[float]) -> float:
@@ -432,6 +439,11 @@ async def train_grpo(
             learnability_pool=learnability_pool,
             v2_route=v2_route,
         )
+        f2_surface = (
+            derive_f2_gradient_surface(v2_route)
+            if v2_route is not None and train_config.f2_desat_surface_enabled
+            else None
+        )
         lr_config = LRScheduleConfig(
             schedule=train_config.lr_schedule,
             base_lr=train_config.learning_rate,
@@ -447,15 +459,16 @@ async def train_grpo(
                 groups_per_step=train_config.groups_per_step,
                 config=sampler_config,
             )
-            # T4-R v2 selection audit: append one JSONL row per selected task
-            # before the rollout, and fail closed if any task lacks v2 route
-            # metadata.  Also surfaces the mean probe pass-rate metric.
+            # T4-R / T4-R2 v2 selection audit: append one JSONL row per selected
+            # task before the rollout, and fail closed if any task lacks v2
+            # route metadata.  Also surfaces the mean probe pass-rate metric.
             if v2_route is not None:
                 _append_v2_selection_audit(
                     batch,
                     v2_route,
                     step=step,
                     audit_path=train_config.learnability_selection_audit_path,
+                    f2_surface=f2_surface,
                 )
             stage_breakdown = (
                 StageBreakdown() if _env_bool("PHASE6_STAGE_BREAKDOWN", True) else None
@@ -509,8 +522,22 @@ async def train_grpo(
                     state_summary=fuse_state.status_summary(),
                 )
                 raise RuntimeError(pre_fuse_decision.message(step=step))
+            # Amendment A3 + F2: canary groups stay in gather/audit but never
+            # enter the gradient path; zero-variance filter applies only to
+            # non-canary (gradient-eligible surface) groups.
+            canary_flags = _batch_canary_flags(
+                batch,
+                v2_route=v2_route,
+                sampler_config=sampler_config,
+                f2_enabled=train_config.f2_desat_surface_enabled,
+            )
+            gradient_groups = [
+                group
+                for group, is_canary in zip(groups, canary_flags, strict=True)
+                if not is_canary
+            ]
             train_groups = filter_zero_variance_groups(
-                groups,
+                gradient_groups,
                 epsilon=train_config.dynamic_filter_epsilon,
             )
             if not train_groups:
@@ -522,6 +549,8 @@ async def train_grpo(
                     epsilon=train_config.dynamic_filter_epsilon,
                     learnability_pool=learnability_pool,
                     v2_route=v2_route,
+                    canary_flags=canary_flags,
+                    gradient_groups=gradient_groups,
                 )
                 current_lr = compute_learning_rate(
                     lr_config,
@@ -580,6 +609,8 @@ async def train_grpo(
                     epsilon=train_config.dynamic_filter_epsilon,
                     learnability_pool=learnability_pool,
                     v2_route=v2_route,
+                    canary_flags=canary_flags,
+                    gradient_groups=gradient_groups,
                 )
             )
             metrics["training_step"] = float(result.step)
@@ -920,6 +951,13 @@ def _scenario_sampler_config(
         bucket_weights = train_config.variance_aware_bucket_weights
         if bucket_weights is None and v2_route is not None:
             bucket_weights = compute_stratified_weights(v2_route).weights
+        f2_enabled = bool(train_config.f2_desat_surface_enabled)
+        unit_weights: dict[str, float] = {}
+        ineligible_units: frozenset[str] = frozenset()
+        if f2_enabled and v2_route is not None:
+            f2_fields = build_f2_sampler_config_fields(v2_route)
+            unit_weights = dict(f2_fields["unit_sampling_weights"])
+            ineligible_units = frozenset(f2_fields["gradient_ineligible_unit_keys"])
         return ScenarioSamplerConfig(
             variance_aware=train_config.variance_aware_sampling,
             target_fraction=train_config.variance_aware_target_fraction,
@@ -934,6 +972,9 @@ def _scenario_sampler_config(
             learnable_fraction=train_config.learnability_learnable_fraction,
             easy_canary_fraction=train_config.learnability_easy_canary_fraction,
             curriculum_bridge_fraction=train_config.learnability_curriculum_bridge_fraction,
+            f2_desat_surface_enabled=f2_enabled,
+            unit_sampling_weights=unit_weights,
+            gradient_ineligible_unit_keys=ineligible_units,
         )
     return ScenarioSamplerConfig(
         variance_aware=train_config.variance_aware_sampling,
@@ -1174,15 +1215,19 @@ def _append_v2_selection_audit(
     *,
     step: int,
     audit_path: Path | None,
+    f2_surface: dict[str, Any] | None = None,
 ) -> float:
     """Append per-task v2 selection audit JSONL rows before each rollout.
 
     Returns the mean selected probe pass-rate.  Fails closed (raises
     :class:`SidecarError`) if any selected task lacks v2 route metadata, so a
     rollout can never silently proceed without probe provenance.
+
+    When ``f2_surface`` is provided (S3-R2 F2), rows include
+    ``gradient_eligible``, ``canary``, and ``sampling_weight``.
     """
 
-    rows = selected_v2_audit_rows(batch, route, step=step)
+    rows = selected_v2_audit_rows(batch, route, step=step, f2_surface=f2_surface)
     mean = float(rows[0]["mean_selected_pass_rate"]) if rows else 0.0
     if audit_path is not None and rows:
         audit_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1257,6 +1302,35 @@ def _group_drop_polarity(group: Any) -> str:
     return "mixed"
 
 
+def _batch_canary_flags(
+    batch: Sequence[RLTaskScenario],
+    *,
+    v2_route: V2Route | None,
+    sampler_config: ScenarioSamplerConfig,
+    f2_enabled: bool,
+) -> list[bool]:
+    """Per-selected-scenario canary flags (aligned with gather group order).
+
+    When F2/A3 is enabled, easy_canary units are monitoring-only. Without F2,
+    returns all-False so historical train paths are unchanged.
+    """
+
+    if not f2_enabled:
+        return [False] * len(batch)
+    flags: list[bool] = []
+    for scenario in batch:
+        if v2_route is not None:
+            row = v2_route.get(scenario.task_id)
+            if row is not None:
+                flags.append(row.v2_bucket == EASY_CANARY)
+                continue
+        # Fall back to learnability unit map (v1 easy == canary).
+        key = sampling_unit_key(scenario)
+        bucket = sampler_config.learnability_bucket_by_unit_key.get(key)
+        flags.append(bucket == V1_EASY)
+    return flags
+
+
 def _dynamic_filter_metrics(groups: Sequence[Any], train_groups: Sequence[Any]) -> dict[str, float]:
     total = len(groups)
     kept = len(train_groups)
@@ -1292,6 +1366,86 @@ def _dynamic_filter_metrics(groups: Sequence[Any], train_groups: Sequence[Any]) 
     }
 
 
+def _a3_gradient_drop_metrics(
+    *,
+    groups: Sequence[Any],
+    train_groups: Sequence[Any],
+    canary_flags: Sequence[bool],
+) -> dict[str, float]:
+    """A3 drop accounting: gates use non-canary only; canary polarity separate.
+
+    ``groups`` must be 1:1 with ``canary_flags`` (gather order). ``train_groups``
+    are the non-canary groups that survived zero-variance filtering (may be a
+    subset of non-canary submitted groups).
+    """
+
+    if len(groups) != len(canary_flags):
+        raise ValueError(f"canary_flags length {len(canary_flags)} != groups length {len(groups)}")
+    kept_ids = {id(group) for group in train_groups}
+    grad_submitted = 0
+    grad_kept = 0
+    grad_all_pass = 0
+    grad_all_fail = 0
+    canary_submitted = 0
+    canary_all_pass = 0
+    canary_all_fail = 0
+    canary_mixed = 0
+    canary_unknown = 0
+    for group, is_canary in zip(groups, canary_flags, strict=True):
+        polarity = _group_drop_polarity(group)
+        if is_canary:
+            canary_submitted += 1
+            # Canary never enters train_groups under A3; classify by polarity.
+            if polarity == "all_pass":
+                canary_all_pass += 1
+            elif polarity == "all_fail":
+                canary_all_fail += 1
+            elif polarity == "mixed":
+                canary_mixed += 1
+            else:
+                # Non-zero-variance canary still "dropped" from gradient by design.
+                canary_unknown += 1
+            continue
+        grad_submitted += 1
+        if id(group) in kept_ids:
+            grad_kept += 1
+            continue
+        if polarity == "all_pass":
+            grad_all_pass += 1
+        elif polarity == "all_fail":
+            grad_all_fail += 1
+    grad_dropped = grad_submitted - grad_kept
+    return {
+        # Gate-facing metrics (A3): non-canary numerator/denominator only.
+        "dynamic_filter/gradient_submitted_groups": float(grad_submitted),
+        "dynamic_filter/gradient_kept_groups": float(grad_kept),
+        "dynamic_filter/gradient_dropped_groups": float(grad_dropped),
+        "dynamic_filter/gradient_drop_rate": (
+            (grad_dropped / grad_submitted) if grad_submitted else 0.0
+        ),
+        "dynamic_filter/gradient_all_pass_dropped_groups": float(grad_all_pass),
+        "dynamic_filter/gradient_all_fail_dropped_groups": float(grad_all_fail),
+        "dynamic_filter/gradient_all_pass_drop_rate": (
+            (grad_all_pass / grad_submitted) if grad_submitted else 0.0
+        ),
+        "dynamic_filter/gradient_all_fail_drop_rate": (
+            (grad_all_fail / grad_submitted) if grad_submitted else 0.0
+        ),
+        # Canary monitoring (excluded from gates).
+        "dynamic_filter/canary_submitted_groups": float(canary_submitted),
+        "dynamic_filter/canary_all_pass_groups": float(canary_all_pass),
+        "dynamic_filter/canary_all_fail_groups": float(canary_all_fail),
+        "dynamic_filter/canary_mixed_or_trainable_groups": float(canary_mixed + canary_unknown),
+        "dynamic_filter/canary_all_pass_rate": (
+            (canary_all_pass / canary_submitted) if canary_submitted else 0.0
+        ),
+        "dynamic_filter/canary_all_fail_rate": (
+            (canary_all_fail / canary_submitted) if canary_submitted else 0.0
+        ),
+        "dynamic_filter/a3_canary_excluded_from_drop_gates": 1.0,
+    }
+
+
 def _train_step_metrics(
     *,
     groups: Sequence[Any],
@@ -1301,12 +1455,28 @@ def _train_step_metrics(
     epsilon: float,
     learnability_pool: LearnabilityPool | None = None,
     v2_route: V2Route | None = None,
+    canary_flags: Sequence[bool] | None = None,
+    gradient_groups: Sequence[Any] | None = None,
 ) -> dict[str, float]:
+    # Overall observational metrics over all gathered groups. When A3/F2 is
+    # active, ``train_groups`` only contains non-canary kept groups, so the
+    # stock "kept" counts under-count canary (by design — canary is not trained).
     metrics = _dynamic_filter_metrics(groups, train_groups)
     metrics.update(_dynamic_filter_bucket_metrics(groups, train_groups))
     metrics.update(sampler_config_metrics(sampler_config))
     metrics.update(selected_bucket_metrics(batch))
     metrics.update(_reward_shadow_dynamic_filter_metrics(groups, epsilon=epsilon))
+    if canary_flags is not None and any(canary_flags):
+        metrics.update(
+            _a3_gradient_drop_metrics(
+                groups=groups,
+                train_groups=train_groups,
+                canary_flags=canary_flags,
+            )
+        )
+        metrics["dynamic_filter/canary_selected_count"] = float(sum(1 for c in canary_flags if c))
+    if gradient_groups is not None:
+        metrics["dynamic_filter/gradient_surface_submitted"] = float(len(gradient_groups))
     if learnability_pool is not None:
         metrics.update(selected_learnability_metrics(batch, learnability_pool.bucket_by_unit_key))
         metrics.update(learnability_pool_metrics(learnability_pool))

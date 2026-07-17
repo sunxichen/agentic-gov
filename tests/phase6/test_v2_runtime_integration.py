@@ -283,8 +283,16 @@ class TestV2AuditRows:
                 "effective_probe_k",
                 "effective_probe_success_count",
                 "mean_selected_pass_rate",
+                # S3-R2 F2 audit fields (always present; sampling_weight may be 0)
+                "gradient_eligible",
+                "canary",
+                "sampling_weight",
+                "individual_bucket",
             }
             assert row["outer_step"] == 3
+            assert isinstance(row["gradient_eligible"], bool)
+            assert isinstance(row["canary"], bool)
+            assert isinstance(row["sampling_weight"], float)
 
     def test_audit_rows_mean_is_batch_mean(self) -> None:
         route = _make_route(

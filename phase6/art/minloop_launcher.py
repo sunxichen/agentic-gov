@@ -530,6 +530,8 @@ async def train() -> dict[str, Any]:
                         "classification/training_manifest.jsonl",
                     )
                 ),
+                # S3-R2 F2: default off; T4-R2 packet sets PHASE6_F2_DESAT_SURFACE=1
+                f2_desat_surface_enabled=_env_bool("PHASE6_F2_DESAT_SURFACE", False),
             ),
             simulator=simulator,
             reward_clients=RewardClients(

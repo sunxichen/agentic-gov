@@ -47,6 +47,13 @@ class ScenarioSamplerConfig:
     learnable_fraction: float = 0.8
     easy_canary_fraction: float = 0.1
     curriculum_bridge_fraction: float = 0.1
+    # Phase 6 S3-R2 F2 — gradient sampling surface (default off)
+    # Rules reference only frozen T2/T7/R3 probe evidence; never T4-R run results.
+    f2_desat_surface_enabled: bool = False
+    # sampling_unit_key -> difficulty weight (core gradient surface only)
+    unit_sampling_weights: dict[str, float] = field(default_factory=dict)
+    # Units excluded from the core gradient surface (pair-atomic: whole unit)
+    gradient_ineligible_unit_keys: frozenset[str] = frozenset()
 
 
 def select_train_step_scenarios(
@@ -210,6 +217,9 @@ def sampler_config_metrics(config: ScenarioSamplerConfig) -> dict[str, float]:
         "sampler/learnable_fraction": float(config.learnable_fraction),
         "sampler/easy_canary_fraction": float(config.easy_canary_fraction),
         "sampler/curriculum_bridge_fraction": float(config.curriculum_bridge_fraction),
+        "sampler/f2_desat_surface_enabled": 1.0 if config.f2_desat_surface_enabled else 0.0,
+        "sampler/f2_gradient_ineligible_units": float(len(config.gradient_ineligible_unit_keys)),
+        "sampler/f2_unit_weight_count": float(len(config.unit_sampling_weights)),
     }
     return metrics
 
@@ -386,6 +396,13 @@ def _select_learnability_step_scenarios(
     is set, followed by cyclic fill.  Escalate buckets are formal weighted
     buckets (not baseline-excluded); boundary canaries are regular buckets
     (not periodic probes).
+
+    When ``f2_desat_surface_enabled`` is True (S3-R2 F2, default off):
+    * core (learnable) units listed in ``gradient_ineligible_unit_keys`` are
+      removed from the gradient sampling surface (pair-atomic whole units);
+    * core selection uses ``unit_sampling_weights`` (difficulty-aware) instead
+      of uniform cyclic fill;
+    * easy canary budget and pair atomicity are unchanged.
     """
 
     if not scenarios or groups_per_step <= 0:
@@ -405,6 +422,15 @@ def _select_learnability_step_scenarios(
         key = sampling_unit_key(unit[0])
         learn_bucket = bucket_map.get(key, TOO_HARD)
         units_by_learn.setdefault(learn_bucket, []).append(list(unit))
+
+    # F2: drop pair-atomic ineligible units from the core gradient surface only.
+    if config.f2_desat_surface_enabled and config.gradient_ineligible_unit_keys:
+        blocked = config.gradient_ineligible_unit_keys
+        units_by_learn[LEARNABLE] = [
+            unit
+            for unit in units_by_learn.get(LEARNABLE, [])
+            if sampling_unit_key(unit[0]) not in blocked
+        ]
 
     rng = random.Random(config.seed + step)
 
@@ -439,18 +465,36 @@ def _select_learnability_step_scenarios(
         bucket_start = selected_count
         absolute_limit = bucket_start + budget
 
-        # Weighted selection within this learnability bucket.
-        selected_count = _select_weighted_target_units(
-            bucket_units=_bucket_unit_index(pool),
-            weights=config.bucket_weights,
-            step=step,
-            rng=rng,
-            budget=absolute_limit,
-            groups_per_step=groups_per_step,
-            selected=selected,
-            selected_keys=selected_keys,
-            selected_count=selected_count,
-        )
+        if (
+            config.f2_desat_surface_enabled
+            and learn_bucket == LEARNABLE
+            and config.unit_sampling_weights
+        ):
+            # Difficulty-aware unit sampling replaces uniform cyclic core fill.
+            selected_count = _select_unit_weighted_units(
+                pool,
+                weights_by_key=config.unit_sampling_weights,
+                step=step,
+                rng=rng,
+                budget=absolute_limit,
+                groups_per_step=groups_per_step,
+                selected=selected,
+                selected_keys=selected_keys,
+                selected_count=selected_count,
+            )
+        else:
+            # Weighted selection within this learnability bucket.
+            selected_count = _select_weighted_target_units(
+                bucket_units=_bucket_unit_index(pool),
+                weights=config.bucket_weights,
+                step=step,
+                rng=rng,
+                budget=absolute_limit,
+                groups_per_step=groups_per_step,
+                selected=selected,
+                selected_keys=selected_keys,
+                selected_count=selected_count,
+            )
         # Cyclic fill from the remaining pool using per-bucket remaining budget.
         bucket_selected = selected_count - bucket_start
         remaining_budget = max(0, budget - bucket_selected)
@@ -465,10 +509,18 @@ def _select_learnability_step_scenarios(
                 selected_count=selected_count,
             )
 
-    # Underflow fill from any remaining units.
+    # Underflow fill from any remaining units (still honor F2 core exclusions).
     remaining = groups_per_step - selected_count
     if remaining > 0:
-        all_remaining = [unit for unit in units if sampling_unit_key(unit[0]) not in selected_keys]
+        blocked = (
+            config.gradient_ineligible_unit_keys if config.f2_desat_surface_enabled else frozenset()
+        )
+        all_remaining = [
+            unit
+            for unit in units
+            if sampling_unit_key(unit[0]) not in selected_keys
+            and sampling_unit_key(unit[0]) not in blocked
+        ]
         selected_count = _select_cyclic_units(
             all_remaining,
             step=step + 1,
@@ -482,6 +534,70 @@ def _select_learnability_step_scenarios(
     rng.shuffle(selected)
     flattened = [scenario for unit in selected for scenario in unit]
     return flattened[:groups_per_step]
+
+
+def _select_unit_weighted_units(
+    units: Sequence[Sequence[RLTaskScenario]],
+    *,
+    weights_by_key: dict[str, float],
+    step: int,
+    rng: random.Random,
+    budget: int,
+    groups_per_step: int,
+    selected: list[list[RLTaskScenario]],
+    selected_keys: set[str],
+    selected_count: int,
+) -> int:
+    """Deterministic weighted sampling of whole sampling units (pair-atomic)."""
+
+    if budget <= 0 or not units:
+        return selected_count
+
+    candidates: list[tuple[list[RLTaskScenario], float]] = []
+    for unit in units:
+        key = sampling_unit_key(unit[0])
+        if key in selected_keys:
+            continue
+        weight = float(weights_by_key.get(key, 0.0))
+        if weight <= 0:
+            continue
+        candidates.append((list(unit), weight))
+    if not candidates:
+        return selected_count
+
+    # Stable order for reproducibility across platforms.
+    candidates.sort(key=lambda item: sampling_unit_key(item[0][0]))
+    attempts = budget * max(4, len(candidates) * 2)
+    for _slot in range(attempts):
+        if selected_count >= budget:
+            break
+        remaining = [
+            (unit, weight)
+            for unit, weight in candidates
+            if sampling_unit_key(unit[0]) not in selected_keys
+        ]
+        if not remaining:
+            break
+        total_weight = sum(weight for _unit, weight in remaining)
+        if total_weight <= 0:
+            break
+        pick = rng.random() * total_weight
+        cumulative = 0.0
+        chosen = remaining[-1][0]
+        for unit, weight in remaining:
+            cumulative += weight
+            if pick <= cumulative:
+                chosen = unit
+                break
+        key = sampling_unit_key(chosen[0])
+        if key in selected_keys:
+            continue
+        if selected_count >= budget or selected_count + len(chosen) > groups_per_step:
+            continue
+        selected.append(chosen)
+        selected_keys.add(key)
+        selected_count += len(chosen)
+    return selected_count
 
 
 __all__ = [

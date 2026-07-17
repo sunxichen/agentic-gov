@@ -1,0 +1,243 @@
+{
+  "corrected_facts": {
+    "entropy_and_kl_stock_denominator": true,
+    "grad_guard_unchanged": true,
+    "healthy_completion_token_means": [
+      170.6786358482787,
+      168.94887352231103,
+      177.776507260101,
+      186.34785997732428,
+      171.01588113275614,
+      195.1060229700855,
+      179.08122966443278,
+      182.5103322768501,
+      186.9526744089244,
+      191.98833943833944,
+      186.80341435185187,
+      180.2611691693723,
+      173.4009796626984,
+      189.67409812409812,
+      197.9131336256336
+    ],
+    "note": "Healthy T4-R steps already have completion_tokens≈170–200, overlapping skip assistant_tokens. Length alone does not separate skips; policy-only floor applies N/max(N,N_norm) to policy loss. Entropy telemetry is not rescaled.",
+    "observed_batch_sizes": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "observed_group_counts": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "observed_seq_lens": [
+      4096.0,
+      4096.0,
+      4096.0,
+      4096.0,
+      4096.0,
+      4096.0,
+      4096.0,
+      4096.0
+    ],
+    "policy_loss_floor_only": true,
+    "seq_len_is_pad_width": true,
+    "skip_assistant_tokens": [
+      161.0,
+      166.0,
+      157.0,
+      241.0,
+      157.0,
+      212.0,
+      236.0,
+      139.0
+    ]
+  },
+  "cuda_acceptance": "F1-V owns whether adv-family pre-clip grad_norm falls under guard; Dev does not claim 512 proves the 16.4 outlier is fixed.",
+  "env_flags": {
+    "PHASE6_LOSS_NORM_FLOOR": "1 to enable (default off)",
+    "PHASE6_LOSS_NORM_N": "512.0"
+  },
+  "evidence": {
+    "history": "phase6/runs/s3_control/cuda-t4r-b1r/evidence/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r_t4r_b1r_20260716_184720/history.jsonl",
+    "n_skips": 8,
+    "report": "phase6/runs/s3_control/cuda-t4r-b1r/evidence/b1r_report.json"
+  },
+  "n_norm": 512.0,
+  "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+  "projected_grad_norms": [
+    {
+      "assistant_tokens": 161.0,
+      "entropy_scale_factor": 1.0,
+      "observed_grad_norm": 3.357269763946533,
+      "policy_loss_scale_factor": 0.3125,
+      "projected_grad_norm_if_policy_loss_linear": 1.0491468012332916,
+      "threshold": 2.0
+    },
+    {
+      "assistant_tokens": 166.0,
+      "entropy_scale_factor": 1.0,
+      "observed_grad_norm": 3.5519840717315674,
+      "policy_loss_scale_factor": 0.322265625,
+      "projected_grad_norm_if_policy_loss_linear": 1.1446823668666184,
+      "threshold": 2.0
+    },
+    {
+      "assistant_tokens": 157.0,
+      "entropy_scale_factor": 1.0,
+      "observed_grad_norm": 3.2809746265411377,
+      "policy_loss_scale_factor": 0.3046875,
+      "projected_grad_norm_if_policy_loss_linear": 0.9996719565242529,
+      "threshold": 2.0
+    },
+    {
+      "assistant_tokens": 241.0,
+      "entropy_scale_factor": 1.0,
+      "observed_grad_norm": 2.410623788833618,
+      "policy_loss_scale_factor": 0.46875,
+      "projected_grad_norm_if_policy_loss_linear": 1.1299799010157585,
+      "threshold": 2.0
+    },
+    {
+      "assistant_tokens": 157.0,
+      "entropy_scale_factor": 1.0,
+      "observed_grad_norm": 2.687875509262085,
+      "policy_loss_scale_factor": 0.3046875,
+      "projected_grad_norm_if_policy_loss_linear": 0.8189620692282915,
+      "threshold": 2.0
+    },
+    {
+      "assistant_tokens": 212.0,
+      "entropy_scale_factor": 1.0,
+      "observed_grad_norm": 16.412975311279297,
+      "policy_loss_scale_factor": 0.412109375,
+      "projected_grad_norm_if_policy_loss_linear": 6.7639409974217415,
+      "threshold": 2.0
+    },
+    {
+      "assistant_tokens": 236.0,
+      "entropy_scale_factor": 1.0,
+      "observed_grad_norm": 2.1811628341674805,
+      "policy_loss_scale_factor": 0.458984375,
+      "projected_grad_norm_if_policy_loss_linear": 1.0011196602135897,
+      "threshold": 2.0
+    },
+    {
+      "assistant_tokens": 139.0,
+      "entropy_scale_factor": 1.0,
+      "observed_grad_norm": 3.5618996620178223,
+      "policy_loss_scale_factor": 0.26953125,
+      "projected_grad_norm_if_policy_loss_linear": 0.9600432682782412,
+      "threshold": 2.0
+    }
+  ],
+  "scale_table": [
+    {
+      "approx_shifted_mask_sum": 160.0,
+      "assistant_tokens": 161.0,
+      "entropy_scale_factor": 1.0,
+      "floored_denominator": 512.0,
+      "loss_scale_factor": 0.3125,
+      "n_norm": 512.0,
+      "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+      "policy_floored_denominator": 512.0,
+      "policy_loss_scale_factor": 0.3125,
+      "stock_denominator": 160.0
+    },
+    {
+      "approx_shifted_mask_sum": 165.0,
+      "assistant_tokens": 166.0,
+      "entropy_scale_factor": 1.0,
+      "floored_denominator": 512.0,
+      "loss_scale_factor": 0.322265625,
+      "n_norm": 512.0,
+      "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+      "policy_floored_denominator": 512.0,
+      "policy_loss_scale_factor": 0.322265625,
+      "stock_denominator": 165.0
+    },
+    {
+      "approx_shifted_mask_sum": 156.0,
+      "assistant_tokens": 157.0,
+      "entropy_scale_factor": 1.0,
+      "floored_denominator": 512.0,
+      "loss_scale_factor": 0.3046875,
+      "n_norm": 512.0,
+      "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+      "policy_floored_denominator": 512.0,
+      "policy_loss_scale_factor": 0.3046875,
+      "stock_denominator": 156.0
+    },
+    {
+      "approx_shifted_mask_sum": 240.0,
+      "assistant_tokens": 241.0,
+      "entropy_scale_factor": 1.0,
+      "floored_denominator": 512.0,
+      "loss_scale_factor": 0.46875,
+      "n_norm": 512.0,
+      "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+      "policy_floored_denominator": 512.0,
+      "policy_loss_scale_factor": 0.46875,
+      "stock_denominator": 240.0
+    },
+    {
+      "approx_shifted_mask_sum": 156.0,
+      "assistant_tokens": 157.0,
+      "entropy_scale_factor": 1.0,
+      "floored_denominator": 512.0,
+      "loss_scale_factor": 0.3046875,
+      "n_norm": 512.0,
+      "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+      "policy_floored_denominator": 512.0,
+      "policy_loss_scale_factor": 0.3046875,
+      "stock_denominator": 156.0
+    },
+    {
+      "approx_shifted_mask_sum": 211.0,
+      "assistant_tokens": 212.0,
+      "entropy_scale_factor": 1.0,
+      "floored_denominator": 512.0,
+      "loss_scale_factor": 0.412109375,
+      "n_norm": 512.0,
+      "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+      "policy_floored_denominator": 512.0,
+      "policy_loss_scale_factor": 0.412109375,
+      "stock_denominator": 211.0
+    },
+    {
+      "approx_shifted_mask_sum": 235.0,
+      "assistant_tokens": 236.0,
+      "entropy_scale_factor": 1.0,
+      "floored_denominator": 512.0,
+      "loss_scale_factor": 0.458984375,
+      "n_norm": 512.0,
+      "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+      "policy_floored_denominator": 512.0,
+      "policy_loss_scale_factor": 0.458984375,
+      "stock_denominator": 235.0
+    },
+    {
+      "approx_shifted_mask_sum": 138.0,
+      "assistant_tokens": 139.0,
+      "entropy_scale_factor": 1.0,
+      "floored_denominator": 512.0,
+      "loss_scale_factor": 0.26953125,
+      "n_norm": 512.0,
+      "n_norm_rationale": "DEFAULT_LOSS_NORM_N=512 is an F1-V candidate starting point (Dr.GRPO-style constant scale larger than short singleton assistant masks). It is NOT the observed T4-R assistant-token P50 (~160 skips / ~180 step-mean completion_tokens) and is NOT Dev proof that the 16.4 grad_norm outlier projects under the guard abs floor of 2.0. CUDA F1-V must accept or retune PHASE6_LOSS_NORM_N.",
+      "policy_floored_denominator": 512.0,
+      "policy_loss_scale_factor": 0.26953125,
+      "stock_denominator": 138.0
+    }
+  ],
+  "ticket": "S3-R2-F1"
+}
