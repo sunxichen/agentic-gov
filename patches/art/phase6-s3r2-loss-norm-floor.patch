@@ -1,8 +1,12 @@
 From: Phase 6 S3-R2 F1 recovery
 Subject: [art] Env-gated POLICY-ONLY mean-denominator floor (entropy/KL unchanged)
 
-ART base/version target: openpipe-art (src/art/loss.py loss_fn)
-Local reference checkout: Projects/ART (same loss_fn anchors as CUDA OpenPipe-ART-main)
+ART base commit: e7606bf92e109981d9793c6e592d2c261253f11e
+ART version: openpipe-art==0.5.18
+ART base loss.py blob: 99719be19909ec49f6d8f916e68f24443fa15bd8
+CUDA source pin: docs/server-requirements-pin-20260622.md
+Local reference checkout: Projects/ART at e363d4322e808914bec93eef5045fb7fbb53965b
+  (loss.py blob is identical to the pinned CUDA base)
 Target file on CUDA server: src/art/loss.py
 Generated: 2026-07-17
 
@@ -43,6 +47,19 @@ Behavior:
 Patch format: unified diff with non-blank context lines only (no space-only
 context blanks), so the repository file passes git trailing-whitespace checks
 while remaining a valid patch for stock `git apply --check`.
+
+Baseline verification (2026-07-17):
+- Exported exact upstream commit e7606bf92e109981d9793c6e592d2c261253f11e.
+- Confirmed its src/art/loss.py blob is
+  99719be19909ec49f6d8f916e68f24443fa15bd8, identical to the Dev reference.
+- Applied, in CUDA stack order, phase6-cispo-drift-telemetry.patch,
+  phase6-tier0-grad-guard.patch, then this patch.
+- Prerequisite patched blobs: loss.py
+  7096a656f19f4cfd934af98d4b4df05f8be0476b; train.py
+  6b06d93ee340c2bd29fd89928f06ea4997ff3cf5.
+- Final loss.py blob after this patch:
+  935b2787be23af6e213a459b3ae509a0157bf9ca.
+- All `git apply --check` calls and Python syntax checks passed.
 
 Apply only on the CUDA server ART checkout, e.g.:
   cd /root/autodl-tmp/src/OpenPipe-ART-main

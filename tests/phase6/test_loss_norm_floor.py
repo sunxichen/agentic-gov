@@ -30,6 +30,8 @@ ART_LOSS = Path("/Users/sunxichen/Projects/ART/src/art/loss.py")
 ART_ROOT = ART_LOSS.parents[2] if ART_LOSS.exists() else None
 T4R_REPORT = REPO / "phase6/runs/s3_control/cuda-t4r-b1r/evidence/b1r_report.json"
 F1_SCRIPT = REPO / "scripts/phase6_s3r2_f1_loss_norm_diagnostic.py"
+CUDA_ART_COMMIT = "e7606bf92e109981d9793c6e592d2c261253f11e"
+CUDA_ART_LOSS_BLOB = "99719be19909ec49f6d8f916e68f24443fa15bd8"
 
 
 def test_floor_default_off(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -110,6 +112,9 @@ def test_diagnose_skip_batch_scales_from_t4r_evidence() -> None:
 
 def test_patch_documents_policy_only_and_f1v_n_norm() -> None:
     text = PATCH.read_text(encoding="utf-8")
+    assert CUDA_ART_COMMIT in text
+    assert CUDA_ART_LOSS_BLOB in text
+    assert "openpipe-art==0.5.18" in text
     assert "PHASE6_LOSS_NORM_FLOOR" in text
     assert "policy" in text.lower()
     assert "entropy" in text.lower()

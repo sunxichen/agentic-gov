@@ -32,6 +32,45 @@ Agent contract:
 - CUDA checkout: `/root/agentic-gov`
 - ART: apply `patches/art/phase6-s3r2-loss-norm-floor.patch`
 
+## Frozen ART baseline and patch stack
+
+- Exact CUDA ART commit:
+  `e7606bf92e109981d9793c6e592d2c261253f11e`
+- Package version: `openpipe-art==0.5.18`
+- Base `src/art/loss.py` blob:
+  `99719be19909ec49f6d8f916e68f24443fa15bd8`
+- Source of truth:
+  `docs/server-requirements-pin-20260622.md`
+- Required stack order:
+  `phase6-cispo-drift-telemetry.patch` →
+  `phase6-tier0-grad-guard.patch` →
+  `phase6-s3r2-loss-norm-floor.patch`
+- Expected fully patched blobs:
+  - `src/art/loss.py`:
+    `935b2787be23af6e213a459b3ae509a0157bf9ca`
+  - `src/art/unsloth/train.py`:
+    `6b06d93ee340c2bd29fd89928f06ea4997ff3cf5`
+
+Before T4-R2, record and enforce:
+
+```bash
+cd /root/autodl-tmp/src/OpenPipe-ART-main
+test "$(git rev-parse HEAD)" = \
+  e7606bf92e109981d9793c6e592d2c261253f11e
+test "$(git rev-parse HEAD:src/art/loss.py)" = \
+  99719be19909ec49f6d8f916e68f24443fa15bd8
+.venv/bin/python -c \
+  'from importlib.metadata import version; assert version("openpipe-art") == "0.5.18"'
+test "$(git hash-object src/art/loss.py)" = \
+  935b2787be23af6e213a459b3ae509a0157bf9ca
+test "$(git hash-object src/art/unsloth/train.py)" = \
+  6b06d93ee340c2bd29fd89928f06ea4997ff3cf5
+git status --short
+```
+
+Abort T4-R2 on any mismatch. Do not regenerate or fuzz-apply the patch against
+another ART revision.
+
 ## Frozen post-R3 pool (immutable)
 
 Artifact root: `/root/agentic-gov/phase6/artifacts/learnability_v2`
