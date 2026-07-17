@@ -151,19 +151,19 @@ assistant_tokens。
 
 **Blocked by:** None — can start immediately（与 F1 并行）。
 
-- [ ] D6 提升：描述性 total=26；规则命中 p≥7/8 排除 **25** 个；
+- [x] D6 提升：描述性 total=26；规则命中 p≥7/8 排除 **25** 个；
       唯一例外 `BD-N2-007_A` 见 Erratum；route/report/审计仍完整；
       名单由 individual_bucket + p 派生，不硬编码 task_id
-- [ ] 加权抽样确定性可复现（种子固定）；单测验证权重公式、
+- [x] 加权抽样确定性可复现（种子固定）；单测验证权重公式、
       w_floor 生效、pair 单元原子性不被破坏
-- [ ] 用冻结池离线重放 15 步选择：按 **A3** 在
+- [x] 用冻结池离线重放 15 步选择：按 **A3** 在
       gradient-eligible non-canary 组上期望 all-pass < 8%、
       all-fail < 2%；overall AP/AF 照常报告为观测项
-- [ ] selection audit 新增 `gradient_eligible` / `canary` /
+- [x] selection audit 新增 `gradient_eligible` / `canary` /
       `sampling_weight` 字段；构成表可由脚本从冻结输入复算
-- [ ] 文档显式声明：规则只引用 T2/T7/R3 冻结 probe 证据，未引用
+- [x] 文档显式声明：规则只引用 T2/T7/R3 冻结 probe 证据，未引用
       任何 T4-R 运行结果
-- [ ] Ruff / format / mypy / pytest 全绿
+- [x] Ruff / format / mypy / pytest 全绿
 
 ## F3. Amendment A2 定稿与合入 — **done（2026-07-16）**
 
@@ -282,7 +282,7 @@ merged in-flight 语义**（ADR H4 §5.5 的禁止项与前置条件仍然有效
 
 ## S3-R2 退出门
 
-- [ ] F1 / F1-V / F2 / F3 各自验收通过
+- [x] F1 / F1-V / F2 / F3 各自验收通过
 - [ ] T4-R2 accepted（A2 冻结口径全勾；all-pass 软上限超限时
       accepted-with-action 也算通过，但 D8 ticket 必须同时建立）
 - [ ] S3-R2 验收 ledger 落盘（handoff/ 下新文件），S4 进入条件更新

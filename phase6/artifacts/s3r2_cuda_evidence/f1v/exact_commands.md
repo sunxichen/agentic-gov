@@ -44,7 +44,8 @@ export F1V_ARM=off PHASE6_LOSS_NORM_FLOOR=0
 # ... then ON retunes:
 export F1V_ARM=on PHASE6_LOSS_NORM_FLOOR=1 PHASE6_LOSS_NORM_N=512   # residual spike
 export F1V_ARM=on PHASE6_LOSS_NORM_FLOOR=1 PHASE6_LOSS_NORM_N=2048  # max 2.22
-export F1V_ARM=on PHASE6_LOSS_NORM_FLOOR=1 PHASE6_LOSS_NORM_N=4096  # ACCEPTED max 0.951
+export F1V_ARM=on PHASE6_LOSS_NORM_FLOOR=1 PHASE6_LOSS_NORM_N=4096  # target passed; later rejected for control suppression
+export F1V_ARM=on PHASE6_LOSS_NORM_FLOOR=1 PHASE6_LOSS_NORM_N=2560  # final accepted value
 python /root/autodl-tmp/agentic-gov-runs/s3r2_f1v_gradnorm_ab_20260717_030920/f1v_replay_train.py
 ```
 

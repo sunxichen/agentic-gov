@@ -19,6 +19,8 @@ phase6/runs/**/logs/
 phase6/runs/**/run.log
 phase6/runs/**/free_rollout_detail.jsonl
 phase6/runs/**/free_rollout_trajectories.jsonl
+phase6/artifacts/s3r2_cuda_evidence/f1v/arms/*/launcher.stdout.gz
+phase6/artifacts/s3r2_cuda_evidence/f1v/arms/*/launcher.stderr.gz
 
 # Agent scratch notes are local working context, not CUDA runtime input.
 context.md
