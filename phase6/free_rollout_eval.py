@@ -19,6 +19,7 @@ import asyncio
 import json
 import statistics
 from collections import defaultdict
+from collections.abc import Sequence
 from contextlib import suppress
 from datetime import date
 from pathlib import Path
@@ -102,6 +103,73 @@ def load_stream1_task_corpus(
             f"Stream1 corpus task IDs differ from required set; missing={missing}, extra={extra}"
         )
     return rows_by_task_id
+
+
+def load_canonical_task_jsonl(path: Path) -> dict[str, dict[str, Any]]:
+    """Load a supplemental canonical-task JSONL corpus.
+
+    Each non-empty line must be either a Stream1-style object with a nested
+    ``task`` field or a top-level canonical task (as in
+    ``phase6/data/hard_instances_v1/hard_tasks_v1.jsonl``).  Rows are keyed by
+    ``task_id`` and fail closed on duplicates / invalid payloads.
+    """
+
+    if not path.is_file():
+        raise ValueError(f"supplemental task JSONL is missing: {path}")
+    rows_by_task_id: dict[str, dict[str, Any]] = {}
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path} line {line_no}: invalid JSON") from exc
+        if not isinstance(row, dict):
+            raise ValueError(f"{path} line {line_no}: task row must be an object")
+        task = row.get("task") if isinstance(row.get("task"), dict) else row
+        if not isinstance(task, dict):
+            raise ValueError(f"{path} line {line_no}: canonical task payload must be an object")
+        task_id = task.get("task_id")
+        if not isinstance(task_id, str) or not task_id:
+            raise ValueError(f"{path} line {line_no}: missing task_id")
+        if task_id in rows_by_task_id:
+            raise ValueError(f"{path}: duplicate task_id={task_id!r}")
+        try:
+            CanonicalTask.model_validate(task)
+        except Exception as exc:
+            raise ValueError(f"{path} line {line_no}: invalid canonical task") from exc
+        # Normalize to Stream1-like wrapper so downstream payload extraction is uniform.
+        if isinstance(row.get("task"), dict):
+            rows_by_task_id[task_id] = row
+        else:
+            rows_by_task_id[task_id] = {
+                "task": task,
+                "source_file": path.name,
+                "supplemental_task_jsonl": str(path),
+            }
+    return rows_by_task_id
+
+
+def merge_task_corpora(
+    primary: dict[str, dict[str, Any]],
+    *supplementals: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Merge supplemental corpora into a primary map.
+
+    Supplemental task_ids may only fill gaps. Conflicting redefinition of an
+    existing primary task_id fails closed.
+    """
+
+    merged = dict(primary)
+    for extra in supplementals:
+        for task_id, row in extra.items():
+            if task_id in merged:
+                raise ValueError(
+                    f"supplemental task_id={task_id!r} already present in primary corpus; "
+                    "refuse conflicting redefinition"
+                )
+            merged[task_id] = row
+    return merged
 
 
 def _load_stream1_rows(stream1_dir: Path) -> dict[str, dict[str, Any]]:
@@ -722,6 +790,8 @@ async def run_free_rollout_eval(
     write_learnability_sidecar_file: bool = True,
     episode_concurrency: int = 1,
     batch_max_wait_ms: float = 5.0,
+    supplemental_task_jsonl: Sequence[Path] | Path | None = None,
+    require_manifest_tasks: bool = False,
     agent: Any | None = None,
     simulator: Any | None = None,
 ) -> dict[str, Any]:
@@ -735,6 +805,14 @@ async def run_free_rollout_eval(
         that share single-engine micro-batch queues on agent/simulator backends
         (one offline ``LLM.generate`` call at a time per engine, multi-prompt
         batches when turns align).
+    supplemental_task_jsonl:
+        Optional path(s) to canonical-task JSONL files merged into the Stream1
+        corpus (e.g. T7 hard instances not present in Stream1). Supplemental
+        task_ids must not collide with Stream1.
+    require_manifest_tasks:
+        When True, fail closed before rollout if any manifest ``task_id`` is
+        absent from the merged corpus (instead of emitting ``missing_task``
+        detail rows). Use for packetized recovery panels.
     agent / simulator:
         Optional injected backends (CPU unit tests / fakes).  When both are
         provided, model paths are not loaded.
@@ -749,11 +827,34 @@ async def run_free_rollout_eval(
     trajectory_path = out_dir / TRAJECTORY_FILE
 
     stream1_rows = _load_stream1_rows(stream1_dir)
+    supplemental_paths: list[Path] = []
+    if supplemental_task_jsonl is not None:
+        if isinstance(supplemental_task_jsonl, (str, Path)):
+            supplemental_paths = [Path(supplemental_task_jsonl)]
+        else:
+            supplemental_paths = [Path(p) for p in supplemental_task_jsonl]
+    supplemental_corpora = [load_canonical_task_jsonl(path) for path in supplemental_paths]
+    stream1_rows = merge_task_corpora(stream1_rows, *supplemental_corpora)
     manifest_rows = _read_jsonl(split_manifest)
     if task_type_filter:
         manifest_rows = [r for r in manifest_rows if str(r.get("task_type")) in task_type_filter]
     if max_samples is not None:
         manifest_rows = manifest_rows[:max_samples]
+    if require_manifest_tasks:
+        missing = sorted(
+            {
+                str(row.get("task_id") or "")
+                for row in manifest_rows
+                if str(row.get("task_id") or "") not in stream1_rows
+            }
+        )
+        missing = [tid for tid in missing if tid]
+        if missing:
+            raise ValueError(
+                "manifest task_ids missing from merged Stream1+supplemental corpus: "
+                f"{missing[:20]}{'...' if len(missing) > 20 else ''} "
+                f"(n_missing={len(missing)})"
+            )
 
     if agent is None or simulator is None:
         normalize_tokenizer_dirs(
@@ -932,6 +1033,12 @@ async def run_free_rollout_eval(
             "episode_concurrency": episode_concurrency,
             "batch_max_wait_ms": batch_max_wait_ms,
             "batch_queue_stats": batch_stats,
+            "supplemental_task_jsonl": [str(p) for p in supplemental_paths],
+            "require_manifest_tasks": require_manifest_tasks,
+            "merged_corpus_task_count": len(stream1_rows),
+            # free_rollout_eval does not consume a global RNG seed; pairing is
+            # by identical task panel / K / runtime distribution, not seed identity.
+            "rng_seed_consumed": False,
         },
     }
     if learnability_rows:
@@ -1369,6 +1476,19 @@ def _cli() -> int:
         help="Max wait (ms) to coalesce concurrent prompts into one generate_batch "
         "call when --episode-concurrency > 1 (default 5).",
     )
+    parser.add_argument(
+        "--supplemental-task-jsonl",
+        action="append",
+        default=None,
+        help="Optional canonical-task JSONL merged into Stream1 (repeatable). "
+        "Use for T7 hard instances absent from Stream1. Conflicting task_ids fail closed.",
+    )
+    parser.add_argument(
+        "--require-manifest-tasks",
+        action="store_true",
+        help="Fail closed before rollout if any manifest task_id is missing from "
+        "the merged Stream1+supplemental corpus.",
+    )
     args = parser.parse_args()
 
     report = asyncio.run(
@@ -1404,6 +1524,12 @@ def _cli() -> int:
             write_learnability_sidecar_file=not args.no_learnability_sidecar,
             episode_concurrency=args.episode_concurrency,
             batch_max_wait_ms=args.batch_max_wait_ms,
+            supplemental_task_jsonl=(
+                [Path(p) for p in args.supplemental_task_jsonl]
+                if args.supplemental_task_jsonl
+                else None
+            ),
+            require_manifest_tasks=bool(args.require_manifest_tasks),
         )
     )
     print(json.dumps(report["free_rollout"], ensure_ascii=False, indent=2))

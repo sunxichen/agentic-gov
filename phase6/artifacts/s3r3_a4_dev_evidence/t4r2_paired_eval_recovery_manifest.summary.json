@@ -1,0 +1,22 @@
+{
+  "cluster_source_counts": {
+    "family_id": 17,
+    "pair_id": 4,
+    "singleton_task_id": 93
+  },
+  "counts_match_expected": true,
+  "expected_unique_canary": 15,
+  "expected_unique_core": 99,
+  "manifest_version": "1.0",
+  "note": "Frozen recovery panel for Amendment A4 paired checkpoint evaluation. Historical T4-R2 residual REJECT under gate v1 is unchanged.",
+  "route_path": "phase6/artifacts/learnability_v2/learnability_v2_route.jsonl",
+  "route_sha256": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+  "selection_audit_path": "phase6/artifacts/s3r2_cuda_evidence/t4r2/selection_audit.jsonl",
+  "selection_audit_sha256": "1a24fc3c90bcdf696fbad8f3e436c0712b1f271443d1e25f1ff7b2fbceeff469",
+  "source_run": "t4r2",
+  "total_exposures_canary": 15,
+  "total_exposures_core": 105,
+  "unique_canary": 15,
+  "unique_gradient_eligible_non_canary": 99,
+  "unique_tasks_total": 114
+}

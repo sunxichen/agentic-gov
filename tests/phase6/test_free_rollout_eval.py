@@ -1062,3 +1062,129 @@ def test_episode_concurrency_default_one_no_batch_queue_stats_required(tmp_path:
     assert report["run_config"]["batch_queue_stats"] == {}
     assert agent.batch_sizes  # still called single-prompt
     assert max(agent.batch_sizes) == 1
+
+
+def test_load_canonical_task_jsonl_top_level_and_nested(tmp_path: Path) -> None:
+    from phase6.free_rollout_eval import load_canonical_task_jsonl, merge_task_corpora
+
+    top = _minimal_balance_task("supp_top")
+    nested = {"task": _minimal_balance_task("supp_nested"), "source_file": "extra.jsonl"}
+    path = tmp_path / "supp.jsonl"
+    path.write_text(
+        json.dumps(top, ensure_ascii=False) + "\n" + json.dumps(nested, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    loaded = load_canonical_task_jsonl(path)
+    assert set(loaded) == {"supp_top", "supp_nested"}
+    assert isinstance(loaded["supp_top"]["task"], dict)
+    primary = {"supp_nested": nested}  # collide on merge
+    with pytest.raises(ValueError, match="already present"):
+        merge_task_corpora(primary, loaded)
+
+
+def test_supplemental_task_jsonl_resolves_missing_manifest_task(tmp_path: Path) -> None:
+    finish_xml = '<analysis>done</analysis><action type="Finish">已办结</action>'
+    agent = _CountingBatchAgent(reply=finish_xml, delay_s=0.0)
+    simulator = _CountingBatchSimulator(reply="嗯", delay_s=0.0)
+
+    stream_tasks = [_minimal_balance_task("stream_only")]
+    stream1, manifest = _write_stream1_and_manifest(tmp_path, stream_tasks)
+    # Manifest also requests a hard-style task only present in supplemental JSONL.
+    hard_task = _minimal_balance_task("hard_only_t7")
+    with manifest.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "sample_id": "traj_hard",
+                    "task_id": "hard_only_t7",
+                    "task_type": hard_task["task_type"],
+                    "expected_terminal_action": "Finish",
+                    "source_file": "hard_tasks_v1.jsonl",
+                },
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+    supp = tmp_path / "t7_supp.jsonl"
+    supp.write_text(json.dumps(hard_task, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    # Without supplemental + require: missing would emit missing_task rows.
+    # With supplemental + require: must resolve both tasks.
+    report = asyncio.run(
+        run_free_rollout_eval(
+            stream1_dir=stream1,
+            split_manifest=manifest,
+            out_dir=tmp_path / "out_supp",
+            agent_model_name_or_path="unused",
+            agent_lora_path=None,
+            simulator_model_name_or_path="unused",
+            simulator_lora_path=None,
+            rollouts_per_task=1,
+            max_turns=2,
+            episode_concurrency=1,
+            agent=agent,
+            simulator=simulator,
+            write_learnability_sidecar_file=False,
+            supplemental_task_jsonl=supp,
+            require_manifest_tasks=True,
+            probe_checkpoint="c",
+            probe_date="2026-07-17",
+        )
+    )
+    detail = [
+        json.loads(line)
+        for line in (tmp_path / "out_supp" / "free_rollout_detail.jsonl").read_text().splitlines()
+        if line
+    ]
+    assert {r["task_id"] for r in detail} == {"stream_only", "hard_only_t7"}
+    assert all(r.get("failure_class") != "missing_task" for r in detail)
+    assert report["run_config"]["supplemental_task_jsonl"] == [str(supp)]
+    assert report["run_config"]["require_manifest_tasks"] is True
+    assert report["run_config"]["rng_seed_consumed"] is False
+
+
+def test_require_manifest_tasks_fail_closed_without_supplemental(tmp_path: Path) -> None:
+    stream1, manifest = _write_stream1_and_manifest(tmp_path, [_minimal_balance_task("t0")])
+    with manifest.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "task_id": "missing_hard",
+                    "task_type": "account_balance_query",
+                    "expected_terminal_action": "Finish",
+                }
+            )
+            + "\n"
+        )
+    with pytest.raises(ValueError, match="missing from merged"):
+        asyncio.run(
+            run_free_rollout_eval(
+                stream1_dir=stream1,
+                split_manifest=manifest,
+                out_dir=tmp_path / "out_fail",
+                agent_model_name_or_path="unused",
+                agent_lora_path=None,
+                simulator_model_name_or_path="unused",
+                simulator_lora_path=None,
+                rollouts_per_task=1,
+                max_turns=1,
+                agent=_CountingBatchAgent(
+                    reply='<analysis>x</analysis><action type="Finish">ok</action>'
+                ),
+                simulator=_CountingBatchSimulator(),
+                write_learnability_sidecar_file=False,
+                require_manifest_tasks=True,
+            )
+        )
+
+
+def test_frozen_t7_supplemental_has_exactly_17_canonical_tasks() -> None:
+    from phase6.free_rollout_eval import load_canonical_task_jsonl
+
+    repo = Path(__file__).resolve().parents[2]
+    path = repo / "phase6/artifacts/s3r3_a4_dev_evidence/t4r2_t7_hard_tasks_supplemental.jsonl"
+    if not path.is_file():
+        pytest.skip("t7 supplemental freeze missing")
+    rows = load_canonical_task_jsonl(path)
+    assert len(rows) == 17
+    assert all(tid.startswith("hard_v1_") for tid in rows)

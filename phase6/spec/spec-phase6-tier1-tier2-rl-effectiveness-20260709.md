@@ -224,3 +224,52 @@ Run 类交付（B1/B2/C 系列、probe run、booster）不写单测，验收走 
   规则 `individual_bucket≠core ∧ p≥7/8` 排除数=25；唯一例外
   `BD-N2-007_A`（diagnostic_queue，effective k=8 s=0 p=0.0，
   pair `pair_BD-N2-007`）仍 gradient-eligible。不改变池 bucket 归属。
+
+---
+
+## Amendment A4（2026-07-17，owner 批准；prospective only）
+
+> 依据：S3-R2 T4-R2 在冻结 gate v1 下 **REJECT**
+> （`mean residual(11–15) = -0.108705 ≤ 0`；其余 operational 门通过；
+> ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`）。
+> 本 Amendment **只向前生效**，不追溯改判 T4-R2。历史 T4-R2 结论保持：
+> **operational PASS；efficacy INCONCLUSIVE；gate-v1 residual REJECT**。
+> 执行 ticket：`phase6/tickets/tickets-phase6-s3r3-a4-recovery-20260717.md`。
+
+- **A4-1（废止绝对 late residual 硬门作为主功效门）**：后续恢复/短程
+  训练 **不得** 再以绝对 `late residual > 0`（A1-4 选择条件探针残差）
+  作为 **primary efficacy accept** 条件。该量继续可作为 **diagnostic
+  telemetry**，但不得单独决定科学通过。T4-R2 已冻结的 gate v1 REJECT
+  不被本条改写。
+
+- **A4-2（matched residual 群体定义，仅遥测）**：若启用
+  `PHASE6_A4_RESIDUAL_ACCOUNTING=1`（默认关闭，fail-closed 需 F2 表面 +
+  v2 route + outcome audit path），则 matched residual 群体定义为
+  **pre-filter、gradient-eligible、non-canary** 的全部提交组：
+  - canary **同时**排除分子与分母；
+  - 被 zero-variance 丢掉的 all-pass / all-fail 组 **保留**在分子与分母；
+  - 每步必须写出 per-group pre-filter outcome audit，足以精确重算
+    分子/分母；
+  - 复用的 legacy selection-probe residual 必须显式标记
+    `diagnostic_only` / `legacy_selection_probe_reused`——探针复用仍
+    受选择条件化，**不能**被解释为干净 null。
+  - 不声称 step-1 residual 精确估计 null；不从现有证据量化
+    winner's-curse 幅度；不把 T4-R vs T4-R2 当作干净自然实验。
+
+- **A4-3（主功效门 = 成对 checkpoint 评估）**：后续主功效证据改为
+  **成对 checkpoint evaluation**：
+  - arm A：starting SFT checkpoint（T4-R2：`merged_4b_ckpt720`）；
+  - arm B：目标 final checkpoint（T4-R2 final，hash 冻结于 compact
+    evidence）；
+  - 同一冻结任务面板、同一 rollout 契约、同一 K；
+  - task-level paired Δ（final − sft）的 rollout success rate；
+  - **family-clustered bootstrap** 95% CI；
+  - **primary panel** = 训练暴露的 unique gradient-eligible non-canary
+    任务；**canary panel 仅观测**；
+  - **prospective primary gate**（preregistered）：non-canary panel 上
+    family-clustered 95% CI **下界 > 0**，且无 material safety/quality
+    回归（format / hard-violation 等由 packet 冻结绝对天花板）。
+  - 本门 **不** 追溯接受 T4-R2；**不** 启动 S4/T8。
+
+- **A4-4（兼容与开关）**：既有 metric 名与未开 A4 的 run 行为保持
+  兼容；A4 新字段/审计路径必须 feature-gated 且 fail-closed；默认关闭。

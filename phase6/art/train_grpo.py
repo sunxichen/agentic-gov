@@ -35,6 +35,7 @@ from phase6.art.learnability_pool_v2 import (
     build_v2_learnability_pool,
     compute_stratified_weights,
     derive_f2_gradient_surface,
+    is_gradient_eligible,
     load_manifest_task_scenarios,
     load_v2_route,
     selected_v2_audit_rows,
@@ -129,12 +130,15 @@ class GRPOTrainConfig:
     # Phase 6 S3-R R2 -> T4-R — learnability-v2 route + selection audit
     learnability_v2_route_path: Path | None = None
     learnability_selection_audit_path: Path | None = None
+    learnability_outcome_audit_path: Path | None = None
     learnability_v2_t7_task_path: Path = Path("phase6/data/hard_instances_v1/hard_tasks_v1.jsonl")
     learnability_v2_t7_manifest_path: Path = Path(
         "phase6/runs/s3_control/cuda-t7-hard-probe/evidence/classification/training_manifest.jsonl"
     )
     # Phase 6 S3-R2 F2 — gradient surface de-sat (default off; T4-R2 enables)
     f2_desat_surface_enabled: bool = False
+    # Amendment A4 — matched pre-filter non-canary residual telemetry.
+    a4_residual_accounting_enabled: bool = False
 
 
 def reward_variance(rewards: Sequence[float]) -> float:
@@ -361,6 +365,16 @@ async def train_grpo(
             "learnability-v2 training requires learnability_selection_audit_path "
             "to preserve the T4-R selection evidence"
         )
+    if train_config.a4_residual_accounting_enabled:
+        if not train_config.f2_desat_surface_enabled:
+            raise SidecarError("A4 residual accounting requires the F2 gradient surface")
+        if train_config.learnability_v2_route_path is None:
+            raise SidecarError("A4 residual accounting requires learnability-v2 route metadata")
+        if train_config.learnability_outcome_audit_path is None:
+            raise SidecarError(
+                "A4 residual accounting requires learnability_outcome_audit_path "
+                "for pre-filter per-group outcomes"
+            )
 
     rollout_cfg = rollout_config or RolloutConfig()
     model, backend = await register_model_with_backend(model_config, backend_config)
@@ -540,6 +554,16 @@ async def train_grpo(
                 gradient_groups,
                 epsilon=train_config.dynamic_filter_epsilon,
             )
+            if train_config.a4_residual_accounting_enabled:
+                _append_a4_outcome_audit(
+                    groups=groups,
+                    train_groups=train_groups,
+                    batch=batch,
+                    route=cast(V2Route, v2_route),
+                    canary_flags=canary_flags,
+                    step=step,
+                    audit_path=cast(Path, train_config.learnability_outcome_audit_path),
+                )
             if not train_groups:
                 dynamic_metrics = _train_step_metrics(
                     groups=groups,
@@ -551,6 +575,7 @@ async def train_grpo(
                     v2_route=v2_route,
                     canary_flags=canary_flags,
                     gradient_groups=gradient_groups,
+                    a4_residual_accounting_enabled=train_config.a4_residual_accounting_enabled,
                 )
                 current_lr = compute_learning_rate(
                     lr_config,
@@ -611,6 +636,7 @@ async def train_grpo(
                     v2_route=v2_route,
                     canary_flags=canary_flags,
                     gradient_groups=gradient_groups,
+                    a4_residual_accounting_enabled=train_config.a4_residual_accounting_enabled,
                 )
             )
             metrics["training_step"] = float(result.step)
@@ -695,7 +721,12 @@ async def train_grpo(
             )
         else:
             await close_backend(backend)
-    return _train_run_metadata(v2_route=v2_route, learnability_pool=learnability_pool)
+    return _train_run_metadata(
+        v2_route=v2_route,
+        learnability_pool=learnability_pool,
+        a4_residual_accounting_enabled=train_config.a4_residual_accounting_enabled,
+        learnability_outcome_audit_path=train_config.learnability_outcome_audit_path,
+    )
 
 
 def _lr_telemetry(config: LRScheduleConfig, current_lr: float) -> dict[str, float]:
@@ -1237,10 +1268,151 @@ def _append_v2_selection_audit(
     return mean
 
 
+def _a4_outcome_rows(
+    *,
+    groups: Sequence[Any],
+    train_groups: Sequence[Any],
+    batch: Sequence[RLTaskScenario],
+    route: V2Route,
+    canary_flags: Sequence[bool],
+    step: int,
+) -> list[dict[str, Any]]:
+    """Build per-group pre-filter outcomes for Amendment A4 residual accounting.
+
+    Matched residual population = gradient-eligible non-canary groups **before**
+    zero-variance filtering. Canary is excluded from numerator and denominator.
+    Dropped all-pass / all-fail groups remain population members. The legacy
+    selection probe is logged only as a diagnostic baseline (selection-conditioned).
+    """
+
+    if len(groups) != len(batch) or len(groups) != len(canary_flags):
+        raise ValueError(
+            "A4 outcome accounting requires 1:1 aligned groups, batch, and canary flags"
+        )
+    retained_ids = {id(group) for group in train_groups}
+    rows: list[dict[str, Any]] = []
+    for group, scenario, is_canary in zip(groups, batch, canary_flags, strict=True):
+        route_row = route.get(scenario.task_id)
+        if route_row is None:
+            raise SidecarError(
+                f"A4 outcome accounting missing v2 route metadata for task_id={scenario.task_id!r}"
+            )
+        trajectories = list(getattr(group, "trajectories", []) or [])
+        outcomes = [_trajectory_strict_success(trajectory) for trajectory in trajectories]
+        unknown_count = sum(outcome is None for outcome in outcomes)
+        population_member = bool(is_gradient_eligible(route_row) and not is_canary)
+        if population_member and (not trajectories or unknown_count):
+            raise SidecarError(
+                f"A4 residual population task_id={scenario.task_id!r} has "
+                f"trajectory_count={len(trajectories)} unknown_strict_success={unknown_count}"
+            )
+        success_count = sum(outcome is True for outcome in outcomes)
+        rows.append(
+            {
+                "outer_step": int(step),
+                "task_id": scenario.task_id,
+                "probe_pass_rate": float(route_row.effective_probe_evidence[2]),
+                "probe_k": int(route_row.effective_probe_evidence[0]),
+                "probe_success_count": int(route_row.effective_probe_evidence[1]),
+                "trajectory_count": len(trajectories),
+                "strict_success_count": success_count,
+                "strict_success_unknown_count": unknown_count,
+                "strict_success_rate": (
+                    success_count / len(trajectories) if trajectories else None
+                ),
+                "gradient_eligible": bool(is_gradient_eligible(route_row)),
+                "canary": bool(is_canary),
+                "a4_residual_population_member": population_member,
+                "retained_for_gradient": id(group) in retained_ids,
+                "drop_polarity": _group_drop_polarity(group),
+                "a4_population": "gradient_eligible_non_canary_pre_filter",
+                "probe_role": "legacy_selection_probe_diagnostic_only",
+                "route_sha": route.file_hash,
+            }
+        )
+    return rows
+
+
+def _a4_residual_metrics(
+    *,
+    groups: Sequence[Any],
+    train_groups: Sequence[Any],
+    batch: Sequence[RLTaskScenario],
+    route: V2Route,
+    canary_flags: Sequence[bool],
+) -> dict[str, float]:
+    """Matched pre-filter residual metrics (diagnostic; not a primary efficacy gate).
+
+    ``a4_residual/value`` reuses the selection-conditioned probe baseline and is
+    therefore explicitly marked diagnostic-only. Primary efficacy under Amendment
+    A4 is prospective paired checkpoint evaluation, not this residual.
+    """
+
+    rows = _a4_outcome_rows(
+        groups=groups,
+        train_groups=train_groups,
+        batch=batch,
+        route=route,
+        canary_flags=canary_flags,
+        step=0,
+    )
+    population = [row for row in rows if row["a4_residual_population_member"]]
+    trajectory_count = sum(int(row["trajectory_count"]) for row in population)
+    if not population or trajectory_count <= 0:
+        raise SidecarError("A4 residual population is empty")
+    success_count = sum(int(row["strict_success_count"]) for row in population)
+    expected_successes = sum(
+        float(row["probe_pass_rate"]) * int(row["trajectory_count"]) for row in population
+    )
+    strict_success_rate = success_count / trajectory_count
+    probe_pass_rate = expected_successes / trajectory_count
+    return {
+        "a4_residual/submitted_groups": float(len(population)),
+        "a4_residual/submitted_trajectories": float(trajectory_count),
+        "a4_residual/strict_success_count": float(success_count),
+        "a4_residual/strict_success_rate": strict_success_rate,
+        "a4_residual/probe_pass_rate_mean": probe_pass_rate,
+        "a4_residual/value": strict_success_rate - probe_pass_rate,
+        "a4_residual/canary_excluded": 1.0,
+        "a4_residual/pre_filter_population": 1.0,
+        "a4_residual/includes_dropped_all_pass_all_fail": 1.0,
+        "a4_residual/legacy_selection_probe_reused": 1.0,
+        "a4_residual/diagnostic_only": 1.0,
+    }
+
+
+def _append_a4_outcome_audit(
+    *,
+    groups: Sequence[Any],
+    train_groups: Sequence[Any],
+    batch: Sequence[RLTaskScenario],
+    route: V2Route,
+    canary_flags: Sequence[bool],
+    step: int,
+    audit_path: Path,
+) -> None:
+    """Append pre-filter per-group outcomes so A4 residual can be recomputed exactly."""
+
+    rows = _a4_outcome_rows(
+        groups=groups,
+        train_groups=train_groups,
+        batch=batch,
+        route=route,
+        canary_flags=canary_flags,
+        step=step,
+    )
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    with audit_path.open("a", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+
 def _train_run_metadata(
     *,
     v2_route: V2Route | None,
     learnability_pool: LearnabilityPool | None,
+    a4_residual_accounting_enabled: bool = False,
+    learnability_outcome_audit_path: Path | None = None,
 ) -> dict[str, Any]:
     """Build run-history metadata preserving route SHA / pool version."""
 
@@ -1253,6 +1425,12 @@ def _train_run_metadata(
         meta["learnability_sidecar_path"] = str(learnability_pool.sidecar.path)
         meta["learnability_sidecar_sha"] = learnability_pool.sidecar.file_hash
         meta["learnability_pool_version"] = learnability_pool.pool_version
+    if a4_residual_accounting_enabled:
+        meta["a4_residual_accounting_enabled"] = True
+        meta["a4_residual_population"] = "gradient_eligible_non_canary_pre_filter"
+        meta["a4_legacy_selection_probe_role"] = "diagnostic_only"
+        if learnability_outcome_audit_path is not None:
+            meta["learnability_outcome_audit_path"] = str(learnability_outcome_audit_path)
     return meta
 
 
@@ -1457,6 +1635,7 @@ def _train_step_metrics(
     v2_route: V2Route | None = None,
     canary_flags: Sequence[bool] | None = None,
     gradient_groups: Sequence[Any] | None = None,
+    a4_residual_accounting_enabled: bool = False,
 ) -> dict[str, float]:
     # Overall observational metrics over all gathered groups. When A3/F2 is
     # active, ``train_groups`` only contains non-canary kept groups, so the
@@ -1483,6 +1662,18 @@ def _train_step_metrics(
     if v2_route is not None:
         metrics["sampler/learnability/v2_selected_probe_pass_rate_mean"] = (
             selected_v2_probe_pass_rate_mean(batch, v2_route)
+        )
+    if a4_residual_accounting_enabled:
+        if v2_route is None or canary_flags is None:
+            raise SidecarError("A4 residual accounting requires v2 route and canary flags")
+        metrics.update(
+            _a4_residual_metrics(
+                groups=groups,
+                train_groups=train_groups,
+                batch=batch,
+                route=v2_route,
+                canary_flags=canary_flags,
+            )
         )
     return metrics
 

@@ -517,6 +517,9 @@ async def train() -> dict[str, Any]:
                 learnability_selection_audit_path=_env_optional_path(
                     "LEARNABILITY_SELECTION_AUDIT_PATH"
                 ),
+                learnability_outcome_audit_path=_env_optional_path(
+                    "LEARNABILITY_OUTCOME_AUDIT_PATH"
+                ),
                 learnability_v2_t7_task_path=Path(
                     os.getenv(
                         "LEARNABILITY_V2_T7_TASK_PATH",
@@ -532,6 +535,7 @@ async def train() -> dict[str, Any]:
                 ),
                 # S3-R2 F2: default off; T4-R2 packet sets PHASE6_F2_DESAT_SURFACE=1
                 f2_desat_surface_enabled=_env_bool("PHASE6_F2_DESAT_SURFACE", False),
+                a4_residual_accounting_enabled=_env_bool("PHASE6_A4_RESIDUAL_ACCOUNTING", False),
             ),
             simulator=simulator,
             reward_clients=RewardClients(

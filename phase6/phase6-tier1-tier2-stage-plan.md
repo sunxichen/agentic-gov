@@ -29,7 +29,8 @@
 | S3 Tier 1 前置验证 | T3 smoke → T7 hard probe → T6 baseline eval → T4 B1，GPU 严格串行 | Dev + CUDA | `cuda-t3-smoke` → `cuda-t7-hard-probe` → `cuda-t6-baseline-eval` → `cuda-t4-b1` | T3 生效；新实例分桶完成；双 val baseline 完成；B1 drop rate 等门槛通过 | **executed, rejected**（T3/T7/T6 accepted；T4 三项失败；ledger：`handoff/handoff-phase6-s3-acceptance-20260715.md`，commit `65b0792`） |
 | **S3-R T4 recovery** | RCA 落地：R1 drop 口径修正 → R2 池重组 learnability-v2 → R3 s=1 复检 → T4-R B1-R 15 步 → R5 step-7 取证 | Dev + CUDA | Dev：R1/R2/R5；CUDA：`cuda-r3-edge-reprobe` → `cuda-t4r-b1r` | `tickets-phase6-s3r-t4-recovery-20260715.md` 的 S3-R 退出门全勾 | **executed, rejected**（R1/R2/R3/R5 accepted；T4-R 15/15 完成，但 overall drop、late residual retention、单步 skip concentration 三门失败；ledger：`handoff/handoff-phase6-s3r-acceptance-20260716.md`） |
 | **S3-R2 T4-R recovery** | 独立 RCA 落地：F1 long-context short-completion 损失归一化（ART patch）→ F1-V adv family A/B 验证 → F2 梯度采样面去饱和 → F3 A2 + **A3** → T4-R2 15 步；F5 DAPO-lite refill 仅按 gate 触发 | Dev + CUDA | Dev：F1/F2/F3/A3；CUDA：`cuda-f1v-gradnorm-ab` → `cuda-t4r2-b1r2` | `tickets-phase6-s3r2-t4r2-recovery-20260716.md` 的 S3-R2 退出门全勾 | **executed, rejected**（F1/F2/A3 operational goals passed；T4-R2 15/15，但 late residual `-0.108705 <= 0`；F5 未触发；ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`） |
-| S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → A4 bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | blocked（S3-R2 rejected） |
+| **S3-R3 A4 paired-eval recovery** | Amendment **A4**：废止绝对 late residual 主功效门（仅 diagnostic）；冻结 T4-R2 selection 恢复面板 + T7 supplemental；SFT start vs T4-R2 final 成对 free-rollout（K=16）；family-clustered bootstrap 优越性门 + hard safety；**不训练 / 不 F5 / 不 T8** | Dev + CUDA（eval only） | Dev：A4 telemetry + analyzer + manifest + packet；CUDA：`cuda-s3r3-a4-paired-eval` | `tickets-phase6-s3r3-a4-recovery-20260717.md` 退出门全勾 | **Dev complete / pending CUDA paired eval**（CUDA server powered off；Dev 产物：`phase6/artifacts/s3r3_a4_dev_evidence/`） |
+| S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | blocked（S3-R2 rejected；S3-R3 pending） |
 | S5 Escalate curriculum 诊断 | T9 L1/L2/L3 生成、闸门与 probe | Dev + CUDA | Dev A5；随后仅 `cuda-t9-escalate-probe` | 得到 direct RL / T10 / T11 的唯一分支结论 | blocked |
 | S6 条件修复路径 | 按 S5 证据执行：直接 RL 则跳过；否则 T10 K boost 或 T11 booster | 视分支而定 | 只启动被实际触发的 Agent；T11 按 data → patch → reprobe 串行 | Escalate pass@8 脱离 0，checkpoint/配置血缘冻结 | blocked |
 | S7 滚动重筛验收 | T12 online success_count、bucket migration、30+ step run | Dev + CUDA | Dev A2；随后 `cuda-t12-rescreen` | 迁移事件可审计，drop rate（修正口径）不回升至 >10% | blocked |
@@ -86,8 +87,27 @@
     未建立，因此未触发关闭；D8 未触发。
   - compact evidence：`phase6/artifacts/s3r2_cuda_evidence/t4r2/`；
     ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`。
-- S4/T8 及之后所有阶段保持 blocked；不得通过改阈值或重释已完成
-  T4-R run 追溯改判。
+- **S3-R3 / Amendment A4（2026-07-17）**：历史 T4-R2 residual gate v1
+  REJECT **不变**；operational PASS；efficacy INCONCLUSIVE。
+  - A4  prospectively 废止绝对 `late residual > 0` 作为主功效门；
+    matched residual 仅 diagnostic（pre-filter gradient-eligible
+    non-canary；canary 排除；dropped AP/AF 保留）。
+  - 主功效改为成对 checkpoint eval：SFT `merged_4b_ckpt720` vs
+    T4-R2 final adapter SHA
+    `ef3389856fbf5e8657e4cb68eae8a7ff0132f6149d5271bc080a282742f1bc98`，
+    K=16，family-clustered 95% CI 下界 > 0（prospective）。
+  - Dev freeze：`phase6/artifacts/s3r3_a4_dev_evidence/`（99 non-canary
+    + 15 canary）；packet
+    `phase6/cuda-packets/S3-R3-A4-PAIRED-EVAL/task_packet.md`；
+    ticket `phase6/tickets/tickets-phase6-s3r3-a4-recovery-20260717.md`。
+  - CUDA server 当前 powered off → S3-R3 状态为
+    **Dev complete / pending CUDA paired eval**；不得远程访问
+    或尝试 CUDA 执行。配对语义为 identical task/K/runtime contract
+    + task-level Δ（`free_rollout_eval` **不**消费全局 SEED；仅
+    bootstrap seed 决定性）。T7 17 条 hard 任务走
+    `--supplemental-task-jsonl` fail-closed 合并。
+- S4/T8 及之后所有阶段保持 blocked；不得通过改口径或重释已完成
+  T4-R / T4-R2 run 追溯改判。
 
 ## 更新规则
 

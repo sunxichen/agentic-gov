@@ -1,0 +1,17 @@
+{
+  "method": "sorted_task_id_even_split",
+  "n_total": 114,
+  "note": "Frozen deterministic shards for dual-GPU free_rollout under one lease. Re-split only if source split changes.",
+  "shard_gpu0_first_task_id": "BD-N2-002_A",
+  "shard_gpu0_last_task_id": "stage_d_p3_main_main_DC-04_002103",
+  "shard_gpu0_n": 57,
+  "shard_gpu0_path": "phase6/artifacts/s3r3_a4_dev_evidence/t4r2_paired_eval_split_manifest.shard_gpu0.jsonl",
+  "shard_gpu0_sha256": "5c308ba5b31f53b34caa376635573273a3d3635b676e21cc64c7c66066f2633f",
+  "shard_gpu1_first_task_id": "stage_d_p3_main_main_DC-04_002253",
+  "shard_gpu1_last_task_id": "stage_d_p3_main_main_DC-28_003687",
+  "shard_gpu1_n": 57,
+  "shard_gpu1_path": "phase6/artifacts/s3r3_a4_dev_evidence/t4r2_paired_eval_split_manifest.shard_gpu1.jsonl",
+  "shard_gpu1_sha256": "3cdd6538f171605c2db167c244621a8bcb253c31b47dcb09ab9e82f7db3bc4b1",
+  "source_split_manifest": "phase6/artifacts/s3r3_a4_dev_evidence/t4r2_paired_eval_split_manifest.jsonl",
+  "source_split_sha256": "e1a4ce999802319a3ac452694726ff66322c5869ad4299517b54b9b79e822adf"
+}
