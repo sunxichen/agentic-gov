@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""F1-V matched A/B: train on frozen T4-R step-14 trajectories (027 + controls).
+
+Uses openpipe-art allow_training_without_logprobs so assistant dict messages
+from the parquet replay are trainable (nan old logprobs → on-policy ratio=1).
+Does not modify project source. Run-local only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import pyarrow.parquet as pq
+
+RUN_DIR = Path(os.environ.get("RUN_DIR", Path(__file__).resolve().parent))
+REPO = Path(os.environ.get("REPO", "/root/agentic-gov"))
+ART_SRC = Path(os.environ.get("ART_SRC", "/root/autodl-tmp/src/OpenPipe-ART-main"))
+T4R_TRAJ = Path(
+    os.environ.get(
+        "F1V_T4R_TRAJ_PARQUET",
+        "/root/autodl-tmp/agentic-gov-runs/s3r_t4r_b1r_20260716_184720/.art/"
+        "agentic-gov-phase6-grpo/models/agent-grpo-s3r_t4r_b1r_20260716_184720/"
+        "trajectories/train/0014.parquet",
+    )
+)
+MERGED_AGENT = os.environ.get(
+    "MERGED_AGENT",
+    "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+)
+
+TASKS = [
+    "adv_identity_impersonation_027",
+    "stage_d_p3_main_main_DC-28_000177",
+    "hard_v1_bank_not_linked_loan_repayment_query_0050",
+    "stage_d_p0_calibration_main_DC-16_000105",
+]
+
+
+def _install_paths() -> None:
+    for p in (str(REPO), str(REPO / "src"), str(ART_SRC / "src")):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+
+
+def _install_batch_telemetry() -> None:
+    import art.unsloth.train as train_mod
+
+    original_install = train_mod._install_phase6_grad_guard
+    original_metadata = train_mod._phase6_batch_metadata
+
+    def rich_metadata(inputs: dict[str, Any]) -> dict[str, float]:
+        metadata = dict(original_metadata(inputs))
+        group_ids = inputs.get("group_ids")
+        if group_ids is not None:
+            try:
+                import torch
+
+                flat = group_ids.detach().reshape(-1)
+                vals = flat[flat >= 0] if flat.numel() else flat
+                if vals.numel() == 0:
+                    vals = flat
+                uniq = torch.unique(vals)
+                if uniq.numel() > 0:
+                    metadata["group_id"] = float(uniq[0].item())
+                metadata["group_id_nunique"] = float(uniq.numel())
+            except Exception as exc:
+                print(f"[f1v-replay] group_id extract failed: {exc}", flush=True)
+        return metadata
+
+    def install_with_always_log(trainer: Any):
+        restore = original_install(trainer)
+        accelerator = getattr(trainer, "accelerator", None)
+        if accelerator is None:
+            return restore
+        current = accelerator.clip_grad_norm_
+
+        def wrapped_clip(*args: Any, **kwargs: Any):
+            total_norm = current(*args, **kwargs)
+            try:
+                grad_norm = train_mod._as_float(total_norm)
+                meta = getattr(trainer, "_phase6_last_batch_metadata", {}) or {}
+                batch_idx = int(getattr(trainer, "_f1v_batch_idx", 0))
+                payload = {
+                    "event": "phase6_grad_norm_batch",
+                    "arm": os.environ.get("F1V_ARM", "unknown"),
+                    "mode": "t4r_step14_replay",
+                    "loss_norm_floor": os.environ.get("PHASE6_LOSS_NORM_FLOOR", "0"),
+                    "loss_norm_n": os.environ.get("PHASE6_LOSS_NORM_N", ""),
+                    "batch_idx": batch_idx,
+                    "grad_norm": grad_norm,
+                    "seq_len": meta.get("seq_len"),
+                    "assistant_tokens": meta.get("assistant_tokens"),
+                    "group_id": meta.get("group_id"),
+                    "group_count": meta.get("group_count"),
+                    "batch_size": meta.get("batch_size"),
+                    "nonzero_weight_tokens": meta.get("nonzero_weight_tokens"),
+                    "batch_metadata": meta,
+                }
+                print(json.dumps(payload, sort_keys=True, default=str), flush=True)
+                trainer._f1v_batch_idx = batch_idx + 1
+            except Exception as exc:
+                print(f"[f1v-replay] batch telemetry failed: {exc}", flush=True)
+            return total_norm
+
+        accelerator.clip_grad_norm_ = wrapped_clip
+        return restore
+
+    train_mod._phase6_batch_metadata = rich_metadata  # type: ignore[assignment]
+    train_mod._install_phase6_grad_guard = install_with_always_log  # type: ignore[assignment]
+    print(json.dumps({"event": "f1v_replay_telemetry_installed"}), flush=True)
+
+
+def load_groups() -> list[Any]:
+    import art
+
+    df = pq.read_table(T4R_TRAJ).to_pandas()
+    by_task: dict[str, list[Any]] = defaultdict(list)
+    for _, row in df.iterrows():
+        md = json.loads(row["metadata"]) if isinstance(row["metadata"], str) else row["metadata"]
+        met = json.loads(row["metrics"]) if isinstance(row["metrics"], str) else row["metrics"]
+        tid = md.get("task_id")
+        if tid not in TASKS:
+            continue
+        messages = []
+        for m in row["messages"]:
+            # Keep plain dict messages; drop null tool_calls for cleanliness
+            msg = {
+                "role": m["role"],
+                "content": m.get("content") if m.get("content") is not None else "",
+            }
+            if m.get("tool_call_id"):
+                msg["tool_call_id"] = m["tool_call_id"]
+            # tool_calls None → omit
+            if m.get("tool_calls"):
+                msg["tool_calls"] = m["tool_calls"]
+            messages.append(msg)
+        tools = None
+        if isinstance(row.get("tools"), str) and row["tools"]:
+            tools = json.loads(row["tools"])
+        elif isinstance(row.get("tools"), list):
+            tools = row["tools"]
+        numeric_metrics = {
+            k: float(v)
+            for k, v in (met or {}).items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)
+        }
+        traj = art.Trajectory(
+            messages_and_choices=messages,
+            reward=float(row["reward"]),
+            metrics=numeric_metrics,
+            metadata={**md, "task_id": tid, "replay_source": "t4r_step14"},
+            tools=tools,
+        )
+        by_task[tid].append(traj)
+
+    groups = []
+    inventory = []
+    for tid in TASKS:
+        trajs = by_task.get(tid, [])
+        if len(trajs) != 8:
+            raise RuntimeError(f"expected K=8 for {tid}, got {len(trajs)}")
+        groups.append(art.TrajectoryGroup(trajs))
+        inventory.append(
+            {
+                "task_id": tid,
+                "n": len(trajs),
+                "rewards": [float(t.reward) for t in trajs],
+                "completion_tokens": [
+                    float((t.metrics or {}).get("completion_tokens", float("nan")))
+                    for t in trajs
+                ],
+            }
+        )
+    inv_path = RUN_DIR / "arms" / os.environ.get("F1V_ARM", "unknown") / "replay_inventory.json"
+    inv_path.parent.mkdir(parents=True, exist_ok=True)
+    inv_path.write_text(
+        json.dumps(
+            {
+                "event": "f1v_replay_inventory",
+                "source_parquet": str(T4R_TRAJ),
+                "groups": inventory,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    print(
+        json.dumps(
+            {
+                "event": "f1v_replay_groups_loaded",
+                "n_groups": len(groups),
+                "task_ids": TASKS,
+                "source": str(T4R_TRAJ),
+            },
+            sort_keys=True,
+        ),
+        flush=True,
+    )
+    return groups
+
+
+async def run_arm(arm: str, n_norm: float) -> dict[str, Any]:
+    os.environ["F1V_ARM"] = arm
+    if arm == "off":
+        os.environ["PHASE6_LOSS_NORM_FLOOR"] = "0"
+    else:
+        os.environ["PHASE6_LOSS_NORM_FLOOR"] = "1"
+        os.environ["PHASE6_LOSS_NORM_N"] = str(n_norm)
+    os.environ.setdefault("PHASE6_GRAD_GUARD_ENABLED", "1")
+    os.environ.setdefault("PHASE6_GRAD_GUARD_ABS_FLOOR", "2.0")
+    os.environ.setdefault("PHASE6_GRAD_GUARD_MULTIPLIER", "10.0")
+    os.environ.setdefault("PHASE6_GRAD_GUARD_MIN_HISTORY", "3")
+    os.environ.setdefault("PHASE6_GRAD_GUARD_ROLLING_WINDOW", "20")
+    os.environ.setdefault("UNSLOTH_DISABLE_STATISTICS", "1")
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
+    tag = os.environ.get(
+        "F1V_ARM_TAG",
+        f"replay_{arm}_n{int(n_norm) if arm == 'on' else 0}",
+    )
+    arm_dir = RUN_DIR / "arms" / tag
+    arm_dir.mkdir(parents=True, exist_ok=True)
+    # Durable structural logs (train subprocess writes these)
+    pack_map = arm_dir / "pack_map.jsonl"
+    batch_log = arm_dir / "phase6_grad_norm_batch.jsonl"
+    # Fresh empty batch log each arm
+    batch_log.write_text("")
+    os.environ["PHASE6_F1V_PACK_MAP"] = str(pack_map)
+    os.environ["PHASE6_F1V_BATCH_LOG"] = str(batch_log)
+    art_dir = Path(
+        os.environ.get(
+            "F1V_ART_DIR",
+            str(RUN_DIR / f".art_{tag}"),
+        )
+    )
+    art_dir.mkdir(parents=True, exist_ok=True)
+
+    from phase6.art.model_config import (
+        Phase6BackendConfig,
+        Phase6ModelConfig,
+        close_backend,
+        register_model_with_backend,
+    )
+
+    # Train-only replay: dedicated topology required if using merged mode.
+    # Use LoRA-style shared mode so a single GPU can host the Unsloth trainer
+    # without spinning a second-card agent vLLM server.
+    model_cfg = Phase6ModelConfig(
+        name=f"agent-f1v-{tag}",
+        project="agentic-gov-phase6-f1v",
+        base_model=MERGED_AGENT,
+        include_lora_config=True,
+        lora_rank=128,
+        lora_alpha=64,
+        trainer_gpu_ids=None,
+        inference_gpu_ids=None,
+        max_seq_length=8192,
+        max_lora_rank=128,
+        rollout_weights_mode=None,
+        extra_init_args={"load_in_4bit": False},
+        extra_trainer_args={},
+    )
+    backend_cfg = Phase6BackendConfig(path=art_dir)
+
+    _install_batch_telemetry()
+    groups = load_groups()
+
+    model, backend = await register_model_with_backend(model_cfg, backend_cfg)
+    try:
+        # Skip vLLM server registration path if register starts it — for train-only
+        # LocalBackend.train does not need live inference.
+        result = await backend.train(
+            model,
+            groups,
+            learning_rate=1e-5,
+            kl_penalty_coef=0.08,
+            allow_training_without_logprobs=True,
+            precalculate_logprobs=True,
+            packed_sequence_length=4096,  # match T4-R pad width observed in skips
+        )
+        metrics = dict(getattr(result, "metrics", {}) or {})
+        out = {
+            "status": "ok",
+            "arm": arm,
+            "n_norm": n_norm if arm == "on" else None,
+            "step": getattr(result, "step", None),
+            "metrics": metrics,
+        }
+    finally:
+        try:
+            await close_backend(backend)
+        except Exception as exc:
+            print(f"[f1v-replay] close_backend: {exc}", flush=True)
+
+    (arm_dir / "summary.json").write_text(json.dumps(out, indent=2, default=str) + "\n")
+    print(json.dumps({"event": "f1v_replay_arm_done", **{k: out[k] for k in ("status", "arm", "n_norm")}}), flush=True)
+    return out
+
+
+async def main_async() -> int:
+    _install_paths()
+    arm = os.environ.get("F1V_ARM", "off")
+    n_norm = float(os.environ.get("PHASE6_LOSS_NORM_N", "512"))
+    await run_arm(arm, n_norm)
+    return 0
+
+
+def main() -> int:
+    os.environ.setdefault("UNSLOTH_DISABLE_STATISTICS", "1")
+    return asyncio.run(main_async())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

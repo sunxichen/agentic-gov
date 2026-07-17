@@ -64,6 +64,11 @@ phase2.zip
 # Phase 6 runtime artifacts remain local under agentic-gov/phase6/runs.
 phase6/runs/
 
+# Raw CUDA launcher streams remain local; compact joined telemetry and reports
+# under the same evidence tree are version-controlled.
+phase6/artifacts/s3r2_cuda_evidence/f1v/arms/*/launcher.stdout.gz
+phase6/artifacts/s3r2_cuda_evidence/f1v/arms/*/launcher.stderr.gz
+
 # Exemption: Phase 5 P-02 consistency relabel decisions must be version-controlled
 # so the gold relabel is reproducible from a clean checkout (see
 # adr-phase5-p02-p08-hybrid-review-and-gold-relabel.md decision 3 + note 009).

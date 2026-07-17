@@ -76,13 +76,13 @@ ART `src/art/loss.py` 的 `masked_mean`（分母 = `assistant_mask.sum()`）
 
 **Blocked by:** None — can start immediately.
 
-- [ ] 先做离线诊断：从 T4-R run dir（只读）重放 step 14 的 8 个被
+- [x] 先做离线诊断：从 T4-R run dir（只读）重放 step 14 的 8 个被
       skip 批次，量化 per-token 梯度贡献与分母的关系，证明修法
       针对病灶而非泛化调参
-- [ ] patch 有开关（env flag），默认关闭；开启/关闭行为均有
+- [x] patch 有开关（env flag），默认关闭；开启/关闭行为均有
       针对性单测或最小可复现脚本
-- [ ] patch 不改变 grad guard 语义；guard 保持开启作为兜底
-- [ ] Dev 侧 Ruff / mypy / pytest 全绿（对我们 repo 的适配部分）；
+- [x] patch 不改变 grad guard 语义；guard 保持开启作为兜底
+- [x] Dev 侧 Ruff / mypy / pytest 全绿（对我们 repo 的适配部分）；
       patch 应用于 CUDA checkout 后 `git apply --check` 干净
 
 ## F1-V. adv family 受控 A/B 验证（CUDA 小单元）
@@ -97,13 +97,36 @@ assistant_tokens。
 
 验收（全部满足才 accepted）：
 
-- [ ] patch 关：复现尖峰（adv family 批次 grad_norm 显著高于
+- [x] patch 关：复现尖峰（adv family 批次 grad_norm 显著高于
       rolling median，量级与 T4-R step 14 证据一致）
-- [ ] patch 开：adv family 批次 grad_norm 回落到与对照 family 同
+- [x] patch 开：adv family 批次 grad_norm 回落到与对照 family 同
       数量级（< guard 阈值 2.0），且对照 family 的 grad_norm 变化
       在噪声范围内（不伤害正常批次）
-- [ ] 单 GPU lease、run dir 证据齐全、lease 释放、GPU 空闲
-- [ ] 结论与数据表写入 run report，供 T4-R2 packet 引用
+- [x] 单 GPU lease、run dir 证据齐全、lease 释放、GPU 空闲
+- [x] 结论与数据表写入 run report，供 T4-R2 packet 引用
+
+**执行记录（2026-07-17，accepted）：**
+
+- CUDA run：
+  `/root/autodl-tmp/agentic-gov-runs/s3r2_f1v_gradnorm_ab_20260717_030920`
+- ART 基线：`e7606bf92e109981d9793c6e592d2c261253f11e`；
+  patch 后 `loss.py` hash
+  `935b2787be23af6e213a459b3ae509a0157bf9ca`
+- 受控重放：冻结 T4-R step-14 同一组 K=8×4 trajectories；
+  32-row `pack_map` 与 32-row trainer metrics fail-closed join
+- OFF：目标 task max grad_norm `18.4`，8/8 批次 `>=2.0`
+- `N_norm=4096`：目标通过但三组 control median ratio
+  `0.423/0.324/0.397`，按 control-noise gate 记为 rejected attempt
+- 最终 `N_norm=2560`：目标 max `1.59 < 2.0`；三组 control median
+  ratio `0.681/0.526/0.630`，且 control max 均 `<2.0`；
+  entropy ratio 与 KL stock-denominator 稳定
+- 冻结 control-noise 解释：每组 control 的 ON/OFF median ratio
+  必须在 `[0.5, 2.0]`，禁止仅凭两侧 max `<2.0` 的 low-band
+  shortcut 判定为噪声
+- compact evidence：
+  `phase6/artifacts/s3r2_cuda_evidence/f1v/`（raw stderr 中 W&B
+  credential-status / account-identity 行已显式脱敏；原始 remote SHA
+  保留在 `source_remote_hashes.sha256`）
 
 ## F2. 梯度采样面去饱和（本 repo sampler/pool 层）
 
