@@ -21,7 +21,7 @@ Agent contract:
 ## Dev lineage (fill at packet freeze)
 
 - Branch: `sunxichen/phase6-rl-exp`
-- Dev HEAD: _(fill before CUDA launch)_
+- Dev implementation HEAD: `9496f7f7f62fc69c3e9ebc69596a43037177f2f9`
 - CUDA checkout: `/root/agentic-gov`
 - ART checkout: `/root/autodl-tmp/src/OpenPipe-ART-main`
 
