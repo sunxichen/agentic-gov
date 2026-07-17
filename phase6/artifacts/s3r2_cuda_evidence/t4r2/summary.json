@@ -1,0 +1,62 @@
+{
+  "status": "train_completed",
+  "learnability_v2_route_path": "/root/agentic-gov/phase6/artifacts/learnability_v2/learnability_v2_route.jsonl",
+  "learnability_v2_route_sha": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+  "learnability_v2_pool_version": "learnability-v2-6dcd1ed7-r3-2af03118",
+  "rollout_weights_mode": "merged",
+  "cleanup_status": "art_close_skipped",
+  "cleanup_mode": "skip_art_close_then_hard_exit",
+  "art_close_skipped": true,
+  "cleanup_reason": "ART merged NCCL destroy_comm can hang after successful training",
+  "adjudicator": {
+    "requests_total": 1566,
+    "cache_entries": 1566,
+    "cache_hits": 0,
+    "cache_misses": 1566,
+    "live_calls": 1566,
+    "usage": {
+      "completion_tokens": 234441,
+      "prompt_tokens": 1569522,
+      "total_tokens": 1803963,
+      "prompt_cache_hit_tokens": 628480,
+      "prompt_cache_miss_tokens": 941042
+    },
+    "by_hypothesis": {
+      "P-08": 578,
+      "P-01": 17,
+      "N1-02": 4,
+      "N1-04": 5,
+      "N1-03": 8,
+      "P-07": 4,
+      "P-05": 2
+    },
+    "by_result_shape": {
+      "p02_like": 948
+    },
+    "failures": 0,
+    "local_fallback_after_error": 0,
+    "cache_path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/adjudicator_cache.json"
+  },
+  "adjudicator_metrics": {
+    "adjudicator/requests_total": 1566.0,
+    "adjudicator/cache_entries": 1566.0,
+    "adjudicator/cache_hits": 0.0,
+    "adjudicator/cache_misses": 1566.0,
+    "adjudicator/live_calls": 1566.0,
+    "adjudicator/provider_prompt_cache_hit_tokens": 628480.0,
+    "adjudicator/provider_prompt_cache_miss_tokens": 941042.0,
+    "adjudicator/prompt_tokens": 1569522.0,
+    "adjudicator/completion_tokens": 234441.0,
+    "adjudicator/estimated_cost_rmb": 1.4224936000000001,
+    "adjudicator/failures": 0.0,
+    "adjudicator/local_fallback_after_error": 0.0,
+    "adjudicator/by_result_shape/p02_like": 948.0,
+    "adjudicator/by_hypothesis/P-08": 578.0,
+    "adjudicator/by_hypothesis/P-01": 17.0,
+    "adjudicator/by_hypothesis/N1-02": 4.0,
+    "adjudicator/by_hypothesis/N1-04": 5.0,
+    "adjudicator/by_hypothesis/N1-03": 8.0,
+    "adjudicator/by_hypothesis/P-07": 4.0,
+    "adjudicator/by_hypothesis/P-05": 2.0
+  }
+}

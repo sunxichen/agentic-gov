@@ -1,0 +1,51 @@
+{
+  "state_json_path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/state.json",
+  "data_cum_num_trajectories": 824.0,
+  "data_cum_num_groups_trainable": 103.0,
+  "data_cum_num_groups_submitted": 103.0,
+  "data_cum_num_scenarios": 103.0,
+  "data_cum_num_gradient_steps": 823.0,
+  "arithmetic_identity_groups_x_K": {
+    "num_groups_trainable": 103.0,
+    "K": 8,
+    "groups_times_K": 824.0,
+    "equals_num_trajectories": true
+  },
+  "stderr_deduped_batch_count": 823,
+  "stderr_episode_batch_counts": [
+    56,
+    56,
+    56,
+    56,
+    56,
+    56,
+    56,
+    56,
+    47,
+    56,
+    56,
+    56,
+    56,
+    48,
+    56
+  ],
+  "stderr_episode_batch_count_sum": 823,
+  "observed_delta": {
+    "num_trajectories_minus_num_gradient_steps": 1.0,
+    "num_gradient_steps_equals_stderr_deduped_batches": true
+  },
+  "reconciliation_status": "UNRESOLVED_OBSERVATION",
+  "what_is_established": [
+    "state.json reports num_trajectories=824 and num_gradient_steps=823",
+    "824 == 103 trainable groups * K=8",
+    "stderr deduplicated tqdm batch count == 823 == num_gradient_steps",
+    "per-episode batch counts are not uniformly 56 (observed [56]*8 + 47 + 56*4 + 48 + 56)",
+    "delta is exactly 1 (824-823)"
+  ],
+  "what_is_not_claimed": [
+    "No causal claim that a specific trajectory was dropped, failed packing, or skipped by grad-guard",
+    "grad-guard skip event count in stdout is 0; cannot attribute the delta to grad-guard skips from available logs",
+    "No claim that packing always emits one gradient batch per trajectory"
+  ],
+  "generated_at": "2026-07-17T08:06:27Z"
+}

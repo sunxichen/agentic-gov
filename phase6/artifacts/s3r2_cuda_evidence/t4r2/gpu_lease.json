@@ -1,0 +1,145 @@
+{
+  "run_name": "s3r2_t4r2_b1r2_20260717_143808",
+  "ticket": "S3-R2",
+  "execution_unit": "T4-R2",
+  "agent": "cuda-t4r2-b1r2",
+  "owner": "cuda-t4r2-b1r2",
+  "gpus": [
+    0,
+    1
+  ],
+  "gpu_model": "NVIDIA GeForce RTX 4090",
+  "actual_topology": "2 x NVIDIA GeForce RTX 4090",
+  "status": "released",
+  "claimed_at": "2026-07-17T06:40:55Z",
+  "released_at": "2026-07-17T07:45:56Z",
+  "auto_shutdown": false,
+  "concurrent_phase6_gpu_jobs": "forbidden",
+  "lease_scope": "both_gpus_0_1",
+  "preflight_ready": true,
+  "preflight_checks": {
+    "f1v_accepted": true,
+    "f1v_report_sha": "38e9310483b81a29c32b6ef11d4fb4f3c56d4c6799c157c3359088562551518d",
+    "f1v_n_norm": 2560,
+    "f2_a3_offline_accepted": true,
+    "f2_gradient_ap": 0.05730387313247082,
+    "f2_gradient_af": 0.015037152031436563,
+    "f2_selection": {
+      "core": 105,
+      "easy_canary": 15,
+      "curriculum": 0
+    },
+    "a3_d6_lock": "/root/agentic-gov/phase6/artifacts/s3r2_dev_evidence/a3_d6_verification_lock.json",
+    "frozen_pool_hashes": "pass",
+    "pool_version": "learnability-v2-6dcd1ed7-r3-2af03118",
+    "route_sha": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+    "r3_sidecar_sha": "2af03118596105829826c466bfd4f08352cc1ba7692039e1a9798a516874dfab",
+    "runtime_counts": "858/1915/0/19",
+    "selection_15step": "105/15/0",
+    "proxy_127.0.0.1:7890": "pass",
+    "gpus_idle": "pass",
+    "residual_processes": "none",
+    "active_leases": "none",
+    "art_head": "e7606bf92e109981d9793c6e592d2c261253f11e",
+    "art_package": "0.5.18",
+    "base_loss_blob": "99719be19909ec49f6d8f916e68f24443fa15bd8",
+    "patched_loss_hash": "935b2787be23af6e213a459b3ae509a0157bf9ca",
+    "patched_train_hash": "6b06d93ee340c2bd29fd89928f06ea4997ff3cf5",
+    "stock_pack_hash": "dec48cbee5274851ba63cdd71ea7253c47b42c04",
+    "cispo_telemetry": "pass",
+    "tier0_grad_guard": "pass",
+    "loss_norm_floor_n2560": "pass",
+    "storage_run_root": "/root/autodl-fs/agentic-gov-runs",
+    "no_t8_s4": true
+  },
+  "idle_check_at_claim": [
+    {
+      "index": 0,
+      "name": "NVIDIA GeForce RTX 4090",
+      "memory_used_mib": 1.0,
+      "util": 0.0
+    },
+    {
+      "index": 1,
+      "name": "NVIDIA GeForce RTX 4090",
+      "memory_used_mib": 1.0,
+      "util": 0.0
+    }
+  ],
+  "acceptance_passed": false,
+  "verdict": "REJECT",
+  "hard_failed_checks": [
+    "mean_residual_11_15_gt_0"
+  ],
+  "soft_failed_checks": [],
+  "release_evidence": {
+    "gpus": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_used_mib": 1.0,
+        "util": 0.0
+      },
+      {
+        "index": 1,
+        "name": "NVIDIA GeForce RTX 4090",
+        "memory_used_mib": 1.0,
+        "util": 0.0
+      }
+    ],
+    "residual_processes": "none",
+    "idle": true,
+    "verified_at": "2026-07-17T07:45:56Z"
+  },
+  "idle_check_at_release": [
+    {
+      "index": 0,
+      "name": "NVIDIA GeForce RTX 4090",
+      "memory_used_mib": 1.0,
+      "util": 0.0
+    },
+    {
+      "index": 1,
+      "name": "NVIDIA GeForce RTX 4090",
+      "memory_used_mib": 1.0,
+      "util": 0.0
+    }
+  ],
+  "scientific_summary": {
+    "n_steps": 15,
+    "non_canary_all_fail_drop_rate": 0.0,
+    "non_canary_all_pass_drop_rate": 0.01904761904761905,
+    "overall_drop_rate_obs": 0.14166666666666666,
+    "overall_all_pass_drop_rate_obs": 0.1,
+    "mean_residual_1_5": -0.11026785714285717,
+    "mean_residual_11_15": -0.10870535714285715,
+    "grad_guard_skips": 0,
+    "grad_guard_skip_rate": 0.0,
+    "attempted_gradient_batches": 823,
+    "num_trajectories": 824.0,
+    "raw_batch_grad_norm_max": 0.658,
+    "raw_batch_grad_norm_max_step": 4,
+    "raw_batch_grad_norm_max_batch_i": 17,
+    "hist_max_grad_norm": 0.14657625083678535,
+    "selection_audit_rows": 120,
+    "composition": "core105+easy15",
+    "collapse_history_steps": [
+      4,
+      9,
+      14
+    ],
+    "collapse_outer_steps": [
+      3,
+      8,
+      13
+    ],
+    "f5_triggered": false,
+    "dev_commit": "4241a7d",
+    "final_checkpoint_sha256": "ef3389856fbf5e8657e4cb68eae8a7ff0132f6149d5271bc080a282742f1bc98"
+  },
+  "evidence_correction": {
+    "at": "2026-07-17T08:06:27Z",
+    "note": "evidence-only documentation correction; lease not re-acquired; no GPU work",
+    "verdict_preserved": "REJECT"
+  }
+}

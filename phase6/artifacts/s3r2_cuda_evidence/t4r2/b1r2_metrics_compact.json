@@ -1,0 +1,26 @@
+{
+  "verdict": "REJECT",
+  "n_steps": 15,
+  "non_canary_all_fail_drop_rate": 0.0,
+  "non_canary_all_pass_drop_rate": 0.01904761904761905,
+  "overall_drop_rate_obs": 0.14166666666666666,
+  "overall_all_pass_drop_rate_obs": 0.1,
+  "mean_residual_1_5": -0.11026785714285717,
+  "mean_residual_11_15": -0.10870535714285715,
+  "skip_event_rate": 0.0,
+  "actual_skip_events": 0,
+  "attempted_gradient_batches": 823,
+  "num_trajectories_state": 824.0,
+  "raw_batch_grad_norm_max": 0.658,
+  "raw_batch_grad_norm_max_step": 4,
+  "raw_batch_grad_norm_max_batch_i": 17,
+  "raw_batch_grad_norm_deduped_count": 823,
+  "selection_audit_rows": 120,
+  "hard_failed": [
+    "mean_residual_11_15_gt_0"
+  ],
+  "soft_failed": [],
+  "f5_triggered": false,
+  "dev_commit": "4241a7d",
+  "evidence_correction_at": "2026-07-17T08:06:27Z"
+}

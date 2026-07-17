@@ -1,0 +1,18 @@
+{
+  "attempts": [
+    {
+      "attempt": 1,
+      "status": "train_completed",
+      "optimizer_steps": 15,
+      "result": "REJECT",
+      "launch": "logs/launch.sh",
+      "started_at": "2026-07-17T06:41:41Z",
+      "ended_at": "2026-07-17T07:45:56Z",
+      "scientific_env_verified": true,
+      "f1_loss_norm_n": 2560,
+      "f2_desat_surface": true,
+      "a3_canary_excluded": true
+    }
+  ],
+  "note": "Single clean attempt; no operational restarts (T4-R attempt1/2 failure modes avoided)."
+}

@@ -1,8 +1,8 @@
 # Tickets: Phase 6 S3-R2 — T4-R rejection recovery（saturation + grad-norm）
 
 > 日期：2026-07-16
-> 状态：ready-for-agent（owner 于 2026-07-16 批准 Amendment A2 与本
-> ticket；A2 定稿已并入 spec）
+> 状态：executed, rejected（T4-R2 于 2026-07-17 完成 15/15；
+> late residual 正值硬门失败；F5 未触发关闭）
 > 来源 spec：`phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`
 > （含 Amendment A1、A2）
 > RCA 依据：`handoff/handoff-phase6-t4r-rejection-rca-20260716.md`
@@ -232,37 +232,63 @@ Canary 仍每步选 1 组、审计、分极性报告；不进梯度；不进 dro
 
 冻结验收（按 A2 + A3；全部满足才 accepted）：
 
-- [ ] 15/15 outer 步完成，无 OOM / 致命挂起
-- [ ] **all-fail drop < 5%**（A3：分母 = 过滤前 **非 canary**
+- [x] 15/15 outer 步完成，无 OOM / 致命挂起
+- [x] **all-fail drop < 5%**（A3：分母 = 过滤前 **非 canary**
       提交组数；canary 单独报告）
-- [ ] **all-pass drop < 15% 软上限**（A3：同样仅非 canary）：
+- [x] **all-pass drop < 15% 软上限**（A3：同样仅非 canary）：
       超过则 accepted-with-action，必须开 D8 滚动重筛 ticket；
       不作为 REJECT 依据（A2-1）
-- [ ] 不再设含 all-pass 的 overall drop 硬门（A2-1）；**overall
+- [x] 不再设含 all-pass 的 overall drop 硬门（A2-1）；**overall
       （含 canary）数值照常报告，仅观测**（A3）
-- [ ] 残差趋势门不变：`mean residual(11–15) > 0` 且
-      `mean residual(11–15) ≥ mean residual(1–5) − 0.02`；另增
+- [ ] `mean residual(11–15) > 0`（实测 `-0.108705`，**FAIL**）
+- [x] `mean residual(11–15) ≥ mean residual(1–5) − 0.02`
+      （late `-0.108705`，early `-0.110268`）；另增
       **单步崩塌熔断报告项**：任何一步 residual < −0.15 时必须在
       report 中给出该步 selection 构成与 grad 事件的专节分析
       （报告义务，不是新增验收门）
-- [ ] 每步 reward 有限且 ≥ 0.35；format/hard 每步 ≤ 5%；无质量熔断
-- [ ] grad-guard（A2-2 口径）：actual skip 事件率 ≤ 2%；
+- [x] 每步 reward 有限且 ≥ 0.35；format/hard 每步 ≤ 5%；无质量熔断
+- [x] grad-guard（A2-2 口径）：actual skip 事件率 ≤ 2%；
       **单步内出现 skip 的 distinct group 数 ≤ 1，且单组内 skip ≤ K=8**；
       连续两个 outer step 都出现整组 skip 则该 run operational-fail；
       每个 skip 事件含 seq_len / assistant_tokens
-- [ ] F1 patch 生效证据：run 内不出现 grad_norm > 10 的批次
+- [x] F1 patch 生效证据：run 内不出现 grad_norm > 10 的批次
       （T4-R 曾出现 16.4）；若出现，report 必须含专节归因
-- [ ] selection audit 精确 120 行、含新增字段、构成与 F2 离线重放
+- [x] selection audit 精确 120 行、含新增字段、构成与 F2 离线重放
       一致；pool 版本与 route SHA 记入 lineage
-- [ ] run dir 证据齐全（task_packet / config.env / startup / final /
+- [x] run dir 证据齐全（task_packet / config.env / startup / final /
       run_report / handoff / history / attempt isolation / lineage）；
       compact 证据 checksum 回传；lease 释放、GPU 空闲
+
+**执行记录（2026-07-17，executed/rejected）：**
+
+- CUDA run：
+  `/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808`
+- compact evidence：`phase6/artifacts/s3r2_cuda_evidence/t4r2/`
+- non-canary AF/AP：`0/105 = 0%` / `2/105 = 1.9048%`
+- overall（观测）drop/AP/AF：`14.1667% / 10% / 0%`
+- early/late residual：`-0.110268 / -0.108705`；late 正值门失败
+- residual `<-0.15`：history steps `4/9/14`，对应 audit
+  outer steps `3/8/13`
+- reward 最低 `0.463542`；format/hard 最大各 `2.0833%`
+- grad guard `0/823`；raw batch grad_norm 最大 `0.658`
+- selection audit 120 行，core 105 + canary 15
+- lease released；无残留进程；两卡空闲
 
 ## F5.（可选，gated）DAPO-lite zero-variance 补采
 
 **触发条件（三者同时成立才开工，否则本 ticket 直接关闭）：**
 T4-R2 完成后实测 overall drop 仍 ≥ 10%，且 all-pass drop ≥ 8%，
 且 F2 复盘确认采样面已无可继续压缩的饱和来源。
+
+**执行记录（2026-07-17，未触发关闭）：**
+
+- overall drop `14.1667% >= 10%`：成立
+- overall all-pass `10% >= 8%`：成立
+- “F2 采样面已无可继续压缩的饱和来源”：未建立。non-canary
+  gradient AP 已为 `1.9048%`；remaining overall AP 主要来自 A3
+  固定的 monitoring-only canary，压缩该通道会改变 A3，而不是继续
+  压缩 F2 gradient surface。
+- 三项未同时成立；F5 未实现、未启动 CUDA。
 
 **What to build（若触发）：** 在本 repo
 `phase6/art/train_grpo.py` 的 strict gather 循环内实现
@@ -285,9 +311,10 @@ merged in-flight 语义**（ADR H4 §5.5 的禁止项与前置条件仍然有效
 - [x] F1 / F1-V / F2 / F3 各自验收通过
 - [ ] T4-R2 accepted（A2 冻结口径全勾；all-pass 软上限超限时
       accepted-with-action 也算通过，但 D8 ticket 必须同时建立）
-- [ ] S3-R2 验收 ledger 落盘（handoff/ 下新文件），S4 进入条件更新
-      为 "S3-R2 通过"
-- [ ] F5 状态明确（触发并完成 / 未触发关闭）
+- [x] S3-R2 验收 ledger 落盘：
+      `handoff/handoff-phase6-s3r2-acceptance-20260717.md`
+- [x] S4 进入条件明确：S3-R2 rejected，S4/T8 继续 blocked
+- [x] F5 状态明确：未触发关闭
 
 ---
 

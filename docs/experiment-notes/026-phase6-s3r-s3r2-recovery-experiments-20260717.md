@@ -1,12 +1,12 @@
 # Experiment Note 026: Phase 6 S3-R 与 S3-R2 恢复实验
 
 > 日期：2026-07-17
-> 类型：阶段实验回顾 / T4-R2 前置记录
+> 类型：阶段实验回顾 / T4-R2 完成记录
 > 状态：
 > - S3-R：**executed, rejected**
-> - S3-R2：**进行中**
+> - S3-R2：**executed, rejected**
 > - 已接受：F1、F1-V、F2、Amendment A2/A3
-> - 未执行：T4-R2，因此本文不宣称 S3-R2 已通过
+> - T4-R2：15/15 完成，late residual 正值硬门失败
 >
 > 主要关联：
 > - `handoff/handoff-phase6-s3-acceptance-20260715.md`
@@ -32,15 +32,19 @@ S3-R 与 S3-R2 是两轮连续的短程 RL 恢复实验。它们不是为了不�
    最小归一化分母并做受控 A/B；F2 只调整实际进入梯度的采样面，
    降低高成功率任务的饱和概率；A2/A3 则把验收口径与实际梯度面
    对齐。
-4. **局部结果已经通过，但端到端结论尚未产生。**
-   `N_norm=2560` 的 F1-V 通过，F2 离线重放通过；`N_norm=4096`
-   因明显削弱正常对照任务而被记录为 rejected attempt。最终仍需
-   T4-R2 验证两项修复组合后是否真正改善 15 步训练。
+4. **T4-R2 证明局部修复确实进入了真实训练。**
+   non-canary all-fail/all-pass 为 `0% / 1.9048%`，grad guard
+   `0/823`，raw batch grad_norm 最大 `0.658`；F1/F2/A3 的直接目标
+   都达到。
+5. **但 S3-R2 仍被拒绝。** early/late residual 为
+   `-0.110268 / -0.108705`。retention 门通过，但 late residual
+   必须严格大于 0，因此 T4-R2 和 S3-R2 都是 executed, rejected。
 
 一句话概括：
 
-> S3-R 修复了数据面与测量面，S3-R2 修复梯度面与验收面；T4-R2
-> 才能回答这些局部修复组合后是否形成健康、可持续的训练闭环。
+> S3-R 修复了数据面与测量面，S3-R2 修复了梯度面与验收面；T4-R2
+> 证明这些局部修复生效，但仍未形成相对冻结 probe baseline 为正的
+> 训练闭环。
 
 ---
 
@@ -555,64 +559,95 @@ D6 计数也得到独立复算：
    `5.730% / 1.504%`，满足 `<8% / <2%`。
 8. **治理口径已经向前冻结。** A2/A3 明确了 all-pass、all-fail、
    canary 和 skip group 的含义，旧 rejected run 不被追溯改判。
+9. **F1/F2/A3 在 T4-R2 真实训练中按设计生效。** non-canary
+   all-pass/all-fail 为 `1.9048% / 0%`，grad guard `0/823`，
+   raw batch grad_norm 最大 `0.658`。
+10. **局部机制成功不等于训练目标成功。** T4-R2 late residual
+    `-0.108705`，因此 T4-R2 与 S3-R2 仍按冻结门 rejected。
 
 ### 7.2 仍不能确认的事情
 
-1. F1-V 是冻结 step-14 trajectories 的受控实验，不能替代完整
-   15-step 训练分布。
+1. T4-R2 只是一条固定 seed 的 15-step 短程 run，不能证明同一配置
+   在更长训练或其他 seed 上必然保持相同表现。
 2. step-14 梯度事件与 step-15 residual 崩塌只有强时间关联，尚无
    严格因果证明。
-3. F1 与 F2 各自通过，不代表两者组合后不会出现交互效应。
+3. T4-R2 证明 F1 与 F2 可同时稳定运行，但没有证明它们足以产生
+   正 residual 学习。
 4. `N_norm=2560` 是当前配置和证据下的接受值，不是通用常数。
-5. F2 离线 expected drop 使用冻结 probe 概率模型，真实 rollout
-   drop 仍需 T4-R2 实测。
-6. DAPO-lite refill 尚未触发，也没有被验证。它仍由 T4-R2 结果
-   决定，而不是 S3-R2 的默认组成部分。
+5. F2 离线 expected AP/AF 与 T4-R2 实测方向一致，但单次 15-step
+   样本不足以校准其概率误差。
+6. DAPO-lite refill 未触发，也没有被验证；它不是 S3-R2 的默认
+   组成部分。
 
 ---
 
-## 8. T4-R2 要回答的最终问题
+## 8. T4-R2 最终结果
 
-当前 `phase6/cuda-packets/T4-R2/task_packet.md` 仍是待最终冻结的
-草稿，其中环境示例仍写 `PHASE6_LOSS_NORM_N=512`，Dev commit
-lineage 也尚未填入最终 F1-V evidence commit。T4-R2 启动前必须先把
-该值更新并冻结为 F1-V accepted value `2560`，补全 lineage，再同步
-到 CUDA。以下描述的是应冻结的最终实验合同，不表示现有 packet
-已经 launch-ready。
+T4-R2 packet 在 commit `4241a7d` 冻结，使用：
 
-冻结后的 T4-R2 必须在相同 checkpoint、K=8、15 outer step、同
-post-R3 冻结池和 Tier-0 配置下，组合：
+- ART `e7606bf92e109981d9793c6e592d2c261253f11e`
+- `PHASE6_LOSS_NORM_FLOOR=1`
+- `PHASE6_LOSS_NORM_N=2560`
+- F2 gradient surface 与 A3 monitoring-only canary
+- 相同 `merged_4b_ckpt720`、K=8、15 outer step、seed `20260609`
 
-- F1：`PHASE6_LOSS_NORM_FLOOR=1`
-- F1-V 接受值：`PHASE6_LOSS_NORM_N=2560`
-- F2：gradient eligibility、难度加权、canary monitoring-only
-- A2/A3：冻结后的 drop 与 skip 验收口径
+CUDA run：
+`/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808`
 
-它需要回答：
+### 8.1 冻结门结果
 
-1. all-fail 是否保持 `<5%`；
-2. all-pass 是否低于 15% 软上限，或需要 accepted-with-action；
-3. late residual 是否保持正值并达到 retention 门；
-4. 是否还会出现 `grad_norm >10` 或连续整组 skip；
-5. actual skip rate 和 distinct-group concentration 是否通过；
-6. F2 离线预测与真实 selection/drop 是否一致；
-7. reward、format、hard violation、KL、probability ratio 是否继续
-   保持 T4-R 中已经观察到的健康范围。
+| 验收项 | 结果 | 判定 |
+|---|---:|:---:|
+| outer steps | `15/15` | pass |
+| non-canary all-fail | `0/105 = 0%` | pass |
+| non-canary all-pass | `2/105 = 1.9048%` | pass |
+| overall drop（观测） | `17/120 = 14.1667%` | reported |
+| early residual | `-0.110268` | observation |
+| late residual | `-0.108705` | **fail，必须 >0** |
+| residual retention | late ≥ early − 0.02 | pass |
+| min reward | `0.463542` | pass |
+| max format/hard | `2.0833% / 2.0833%` | pass |
+| grad guard | `0/823` | pass |
+| raw batch grad_norm max | `0.658` | pass |
+| selection audit | 120，core 105 + canary 15 | pass |
 
-只有 T4-R2 全部完成并按冻结门验收后，才能决定：
+### 8.2 局部修复是否生效
 
-```text
-S3-R2 accepted
-或
-S3-R2 rejected / accepted-with-action
-```
+生效。
 
-在此之前，正确状态是：
+- T4-R 的 long-context grad spike 未复现：raw batch grad_norm 从
+  历史的 `16.4` 降到最大 `0.658`，没有 guard skip。
+- gradient-surface 饱和被压低：non-canary all-pass 只有 `1.9048%`。
+- all-fail 继续保持为 0。
+- canary 每步 1 组，保持审计但不进入梯度，也不进入 drop gate。
+
+因此 T4-R2 的失败不能归因于 F1/F2/A3 未启用或未生效。
+
+### 8.3 为什么仍然 rejected
+
+构成校正 residual 在 15 步中大多为负，late window 仍为
+`-0.108705`。虽然 late 比 early 略高并通过 retention，但冻结门同时
+要求 late residual 严格为正。
+
+residual `<-0.15` 出现在 history steps `4/9/14`。ART history 使用
+1-based step，selection audit 使用 0-based outer_step，因此正确归因
+分别连接到 outer steps `3/8/13`。首次生成的 `4/9/14 → 4/9/14`
+连接已经作为 evidence-only correction 修正，没有重跑 CUDA，也没有
+改变 verdict。
+
+### 8.4 F5 与阶段结论
+
+F5 的 overall drop/all-pass 两项数值条件成立，但第三项“F2 已无可
+继续压缩的饱和来源”未建立。实际 gradient-surface all-pass 已低至
+`1.9048%`；remaining overall all-pass 主要来自 A3 固定的 canary
+监控通道。F5 因此未触发关闭。
+
+最终状态：
 
 ```text
 F1/F1-V/F2/A2/A3 accepted
-T4-R2 pending
-S3-R2 current
+T4-R2 executed, rejected
+S3-R2 executed, rejected
 S4/T8 blocked
 ```
 
@@ -680,4 +715,4 @@ A1、A2、A3 都只向前生效。即使新口径更合理，T4-B1 和 T4-R 仍�
 | F1-V control gate | `phase6/artifacts/s3r2_cuda_evidence/f1v/control_noise_gate_policy_v2.json` |
 | F2 离线重放 | `phase6/artifacts/s3r2_dev_evidence/f2_15step_replay.json` |
 | 当前阶段状态 | `phase6/phase6-tier1-tier2-stage-plan.md` |
-| T4-R2 待冻结 packet | `phase6/cuda-packets/T4-R2/task_packet.md` |
+| T4-R2 frozen/executed packet | `phase6/cuda-packets/T4-R2/task_packet.md` |

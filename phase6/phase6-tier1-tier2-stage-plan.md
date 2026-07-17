@@ -28,8 +28,8 @@
 | S2 全池诊断与下游开发 | T2 全池 probe；并行开发 T3 pool/sampler、T6 hard val、T7 manifests | Dev + CUDA | Dev：A2/A3/A4；CUDA：`cuda-t2-probe` | 正式 sidecar、Escalate 三岔结论；T3/T6/T7 Dev 产物验证通过 | **done**（ledger：`handoff/`，commit `c99318d`） |
 | S3 Tier 1 前置验证 | T3 smoke → T7 hard probe → T6 baseline eval → T4 B1，GPU 严格串行 | Dev + CUDA | `cuda-t3-smoke` → `cuda-t7-hard-probe` → `cuda-t6-baseline-eval` → `cuda-t4-b1` | T3 生效；新实例分桶完成；双 val baseline 完成；B1 drop rate 等门槛通过 | **executed, rejected**（T3/T7/T6 accepted；T4 三项失败；ledger：`handoff/handoff-phase6-s3-acceptance-20260715.md`，commit `65b0792`） |
 | **S3-R T4 recovery** | RCA 落地：R1 drop 口径修正 → R2 池重组 learnability-v2 → R3 s=1 复检 → T4-R B1-R 15 步 → R5 step-7 取证 | Dev + CUDA | Dev：R1/R2/R5；CUDA：`cuda-r3-edge-reprobe` → `cuda-t4r-b1r` | `tickets-phase6-s3r-t4-recovery-20260715.md` 的 S3-R 退出门全勾 | **executed, rejected**（R1/R2/R3/R5 accepted；T4-R 15/15 完成，但 overall drop、late residual retention、单步 skip concentration 三门失败；ledger：`handoff/handoff-phase6-s3r-acceptance-20260716.md`） |
-| **S3-R2 T4-R recovery** | 独立 RCA 落地：F1 long-context short-completion 损失归一化（ART patch）→ F1-V adv family A/B 验证 → F2 梯度采样面去饱和 → F3 A2 + **A3** → T4-R2 15 步；F5 DAPO-lite refill 仅按 gate 触发 | Dev + CUDA | Dev：F1/F2/F3/A3；CUDA：`cuda-f1v-gradnorm-ab` → `cuda-t4r2-b1r2` | `tickets-phase6-s3r2-t4r2-recovery-20260716.md` 的 S3-R2 退出门全勾 | **current**（F1-V accepted：最终 `N_norm=2560`；F2/A3 accepted；下一 frontier=`cuda-t4r2-b1r2`） |
-| S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → A4 bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | blocked（等 S3-R2） |
+| **S3-R2 T4-R recovery** | 独立 RCA 落地：F1 long-context short-completion 损失归一化（ART patch）→ F1-V adv family A/B 验证 → F2 梯度采样面去饱和 → F3 A2 + **A3** → T4-R2 15 步；F5 DAPO-lite refill 仅按 gate 触发 | Dev + CUDA | Dev：F1/F2/F3/A3；CUDA：`cuda-f1v-gradnorm-ab` → `cuda-t4r2-b1r2` | `tickets-phase6-s3r2-t4r2-recovery-20260716.md` 的 S3-R2 退出门全勾 | **executed, rejected**（F1/F2/A3 operational goals passed；T4-R2 15/15，但 late residual `-0.108705 <= 0`；F5 未触发；ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`） |
+| S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → A4 bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | blocked（S3-R2 rejected） |
 | S5 Escalate curriculum 诊断 | T9 L1/L2/L3 生成、闸门与 probe | Dev + CUDA | Dev A5；随后仅 `cuda-t9-escalate-probe` | 得到 direct RL / T10 / T11 的唯一分支结论 | blocked |
 | S6 条件修复路径 | 按 S5 证据执行：直接 RL 则跳过；否则 T10 K boost 或 T11 booster | 视分支而定 | 只启动被实际触发的 Agent；T11 按 data → patch → reprobe 串行 | Escalate pass@8 脱离 0，checkpoint/配置血缘冻结 | blocked |
 | S7 滚动重筛验收 | T12 online success_count、bucket migration、30+ step run | Dev + CUDA | Dev A2；随后 `cuda-t12-rescreen` | 迁移事件可审计，drop rate（修正口径）不回升至 >10% | blocked |
@@ -37,8 +37,8 @@
 
 ## 当前状态快照（2026-07-17）
 
-- 分支：`sunxichen/phase6-rl-exp`；S3-R CUDA packet Dev HEAD：
-  `523a305`，并记录 reviewed dirty-tree lineage。
+- 分支：`sunxichen/phase6-rl-exp`；S3-R2 T4-R2 packet Dev HEAD：
+  `4241a7d`，CUDA `.dev-lineage` 记录 sync timestamp 与 rsync count。
 - S3 结论：execution complete, acceptance rejected。T4-B1 三项失败经
   独立 RCA 归因为口径错位 + 池边界噪声 + 构成噪声 + 遥测通胀，详见
   S3 ledger 与 Amendment A1。
@@ -63,7 +63,7 @@
   long-context short-completion 损失归一化缺陷在 step 14 复现
   （adv_identity_impersonation family 整组 8 skip），并大概率诱发
   step 15 residual 崩塌。
-- S3-R2 已立项并进入 current
+- S3-R2 已执行并 rejected
   （`tickets-phase6-s3r2-t4r2-recovery-20260716.md`）：
   - F3 A2（2026-07-16）+ **A3（2026-07-17）** 已并入 spec。
   - Erratum：D6 promoted total=26；规则 p≥7/8 排除=25；例外
@@ -77,8 +77,15 @@
     `1.59 < 2.0`，control median ratio `0.681/0.526/0.630`；
     `N_norm=4096` 因 control 系统性抑制记 rejected attempt。
     compact evidence：`phase6/artifacts/s3r2_cuda_evidence/f1v/`。
-  - **下一步**：冻结并执行 CUDA `cuda-t4r2-b1r2`。
-  - F5 DAPO-lite 维持 H4/D16 gate。
+  - T4-R2 15/15 完成：non-canary AF/AP `0%/1.9048%`，grad guard
+    `0/823`，raw batch grad_norm max `0.658`；F1/F2/A3 目标均生效。
+  - early/late residual 为 `-0.110268/-0.108705`；retention 通过，
+    但 late residual 正值硬门失败。collapse history steps
+    `4/9/14` 已按 audit outer steps `3/8/13` 更正归因。
+  - F5 literal 数值两门成立，但第三项“无可继续压缩的 F2 饱和来源”
+    未建立，因此未触发关闭；D8 未触发。
+  - compact evidence：`phase6/artifacts/s3r2_cuda_evidence/t4r2/`；
+    ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`。
 - S4/T8 及之后所有阶段保持 blocked；不得通过改阈值或重释已完成
   T4-R run 追溯改判。
 
