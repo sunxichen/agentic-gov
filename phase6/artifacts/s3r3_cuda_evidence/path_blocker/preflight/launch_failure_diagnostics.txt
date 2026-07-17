@@ -1,0 +1,193 @@
+=== arm_sft_start tree ===
+/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/launch_commands.txt
+/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_gpu0/launch.log
+/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_gpu0/launch_attempt1_stream1_root_fail.log
+/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_gpu1/launch.log
+/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_gpu1/launch_attempt1_stream1_root_fail.log
+/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_pids.txt
+
+=== attempt1 fail logs (packet STREAM1 dataset root) ===
+--- /root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_gpu0/launch_attempt1_stream1_root_fail.log ---
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 1540, in <module>
+    raise SystemExit(_cli())
+                     ^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 1494, in _cli
+    report = asyncio.run(
+             ^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 829, in run_free_rollout_eval
+    stream1_rows = _load_stream1_rows(stream1_dir)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 177, in _load_stream1_rows
+    return load_stream1_task_corpus(stream1_dir)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 78, in load_stream1_task_corpus
+    raise ValueError(f"Stream1 corpus is missing required file: {path}")
+ValueError: Stream1 corpus is missing required file: /root/autodl-tmp/data/stream1_v1.0/agent_sft_main.jsonl
+
+--- /root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_gpu1/launch_attempt1_stream1_root_fail.log ---
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 1540, in <module>
+    raise SystemExit(_cli())
+                     ^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 1494, in _cli
+    report = asyncio.run(
+             ^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 829, in run_free_rollout_eval
+    stream1_rows = _load_stream1_rows(stream1_dir)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 177, in _load_stream1_rows
+    return load_stream1_task_corpus(stream1_dir)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 78, in load_stream1_task_corpus
+    raise ValueError(f"Stream1 corpus is missing required file: {path}")
+ValueError: Stream1 corpus is missing required file: /root/autodl-tmp/data/stream1_v1.0/agent_sft_main.jsonl
+
+=== attempt2 relaunch logs (unapproved stream1_final; STOPPED per operator) ===
+--- /root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_gpu0/launch.log ---
+INFO 07-17 20:46:43 [utils.py:240] non-default args: {'trust_remote_code': True, 'dtype': 'bfloat16', 'max_model_len': 8192, 'gpu_memory_utilization': 0.45, 'disable_log_stats': True, 'model': '/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720'}
+INFO 07-17 20:46:51 [model.py:568] Resolved architecture: Qwen3ForCausalLM
+INFO 07-17 20:46:51 [model.py:1697] Using max model len 8192
+INFO 07-17 20:46:51 [scheduler.py:239] Chunked prefill is enabled with max_num_batched_tokens=8192.
+INFO 07-17 20:46:51 [vllm.py:886] Asynchronous scheduling is enabled.
+INFO 07-17 20:46:51 [kernel.py:212] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'])
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 1540, in <module>
+    raise SystemExit(_cli())
+                     ^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 1494, in _cli
+    report = asyncio.run(
+             ^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 866, in run_free_rollout_eval
+    agent = VllmAgentBackend(
+            ^^^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/src/agentic_gov/runtime/vllm_backend.py", line 85, in __init__
+    self.llm = LLM(**kwargs)
+               ^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/entrypoints/llm.py", line 381, in __init__
+    self.llm_engine = LLMEngine.from_engine_args(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/llm_engine.py", line 170, in from_engine_args
+    return cls(
+           ^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/llm_engine.py", line 104, in __init__
+    self.engine_core = EngineCoreClient.make_client(
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 101, in make_client
+    return SyncMPClient(vllm_config, executor_class, log_stats)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/tracing/otel.py", line 178, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 723, in __init__
+    super().__init__(
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 524, in __init__
+    self.input_socket = self.resources.input_socket = make_zmq_socket(
+                                                      ^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/utils/network_utils.py", line 338, in make_zmq_socket
+    socket.bind(path)
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/zmq/sugar/socket.py", line 320, in bind
+    super().bind(addr)
+  File "zmq/backend/cython/_zmq.py", line 1002, in zmq.backend.cython._zmq.Socket.bind
+zmq.error.ZMQError: ipc path "/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/tmp/armA_gpu0/23bcf88c-76e7-4cd8-b0dc-180a458ed1ed" is longer than 107 characters (sizeof(sockaddr_un.sun_path)). zmq.IPC_PATH_MAX_LEN constant can be used to check addr length (if it is defined). (addr='ipc:///root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/tmp/armA_gpu0/23bcf88c-76e7-4cd8-b0dc-180a458ed1ed')
+
+--- /root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/arm_sft_start/shard_gpu1/launch.log ---
+INFO 07-17 20:46:43 [utils.py:240] non-default args: {'trust_remote_code': True, 'dtype': 'bfloat16', 'max_model_len': 8192, 'gpu_memory_utilization': 0.45, 'disable_log_stats': True, 'model': '/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720'}
+INFO 07-17 20:46:51 [model.py:568] Resolved architecture: Qwen3ForCausalLM
+INFO 07-17 20:46:51 [model.py:1697] Using max model len 8192
+INFO 07-17 20:46:51 [scheduler.py:239] Chunked prefill is enabled with max_num_batched_tokens=8192.
+INFO 07-17 20:46:51 [vllm.py:886] Asynchronous scheduling is enabled.
+INFO 07-17 20:46:51 [kernel.py:212] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'])
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 1540, in <module>
+    raise SystemExit(_cli())
+                     ^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 1494, in _cli
+    report = asyncio.run(
+             ^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/free_rollout_eval.py", line 866, in run_free_rollout_eval
+    agent = VllmAgentBackend(
+            ^^^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/src/agentic_gov/runtime/vllm_backend.py", line 85, in __init__
+    self.llm = LLM(**kwargs)
+               ^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/entrypoints/llm.py", line 381, in __init__
+    self.llm_engine = LLMEngine.from_engine_args(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/llm_engine.py", line 170, in from_engine_args
+    return cls(
+           ^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/llm_engine.py", line 104, in __init__
+    self.engine_core = EngineCoreClient.make_client(
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 101, in make_client
+    return SyncMPClient(vllm_config, executor_class, log_stats)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/tracing/otel.py", line 178, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 723, in __init__
+    super().__init__(
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/v1/engine/core_client.py", line 524, in __init__
+    self.input_socket = self.resources.input_socket = make_zmq_socket(
+                                                      ^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/vllm/utils/network_utils.py", line 338, in make_zmq_socket
+    socket.bind(path)
+  File "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/lib/python3.12/site-packages/zmq/sugar/socket.py", line 320, in bind
+    super().bind(addr)
+  File "zmq/backend/cython/_zmq.py", line 1002, in zmq.backend.cython._zmq.Socket.bind
+zmq.error.ZMQError: ipc path "/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/tmp/armA_gpu1/e9ff122d-86eb-406a-b605-37c69ea9adb3" is longer than 107 characters (sizeof(sockaddr_un.sun_path)). zmq.IPC_PATH_MAX_LEN constant can be used to check addr length (if it is defined). (addr='ipc:///root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409/tmp/armA_gpu1/e9ff122d-86eb-406a-b605-37c69ea9adb3')
+
+=== shard pids ===
+PID0=5573 PID1=5574
+# Arm A SFT start attempt2 — dual GPU free_rollout
+# STREAM1=/root/autodl-tmp/data/stream1_v1.0/stream1_final
+# PID0=5573 CUDA_VISIBLE_DEVICES=0
+# PID1=5574 CUDA_VISIBLE_DEVICES=1
+# launched_at=2026-07-17T12:46:32Z
+# no --agent-lora-path
+# note: packet STREAM1 dataset root resolved to stream1_final for free_rollout flat layout

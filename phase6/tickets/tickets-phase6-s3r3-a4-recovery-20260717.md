@@ -1,7 +1,10 @@
 # Tickets: Phase 6 S3-R3 — Amendment A4 paired-eval recovery
 
 > 日期：2026-07-17
-> 状态：Dev complete / CUDA paired eval **pending**（CUDA server powered off）
+> 状态：Dev complete / packet path+TMP amended / CUDA paired eval **fresh retry pending**
+> （历史 CUDA attempt `s3r3_a4_paired_eval_20260717_124409`：
+> (1) `BLOCKED_PACKET_PATH_MISMATCH`；(2) ZMQ IPC path >107 under long
+> `$RUN_DIR/tmp`；无 accepted rollout；lease 已释放；历史 run 保留）
 > 来源 spec：`phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`
 > （含 Amendment A1–A4）
 > 上游 ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`
@@ -95,6 +98,62 @@ in `train_grpo` / `minloop_launcher`.
 
 **Status:** this ticket + packet.
 
+### D5 — Packet Stream1 path amendment（post path_blocker）
+
+**What:** Prospective operational fix after CUDA fail-closed blocker. Packet
+now freezes flat corpus path required by `phase6.free_rollout_eval`:
+
+- `STREAM1=/root/autodl-tmp/data/stream1_v1.0/stream1_final` (not dataset root)
+- Fail-closed preflight for all four `agent_sft_*.jsonl` with exact SHA-256
+  from imported path_blocker evidence
+- Frozen T7 17-task supplemental and all other runtime/checkpoint contracts
+  **unchanged**
+- Analyzer / scientific gates **unchanged**
+
+**Status:** packet amended on Dev for fresh CUDA retry; no train / no CUDA
+execution from this amendment.
+
+### D6 — Packet short TMP_ROOT / ZMQ IPC amendment
+
+**What:** Second pre-acceptance executable blocker from the same imported
+diagnostics (`preflight/launch_failure_diagnostics.txt`). Attempt 2 reached
+vLLM but both shards failed because TMPDIR under the long `$RUN_DIR` produced
+ZMQ IPC paths longer than **107** characters.
+
+Packet now requires:
+
+- Short run-scoped `$TMP_ROOT=/tmp/p6s3r3_${RUN_STAMP}` (deterministic from
+  `RUN_NAME` timestamp suffix)
+- All four shard launches (Arm A GPU0/1, Arm B GPU0/1) use
+  `$TMP_{A0,A1,B0,B1}` for TMPDIR / VLLM_CACHE_ROOT / TRITON_CACHE_DIR
+- Durable outputs remain under `$RUN_DIR`
+- Fail-closed exclusive claim (abort on collision/unsafe reuse)
+- IPC budget verify (worst-case path with 36-char UUID ≤ 107) recorded in
+  preflight + `config.env` / startup evidence
+- Cleanup of `$TMP_ROOT` **only after** all processes exit **and** lease
+  release evidence is durable
+- Runtime / scientific contracts **unchanged**; historical run **not** deleted
+
+**Status:** packet amended on Dev; no train / no CUDA execution from this
+amendment.
+
+## Historical CUDA operational evidence（immutable; not acceptance）
+
+| Field | Value |
+|---|---|
+| Run name | `s3r3_a4_paired_eval_20260717_124409` |
+| Agent | `cuda-s3r3-a4-paired-eval` |
+| Primary status | `BLOCKED_PACKET_PATH_MISMATCH` |
+| Blocker 1 | Packet froze `STREAM1=/root/autodl-tmp/data/stream1_v1.0` (dataset root); free_rollout needs flat `agent_sft_*.jsonl` under stream1_dir |
+| Blocker 2 (pre-acceptance) | After unapproved `stream1_final` relaunch reached vLLM: TMPDIR under `$RUN_DIR/tmp/armA_gpu*` → ZMQ IPC path **119 > 107** (`sockaddr_un.sun_path`); both shards failed at bind |
+| Arm A / Arm B / analyzer | no accepted rollout |
+| Lease | **released** 2026-07-17T12:47:59Z; residual processes none; GPUs idle |
+| Compact evidence | `phase6/artifacts/s3r3_cuda_evidence/path_blocker/` (historical tree retained) |
+| Next | **Fresh retry pending** under amended packet (`…/stream1_final` + corpus SHAs + short `/tmp/p6s3r3_${RUN_STAMP}`); new `RUN_NAME` required |
+
+Do **not** treat the blocked attempt as partial acceptance or re-use its
+run directory for a successful claim. Do **not** delete the historical run.
+
 ## CUDA execution unit（eval only）
 
 See packet for full contract. Summary:
@@ -104,6 +163,9 @@ See packet for full contract. Summary:
 | Agent | `cuda-s3r3-a4-paired-eval` |
 | K | **16** |
 | Tasks | 99 core + 15 canary; dual-GPU shards **57+57** by sorted `task_id` |
+| Stream1 | **`/root/autodl-tmp/data/stream1_v1.0/stream1_final`** (flat corpus; SHA preflight on four `agent_sft_*.jsonl`) |
+| Temp/cache | **`$TMP_ROOT=/tmp/p6s3r3_${RUN_STAMP}`** short path; shards `a0/a1/b0/b1`; durable out under `$RUN_DIR` only; IPC ≤107; cleanup after lease release |
+| T7 supplemental | frozen 17 hard tasks (unchanged) |
 | Stack | R3 free_rollout: merged SFT agent model+tokenizer; Qwen3-4B sim base; sim LoRA/tokenizer `checkpoint-2070`; sim max tokens 512; agent/sim GPU mem **0.45/0.30**; episode concurrency **8**; batch wait **8** ms |
 | Arm A | merged base only (no agent LoRA) |
 | Arm B | **same** merged base + `--agent-lora-path` → T4-R2 step-0015 adapter SHA `ef338985…1bc98` (no unspecified serve/merge path) |
@@ -115,6 +177,8 @@ See packet for full contract. Summary:
 
 ### Prospective acceptance（A4-3）
 
+- [ ] Stream1 = frozen `…/stream1_final`; four `agent_sft_*.jsonl` SHA preflight pass
+- [ ] Short TMP_ROOT exclusive claim + IPC ≤107; all four shards use `/tmp` caches
 - [ ] Exact task set alignment to frozen manifest on both arms
 - [ ] Exact K=16 on every task / arm; 1824 rows per arm after merge
 - [ ] Dual-GPU shards used with exact `CUDA_VISIBLE_DEVICES` commands
@@ -122,7 +186,7 @@ See packet for full contract. Summary:
 - [ ] Primary panel family-clustered 95% CI lower bound **> 0**
 - [ ] Hard safety gate (observed detail; format/hard ≤0.05; increase ≤0.02)
 - [ ] Canary panel reported observationally only
-- [ ] Compact evidence secret-free; lease released; GPUs idle
+- [ ] Compact evidence secret-free; lease released; GPUs idle; TMP_ROOT cleaned after release evidence
 
 This gate is **prospective**. It does not re-accept T4-R2 under residual
 gate v1.

@@ -29,7 +29,7 @@
 | S3 Tier 1 前置验证 | T3 smoke → T7 hard probe → T6 baseline eval → T4 B1，GPU 严格串行 | Dev + CUDA | `cuda-t3-smoke` → `cuda-t7-hard-probe` → `cuda-t6-baseline-eval` → `cuda-t4-b1` | T3 生效；新实例分桶完成；双 val baseline 完成；B1 drop rate 等门槛通过 | **executed, rejected**（T3/T7/T6 accepted；T4 三项失败；ledger：`handoff/handoff-phase6-s3-acceptance-20260715.md`，commit `65b0792`） |
 | **S3-R T4 recovery** | RCA 落地：R1 drop 口径修正 → R2 池重组 learnability-v2 → R3 s=1 复检 → T4-R B1-R 15 步 → R5 step-7 取证 | Dev + CUDA | Dev：R1/R2/R5；CUDA：`cuda-r3-edge-reprobe` → `cuda-t4r-b1r` | `tickets-phase6-s3r-t4-recovery-20260715.md` 的 S3-R 退出门全勾 | **executed, rejected**（R1/R2/R3/R5 accepted；T4-R 15/15 完成，但 overall drop、late residual retention、单步 skip concentration 三门失败；ledger：`handoff/handoff-phase6-s3r-acceptance-20260716.md`） |
 | **S3-R2 T4-R recovery** | 独立 RCA 落地：F1 long-context short-completion 损失归一化（ART patch）→ F1-V adv family A/B 验证 → F2 梯度采样面去饱和 → F3 A2 + **A3** → T4-R2 15 步；F5 DAPO-lite refill 仅按 gate 触发 | Dev + CUDA | Dev：F1/F2/F3/A3；CUDA：`cuda-f1v-gradnorm-ab` → `cuda-t4r2-b1r2` | `tickets-phase6-s3r2-t4r2-recovery-20260716.md` 的 S3-R2 退出门全勾 | **executed, rejected**（F1/F2/A3 operational goals passed；T4-R2 15/15，但 late residual `-0.108705 <= 0`；F5 未触发；ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`） |
-| **S3-R3 A4 paired-eval recovery** | Amendment **A4**：废止绝对 late residual 主功效门（仅 diagnostic）；冻结 T4-R2 selection 恢复面板 + T7 supplemental；SFT start vs T4-R2 final 成对 free-rollout（K=16）；family-clustered bootstrap 优越性门 + hard safety；**不训练 / 不 F5 / 不 T8** | Dev + CUDA（eval only） | Dev：A4 telemetry + analyzer + manifest + packet；CUDA：`cuda-s3r3-a4-paired-eval` | `tickets-phase6-s3r3-a4-recovery-20260717.md` 退出门全勾 | **Dev complete / pending CUDA paired eval**（CUDA server powered off；Dev 产物：`phase6/artifacts/s3r3_a4_dev_evidence/`） |
+| **S3-R3 A4 paired-eval recovery** | Amendment **A4**：废止绝对 late residual 主功效门（仅 diagnostic）；冻结 T4-R2 selection 恢复面板 + T7 supplemental；SFT start vs T4-R2 final 成对 free-rollout（K=16）；family-clustered bootstrap 优越性门 + hard safety；**不训练 / 不 F5 / 不 T8** | Dev + CUDA（eval only） | Dev：A4 telemetry + analyzer + manifest + packet；CUDA：`cuda-s3r3-a4-paired-eval` | `tickets-phase6-s3r3-a4-recovery-20260717.md` 退出门全勾 | **Dev complete / packet path+TMP amended / CUDA fresh retry pending**（历史 attempt `…_124409`：① STREAM1 root mismatch ② ZMQ IPC path >107 under long `$RUN_DIR/tmp`；无 accepted rollout；lease 已释放；证据 `path_blocker/`；packet 已改 `…/stream1_final` + short `/tmp/p6s3r3_${RUN_STAMP}`） |
 | S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | blocked（S3-R2 rejected；S3-R3 pending） |
 | S5 Escalate curriculum 诊断 | T9 L1/L2/L3 生成、闸门与 probe | Dev + CUDA | Dev A5；随后仅 `cuda-t9-escalate-probe` | 得到 direct RL / T10 / T11 的唯一分支结论 | blocked |
 | S6 条件修复路径 | 按 S5 证据执行：直接 RL 则跳过；否则 T10 K boost 或 T11 booster | 视分支而定 | 只启动被实际触发的 Agent；T11 按 data → patch → reprobe 串行 | Escalate pass@8 脱离 0，checkpoint/配置血缘冻结 | blocked |
@@ -100,12 +100,31 @@
     + 15 canary）；packet
     `phase6/cuda-packets/S3-R3-A4-PAIRED-EVAL/task_packet.md`；
     ticket `phase6/tickets/tickets-phase6-s3r3-a4-recovery-20260717.md`。
-  - CUDA server 当前 powered off → S3-R3 状态为
-    **Dev complete / pending CUDA paired eval**；不得远程访问
-    或尝试 CUDA 执行。配对语义为 identical task/K/runtime contract
-    + task-level Δ（`free_rollout_eval` **不**消费全局 SEED；仅
-    bootstrap seed 决定性）。T7 17 条 hard 任务走
-    `--supplemental-task-jsonl` fail-closed 合并。
+  - 配对语义为 identical task/K/runtime contract + task-level Δ
+    （`free_rollout_eval` **不**消费全局 SEED；仅 bootstrap seed
+    决定性）。T7 17 条 hard 任务走 `--supplemental-task-jsonl`
+    fail-closed 合并。
+  - **Historical CUDA attempt（immutable; not acceptance；run retained）：**
+    run `s3r3_a4_paired_eval_20260717_124409`。两项 pre-acceptance
+    executable blockers：
+    1. `BLOCKED_PACKET_PATH_MISMATCH` — packet 曾冻结 dataset root
+       `/root/autodl-tmp/data/stream1_v1.0`，free_rollout 需要 flat
+       corpus。
+    2. ZMQ IPC path too long — attempt2 在 TMPDIR 置于长
+       `$RUN_DIR/tmp/armA_gpu*` 下时 vLLM 绑定失败（path len **119 >
+       107** `sockaddr_un.sun_path`）；详见
+       `path_blocker/preflight/launch_failure_diagnostics.txt`。
+    **无** accepted rollout；lease released 2026-07-17T12:47:59Z；
+    证据 `phase6/artifacts/s3r3_cuda_evidence/path_blocker/`。
+  - **Prospective packet amendment：** executable `STREAM1` 改为
+    `/root/autodl-tmp/data/stream1_v1.0/stream1_final`；四份
+    `agent_sft_*.jsonl` 以 path_blocker 导入的精确 SHA-256
+    fail-closed 预检；四 shard 启动使用短路径
+    `$TMP_ROOT=/tmp/p6s3r3_${RUN_STAMP}`（独占创建、IPC ≤107、写入
+    config/startup、lease release 证据落盘后才清理）；T7 supplemental
+    与其余 runtime/checkpoint 合同不变；analyzer/scientific gates
+    不变。状态：**Dev complete / packet path+TMP amended / CUDA fresh
+    retry pending**（新 `RUN_NAME`；不得复用 / 删除 blocked run dir）。
 - S4/T8 及之后所有阶段保持 blocked；不得通过改口径或重释已完成
   T4-R / T4-R2 run 追溯改判。
 
