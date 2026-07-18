@@ -1,9 +1,10 @@
 # Tickets: Phase 6 S4 — T8 B2 Tier 1 formal acceptance
 
 > 日期：2026-07-18
-> 状态：**Dev freeze draft ready** — CUDA rsync/power-on/execute **BLOCKED** until lineage pin
-> `implementation_base`：**`e5fa874`**（reviewed code only; **does not** contain this ticket/packets/evidence）
-> `packet_freeze_commit`：**`TO_BE_PINNED_AFTER_FREEZE_COMMIT`**（required CUDA sync HEAD / `.dev-lineage` after pin; **not** `e5fa874`）
+> 状态：**Dev freeze COMPLETE**（lineage-pin edits done；CUDA **pending power-on**；no execution）
+> `implementation_base`：**`e5fa874aa88dfdfce217835e6ff166bd62708b40`**（code only）
+> `packet_freeze_commit`：**`52d2667eb0f8693a3363ab215392c72ab7f3b184`**（scientific freeze parent）
+> `sync_lineage`：**orchestrator-supplied** at rsync → remote `.dev-lineage`（fail-closed equality; not self-embedded pin hash）
 > 上游：
 > - Spec + A1–A4：`phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`
 > - Orchestration：`phase6/phase6-tier1-tier2-herdr-agent-orchestration.md`
@@ -35,24 +36,27 @@ family-clustered bootstrap 主功效门。**不** 继承 T4-R2 权重，**不** 
 6. **No F5 / No S5+ / No T12**：B2 不启用滚动重筛；F5 不实现；不启动
    T9–T13。
 7. **fail-closed**：哈希 / ART blob / Stream1 / lease / secret-scan 任一失败即停。
-8. **双 commit 血缘（fail-closed）**：
-   - `implementation_base = e5fa874`：审阅代码基线；**不含**本 ticket/packets/evidence。
-   - `packet_freeze_commit = TO_BE_PINNED_AFTER_FREEZE_COMMIT`：将包含可执行
-     S4 产物的 follow-up lineage-pin commit；**CUDA rsync HEAD** 与
-     **`.dev-lineage` 必须等于此值**（pin 之后）。
-   - placeholder 仍在时：**禁止** CUDA power-on / rsync / train / eval；packet 必须 abort。
+8. **三字段血缘（fail-closed；禁止自引用 hash）**：
+   - `implementation_base = e5fa874aa88dfdfce217835e6ff166bd62708b40`：代码审阅基线。
+   - `packet_freeze_commit = 52d2667eb0f8693a3363ab215392c72ab7f3b184`：已提交的
+     scientific freeze parent（引入 S4 ticket/packets/evidence）。
+   - `sync_lineage`：lineage-pin 后续 commit 的 clean Dev HEAD，由 orchestrator
+     在 rsync 时提供为 `EXPECTED_SYNC_LINEAGE` 并**原样**写入 remote `.dev-lineage`
+     （40-hex；≠ implementation_base；含 pinned packets）。
+   - 内容完整性：`s4_t8_packet_manifest.sha256`（与 commit self-hash 无关）。
+   - **禁止**要求 `.dev-lineage == packet_freeze_commit`（pin commit 无法内嵌自身最终 hash）。
 
 ## DAG
 
 ```text
-implementation_base e5fa874  (code only; no S4 packets)
+implementation_base e5fa874  (code only)
         │
-        ▼  author S4 ticket/packets/evidence (working tree; not yet pinned)
-packet_freeze_commit = TO_BE_PINNED_AFTER_FREEZE_COMMIT
+        ▼  scientific freeze parent
+packet_freeze_commit = 52d2667  (S4 ticket/packets/evidence introduced)
         │
-        ▼  lineage-pin commit replaces placeholder everywhere
-CUDA rsync of packet_freeze_commit (no --delete) + .dev-lineage match
-        │
+        ▼  lineage-pin edits (this tree) committed → sync_lineage = that clean HEAD
+orchestrator rsync + write .dev-lineage = EXPECTED_SYNC_LINEAGE (= sync_lineage)
+        │  + verify s4_t8_packet_manifest.sha256
         ▼  owner power-on when CUDA available
 CUDA: cuda-t8-b2-run   (50-step GRPO; one lease [0,1])
         │
@@ -184,8 +188,8 @@ T6 SFT baseline metrics (frozen comparison anchors):
 | D3 | Ticket + `T8-B2-RUN` + `T8-B2-EVAL` fail-closed packets | **done** |
 | D4 | Stage plan → S4 **current** with Dev freeze status | **done** |
 | D5 | Code change if gap | **not needed** |
-| D6 | Lineage-pin: replace `TO_BE_PINNED_AFTER_FREEZE_COMMIT` with real freeze commit | **pending** (blocks CUDA) |
-| D7 | CUDA power-on / rsync / execute | **blocked** until D6 + CUDA on + owner power-on |
+| D6 | Lineage-pin: set `packet_freeze_commit=52d2667…` + three-field contract + packet manifest | **done** (this edit tree; commit next) |
+| D7 | CUDA power-on / rsync / execute | **pending power-on** (orchestrator supplies `sync_lineage`) |
 
 ## Packets
 
@@ -200,14 +204,15 @@ Existing code **fully supports** the frozen train/eval path:
   env (proven on T4-R2).
 - Eval: `phase6/free_rollout_eval.py`, `phase6/dual_val_report.py`,
   `phase6/paired_checkpoint_eval.py` bootstrap primitives.
-- No source edit required on `implementation_base` `e5fa874` for the train/eval
-  path; S4 docs/packets themselves land only in `packet_freeze_commit`.
+- No source edit required on `implementation_base` for the train/eval path.
+- Scientific freeze parent: `packet_freeze_commit=52d2667…`.
+- Content integrity: `phase6/artifacts/s4_t8_dev_evidence/s4_t8_packet_manifest.sha256`.
 
-## Exit of this Dev freeze (pre lineage-pin)
+## Exit of this Dev freeze (lineage-pin edits complete)
 
-- S4 marked **current** with Dev freeze **draft** ready.
-- CUDA execution **not** started; **not** ready for rsync/power-on while
-  `packet_freeze_commit = TO_BE_PINNED_AFTER_FREEZE_COMMIT`.
-- After lineage-pin: request CUDA power-on → rsync **`packet_freeze_commit`**
-  (no `--delete`) → `.dev-lineage` must match **`packet_freeze_commit`**.
-- First CUDA agent: **only** `cuda-t8-b2-run`.
+- S4 marked **current** with Dev freeze **COMPLETE**.
+- CUDA execution **not** started; **pending power-on**.
+- Next: commit lineage-pin → orchestrator rsync (no `--delete`) with
+  `EXPECTED_SYNC_LINEAGE` = clean pin-commit HEAD → write remote `.dev-lineage`
+  to the same value → verify packet manifest → **only** `cuda-t8-b2-run`.
+- `.dev-lineage` must equal **`EXPECTED_SYNC_LINEAGE`**, not `packet_freeze_commit`.

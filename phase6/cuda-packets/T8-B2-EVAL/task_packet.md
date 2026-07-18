@@ -1,10 +1,11 @@
 # Phase 6 S4 T8 CUDA Task Packet — B2 Dual-Val Eval Only (`cuda-t8-b2-eval`)
 
-> **Lineage status (fail-closed):** `implementation_base = e5fa874` (code only).
-> `packet_freeze_commit = TO_BE_PINNED_AFTER_FREEZE_COMMIT`.
-> **CUDA rsync / power-on / lease / free_rollout are BLOCKED** until a follow-up
-> lineage-pin commit replaces the placeholder everywhere and `.dev-lineage`
-> equals that pinned commit (never bare `implementation_base`).
+> **Lineage status (fail-closed):** Dev freeze **COMPLETE**.
+> `implementation_base = e5fa874aa88dfdfce217835e6ff166bd62708b40`.
+> `packet_freeze_commit = 52d2667eb0f8693a3363ab215392c72ab7f3b184` (scientific freeze parent).
+> `sync_lineage` = orchestrator-supplied `EXPECTED_SYNC_LINEAGE` → remote `.dev-lineage`.
+> Content: `s4_t8_packet_manifest.sha256`. CUDA **pending power-on**.
+> **Do not** require `.dev-lineage == packet_freeze_commit`.
 
 ## Scope
 
@@ -37,12 +38,13 @@ Agent contract:
 
 ## Blocked by
 
-- [ ] **`packet_freeze_commit` pinned** (no remaining
-      `TO_BE_PINNED_AFTER_FREEZE_COMMIT` in S4 ticket/packets/freeze lock)
-- [ ] `.dev-lineage` equals **`packet_freeze_commit`** (not bare `implementation_base` `e5fa874`)
+- [x] S4 scientific freeze parent `packet_freeze_commit=52d2667…` + lineage-pin contract
+- [ ] **`EXPECTED_SYNC_LINEAGE` set**; remote `.dev-lineage` equals it (40-hex; ≠ implementation_base)
+- [ ] Packet manifest preflight green
 - [ ] `cuda-t8-b2-run` handoff present with:
-  - `packet_freeze_commit` / `dev_lineage` equal to pinned freeze commit
-  - `implementation_base=e5fa874` recorded for code baseline
+  - `packet_freeze_commit=52d2667eb0f8693a3363ab215392c72ab7f3b184`
+  - `implementation_base=e5fa874aa88dfdfce217835e6ff166bd62708b40`
+  - `dev_lineage` / `sync_lineage` equal to `EXPECTED_SYNC_LINEAGE`
   - `train_steps_total=50` / `step_semantics=total_from_sft_cold_start`
   - `final_adapter_sha256` + remote path
   - operational gates documented
@@ -67,60 +69,74 @@ Agent contract:
 
 ## Frozen inputs
 
-### Dev lineage (two-commit contract)
+### Dev lineage (three-field contract; no self-hash)
 
 | Field | Value | Role |
 |---|---|---|
-| `implementation_base` | `e5fa874` (`e5fa874aa88dfdfce217835e6ff166bd62708b40`) | Reviewed code base; **not** CUDA sync HEAD; packets not in this commit alone |
-| `packet_freeze_commit` | `TO_BE_PINNED_AFTER_FREEZE_COMMIT` | Required CUDA sync HEAD / `.dev-lineage` / B2-run handoff lineage after pin |
+| `implementation_base` | `e5fa874aa88dfdfce217835e6ff166bd62708b40` | Reviewed code base |
+| `packet_freeze_commit` | `52d2667eb0f8693a3363ab215392c72ab7f3b184` | Scientific freeze parent |
+| `sync_lineage` | `EXPECTED_SYNC_LINEAGE` | Orchestrator rsync HEAD → remote `.dev-lineage` |
 
-Fail-closed lineage preflight (abort before lease / free_rollout):
+Fail-closed lineage + content preflight (abort before lease / free_rollout):
+
+Orchestrator **must** export `EXPECTED_SYNC_LINEAGE` (40-hex lineage-pin HEAD)
+before launch; remote `.dev-lineage` must match it exactly.
 
 ```bash
 REPO=/root/agentic-gov
-PLACEHOLDER=TO_BE_PINNED_AFTER_FREEZE_COMMIT
 IMPLEMENTATION_BASE=e5fa874aa88dfdfce217835e6ff166bd62708b40
+PACKET_FREEZE_COMMIT=52d2667eb0f8693a3363ab215392c72ab7f3b184
 LOCK=$REPO/phase6/artifacts/s4_t8_dev_evidence/s4_t8_dev_freeze_lock.json
+MANIFEST=$REPO/phase6/artifacts/s4_t8_dev_evidence/s4_t8_packet_manifest.sha256
 test -f "$LOCK"
+test -f "$MANIFEST"
 
-PACKET_FREEZE_COMMIT="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lineage_contract"]["packet_freeze_commit"])' "$LOCK")"
-if [ -z "$PACKET_FREEZE_COMMIT" ] || [ "$PACKET_FREEZE_COMMIT" = "$PLACEHOLDER" ]; then
-  echo "FATAL: packet_freeze_commit still placeholder ($PACKET_FREEZE_COMMIT); eval blocked" >&2
+if [ -z "${EXPECTED_SYNC_LINEAGE:-}" ]; then
+  echo "FATAL: EXPECTED_SYNC_LINEAGE unset; eval blocked" >&2
+  exit 1
+fi
+if ! printf '%s' "$EXPECTED_SYNC_LINEAGE" | grep -Eq '^[0-9a-f]{40}$'; then
+  echo "FATAL: EXPECTED_SYNC_LINEAGE must be 40 lowercase hex chars" >&2
+  exit 1
+fi
+if [ "$EXPECTED_SYNC_LINEAGE" = "$IMPLEMENTATION_BASE" ]; then
+  echo "FATAL: EXPECTED_SYNC_LINEAGE must differ from implementation_base" >&2
   exit 1
 fi
 
-for f in \
-  "$REPO/phase6/cuda-packets/T8-B2-EVAL/task_packet.md" \
-  "$REPO/phase6/cuda-packets/T8-B2-RUN/task_packet.md" \
-  "$REPO/phase6/tickets/tickets-phase6-s4-t8-b2-20260718.md" \
-  "$LOCK" \
-  "$REPO/phase6/artifacts/s4_t8_dev_evidence/t8_hard_val_bootstrap_panel.summary.json" \
-  "$REPO/phase6/phase6-tier1-tier2-stage-plan.md"
-do
-  if grep -q "$PLACEHOLDER" "$f"; then
-    echo "FATAL: packet_freeze_commit still placeholder in $f" >&2
+GOT_PFC="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["lineage_contract"]["packet_freeze_commit"])' "$LOCK")"
+test "$GOT_PFC" = "$PACKET_FREEZE_COMMIT" || {
+  echo "FATAL: freeze lock packet_freeze_commit mismatch" >&2; exit 1; }
+
+cd "$REPO"
+while read -r exp path; do
+  [ -z "$exp" ] && continue
+  case "$exp" in \#*) continue ;; esac
+  test -f "$path" || { echo "FATAL: missing $path" >&2; exit 1; }
+  got="$(sha256sum "$path" | awk '{print $1}')"
+  test "$got" = "$exp" || {
+    echo "FATAL: manifest mismatch $path" >&2
+    echo "  expected $exp got $got" >&2
     exit 1
-  fi
-done
+  }
+done < "$MANIFEST"
 
 test -f "$REPO/.dev-lineage"
-DEV_LINEAGE="$(tr -d '[:space:]' <"$REPO/.dev-lineage" | head -c 64)"
-if [ "$DEV_LINEAGE" = "$IMPLEMENTATION_BASE" ] || [ "$DEV_LINEAGE" = "e5fa874" ]; then
-  echo "FATAL: .dev-lineage is implementation_base only; packets are not in that commit" >&2
+DEV_LINEAGE="$(tr -d '[:space:]' <"$REPO/.dev-lineage")"
+test "$DEV_LINEAGE" = "$EXPECTED_SYNC_LINEAGE" || {
+  echo "FATAL: .dev-lineage=$DEV_LINEAGE != EXPECTED_SYNC_LINEAGE=$EXPECTED_SYNC_LINEAGE" >&2
   exit 1
-fi
-if [ "$DEV_LINEAGE" != "$PACKET_FREEZE_COMMIT" ] \
-  && [ "${PACKET_FREEZE_COMMIT#"$DEV_LINEAGE"}" = "$PACKET_FREEZE_COMMIT" ] \
-  && [ "${DEV_LINEAGE#"$PACKET_FREEZE_COMMIT"}" = "$DEV_LINEAGE" ]; then
-  echo "FATAL: .dev-lineage=$DEV_LINEAGE != packet_freeze_commit=$PACKET_FREEZE_COMMIT" >&2
+}
+test "$DEV_LINEAGE" != "$IMPLEMENTATION_BASE" || {
+  echo "FATAL: .dev-lineage must not be bare implementation_base" >&2
   exit 1
-fi
+}
+# Do NOT require DEV_LINEAGE == PACKET_FREEZE_COMMIT
 
-# B2-run handoff must carry the same pinned freeze commit
-# (path from prior unit; abort if missing or mismatched)
-# HANDOFF=$B2_RUN_DIR/handoff.json  # set from blocked-by inputs
-# python3 -c '...' verify handoff.packet_freeze_commit / handoff.dev_lineage
+# B2-run handoff must record same implementation_base / packet_freeze_commit
+# and dev_lineage == EXPECTED_SYNC_LINEAGE
 ```
+
 
 - Hard-val tasks:
   `/root/agentic-gov/phase6/data/hard_val_v1/hard_val_tasks_v1.jsonl`
