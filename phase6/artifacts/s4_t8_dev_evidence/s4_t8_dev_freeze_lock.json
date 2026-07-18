@@ -1,0 +1,116 @@
+{
+  "branch": "sunxichen/phase6-rl-exp",
+  "code_change_required": false,
+  "code_gap_audit": {
+    "eval_path": "SUPPORTED — free_rollout_eval + dual_val_report metrics + paired_checkpoint_eval.family_clustered_bootstrap_ci primitives (run-local analyzer OK; dual_val_report bootstrap block remains pending-status contract, primary gate lives in separate t8 bootstrap report)",
+    "f5": "FORBIDDEN — not implemented; post-run triad record only",
+    "t12_d8": "FORBIDDEN in B2 — no rolling rescreen enablement",
+    "train_path": "SUPPORTED — same T4-R2 F1+F2+A3+Tier0 stack; TRAIN_STEPS=50 total from SFT"
+  },
+  "cuda_sync_and_power_on_blocked_until_packet_freeze_commit_pinned": true,
+  "eval_contract": {
+    "bootstrap_seed": 20260718,
+    "hard_val_primary": {
+      "k": 8,
+      "panel_manifest": "phase6/artifacts/s4_t8_dev_evidence/t8_hard_val_bootstrap_panel.jsonl",
+      "path": "phase6/data/hard_val_v1/hard_val_tasks_v1.jsonl",
+      "tasks": 180,
+      "tasks_sha256": "edd915104b81f59be1a69b96d8f890314ad8c40d851338adb9ae7704929bf929"
+    },
+    "old_val_canary": {
+      "k": 8,
+      "manifest_sha256": "73aeee7a1209f2a39fe465c0b6ded6db7abb0b69d1dbc674b19a7da6d51c5621",
+      "remote_manifest": "/root/autodl-tmp/data/stream1_v1.0/splits/val/agent_sft_val.manifest.jsonl",
+      "stream1_flat": "/root/autodl-tmp/data/stream1_v1.0/stream1_final",
+      "tasks": 199
+    },
+    "pairing": "identical hard-val task set + K=8 + runtime contract; free_rollout does not consume global SEED",
+    "primary_gate": "family-clustered 95% CI lower bound of mean hard-val task-level Δ(rollout_success B2−SFT) > 0",
+    "safety_gate": "format/hard rates <=0.05 absolute; hard-val format/hard increase vs SFT <=0.02; old-val task pass@K and rollout strict_success must not degrade vs T6 SFT baseline (delta >= -1e-12 numerical tolerance)",
+    "sft_baseline_source": "T6 accepted run s3_t6_baseline_eval_20260715_171921 (reuse if remote hashes match; else re-run SFT arm only under identical contract)"
+  },
+  "historical_paths_immutable": [
+    "phase6/artifacts/s3r2_cuda_evidence/t4r2/",
+    "phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/",
+    "handoff/handoff-phase6-s3r2-acceptance-20260717.md",
+    "handoff/handoff-phase6-s3r3-a4-acceptance-20260718.md"
+  ],
+  "lineage_contract": {
+    "cuda_sync_and_power_on_status": "BLOCKED_UNTIL_LINEAGE_PIN",
+    "cuda_sync_head": "packet_freeze_commit (NOT implementation_base)",
+    "dev_lineage_file_must_equal": "packet_freeze_commit",
+    "implementation_base": "e5fa874aa88dfdfce217835e6ff166bd62708b40",
+    "implementation_base_role": "reviewed code base at clean HEAD when S4 Dev freeze content was authored; does NOT contain uncommitted S4 ticket/packets/evidence",
+    "implementation_base_short": "e5fa874",
+    "lineage_pin_required_before_cuda": true,
+    "note": "S4 ticket, cuda-packets, and s4_t8_dev_evidence are not in implementation_base. CUDA rsync/power-on/execution remain blocked until a follow-up lineage-pin commit replaces packet_freeze_commit placeholder everywhere with the real freeze commit hash that contains executable packets.",
+    "packet_freeze_commit": "TO_BE_PINNED_AFTER_FREEZE_COMMIT",
+    "packet_freeze_commit_role": "commit that will contain executable S4 ticket + T8-B2-RUN/EVAL packets + this evidence tree; required CUDA sync HEAD and .dev-lineage value",
+    "placeholder_token": "TO_BE_PINNED_AFTER_FREEZE_COMMIT",
+    "replace_placeholder_in": [
+      "phase6/tickets/tickets-phase6-s4-t8-b2-20260718.md",
+      "phase6/cuda-packets/T8-B2-RUN/task_packet.md",
+      "phase6/cuda-packets/T8-B2-EVAL/task_packet.md",
+      "phase6/artifacts/s4_t8_dev_evidence/s4_t8_dev_freeze_lock.json",
+      "phase6/artifacts/s4_t8_dev_evidence/t8_hard_val_bootstrap_panel.summary.json",
+      "phase6/artifacts/s4_t8_dev_evidence/README.md",
+      "phase6/phase6-tier1-tier2-stage-plan.md"
+    ],
+    "two_commit_contract": true
+  },
+  "pool": {
+    "f2_desat_surface": true,
+    "fractions": "0.8/0.1/0.1",
+    "groups_per_step": 8,
+    "k": 8,
+    "overlay_sha256": "2af03118596105829826c466bfd4f08352cc1ba7692039e1a9798a516874dfab",
+    "phase6_loss_norm_n": 2560,
+    "route_sha256": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+    "runtime_core_easy_curriculum_diagnostic": "858/1915/0/19",
+    "seed": 20260609,
+    "version": "learnability-v2-6dcd1ed7-r3-2af03118"
+  },
+  "sequencing": {
+    "no_f5": true,
+    "no_s5_plus": true,
+    "one_phase6_lease_at_a_time": true,
+    "order": [
+      "cuda-t8-b2-run",
+      "archive/handoff",
+      "cuda-t8-b2-eval"
+    ]
+  },
+  "stage": "S4",
+  "start_checkpoint": {
+    "identity": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "rationale": "D17 clean attribution; Tier 1 claim is B2 final vs SFT baseline on hard val; T4-R2 final is prior short-run evidence only (S3-R3 A4 accepted separately)",
+    "semantics": "SFT cold start for B2; do NOT resume T4-R2 adapter weights"
+  },
+  "step_semantics": {
+    "lr_schedule": "cosine_decay LR_START=1e-5 → LR_END=3e-6 over these 50 steps",
+    "meaning": "TOTAL outer steps from SFT start on a fresh ART model name",
+    "not": [
+      "NOT 50 additional steps on top of T4-R2 15",
+      "NOT 35 remaining to complete a 50-step lineage from T4-R2",
+      "NOT resume/continue ART state from s3r2_t4r2_b1r2_20260717_143808"
+    ],
+    "offline_50step_composition": {
+      "core": 349,
+      "curriculum": 0,
+      "easy_canary": 51,
+      "gradient_expected_all_fail": 0.022220428172434897,
+      "gradient_expected_all_pass": 0.044159747493375937,
+      "note": "A3 offline F2 gates remain the accepted 15-step evidence; 50-step expectations are observational preflight only. Runtime drop gates use actual non-canary AF/AP."
+    },
+    "selection_audit_expected_rows": 400,
+    "train_steps": 50
+  },
+  "ticket": "T8",
+  "upstream_verdicts_preserved": {
+    "S3R2_T4R2_residual_gate_v1": "REJECT frozen unchanged",
+    "S3R3_A4_paired_eval": "accepted under A4",
+    "S3R_T4R": "rejected",
+    "S3_T4_B1": "rejected"
+  }
+}

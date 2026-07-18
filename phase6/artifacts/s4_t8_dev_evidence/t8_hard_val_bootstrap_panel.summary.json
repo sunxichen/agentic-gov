@@ -1,0 +1,39 @@
+{
+  "by_expected_terminal_action": {
+    "Escalate": 66,
+    "Finish": 102,
+    "FinishWithRefusal": 12
+  },
+  "by_task_type": {
+    "account_balance_query": 15,
+    "loan_repayment_query": 60,
+    "withdrawal_for_purchase": 59,
+    "withdrawal_for_rent": 46
+  },
+  "implementation_base": "e5fa874",
+  "implementation_base_full": "e5fa874aa88dfdfce217835e6ff166bd62708b40",
+  "packet_freeze_commit": "TO_BE_PINNED_AFTER_FREEZE_COMMIT",
+  "lineage_note": "implementation_base is reviewed code only; CUDA sync HEAD must equal packet_freeze_commit after the lineage-pin commit replaces the placeholder",
+  "family_clustered_equals_task_level": true,
+  "hard_val_tasks_sha256": "edd915104b81f59be1a69b96d8f890314ad8c40d851338adb9ae7704929bf929",
+  "k_eval_frozen": 8,
+  "matches_t6_k": true,
+  "n_tasks": 180,
+  "n_unique_families": 180,
+  "panel": "all primary (hard val); old val is separate regression canary",
+  "panel_sha256": "4a1b7764b81ad503a4c85e0d661d7f20c64de45d3ffe53cce7f281fdfefe0afb",
+  "purpose": "S4/T8 hard-val primary panel for family-clustered bootstrap vs T6 SFT baseline",
+  "shard_gpu0_sha256": "86c01ee51d7f522d9feba9b531d2b2fc1057ce9616901e5f7a35e1ee28fcf3af",
+  "shard_gpu1_sha256": "5a97a8380bfed86fcdc36e7f0189e339c2616a7deab346cd783b66bc3fd543a2",
+  "shard_method": "sorted_task_id_contiguous_90_90",
+  "t6_sft_baseline": {
+    "hard_val_rollout_strict_success_rate": 0.6666666666666666,
+    "hard_val_task_pass_at_k_rate": 0.8666666666666667,
+    "hard_val_tasks_sha256": "edd915104b81f59be1a69b96d8f890314ad8c40d851338adb9ae7704929bf929",
+    "k": 8,
+    "old_val_manifest_sha256": "73aeee7a1209f2a39fe465c0b6ded6db7abb0b69d1dbc674b19a7da6d51c5621",
+    "old_val_rollout_strict_success_rate": 0.9013819095477387,
+    "old_val_task_pass_at_k_rate": 1.0,
+    "run": "s3_t6_baseline_eval_20260715_171921"
+  }
+}
