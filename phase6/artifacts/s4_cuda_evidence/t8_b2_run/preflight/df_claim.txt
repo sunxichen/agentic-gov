@@ -1,0 +1,4 @@
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/md0              200G   65G  136G  33% /root/autodl-tmp
+AutoFS:fswestb245573  200G   24G  177G  12% /autodl-fs/data
+overlay                30G   22G  8.9G  71% /

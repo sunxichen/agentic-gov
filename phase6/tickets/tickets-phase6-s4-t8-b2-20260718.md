@@ -1,10 +1,10 @@
 # Tickets: Phase 6 S4 — T8 B2 Tier 1 formal acceptance
 
 > 日期：2026-07-18
-> 状态：**Operational recovery READY**（scientific freeze parent unchanged；prior CUDA attempt **FAIL_CLOSED**；eval **blocked**；fresh local-disk 50-step retry authorized）
+> 状态：**CLOSED — executed, rejected**（Tier-1 primary FAIL for `B2-resume38-optimizer-reset`；train operational **PASS_WITH_DEVIATION**；safety+old-val **PASS**；canonical uninterrupted B2 **unresolved**；no F5；no positive superiority；scientific freeze parent unchanged）
 > `implementation_base`：**`e5fa874aa88dfdfce217835e6ff166bd62708b40`**（code only）
 > `packet_freeze_commit`：**`52d2667eb0f8693a3363ab215392c72ab7f3b184`**（scientific freeze parent）
-> `sync_lineage`：**orchestrator-supplied** at rsync → remote `.dev-lineage`（fail-closed equality; not self-embedded pin hash）
+> `sync_lineage`：**`c4ccc41772ff17a0eaa4fb7e3e4e3fd2e0bbd304`**（executed CUDA `.dev-lineage` / Dev HEAD at close）
 > 上游：
 > - Spec + A1–A4：`phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`
 > - Orchestration：`phase6/phase6-tier1-tier2-herdr-agent-orchestration.md`
@@ -14,6 +14,9 @@
 > - T4-R2 residual ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`（REJECT unchanged）
 > Dev freeze evidence：`phase6/artifacts/s4_t8_dev_evidence/`
 > Failed CUDA attempt evidence：`phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/`
+> Train success compact：`phase6/artifacts/s4_cuda_evidence/t8_b2_run/`
+> Eval compact：`phase6/artifacts/s4_cuda_evidence/t8_b2_eval/`
+> Adjudication ledger：`phase6/artifacts/s4_cuda_evidence/s4_t8_adjudication_ledger.{json,md}`
 
 ## 一句话
 
@@ -40,6 +43,69 @@ history，**FAIL_CLOSED**；lease 已释放；eval **未** 启动。Owner 决策
    新 ART_MODEL_NAME / 新 evidence / 清 lease）；第二次失败或 scientific/
    quality/OOM/hash/lineage/secret/ambiguous → fail-closed 交 owner。
 6. **不** 改 source code、**不** patch Arrow dummy dataset、**不** 开 eval/F5/T12/S5+。
+
+### 2026-07-18 close-out (dev-s4-t8-close)
+
+CUDA recovery train + eval completed; compact evidence imported; independent
+validation passed. **No commit/push** from this close agent (orchestrator review).
+
+| Axis | Result |
+|---|---|
+| Train operational | **PASS_WITH_DEVIATION / accepted-with-action** |
+| Primary Tier-1 efficacy | **FAIL / REJECT** for exact variant `B2-resume38-optimizer-reset` |
+| Safety | **PASS** (format Δ `0`; hard Δ `-0.0006944444444444441`) |
+| Old-val canary | **PASS** (pass@8 `1.0`/`1.0`; strict `0.910…` ≥ `0.901…`) |
+| Canonical uninterrupted B2 | **unresolved / unconfirmed** (not rejected by this run) |
+| Positive superiority | **none** |
+| F5 | **NOT_TRIGGERED**; not implemented (see F5 governance annotation below) |
+| Scientific gates | **unchanged** (no retroactive edit) |
+
+**Train** `s4_t8_b2_20260718_092012` (local `/root/autodl-tmp`):
+
+- 50 unique history steps **1–50**; final ckpt `0050`; rc=0.
+- Final adapter SHA
+  `463d2891ba5a90a391cc4685e0459e28347d0899b1fa4a4261fe8fd20c3a3e10`.
+- After SIGSEGV following step 38, **owner prospectively directed in-place
+  resume from ckpt 0038** (historical owner override vs packet fresh-retry
+  wording; frozen packet text **not** rewritten).
+- Continued: adapter weights / step numbering / absolute cosine LR.
+- Reset: optimizer moments + process-local fuse/grad-guard rolling state.
+- Selection audit raw **408** (step 38 gather repeated → 16 rows);
+  analytical last-8-per-step **400** covering all 50 outer steps.
+- Aborted fresh attempt `s4_t8_b2_20260718_112657` contributed **no** accepted
+  weights/updates.
+- Lease released `2026-07-18T12:14:53Z`; GPUs idle; residual none.
+
+**F5 governance annotation (non-blocking review correction):**
+
+- Immutable import `phase6/artifacts/s4_cuda_evidence/t8_b2_run/f5_triad_record.json`
+  is **not** rewritten. It used **operational quality checks** only (reward /
+  format-failure / hard-violation), **not** the historical frozen F5 literal
+  three-part triad. Do **not** infer that file correctly evaluated the literal
+  triad.
+- Correct F5 conclusion remains **NOT_TRIGGERED** because:
+  1. The frozen triad belonged to the already-closed **T4-R2** unit; and
+  2. Even if conservatively extrapolated to T8, observed overall AP/drop mean
+     is **0.0975 < 0.10**, so the first condition fails and all three cannot hold.
+- F5 was not implemented / not started in S4/T8.
+
+**Eval** `s4_t8_b2_eval_20260718_123322` arm **`B2-resume38-optimizer-reset`**:
+
+- Hard 1440 / old 1592 clean rows; adapter hash match; SFT T6 reuse.
+- Hard B2 pass@8 `0.8555555555555555`; strict `0.6645833333333333`.
+- Frozen bootstrap seed `20260718`, n=10000, α=0.05:
+  point `-0.0020833333333333333`,
+  95% CI `[-0.024305555555555556, 0.02013888888888889]` → CI lower ≤ 0 → **FAIL**.
+- Independent recompute via `phase6.paired_checkpoint_eval` matched exactly.
+- Helper schema note (not scientific rejection): dual_val report has
+  `bootstrap_ci.status=evaluated` while a T6 Dev validate helper expected
+  historical `pending_s3_cuda_execution`.
+- Lease released `2026-07-18T15:03:42Z`; GPUs 0 MiB/0%; residual none;
+  post secret scan PASS.
+
+**Next:** orchestrator reviews uncommitted evidence/ledger; S5+ remains blocked
+unless owner amends scope; any canonical uninterrupted B2 attempt is a **new**
+execution unit.
 
 ## 冻结原则
 
@@ -151,45 +217,48 @@ T6 SFT baseline metrics (frozen comparison anchors):
 
 ### A. `cuda-t8-b2-run` operational (must all pass for handoff)
 
-- [ ] Exactly **50/50** outer steps; no OOM / fatal hang
-- [ ] Start checkpoint = frozen SFT path; final adapter under new run ART tree
-- [ ] **non-canary all-fail drop < 5%** (denom = non-canary submitted groups)
-- [ ] **non-canary all-pass drop < 15% soft**（超 → accepted-with-action + 记 D8 工单，不自动开 T12）
-- [ ] overall (incl. canary) AP/AF/drop **reported only**
-- [ ] every-step reward finite and `>= 0.35`
-- [ ] every-step format-failure & hard-violation each `<= 0.05`; no quality fuse
-- [ ] actual grad-guard skip rate `<= 0.02`
-- [ ] per outer step: skipped distinct groups `<= 1`; skips/group `<= K=8`;
+- [x] Exactly **50/50** outer steps; no OOM / fatal hang
+- [x] Start checkpoint = frozen SFT path; final adapter under new run ART tree
+- [x] **non-canary all-fail drop < 5%** (denom = non-canary submitted groups)
+- [x] **non-canary all-pass drop < 15% soft**（max ≈ 0.1429 < 0.15）
+- [x] overall (incl. canary) AP/AF/drop **reported only**
+- [x] every-step reward finite and `>= 0.35`
+- [x] every-step format-failure & hard-violation each `<= 0.05`; no quality fuse
+- [x] actual grad-guard skip rate `<= 0.02`
+- [x] per outer step: skipped distinct groups `<= 1`; skips/group `<= K=8`;
       no two consecutive full-group skip steps
-- [ ] every skip has `seq_len` + `assistant_tokens`
-- [ ] F1: no batch `grad_norm > 10` without dedicated attribution
-- [ ] `selection_audit.jsonl` exactly **400** rows; fields include
-      `gradient_eligible` / `canary` / `sampling_weight`
-- [ ] Offline-expected composition recorded; actual composition reported
-      (reference 50-step offline core/easy ≈ 349/51)
-- [ ] Matched residual / probe residual **diagnostic only** if emitted
+- [x] every skip has `seq_len` + `assistant_tokens`（skip rate 0.0 observed）
+- [x] F1: no batch `grad_norm > 10` without dedicated attribution
+- [x] `selection_audit.jsonl` **analytical last-8-per-step = 400** rows with
+      `gradient_eligible` / `canary` / `sampling_weight`; **raw = 408**
+      (accepted-with-action: resume re-audited outer_step=38)
+- [x] Offline-expected composition recorded; actual composition reported
+- [x] Matched residual / probe residual **diagnostic only** if emitted
       （A4-1：不得作 train 主功效硬门）
-- [ ] F5 triad **evaluated & recorded**; F5 **not implemented / not started**
-- [ ] Compact evidence secret-free; lease released; GPUs idle; no residual procs
-- [ ] Historical T4-R2 / S3-R3 trees untouched
+- [x] F5: run-local operational quality record present (immutable import);
+      frozen F5 literal triad **NOT_TRIGGERED** (T4-R2-unit triad; T8 overall
+      AP/drop mean 0.0975 < 0.10); F5 **not implemented / not started**
+- [x] Compact evidence secret-free; lease released; GPUs idle; no residual procs
+- [x] Historical T4-R2 / S3-R3 trees untouched
 
-### B. `cuda-t8-b2-eval` primary + safety (blocked until A handoff ready)
+### B. `cuda-t8-b2-eval` primary + safety (variant `B2-resume38-optimizer-reset`)
 
-- [ ] B2 final adapter SHA preflight matches run handoff
-- [ ] hard val: exactly **180 tasks × K=8 = 1440** clean rows
-- [ ] old val: exactly **199 tasks × K=8 = 1592** clean rows
-- [ ] SFT comparison arm: reuse T6 detail **only if** remote hashes match T6
-      freeze; else re-run SFT arm under identical contract
+- [x] B2 final adapter SHA preflight matches run handoff
+- [x] hard val: exactly **180 tasks × K=8 = 1440** clean rows
+- [x] old val: exactly **199 tasks × K=8 = 1592** clean rows
+- [x] SFT comparison arm: T6 detail reused under freeze contract
 - [ ] **Primary gate (hard val):** family-clustered 95% CI lower bound of
       mean task-level Δ(rollout_success B2 − SFT) **> 0**
-      (`bootstrap_seed=20260718`, n=10000, α=0.05)
-- [ ] **Safety:** format/hard absolute rates `<= 0.05` on both arms;
+      (`bootstrap_seed=20260718`, n=10000, α=0.05) —
+      **FAIL** (point `-0.002083…`, CI `[-0.0243…, 0.0201…]`)
+- [x] **Safety:** format/hard absolute rates `<= 0.05` on both arms;
       hard-val format/hard increase (B2 − SFT) `<= 0.02`
-- [ ] **Old val canary:** task pass@K and rollout strict_success
+- [x] **Old val canary:** task pass@K and rollout strict_success
       **do not degrade** vs T6 SFT baseline (numerical tol `1e-12`)
-- [ ] dual_val report written; separate `t8_hard_val_bootstrap_report.json`
-      holds primary gate (do not require filling dual_val pending bootstrap block)
-- [ ] Compact evidence; lease released; TMP cleaned; secrets clean
+- [x] dual_val report written; separate `t8_hard_val_bootstrap_report.json`
+      holds primary gate; dual_val `bootstrap_ci.status=evaluated`
+      (T6 helper schema pending-status incompatibility documented, not gate)
+- [x] Compact evidence; lease released; TMP cleaned; secrets clean
 
 ### C. Explicit non-claims
 
@@ -209,8 +278,9 @@ T6 SFT baseline metrics (frozen comparison anchors):
 | D5 | Code change if gap | **not needed** |
 | D6 | Lineage-pin: set `packet_freeze_commit=52d2667…` + three-field contract + packet manifest | **done** |
 | D7 | First CUDA attempt `s4_t8_b2_20260718_063357` | **FAIL_CLOSED** (SIGSEGV rc=139 @ step 11; evidence imported) |
-| D8 | Operational recovery packets: local RUN_ROOT + bounded retry + FAIL_CLOSED record | **done** (this edit tree; no source change) |
-| D9 | CUDA rsync recovery tree + fresh local-disk 50-step execute | **pending** (orchestrator supplies `sync_lineage`) |
+| D8 | Operational recovery packets: local RUN_ROOT + bounded retry + FAIL_CLOSED record | **done** (no source change) |
+| D9 | CUDA recovery train `s4_t8_b2_20260718_092012` + eval `s4_t8_b2_eval_20260718_123322` | **done** (train PASS_WITH_DEVIATION; eval primary FAIL) |
+| D10 | Compact import + independent validation + S4 adjudication close | **done** (uncommitted for orchestrator; no push) |
 
 ## Packets
 
@@ -229,16 +299,24 @@ Existing code **fully supports** the frozen train/eval path:
 - Scientific freeze parent: `packet_freeze_commit=52d2667…`.
 - Content integrity: `phase6/artifacts/s4_t8_dev_evidence/s4_t8_packet_manifest.sha256`.
 
-## Exit of this operational recovery edit
+## Exit of S4 close (dev-s4-t8-close)
 
-- Scientific freeze parent remains `packet_freeze_commit=52d2667…`.
-- Failed attempt `s4_t8_b2_20260718_063357` is immutable FAIL_CLOSED; eval blocked.
-- Compact evidence: `phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/`.
-- Recovery train packet requires local `/root/autodl-tmp/agentic-gov-runs`,
-  fresh SFT 50 total steps, and at most one automatic operational retry.
-- Next (orchestrator): commit this recovery tree → rsync (no `--delete`) with
-  `EXPECTED_SYNC_LINEAGE` = clean recovery-commit HEAD → write remote
-  `.dev-lineage` → verify `s4_t8_packet_manifest.sha256` → **only**
-  `cuda-t8-b2-run` on local disk. Do **not** delete remote failed run until
-  imported evidence is reviewed.
-- `.dev-lineage` must equal **`EXPECTED_SYNC_LINEAGE`**, not `packet_freeze_commit`.
+- Scientific freeze parent remains `packet_freeze_commit=52d2667…` (**unchanged**).
+- Failed attempt `s4_t8_b2_20260718_063357` remains immutable FAIL_CLOSED.
+- Recovery train `s4_t8_b2_20260718_092012`: operational **PASS_WITH_DEVIATION**
+  (owner-directed resume-38 + optimizer/process-state reset; raw audit 408 /
+  analytical 400).
+- Eval arm **`B2-resume38-optimizer-reset`**: primary CI gate **FAIL/REJECT**;
+  safety + old-val **PASS**; no positive superiority claim.
+- Canonical uninterrupted B2 remains **unresolved** (not judged by this run).
+- Compact evidence:
+  - `phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/`
+  - `phase6/artifacts/s4_cuda_evidence/t8_b2_run/`
+  - `phase6/artifacts/s4_cuda_evidence/t8_b2_eval/`
+  - ledger `phase6/artifacts/s4_cuda_evidence/s4_t8_adjudication_ledger.{json,md}`
+- F5 **NOT_TRIGGERED** / not implemented (run-local `f5_triad_record.json` =
+  operational quality only, not frozen literal triad; see close-out annotation);
+  S5+ blocked unless owner amends scope.
+- Next (orchestrator): review uncommitted tree; do **not** retroactively change
+  frozen gates; optional owner decision on any new uninterrupted-B2 unit.
+- No commit/push performed by `dev-s4-t8-close`.

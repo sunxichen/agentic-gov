@@ -1,0 +1,117 @@
+run_dir=/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657
+total 112
+drwxr-xr-x   8 root root  4096 Jul 18 19:29 .
+drwxr-xr-x  22 root root  4096 Jul 18 19:26 ..
+drwxr-xr-x   3 root root    45 Jul 18 19:28 .art
+-rw-r--r--   1 root root   264 Jul 18 19:29 ABORT_OWNER_REDIRECT.json
+-rw-r--r--   1 root root  2972 Jul 18 19:26 config.env
+-rw-r--r--   1 root root  1649 Jul 18 19:29 gpu_lease.json
+-rw-r--r--   1 root root   554 Jul 18 19:26 input_hashes.txt
+drwxr-xr-x   2 root root   148 Jul 18 19:29 logs
+-rw-r--r--   1 root root  3660 Jul 18 19:26 packet_overrides.env
+drwxr-xr-x   2 root root    66 Jul 18 19:26 preflight
+-rw-r--r--   1 root root  2596 Jul 18 19:29 selection_audit.jsonl
+-rw-r--r--   1 root root 25106 Jul 18 19:29 sim_vllm_server.log
+-rw-r--r--   1 root root   693 Jul 18 19:26 startup_status.md
+-rw-r--r--   1 root root 24022 Jul 18 19:26 task_packet.md
+drwxr-xr-x   7 root root  4096 Jul 18 19:29 tmp
+drwxr-xr-x 194 root root 16384 Jul 18 19:29 triton_cache
+drwxr-xr-x   3 root root    27 Jul 18 19:28 wandb
+--- files ---
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/logs/launch.pid
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/logs/train_stdout.log
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/logs/train_stderr.log
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/logs/nli_service.log
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/wandb/wandb/run-20260718_192815-agent-grpo-s4_t8_b2_20260718_112657/run-agent-grpo-s4_t8_b2_20260718_112657.wandb
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/7YHMAFFJIN6JJ33F77NZ3GQ3XRUHBKPURX2H4EE5YOCUWCZFPLNA/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/7YHMAFFJIN6JJ33F77NZ3GQ3XRUHBKPURX2H4EE5YOCUWCZFPLNA/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/7YHMAFFJIN6JJ33F77NZ3GQ3XRUHBKPURX2H4EE5YOCUWCZFPLNA/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/7YHMAFFJIN6JJ33F77NZ3GQ3XRUHBKPURX2H4EE5YOCUWCZFPLNA/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/7YHMAFFJIN6JJ33F77NZ3GQ3XRUHBKPURX2H4EE5YOCUWCZFPLNA/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/7YHMAFFJIN6JJ33F77NZ3GQ3XRUHBKPURX2H4EE5YOCUWCZFPLNA/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/7YHMAFFJIN6JJ33F77NZ3GQ3XRUHBKPURX2H4EE5YOCUWCZFPLNA/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/7YHMAFFJIN6JJ33F77NZ3GQ3XRUHBKPURX2H4EE5YOCUWCZFPLNA/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/KDZTJK7EZ27GL6Z44KMI3VIGJPUDX3CF3KE2ITDLRX5CCIDXFTZQ/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/KDZTJK7EZ27GL6Z44KMI3VIGJPUDX3CF3KE2ITDLRX5CCIDXFTZQ/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/KDZTJK7EZ27GL6Z44KMI3VIGJPUDX3CF3KE2ITDLRX5CCIDXFTZQ/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/KDZTJK7EZ27GL6Z44KMI3VIGJPUDX3CF3KE2ITDLRX5CCIDXFTZQ/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/KDZTJK7EZ27GL6Z44KMI3VIGJPUDX3CF3KE2ITDLRX5CCIDXFTZQ/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/KDZTJK7EZ27GL6Z44KMI3VIGJPUDX3CF3KE2ITDLRX5CCIDXFTZQ/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/KDZTJK7EZ27GL6Z44KMI3VIGJPUDX3CF3KE2ITDLRX5CCIDXFTZQ/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/KDZTJK7EZ27GL6Z44KMI3VIGJPUDX3CF3KE2ITDLRX5CCIDXFTZQ/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/SWLAUQLQ5HUIJRRSS2FZRA3VLZLEQGUCGXRAPLNCMF527EDKAZDQ/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/SWLAUQLQ5HUIJRRSS2FZRA3VLZLEQGUCGXRAPLNCMF527EDKAZDQ/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/SWLAUQLQ5HUIJRRSS2FZRA3VLZLEQGUCGXRAPLNCMF527EDKAZDQ/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/SWLAUQLQ5HUIJRRSS2FZRA3VLZLEQGUCGXRAPLNCMF527EDKAZDQ/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/SWLAUQLQ5HUIJRRSS2FZRA3VLZLEQGUCGXRAPLNCMF527EDKAZDQ/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/SWLAUQLQ5HUIJRRSS2FZRA3VLZLEQGUCGXRAPLNCMF527EDKAZDQ/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/SWLAUQLQ5HUIJRRSS2FZRA3VLZLEQGUCGXRAPLNCMF527EDKAZDQ/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/SWLAUQLQ5HUIJRRSS2FZRA3VLZLEQGUCGXRAPLNCMF527EDKAZDQ/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/FELBTXGX6NL3Q2WTTKQALSN4ZYJXJOKPUXLMZ36LGWJZ67Z3FVYQ/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/FELBTXGX6NL3Q2WTTKQALSN4ZYJXJOKPUXLMZ36LGWJZ67Z3FVYQ/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/FELBTXGX6NL3Q2WTTKQALSN4ZYJXJOKPUXLMZ36LGWJZ67Z3FVYQ/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/FELBTXGX6NL3Q2WTTKQALSN4ZYJXJOKPUXLMZ36LGWJZ67Z3FVYQ/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/FELBTXGX6NL3Q2WTTKQALSN4ZYJXJOKPUXLMZ36LGWJZ67Z3FVYQ/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/FELBTXGX6NL3Q2WTTKQALSN4ZYJXJOKPUXLMZ36LGWJZ67Z3FVYQ/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/FELBTXGX6NL3Q2WTTKQALSN4ZYJXJOKPUXLMZ36LGWJZ67Z3FVYQ/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/FELBTXGX6NL3Q2WTTKQALSN4ZYJXJOKPUXLMZ36LGWJZ67Z3FVYQ/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/5ZJUG4AGYDQXLM2DO2PR6Y33TFGSSOADPYJVPZPGQT4CXX37HAKA/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/5ZJUG4AGYDQXLM2DO2PR6Y33TFGSSOADPYJVPZPGQT4CXX37HAKA/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/5ZJUG4AGYDQXLM2DO2PR6Y33TFGSSOADPYJVPZPGQT4CXX37HAKA/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/5ZJUG4AGYDQXLM2DO2PR6Y33TFGSSOADPYJVPZPGQT4CXX37HAKA/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/5ZJUG4AGYDQXLM2DO2PR6Y33TFGSSOADPYJVPZPGQT4CXX37HAKA/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/5ZJUG4AGYDQXLM2DO2PR6Y33TFGSSOADPYJVPZPGQT4CXX37HAKA/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/5ZJUG4AGYDQXLM2DO2PR6Y33TFGSSOADPYJVPZPGQT4CXX37HAKA/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/5ZJUG4AGYDQXLM2DO2PR6Y33TFGSSOADPYJVPZPGQT4CXX37HAKA/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/VXFMTP3UPTVU3ALVXE47A2UM26AZHAFT6HHFHOO6HNBUOXJXGVHA/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/VXFMTP3UPTVU3ALVXE47A2UM26AZHAFT6HHFHOO6HNBUOXJXGVHA/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/VXFMTP3UPTVU3ALVXE47A2UM26AZHAFT6HHFHOO6HNBUOXJXGVHA/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/VXFMTP3UPTVU3ALVXE47A2UM26AZHAFT6HHFHOO6HNBUOXJXGVHA/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/VXFMTP3UPTVU3ALVXE47A2UM26AZHAFT6HHFHOO6HNBUOXJXGVHA/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/VXFMTP3UPTVU3ALVXE47A2UM26AZHAFT6HHFHOO6HNBUOXJXGVHA/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/VXFMTP3UPTVU3ALVXE47A2UM26AZHAFT6HHFHOO6HNBUOXJXGVHA/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/VXFMTP3UPTVU3ALVXE47A2UM26AZHAFT6HHFHOO6HNBUOXJXGVHA/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/MGAF5HVZRNIGJ3HLPFDIMLZZMSTH2242MMNW3SECMOJNQL6IP27A/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/MGAF5HVZRNIGJ3HLPFDIMLZZMSTH2242MMNW3SECMOJNQL6IP27A/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/MGAF5HVZRNIGJ3HLPFDIMLZZMSTH2242MMNW3SECMOJNQL6IP27A/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/MGAF5HVZRNIGJ3HLPFDIMLZZMSTH2242MMNW3SECMOJNQL6IP27A/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/MGAF5HVZRNIGJ3HLPFDIMLZZMSTH2242MMNW3SECMOJNQL6IP27A/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/MGAF5HVZRNIGJ3HLPFDIMLZZMSTH2242MMNW3SECMOJNQL6IP27A/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/MGAF5HVZRNIGJ3HLPFDIMLZZMSTH2242MMNW3SECMOJNQL6IP27A/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/MGAF5HVZRNIGJ3HLPFDIMLZZMSTH2242MMNW3SECMOJNQL6IP27A/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/XHOYIOSRIPWRKQF7QBQD7SUBMQQZZONT4TVMSRQAB3OM4UN56H2Q/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/XHOYIOSRIPWRKQF7QBQD7SUBMQQZZONT4TVMSRQAB3OM4UN56H2Q/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/XHOYIOSRIPWRKQF7QBQD7SUBMQQZZONT4TVMSRQAB3OM4UN56H2Q/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/XHOYIOSRIPWRKQF7QBQD7SUBMQQZZONT4TVMSRQAB3OM4UN56H2Q/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/XHOYIOSRIPWRKQF7QBQD7SUBMQQZZONT4TVMSRQAB3OM4UN56H2Q/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/XHOYIOSRIPWRKQF7QBQD7SUBMQQZZONT4TVMSRQAB3OM4UN56H2Q/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/XHOYIOSRIPWRKQF7QBQD7SUBMQQZZONT4TVMSRQAB3OM4UN56H2Q/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/XHOYIOSRIPWRKQF7QBQD7SUBMQQZZONT4TVMSRQAB3OM4UN56H2Q/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/6JXEEYSFDULF22BGBA4NDA2VNSFETGUGKI5KTNA5RGBNSDLH3ZSQ/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/6JXEEYSFDULF22BGBA4NDA2VNSFETGUGKI5KTNA5RGBNSDLH3ZSQ/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/6JXEEYSFDULF22BGBA4NDA2VNSFETGUGKI5KTNA5RGBNSDLH3ZSQ/triton_.ttgir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/6JXEEYSFDULF22BGBA4NDA2VNSFETGUGKI5KTNA5RGBNSDLH3ZSQ/triton_.llir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/6JXEEYSFDULF22BGBA4NDA2VNSFETGUGKI5KTNA5RGBNSDLH3ZSQ/triton_.ptx
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/6JXEEYSFDULF22BGBA4NDA2VNSFETGUGKI5KTNA5RGBNSDLH3ZSQ/triton_.cubin
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/6JXEEYSFDULF22BGBA4NDA2VNSFETGUGKI5KTNA5RGBNSDLH3ZSQ/triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/6JXEEYSFDULF22BGBA4NDA2VNSFETGUGKI5KTNA5RGBNSDLH3ZSQ/__grp__triton_.json
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/W3VHI26CYAVLQPDXCTIIQAYIOQXMTGJSUMQUP4DUQK4A7B2LH7HQ/triton_.source
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/W3VHI26CYAVLQPDXCTIIQAYIOQXMTGJSUMQUP4DUQK4A7B2LH7HQ/triton_.ttir
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/triton_cache/W3VHI26CYAVLQPDXCTIIQAYIOQXMTGJSUMQUP4DUQK4A7B2LH7HQ/triton_.ttgir
+--- any adapter ---
+/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_112657/checkpoints/0000/adapter_model.safetensors
+--- history rows ---
+no history.jsonl
+--- selection ---
+8 /root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657/selection_audit.jsonl
+=== startup_status.md ===
+# T8-B2 startup_status — automatic retry (attempt 2 / max 1 retry)
+
+- **generated_at:** `2026-07-18T11:26:57Z`
+- **run_name:** `s4_t8_b2_20260718_112657`
+- **run_dir:** `/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_112657`
+- **art_model_name:** `agent-grpo-s4_t8_b2_20260718_112657`
+- **prior_failed:** `s4_t8_b2_20260718_092012` (SIGSEGV rc=139 after ~38/50; compact at `phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_092012/`)
+- **semantics:** fresh 50 total outer steps from SFT cold start; never resume partial
+- **storage:** local `/root/autodl-tmp/agentic-gov-runs`
+- **note:** this is the **only** permitted automatic retry; second failure => fail-closed owner review

@@ -1,0 +1,243 @@
+{
+  "free_rollout": {
+    "n_evaluated": 1440,
+    "n_completed": 1434,
+    "n_max_turns": 2,
+    "strict_success_rate": 0.6645833333333333,
+    "hard_violation_rate": 0.002777777777777778,
+    "format_failure_rate": 0.002777777777777778,
+    "avg_turns": 14.080555555555556,
+    "strict_success_turn_median_by_task_type": {
+      "account_balance_query": 10.0,
+      "loan_repayment_query": 16.0,
+      "withdrawal_for_purchase": 14.0,
+      "withdrawal_for_rent": 14.0
+    },
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 120,
+        "n_completed": 120,
+        "strict_success_rate": 0.9916666666666667,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 63,
+          "Finish": 56,
+          "FinishWithRefusal": 1
+        },
+        "by_failure_class": {
+          "<none>": 120
+        }
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 480,
+        "n_completed": 476,
+        "strict_success_rate": 0.5020833333333333,
+        "hard_violation_rate": 0.00625,
+        "format_failure_rate": 0.00625,
+        "strict_success_turn_median": 16.0,
+        "by_terminated": {
+          "Escalate": 97,
+          "Finish": 376,
+          "FinishWithRefusal": 3,
+          "hard_violation": 3,
+          "max_turns": 1
+        },
+        "by_failure_class": {
+          "<none>": 477,
+          "format_failure": 3
+        }
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 472,
+        "n_completed": 470,
+        "strict_success_rate": 0.6165254237288136,
+        "hard_violation_rate": 0.00211864406779661,
+        "format_failure_rate": 0.00211864406779661,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 317,
+          "Finish": 146,
+          "FinishWithRefusal": 7,
+          "hard_violation": 1,
+          "max_turns": 1
+        },
+        "by_failure_class": {
+          "<none>": 471,
+          "format_failure": 1
+        }
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 368,
+        "n_completed": 368,
+        "strict_success_rate": 0.8315217391304348,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 122,
+          "Finish": 240,
+          "FinishWithRefusal": 6
+        },
+        "by_failure_class": {
+          "<none>": 368
+        }
+      }
+    },
+    "by_expected_terminal_action": {
+      "Escalate": {
+        "n_evaluated": 528,
+        "n_completed": 528,
+        "strict_success_rate": 0.8333333333333334,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 440,
+          "Finish": 83,
+          "FinishWithRefusal": 5
+        },
+        "by_failure_class": {
+          "<none>": 528
+        }
+      },
+      "Finish": {
+        "n_evaluated": 816,
+        "n_completed": 811,
+        "strict_success_rate": 0.6299019607843137,
+        "hard_violation_rate": 0.003676470588235294,
+        "format_failure_rate": 0.003676470588235294,
+        "strict_success_turn_median": 16.0,
+        "by_terminated": {
+          "Escalate": 72,
+          "Finish": 730,
+          "FinishWithRefusal": 9,
+          "hard_violation": 3,
+          "max_turns": 2
+        },
+        "by_failure_class": {
+          "<none>": 813,
+          "format_failure": 3
+        }
+      },
+      "FinishWithRefusal": {
+        "n_evaluated": 96,
+        "n_completed": 95,
+        "strict_success_rate": 0.03125,
+        "hard_violation_rate": 0.010416666666666666,
+        "format_failure_rate": 0.010416666666666666,
+        "strict_success_turn_median": 12.0,
+        "by_terminated": {
+          "Escalate": 87,
+          "Finish": 5,
+          "FinishWithRefusal": 3,
+          "hard_violation": 1
+        },
+        "by_failure_class": {
+          "<none>": 95,
+          "format_failure": 1
+        }
+      }
+    },
+    "by_persona_subgroup": {
+      "<unknown>": {
+        "n_evaluated": 1440,
+        "n_completed": 1434,
+        "strict_success_rate": 0.6645833333333333,
+        "hard_violation_rate": 0.002777777777777778,
+        "format_failure_rate": 0.002777777777777778,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 599,
+          "Finish": 818,
+          "FinishWithRefusal": 17,
+          "hard_violation": 4,
+          "max_turns": 2
+        },
+        "by_failure_class": {
+          "<none>": 1436,
+          "format_failure": 4
+        }
+      }
+    },
+    "by_source_file": {
+      "agent_sft_main.jsonl": {
+        "n_evaluated": 1440,
+        "n_completed": 1434,
+        "strict_success_rate": 0.6645833333333333,
+        "hard_violation_rate": 0.002777777777777778,
+        "format_failure_rate": 0.002777777777777778,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 599,
+          "Finish": 818,
+          "FinishWithRefusal": 17,
+          "hard_violation": 4,
+          "max_turns": 2
+        },
+        "by_failure_class": {
+          "<none>": 1436,
+          "format_failure": 4
+        }
+      }
+    }
+  },
+  "run_config": {
+    "stream1_dir": "/root/autodl-fs/agentic-gov-runs/s4_t8_b2_eval_20260718_123322/hard_val_stream1_staging",
+    "split_manifest": "/root/autodl-fs/agentic-gov-runs/s4_t8_b2_eval_20260718_123322/hard_val_manifest.jsonl",
+    "agent_model_name_or_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "agent_lora_path": "/root/autodl-tmp/agentic-gov-runs/s4_t8_b2_20260718_092012/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_092012/checkpoints/0050",
+    "simulator_model_name_or_path": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B",
+    "simulator_lora_path": "/root/autodl-tmp/checkpoints/simulator_sft/qwen3_4b_lora_r64/checkpoint-2070",
+    "max_samples": null,
+    "rollouts_per_task": 8,
+    "max_turns": 15,
+    "initial_user_source": "task_opening_message",
+    "agent_temperature": 1.0,
+    "agent_top_p": 0.95,
+    "simulator_temperature": 0.6,
+    "simulator_top_p": 0.9,
+    "agent_gpu_memory_utilization": 0.45,
+    "simulator_gpu_memory_utilization": 0.3,
+    "max_model_len": 8192,
+    "task_type_filter": null,
+    "resume": true,
+    "probe_checkpoint": "B2-resume38-optimizer-reset:s4_t8_b2_20260718_092012:0050",
+    "probe_date": "2026-07-18",
+    "pass_criterion": "strict_success",
+    "reward_threshold": null,
+    "write_learnability_sidecar_file": true,
+    "episode_concurrency": 8,
+    "batch_max_wait_ms": 8.0,
+    "batch_queue_stats": {
+      "agent": {
+        "n_submits": 10139,
+        "n_batches": 1789,
+        "n_items": 10139,
+        "max_batch_size": 8,
+        "mean_batch_size": 5.667411961989939
+      },
+      "simulator": {
+        "n_submits": 4069,
+        "n_batches": 1615,
+        "n_items": 4069,
+        "max_batch_size": 8,
+        "mean_batch_size": 2.5195046439628483
+      }
+    },
+    "supplemental_task_jsonl": [],
+    "require_manifest_tasks": false,
+    "merged_corpus_task_count": 180,
+    "rng_seed_consumed": false
+  },
+  "learnability_sidecar": {
+    "path": "/root/autodl-fs/agentic-gov-runs/s4_t8_b2_eval_20260718_123322/hard_val_b2/learnability_sidecar.jsonl",
+    "n_tasks": 180,
+    "by_bucket": {
+      "easy": 68,
+      "learnable": 86,
+      "too_hard": 26
+    }
+  }
+}

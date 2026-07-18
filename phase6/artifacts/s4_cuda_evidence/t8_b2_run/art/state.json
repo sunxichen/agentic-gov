@@ -1,0 +1,15 @@
+{
+  "_metrics_builder_state": {
+    "cum_state": {
+      "time/cum/wall_s": 9122.42897072807,
+      "data/cum/num_scenarios": 341.0,
+      "data/cum/num_trajectories": 2728.0,
+      "data/cum/num_groups_submitted": 341.0,
+      "data/cum/num_groups_trainable": 341.0,
+      "data/cum/trainer_tokens": 4483537.0,
+      "data/cum/num_gradient_steps": 2718.0,
+      "time/cum/trainer_s": 4975.033112198114
+    },
+    "unique_scenario_ids": []
+  }
+}

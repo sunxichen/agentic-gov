@@ -7,7 +7,7 @@
     "t12_d8": "FORBIDDEN in B2 — no rolling rescreen enablement",
     "train_path": "SUPPORTED — same T4-R2 F1+F2+A3+Tier0 stack; TRAIN_STEPS=50 total from SFT"
   },
-  "cuda_execution_status": "OPERATIONAL_RECOVERY_PENDING_FRESH_LOCAL_RUN",
+  "cuda_execution_status": "CLOSED_EXECUTED_REJECTED_PRIMARY_B2_RESUME38_OPTIMIZER_RESET",
   "cuda_sync_and_power_on_blocked_until_packet_freeze_commit_pinned": false,
   "dev_freeze_status": "COMPLETE_LINEAGE_PIN_EDITS",
   "eval_contract": {
@@ -179,6 +179,26 @@
     "source_code_change": false,
     "arrow_dummy_dataset_patch": false,
     "no_f5_t12_s5_plus": true,
-    "no_historical_verdict_rewrite": true
+    "no_historical_verdict_rewrite": true,
+    "status": "superseded_by_s4_close",
+    "note": "Recovery executed with owner-directed resume-38 deviation; eval primary FAIL for B2-resume38-optimizer-reset. See s4_close."
+  },
+  "s4_close": {
+    "agent": "dev-s4-t8-close",
+    "train_run": "s4_t8_b2_20260718_092012",
+    "eval_run": "s4_t8_b2_eval_20260718_123322",
+    "variant": "B2-resume38-optimizer-reset",
+    "train_operational": "PASS_WITH_DEVIATION",
+    "primary_efficacy": "FAIL_REJECT",
+    "safety": "PASS",
+    "old_val_canary": "PASS",
+    "canonical_uninterrupted_b2": "unresolved_unconfirmed",
+    "positive_superiority_claim": false,
+    "f5_triggered": false,
+    "scientific_gates_altered": false,
+    "sync_lineage_executed": "c4ccc41772ff17a0eaa4fb7e3e4e3fd2e0bbd304",
+    "ledger": "phase6/artifacts/s4_cuda_evidence/s4_t8_adjudication_ledger.md",
+    "evidence_train": "phase6/artifacts/s4_cuda_evidence/t8_b2_run/",
+    "evidence_eval": "phase6/artifacts/s4_cuda_evidence/t8_b2_eval/"
   }
 }
