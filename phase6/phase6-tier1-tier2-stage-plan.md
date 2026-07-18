@@ -30,7 +30,7 @@
 | **S3-R T4 recovery** | RCA 落地：R1 drop 口径修正 → R2 池重组 learnability-v2 → R3 s=1 复检 → T4-R B1-R 15 步 → R5 step-7 取证 | Dev + CUDA | Dev：R1/R2/R5；CUDA：`cuda-r3-edge-reprobe` → `cuda-t4r-b1r` | `tickets-phase6-s3r-t4-recovery-20260715.md` 的 S3-R 退出门全勾 | **executed, rejected**（R1/R2/R3/R5 accepted；T4-R 15/15 完成，但 overall drop、late residual retention、单步 skip concentration 三门失败；ledger：`handoff/handoff-phase6-s3r-acceptance-20260716.md`） |
 | **S3-R2 T4-R recovery** | 独立 RCA 落地：F1 long-context short-completion 损失归一化（ART patch）→ F1-V adv family A/B 验证 → F2 梯度采样面去饱和 → F3 A2 + **A3** → T4-R2 15 步；F5 DAPO-lite refill 仅按 gate 触发 | Dev + CUDA | Dev：F1/F2/F3/A3；CUDA：`cuda-f1v-gradnorm-ab` → `cuda-t4r2-b1r2` | `tickets-phase6-s3r2-t4r2-recovery-20260716.md` 的 S3-R2 退出门全勾 | **executed, rejected**（F1/F2/A3 operational goals passed；T4-R2 15/15，但 late residual `-0.108705 <= 0`；F5 未触发；ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`） |
 | **S3-R3 A4 paired-eval recovery** | Amendment **A4**：废止绝对 late residual 主功效门（仅 diagnostic）；冻结 T4-R2 selection 恢复面板 + T7 supplemental；SFT start vs T4-R2 final 成对 free-rollout（K=16）；family-clustered bootstrap 优越性门 + hard safety；**不训练 / 不 F5 / 不 T8** | Dev + CUDA（eval only） | Dev：A4 telemetry + analyzer + manifest + packet；CUDA：`cuda-s3r3-a4-paired-eval` | `tickets-phase6-s3r3-a4-recovery-20260717.md` 退出门全勾 | **accepted under A4**（run `s3r3_a4_paired_eval_20260717_130916`，lineage `1ee4c60`；primary CI LB `0.00442…>0`；safety pass；T4-R2 residual gate-v1 REJECT unchanged；ledger：`handoff/handoff-phase6-s3r3-a4-acceptance-20260718.md`；local evidence `phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/`） |
-| S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | **current — Dev freeze COMPLETE**（`implementation_base=e5fa874…`；`packet_freeze_commit=52d2667…`；`sync_lineage`=orchestrator `EXPECTED_SYNC_LINEAGE`；manifest `s4_t8_packet_manifest.sha256`；**CUDA pending power-on**；no F5；no S5+） |
+| S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | **current — operational recovery**（scientific freeze `packet_freeze_commit=52d2667…` unchanged；first attempt `s4_t8_b2_20260718_063357` **FAIL_CLOSED** SIGSEGV@11/50；eval blocked；fresh local `/root/autodl-tmp/agentic-gov-runs` 50-step SFT cold start + ≤1 operational retry；no F5；no S5+） |
 | S5 Escalate curriculum 诊断 | T9 L1/L2/L3 生成、闸门与 probe | Dev + CUDA | Dev A5；随后仅 `cuda-t9-escalate-probe` | 得到 direct RL / T10 / T11 的唯一分支结论 | blocked |
 | S6 条件修复路径 | 按 S5 证据执行：直接 RL 则跳过；否则 T10 K boost 或 T11 booster | 视分支而定 | 只启动被实际触发的 Agent；T11 按 data → patch → reprobe 串行 | Escalate pass@8 脱离 0，checkpoint/配置血缘冻结 | blocked |
 | S7 滚动重筛验收 | T12 online success_count、bucket migration、30+ step run | Dev + CUDA | Dev A2；随后 `cuda-t12-rescreen` | 迁移事件可审计，drop rate（修正口径）不回升至 >10% | blocked |
@@ -40,8 +40,12 @@
 
 - 分支：`sunxichen/phase6-rl-exp`；S4 **three-field lineage**（no self-hash）：
   - `implementation_base`：`e5fa874aa88dfdfce217835e6ff166bd62708b40`（code only）
-  - `packet_freeze_commit`：`52d2667eb0f8693a3363ab215392c72ab7f3b184`（scientific freeze parent）
+  - `packet_freeze_commit`：`52d2667eb0f8693a3363ab215392c72ab7f3b184`（scientific freeze parent；unchanged by recovery）
   - `sync_lineage`：orchestrator `EXPECTED_SYNC_LINEAGE` → remote `.dev-lineage`
+- S4 first CUDA attempt：`s4_t8_b2_20260718_063357` **FAIL_CLOSED**（SIGSEGV
+  rc=139 @ 11/50）；compact evidence under
+  `phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/`；eval blocked；
+  recovery = fresh local-disk 50-step SFT cold start + ≤1 operational retry.
 - S3-R2 T4-R2 historical packet Dev HEAD：`4241a7d`（immutable evidence only）。
 - S3 结论：execution complete, acceptance rejected。T4-B1 三项失败经
   独立 RCA 归因为口径错位 + 池边界噪声 + 构成噪声 + 遥测通胀，详见
@@ -139,35 +143,48 @@
     - Lease released **2026-07-17T16:46:58Z**；GPUs idle；no residual
       processes；short TMP cleaned.
   - Ledger：`handoff/handoff-phase6-s3r3-a4-acceptance-20260718.md`。
-- **S4 / T8 Dev freeze (2026-07-18) — COMPLETE; CUDA pending power-on:**
-  - Scientific freeze parent committed as `packet_freeze_commit=52d2667…`.
-  - Lineage-pin edits complete under three-field contract (**no commit self-hash**):
+- **S4 / T8 (2026-07-18) — operational recovery after first FAIL_CLOSED attempt:**
+  - Scientific freeze parent **unchanged**: `packet_freeze_commit=52d2667…`.
+  - Three-field lineage contract (**no commit self-hash**):
     - `implementation_base = e5fa874aa88dfdfce217835e6ff166bd62708b40`
     - `packet_freeze_commit = 52d2667eb0f8693a3363ab215392c72ab7f3b184`
     - `sync_lineage` = orchestrator-supplied `EXPECTED_SYNC_LINEAGE` written to
       remote `.dev-lineage` at rsync (40-hex; ≠ implementation_base)
     - Packet content integrity: `phase6/artifacts/s4_t8_dev_evidence/s4_t8_packet_manifest.sha256`
     - **Forbidden:** requiring `.dev-lineage == packet_freeze_commit`
+  - **Failed attempt (immutable FAIL_CLOSED):** `s4_t8_b2_20260718_063357`
+    on `/root/autodl-fs/...`；11/50 history；`minloop_launcher` rc=139 SIGSEGV
+    after step 11 gather+pack；main frame `arrow_dataset.py:2848`；no OOM；
+    lease released；eval not started；checkpoints 0010/0011 forensic only.
+    Compact import：`phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/`.
   - Ticket：`phase6/tickets/tickets-phase6-s4-t8-b2-20260718.md`
   - Packets（strict sequence）：
     1. `phase6/cuda-packets/T8-B2-RUN/task_packet.md` (`cuda-t8-b2-run`)
     2. archive/handoff + lease release
-    3. `phase6/cuda-packets/T8-B2-EVAL/task_packet.md` (`cuda-t8-b2-eval`)
+    3. `phase6/cuda-packets/T8-B2-EVAL/task_packet.md` (`cuda-t8-b2-eval`) — **blocked** until 50/50 operational handoff
   - Dev evidence：`phase6/artifacts/s4_t8_dev_evidence/`
-  - **Start checkpoint：** SFT `merged_4b_ckpt720` only（**not** T4-R2 final）
+  - **Start checkpoint：** SFT `merged_4b_ckpt720` only（**not** T4-R2 final；
+    **not** failed-run 0010/0011）
   - **Step semantics：** `TRAIN_STEPS=50` = **total** outer steps from SFT on a
-    **fresh** ART model（**not** +50 on T4-R2；**not** 35 remaining）
+    **fresh** ART model（**not** +50 on T4-R2；**not** partial-step continue）
+  - **Active storage：** local `/root/autodl-tmp/agentic-gov-runs` only；no
+    network-FS symlink for ART/tensors/checkpoints/W&B/Triton/tmp；
+    `/root/autodl-fs` archive-only after stop
+  - **Bounded retry：** ≤1 automatic fresh-from-SFT retry for same
+    operational/runtime class；new RUN_NAME/ART_MODEL_NAME；separate evidence；
+    clean lease release/reclaim；no partial-step counting；second failure /
+    scientific fuse / OOM / hash-lineage-secret / ambiguous → fail-closed
   - **Pool/surface：** post-R3 `learnability-v2-6dcd1ed7-r3-2af03118` + F1
     `N_norm=2560` + F2/A3 canary contract（same accepted T4-R2 surface）
   - **Eval：** hard val 180 + old val 199，K=8（T6 contract）；primary gate =
     family-clustered 95% CI LB of hard-val Δ(B2−SFT) > 0；old val canary
-    non-degradation + safety
-  - **Code change：** none required for train/eval path on `implementation_base`
+    non-degradation + safety — **not started**
+  - **Code change：** none；no Arrow dummy-dataset patch in this recovery
   - **Forbidden：** F5 implementation/start；T12/D8 enablement in B2；S5–S8；
-    rejudge T4-R / T4-R2 residual gate-v1 REJECT
-  - **Next：** commit lineage-pin → CUDA power-on → rsync with
-    `EXPECTED_SYNC_LINEAGE` + write `.dev-lineage` → verify packet manifest →
-    **only** `cuda-t8-b2-run` first
+    rejudge T4-R / T4-R2 residual gate-v1 REJECT；resume failed T8 checkpoints
+  - **Next：** commit recovery tree → rsync with `EXPECTED_SYNC_LINEAGE` + write
+    `.dev-lineage` → verify packet manifest → **only** `cuda-t8-b2-run` on local
+    disk；orchestrator deletes remote failed run only after evidence review
 - Later stages S5–S8 remain blocked pending S4 CUDA execution + acceptance.
   Do not rejudge completed T4-R / T4-R2 residual-gate results.
 

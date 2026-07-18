@@ -1,0 +1,31 @@
+{
+  "ticket": "T8",
+  "execution_unit": "T8-run",
+  "agent": "cuda-t8-b2-run",
+  "implementation_base": "e5fa874aa88dfdfce217835e6ff166bd62708b40",
+  "packet_freeze_commit": "52d2667eb0f8693a3363ab215392c72ab7f3b184",
+  "sync_lineage": "b266a05937e5c588421ed865bb67710ca5d61268",
+  "dev_lineage": "b266a05937e5c588421ed865bb67710ca5d61268",
+  "run_name": "s4_t8_b2_20260718_063357",
+  "run_dir": "/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357",
+  "train_steps_total": 50,
+  "train_steps_completed": 11,
+  "step_semantics": "total_from_sft_cold_start",
+  "start_checkpoint": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+  "final_adapter_sha256": "dec1c9ea90b42e308b3e06308d165433080950b26c6c6d44dbfe0d811b356fc9",
+  "final_adapter_path": "/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0011/adapter_model.safetensors",
+  "final_adapter_note": "latest remaining after SIGSEGV; 50/50 not reached",
+  "pool_version": "learnability-v2-6dcd1ed7-r3-2af03118",
+  "passed_operational": false,
+  "next_execution_unit": null,
+  "blockers": [
+    "minloop_launcher rc=139 SIGSEGV after step 11 gather",
+    "history completed only 11/50 outer steps",
+    "selection_audit 96/400 rows"
+  ],
+  "f5_triggered": false,
+  "f5_implemented": false,
+  "do_not_start_eval": true,
+  "failure_class": "runtime_segfault",
+  "released_at": "2026-07-18T07:34:02Z"
+}

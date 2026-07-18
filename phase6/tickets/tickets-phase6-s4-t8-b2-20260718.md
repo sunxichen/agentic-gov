@@ -1,7 +1,7 @@
 # Tickets: Phase 6 S4 — T8 B2 Tier 1 formal acceptance
 
 > 日期：2026-07-18
-> 状态：**Dev freeze COMPLETE**（lineage-pin edits done；CUDA **pending power-on**；no execution）
+> 状态：**Operational recovery READY**（scientific freeze parent unchanged；prior CUDA attempt **FAIL_CLOSED**；eval **blocked**；fresh local-disk 50-step retry authorized）
 > `implementation_base`：**`e5fa874aa88dfdfce217835e6ff166bd62708b40`**（code only）
 > `packet_freeze_commit`：**`52d2667eb0f8693a3363ab215392c72ab7f3b184`**（scientific freeze parent）
 > `sync_lineage`：**orchestrator-supplied** at rsync → remote `.dev-lineage`（fail-closed equality; not self-embedded pin hash）
@@ -13,6 +13,7 @@
 > - S3-R3 ledger：`handoff/handoff-phase6-s3r3-a4-acceptance-20260718.md`
 > - T4-R2 residual ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`（REJECT unchanged）
 > Dev freeze evidence：`phase6/artifacts/s4_t8_dev_evidence/`
+> Failed CUDA attempt evidence：`phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/`
 
 ## 一句话
 
@@ -21,6 +22,24 @@ cold start** 跑 **50 total outer steps** 的 B2 GRPO（T4-R2 同池/同 F1+F2/A
 表面），归档 handoff 后，再对 **hard val + old val** 做双 val 评测与
 family-clustered bootstrap 主功效门。**不** 继承 T4-R2 权重，**不** F5，
 **不** S5+，**不** 改历史 REJECT。
+
+### 2026-07-18 operational recovery note
+
+首轮 CUDA 执行 `s4_t8_b2_20260718_063357` 在 step 11 gather+pack 后
+`minloop_launcher rc=139` SIGSEGV（主帧 `arrow_dataset.py:2848`），**11/50**
+history，**FAIL_CLOSED**；lease 已释放；eval **未** 启动。Owner 决策：
+
+1. 失败 attempt 记为不可变 FAIL_CLOSED（compact import 已落盘）。
+2. 活跃训练 I/O 改回 **local** `/root/autodl-tmp/agentic-gov-runs`（禁止
+   ART/tensors/checkpoints/W&B/Triton/tmp 的 network-FS symlink）。
+3. `/root/autodl-fs` 仅作 stop 后 archive（compact evidence + 成功最终
+   adapter hash/可选 payload），禁止 per-step training I/O。
+4. **全新** SFT cold start，**恰好 50 total** steps；禁止 resume 0010/0011
+   或 T4-R2；不累计 partial steps。
+5. 对同类 operational/runtime 失败允许 **至多 1 次** 自动重试（新 RUN_NAME /
+   新 ART_MODEL_NAME / 新 evidence / 清 lease）；第二次失败或 scientific/
+   quality/OOM/hash/lineage/secret/ambiguous → fail-closed 交 owner。
+6. **不** 改 source code、**不** patch Arrow dummy dataset、**不** 开 eval/F5/T12/S5+。
 
 ## 冻结原则
 
@@ -188,8 +207,10 @@ T6 SFT baseline metrics (frozen comparison anchors):
 | D3 | Ticket + `T8-B2-RUN` + `T8-B2-EVAL` fail-closed packets | **done** |
 | D4 | Stage plan → S4 **current** with Dev freeze status | **done** |
 | D5 | Code change if gap | **not needed** |
-| D6 | Lineage-pin: set `packet_freeze_commit=52d2667…` + three-field contract + packet manifest | **done** (this edit tree; commit next) |
-| D7 | CUDA power-on / rsync / execute | **pending power-on** (orchestrator supplies `sync_lineage`) |
+| D6 | Lineage-pin: set `packet_freeze_commit=52d2667…` + three-field contract + packet manifest | **done** |
+| D7 | First CUDA attempt `s4_t8_b2_20260718_063357` | **FAIL_CLOSED** (SIGSEGV rc=139 @ step 11; evidence imported) |
+| D8 | Operational recovery packets: local RUN_ROOT + bounded retry + FAIL_CLOSED record | **done** (this edit tree; no source change) |
+| D9 | CUDA rsync recovery tree + fresh local-disk 50-step execute | **pending** (orchestrator supplies `sync_lineage`) |
 
 ## Packets
 
@@ -208,11 +229,16 @@ Existing code **fully supports** the frozen train/eval path:
 - Scientific freeze parent: `packet_freeze_commit=52d2667…`.
 - Content integrity: `phase6/artifacts/s4_t8_dev_evidence/s4_t8_packet_manifest.sha256`.
 
-## Exit of this Dev freeze (lineage-pin edits complete)
+## Exit of this operational recovery edit
 
-- S4 marked **current** with Dev freeze **COMPLETE**.
-- CUDA execution **not** started; **pending power-on**.
-- Next: commit lineage-pin → orchestrator rsync (no `--delete`) with
-  `EXPECTED_SYNC_LINEAGE` = clean pin-commit HEAD → write remote `.dev-lineage`
-  to the same value → verify packet manifest → **only** `cuda-t8-b2-run`.
+- Scientific freeze parent remains `packet_freeze_commit=52d2667…`.
+- Failed attempt `s4_t8_b2_20260718_063357` is immutable FAIL_CLOSED; eval blocked.
+- Compact evidence: `phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/`.
+- Recovery train packet requires local `/root/autodl-tmp/agentic-gov-runs`,
+  fresh SFT 50 total steps, and at most one automatic operational retry.
+- Next (orchestrator): commit this recovery tree → rsync (no `--delete`) with
+  `EXPECTED_SYNC_LINEAGE` = clean recovery-commit HEAD → write remote
+  `.dev-lineage` → verify `s4_t8_packet_manifest.sha256` → **only**
+  `cuda-t8-b2-run` on local disk. Do **not** delete remote failed run until
+  imported evidence is reviewed.
 - `.dev-lineage` must equal **`EXPECTED_SYNC_LINEAGE`**, not `packet_freeze_commit`.

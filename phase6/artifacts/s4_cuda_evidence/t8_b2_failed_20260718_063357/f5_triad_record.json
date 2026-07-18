@@ -1,0 +1,12 @@
+{
+  "ticket": "T8",
+  "execution_unit": "T8-run",
+  "agent": "cuda-t8-b2-run",
+  "run_name": "s4_t8_b2_20260718_063357",
+  "f5_triggered": false,
+  "f5_implemented": false,
+  "f5_started": false,
+  "evaluation": "not_applicable_train_fail_closed",
+  "notes": "Packet forbids implementing/starting F5 in this unit. Record triad for evidence completeness.",
+  "recorded_at": "2026-07-18T07:34:02Z"
+}

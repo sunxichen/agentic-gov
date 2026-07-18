@@ -1,10 +1,15 @@
 # Phase 6 S4 T8 CUDA Task Packet — B2 Dual-Val Eval Only (`cuda-t8-b2-eval`)
 
-> **Lineage status (fail-closed):** Dev freeze **COMPLETE**.
+> **Lineage status (fail-closed):** scientific freeze parent **unchanged**.
 > `implementation_base = e5fa874aa88dfdfce217835e6ff166bd62708b40`.
 > `packet_freeze_commit = 52d2667eb0f8693a3363ab215392c72ab7f3b184` (scientific freeze parent).
 > `sync_lineage` = orchestrator-supplied `EXPECTED_SYNC_LINEAGE` → remote `.dev-lineage`.
-> Content: `s4_t8_packet_manifest.sha256`. CUDA **pending power-on**.
+> Content: `s4_t8_packet_manifest.sha256`.
+> **Eval BLOCKED:** prior train attempt `s4_t8_b2_20260718_063357` is immutable
+> **FAIL_CLOSED** (11/50, SIGSEGV rc=139). Compact evidence:
+> `phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/`.
+> Do **not** start eval until a **new** local-disk fresh-from-SFT 50/50 run
+> archives an operational pass handoff and releases its lease.
 > **Do not** require `.dev-lineage == packet_freeze_commit`.
 
 ## Scope
@@ -39,16 +44,19 @@ Agent contract:
 ## Blocked by
 
 - [x] S4 scientific freeze parent `packet_freeze_commit=52d2667…` + lineage-pin contract
+- [x] Prior failed train `s4_t8_b2_20260718_063357` recorded FAIL_CLOSED (eval must ignore it)
 - [ ] **`EXPECTED_SYNC_LINEAGE` set**; remote `.dev-lineage` equals it (40-hex; ≠ implementation_base)
 - [ ] Packet manifest preflight green
-- [ ] `cuda-t8-b2-run` handoff present with:
+- [ ] `cuda-t8-b2-run` handoff present from a **successful recovery run** (not the failed 063357 attempt) with:
   - `packet_freeze_commit=52d2667eb0f8693a3363ab215392c72ab7f3b184`
   - `implementation_base=e5fa874aa88dfdfce217835e6ff166bd62708b40`
   - `dev_lineage` / `sync_lineage` equal to `EXPECTED_SYNC_LINEAGE`
   - `train_steps_total=50` / `step_semantics=total_from_sft_cold_start`
-  - `final_adapter_sha256` + remote path
+  - **exactly 50/50** outer steps completed (partial steps do not unlock eval)
+  - `final_adapter_sha256` + path under local recovery `RUN_DIR` (or archive copy)
   - operational gates documented
   - lease **released**
+  - `passed_operational=true` (or owner-approved accepted-with-action only)
 - [x] Hard-val / old-val manifests frozen on Dev (`s4_t8_dev_evidence`, hard_val_v1)
 - [x] T6 SFT baseline accepted (`s3_t6_baseline_eval_20260715_171921`)
 - [ ] CUDA powered on; idle GPUs; no residual processes from B2 run

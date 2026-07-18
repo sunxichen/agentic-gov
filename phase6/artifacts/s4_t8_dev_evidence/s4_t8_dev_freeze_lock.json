@@ -7,7 +7,7 @@
     "t12_d8": "FORBIDDEN in B2 — no rolling rescreen enablement",
     "train_path": "SUPPORTED — same T4-R2 F1+F2+A3+Tier0 stack; TRAIN_STEPS=50 total from SFT"
   },
-  "cuda_execution_status": "PENDING_POWER_ON",
+  "cuda_execution_status": "OPERATIONAL_RECOVERY_PENDING_FRESH_LOCAL_RUN",
   "cuda_sync_and_power_on_blocked_until_packet_freeze_commit_pinned": false,
   "dev_freeze_status": "COMPLETE_LINEAGE_PIN_EDITS",
   "eval_contract": {
@@ -32,10 +32,11 @@
     "sft_baseline_source": "T6 accepted run s3_t6_baseline_eval_20260715_171921 (reuse if remote hashes match; else re-run SFT arm only under identical contract)"
   },
   "historical_paths_immutable": [
+    "handoff/handoff-phase6-s3r2-acceptance-20260717.md",
+    "handoff/handoff-phase6-s3r3-a4-acceptance-20260718.md",
     "phase6/artifacts/s3r2_cuda_evidence/t4r2/",
     "phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/",
-    "handoff/handoff-phase6-s3r2-acceptance-20260717.md",
-    "handoff/handoff-phase6-s3r3-a4-acceptance-20260718.md"
+    "phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/"
   ],
   "lineage_contract": {
     "cuda_sync_head": "sync_lineage (orchestrator-supplied; written to remote .dev-lineage)",
@@ -76,7 +77,8 @@
     "no_s5_plus": true,
     "one_phase6_lease_at_a_time": true,
     "order": [
-      "cuda-t8-b2-run",
+      "record_failed_attempt_FAIL_CLOSED",
+      "cuda-t8-b2-run_fresh_local_disk_recovery",
       "archive/handoff",
       "cuda-t8-b2-eval"
     ]
@@ -113,5 +115,70 @@
     "S3R3_A4_paired_eval": "accepted under A4",
     "S3R_T4R": "rejected",
     "S3_T4_B1": "rejected"
+  },
+  "operational_recovery": {
+    "failed_attempt": {
+      "run_name": "s4_t8_b2_20260718_063357",
+      "remote_dir": "/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357",
+      "compact_import": "phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/",
+      "verdict": "FAIL_CLOSED",
+      "immutable": true,
+      "history_rows": 11,
+      "train_steps_requested": 50,
+      "failure_class": "runtime_segfault",
+      "detail": "minloop_launcher rc=139 SIGSEGV after step 11 gather+pack; main frame datasets/arrow_dataset.py:2848 _getitem; no OOM/kernel error",
+      "checkpoints_0010_0011": "forensic_only_do_not_resume",
+      "eval_started": false,
+      "lease_released": true
+    },
+    "active_run_root": "/root/autodl-tmp/agentic-gov-runs",
+    "network_fs_policy": "archive_only_after_stop",
+    "network_fs_archive_root": "/root/autodl-fs/agentic-gov-runs",
+    "forbidden_active_paths_on_network_fs": [
+      "ART",
+      "tensors",
+      "checkpoints",
+      "wandb",
+      "triton_cache",
+      "tmp",
+      "symlink_of_RUN_DIR_onto_autodl-fs"
+    ],
+    "fresh_start": {
+      "train_steps_total": 50,
+      "step_semantics": "total_from_sft_cold_start",
+      "resume_failed_checkpoints": false,
+      "resume_t4r2": false,
+      "count_partial_steps": false,
+      "seed_k_lr_kl_pool_f1_f2_a3_fuses": "unchanged"
+    },
+    "bounded_automatic_retry": {
+      "max_automatic_retries": 1,
+      "eligible_failure_classes": [
+        "operational_runtime",
+        "runtime_segfault",
+        "launcher_crash_non_oom"
+      ],
+      "requires": [
+        "new_RUN_NAME",
+        "new_ART_MODEL_NAME_from_SFT",
+        "fresh_50_total_steps",
+        "compact_failure_evidence_preserved",
+        "lease_release_then_reclaim",
+        "local_RUN_ROOT"
+      ],
+      "fail_closed_no_retry": [
+        "second_failure_after_one_retry",
+        "scientific_or_quality_fuse",
+        "hash_lineage_secret_failure",
+        "oom",
+        "ambiguous_failure_class",
+        "checkpoint_resume_temptation"
+      ]
+    },
+    "eval_status": "BLOCKED_UNTIL_SUCCESSFUL_50_50_HANDOFF",
+    "source_code_change": false,
+    "arrow_dummy_dataset_patch": false,
+    "no_f5_t12_s5_plus": true,
+    "no_historical_verdict_rewrite": true
   }
 }

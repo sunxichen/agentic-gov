@@ -1,11 +1,30 @@
 # Phase 6 S4 T8 CUDA Task Packet — B2 Train Only (`cuda-t8-b2-run`)
 
-> **Lineage status (fail-closed):** Dev freeze **COMPLETE**.
+> **Lineage status (fail-closed):** scientific freeze parent **unchanged**.
 > `implementation_base = e5fa874aa88dfdfce217835e6ff166bd62708b40`.
 > `packet_freeze_commit = 52d2667eb0f8693a3363ab215392c72ab7f3b184` (scientific freeze parent).
 > `sync_lineage` = orchestrator-supplied `EXPECTED_SYNC_LINEAGE` at rsync → remote `.dev-lineage`.
-> Content: `s4_t8_packet_manifest.sha256`. CUDA **pending power-on** (no execution in this pin).
+> Content: `s4_t8_packet_manifest.sha256`.
+> **Operational recovery (2026-07-18):** prior attempt
+> `s4_t8_b2_20260718_063357` is immutable **FAIL_CLOSED**; eval remains blocked;
+> fresh local-disk 50-step SFT cold start only (see below).
 > **Do not** require `.dev-lineage == packet_freeze_commit` (commit self-hash impossible).
+
+## Immutable prior attempt (FAIL_CLOSED)
+
+| Field | Value |
+|---|---|
+| Run name | `s4_t8_b2_20260718_063357` |
+| Remote dir | `/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357` |
+| Compact import | `phase6/artifacts/s4_cuda_evidence/t8_b2_failed_20260718_063357/` |
+| Result | **FAIL_CLOSED** — `minloop_launcher` **rc=139** SIGSEGV after step 11 gather+pack |
+| History | 11/50 rows; selection_audit 96/400 |
+| Main frame | `datasets/arrow_dataset.py:2848` `_getitem` (query_table path); no OOM/kernel error |
+| Checkpoints 0010/0011 | **forensic only** — never resume; 0011 completeness uncertain |
+| Lease | released; GPUs idle; eval **not** started |
+
+Do **not** delete the remote failed run from this agent. Orchestrator may delete
+only after reviewing the imported compact evidence.
 
 ## Scope
 
@@ -15,9 +34,11 @@ T4-R2-accepted **F1 + F2/A3 + Tier 0** surface.
 
 **Do not eval.** Do not start `cuda-t8-b2-eval` until this unit archives a
 complete handoff and releases the lease.
-**Do not** resume T4-R2 weights. **Do not** implement/start F5. **Do not** enable
-T12/D8 rolling rescreen. **Do not** start S5+ / T9–T13.
+**Do not** resume T4-R2 weights. **Do not** resume failed-run checkpoints
+0010/0011. **Do not** implement/start F5. **Do not** enable T12/D8 rolling
+rescreen. **Do not** start S5+ / T9–T13.
 **Do not** modify historical T4-R2 / S3-R3 evidence or rejudge residual gate-v1.
+**Do not** rewrite the historical FAIL_CLOSED verdict of `s4_t8_b2_20260718_063357`.
 
 Agent contract:
 
@@ -36,11 +57,14 @@ Agent contract:
 - [x] S4 scientific freeze parent `packet_freeze_commit=52d2667…`
 - [x] Lineage-pin edits: three-field contract + packet content manifest
 - [x] Owner-approved S4 opening (this packet)
+- [x] Prior attempt `s4_t8_b2_20260718_063357` archived as FAIL_CLOSED compact evidence
 - [ ] Orchestrator sets `EXPECTED_SYNC_LINEAGE` and rsyncs without `--delete`
+      (recovery packet tree + updated `s4_t8_packet_manifest.sha256`)
 - [ ] Remote `.dev-lineage` equals `EXPECTED_SYNC_LINEAGE` (40-hex; ≠ implementation_base)
 - [ ] Packet manifest preflight green
 - [ ] CUDA server powered on; env contract re-verified
 - [ ] Both GPUs idle; no residual Phase 6 processes
+- [ ] Local disk free space sufficient under `/root/autodl-tmp` for full 50-step run
 
 ## Frozen scientific framing (required)
 
@@ -232,21 +256,39 @@ Do **not** reject the surface for 50-step offline AF>2% — A3 gate horizon is 1
 3. T8-B2 drop acceptance uses **non-canary** submitted groups for AF hard /
    AP soft. Overall incl. canary is observational only.
 
-## Run root and storage
+## Run root and storage (operational recovery — local active I/O)
 
-Prefer persistent FS (T4-R2 precedent):
+**Active training I/O must be on local disk.** Network FS is archive-only after stop.
 
 ```bash
-export RUN_ROOT=/root/autodl-fs/agentic-gov-runs
+# ACTIVE run root = local disk (required)
+export RUN_ROOT=/root/autodl-tmp/agentic-gov-runs
 export RUN_NAME=s4_t8_b2_$(date -u +%Y%m%d_%H%M%S)
 export RUN_DIR=$RUN_ROOT/$RUN_NAME
 mkdir -p "$RUN_DIR"
-mkdir -p /root/autodl-tmp/agentic-gov-runs
-ln -sfn "$RUN_DIR" "/root/autodl-tmp/agentic-gov-runs/$RUN_NAME"
+
+# ART / tensors / checkpoints / W&B / Triton / tmp all live under $RUN_DIR on local disk.
+# FORBIDDEN: symlink $RUN_DIR (or any of ART/tensors/checkpoints/W&B/Triton/tmp)
+#            onto /root/autodl-fs for the active training run.
 ```
 
-Abort rather than deleting/overwriting historical run dirs (including T4-R2 and
-S3-R3). Record `df -h` in `startup_status.md`.
+### Archive-only use of `/root/autodl-fs` (after stop)
+
+Persistent file storage is **archive-only after the run stops** (success or
+fail-closed). Allowed post-stop copies:
+
+1. Compact evidence tree (same class as Dev import: status/config/logs excerpts,
+   selection_audit, history.jsonl, hashes — not per-step training I/O dumps).
+2. Final **successful** adapter/checkpoint **hash** always; adapter payload only
+   if required for disaster recovery of an operationally passed run.
+
+**Forbidden on network FS during training:** per-step ART tensors, trajectory
+parquet, live checkpoints, W&B, Triton cache, TMP, or any active training I/O
+path via symlink.
+
+Abort rather than deleting/overwriting historical run dirs (including the
+failed `s4_t8_b2_20260718_063357`, T4-R2, and S3-R3). Record `df -h` for both
+`/root/autodl-tmp` and `/root/autodl-fs` in `startup_status.md`.
 
 ## Exact training environment
 
@@ -261,12 +303,14 @@ export PATH="$ART_SRC/vllm_runtime/.venv/bin:$PATH"
 export HF_HOME=/root/autodl-tmp/hf-home
 export TRANSFORMERS_CACHE=/root/autodl-tmp/hf-home/transformers
 
-export RUN_ROOT=/root/autodl-fs/agentic-gov-runs
+export RUN_ROOT=/root/autodl-tmp/agentic-gov-runs
 export RUN_NAME=s4_t8_b2_<YYYYMMDD_HHMMSS>
 export RUN_DIR=$RUN_ROOT/$RUN_NAME
 export ART_DIR="$RUN_DIR/.art"
 export ART_MODEL_NAME="agent-grpo-$RUN_NAME"
 export ART_PROJECT=agentic-gov-phase6-grpo
+# WANDB_DIR / TMPDIR / TRITON_CACHE_DIR must resolve under $RUN_DIR on local disk
+# (launch script defaults OK if RUN_DIR is local; do not point them at autodl-fs).
 
 export MERGED_AGENT=/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720
 export STREAM1=/root/autodl-tmp/data/stream1_v1.0
@@ -382,6 +426,39 @@ bash /root/agentic-gov/scripts/launch_phase6_strict_4b_tier0.sh
 
 Monitor until 50/50 or fuse/stop. Do not start eval from this agent.
 
+## Bounded automatic retry (operational/runtime only)
+
+Owner permits **at most one** automatic retry if the **first fresh local-disk**
+recovery attempt fails from the **same operational/runtime class** as the known
+failure (process crash / SIGSEGV / launcher rc outside scientific fuse path;
+not a quality-fuse REJECT).
+
+### Retry requirements (all mandatory)
+
+1. **New** `RUN_NAME` timestamp and **new** `ART_MODEL_NAME` derived from it.
+2. **Fresh from SFT** cold start only — never resume any partial checkpoint
+   (including failed-run 0010/0011, any recovery-attempt checkpoint, or T4-R2).
+3. **Exactly 50 total** outer steps again. **Never count partial steps** from a
+   failed attempt toward the 50.
+4. Preserve compact failure evidence for the failed attempt (local compact dir
+   + import path class under `phase6/artifacts/s4_cuda_evidence/…`) before retry.
+5. **Release lease cleanly**, confirm GPUs idle / no residual procs, then
+   **reclaim** a new lease for the retry.
+6. Unchanged scientific surface: seed / K / LR / KL / pool / F1 / F2 / A3 / fuses.
+7. Retry still uses **local** `RUN_ROOT=/root/autodl-tmp/agentic-gov-runs`.
+
+### Retry is **forbidden** (fail-closed immediately; owner review) when
+
+- Second failure after the one permitted automatic retry
+- Scientific / quality fuse trip (format/hard/reward/grad gates as frozen)
+- Hash / lineage / secret-scan failure
+- OOM (distinct from SIGSEGV/runtime segfault class)
+- Ambiguous failure class (cannot confidently classify as operational/runtime)
+- Any temptation to resume checkpoints or “continue” partial steps
+
+Maximum automatic retries for this recovery packet: **1**. After that, stop
+fail-closed with evidence; do not invent further retries.
+
 ## Frozen acceptance (this unit only)
 
 - [ ] 50/50 outer steps; no OOM / fatal hang
@@ -453,10 +530,13 @@ Under `$RUN_DIR` and a compact import tree (e.g.
 
 ## Explicit non-goals
 
-- No `cuda-t8-b2-eval` execution
+- No `cuda-t8-b2-eval` execution until a **successful** 50/50 operational handoff
 - No F5 / T12 / S5+ / T9–T13
-- No pool row edits
-- No historical rejudgment
+- No pool row edits / no scientific parameter changes
+- No historical rejudgment (T4-R2 residual REJECT; failed T8 attempt FAIL_CLOSED)
+- No resume of `s4_t8_b2_20260718_063357` checkpoints 0010/0011
+- No network-FS active training I/O / no autodl-fs symlink for ART/tensors/ckpts/W&B/Triton/tmp
+- No source-code change and no Arrow dummy-dataset patch in this recovery
 - No commit/push unless owner explicitly orders (default: no)
 
 ## CUDA environment

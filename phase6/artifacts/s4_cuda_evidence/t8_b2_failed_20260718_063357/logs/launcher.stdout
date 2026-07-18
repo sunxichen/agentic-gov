@@ -1,0 +1,175 @@
+packet_env_ok t8b2 f1+f2+a3 learnability_v2 train_steps=50 sft_cold_start
+RUN_DIR= /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357
+RUN_NAME= s4_t8_b2_20260718_063357
+ART_MODEL_NAME= agent-grpo-s4_t8_b2_20260718_063357
+MERGED_AGENT= /root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720
+TRAIN_STEPS= 50
+PHASE6_LOSS_NORM_N= 2560
+PHASE6_F2_DESAT_SURFACE= 1
+LEARNABILITY_V2_ROUTE_PATH= /root/agentic-gov/phase6/artifacts/learnability_v2/learnability_v2_route.jsonl
+LEARNABILITY_SELECTION_AUDIT_PATH= /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/selection_audit.jsonl
+json_ok {'gpu_memory_utilization': 0.7}
+[resume] existing ART_DIR detected: /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art
+[resume] using ART_MODEL_NAME=agent-grpo-s4_t8_b2_20260718_063357
+[resume] training will continue from latest ART checkpoint/step
+RUN_NAME=s4_t8_b2_20260718_063357
+RUN_DIR=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357
+ART_DIR=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art
+ART_MODEL_NAME=agent-grpo-s4_t8_b2_20260718_063357
+ART_PROJECT=agentic-gov-phase6-grpo
+AGENT_VLLM_LOG_PATH=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/logs/agent_vllm_server.log
+AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON={"gpu_memory_utilization":0.70}
+SEED=20260609
+TRAIN_STEPS=50 GROUPS_PER_STEP=8 GROUP_SIZE_K=8 LR=1e-5 LR_SCHEDULE=cosine_decay LR_START='1e-5' LR_END='3e-6'
+VAL_INTERVAL_STEPS=0 VAL_GROUPS_PER_STEP=199
+MAX_TRAIN_TASKS=858 LOAN_ESCALATE_MIN_FRACTION=0 MAX_VAL_TASKS='' TASK_TYPE=all STREAM1=/root/autodl-tmp/data/stream1_v1.0
+DEDICATED=1 SIM_GPU_ID=0 SIM_GPU_UTIL=0.3 SIM_MAX_MODEL_LEN=8192
+NLI_ENDPOINT=http://127.0.0.1:8097 NLI_GPU_ID=1 NLI_DEVICE=cuda NLI_MICRO_BATCH_WINDOW_MS=5 NLI_MAX_BATCH_PAIRS=128 START_NLI_SERVICE=1
+REWARD_MAX_CONCURRENCY=16
+USE_ADJUDICATOR=1 ADJUDICATOR_MODEL=deepseek-v4-flash ADJUDICATOR_MAX_CONCURRENCY=8 ADJUDICATOR_CACHE_PATH=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/adjudicator_cache.json
+REWARD_FORMULA_VERSION=phase5_reward_v1
+VARIANCE_AWARE_SAMPLING=1 VARIANCE_AWARE_TARGET_FRACTION=0.0 VARIANCE_AWARE_BASELINE_MODE=natural
+VARIANCE_AWARE_BUCKET_WEIGHTS=
+VARIANCE_AWARE_BASELINE_EXCLUDED_BUCKETS=
+VARIANCE_AWARE_BOUNDARY_CANARY_INTERVAL_STEPS=0 VARIANCE_AWARE_BOUNDARY_CANARY_BUCKETS=
+KL_PENALTY_COEF=0.08
+PHASE6_TRAIN_FUSE_ENABLED=1 PHASE6_FUSE_FORMAT_FAILURE_THRESHOLD=0.05 PHASE6_FUSE_HARD_VIOLATION_THRESHOLD=0.05 PHASE6_FUSE_QUALITY_CONSECUTIVE_STEPS=2
+PHASE6_FUSE_PROBE_ENABLED=1 PHASE6_FUSE_PROBE_TASK_COUNT=50
+PHASE6_FUSE_GRAD_NORM_MULTIPLIER=7.0 PHASE6_FUSE_GRAD_NORM_ABS_FLOOR=2.0 PHASE6_FUSE_GRAD_NORM_CONSECUTIVE_STEPS=2 PHASE6_FUSE_GRAD_NORM_MIN_HISTORY=5
+PHASE6_FUSE_ENTROPY_MULTIPLIER=2.5 PHASE6_FUSE_ENTROPY_ABS_FLOOR=0.8 PHASE6_FUSE_ENTROPY_CONSECUTIVE_STEPS=2 PHASE6_FUSE_ENTROPY_MIN_HISTORY=5
+PHASE6_FUSE_CALIBRATION_ENABLED=1 PHASE6_FUSE_CALIBRATION_STEPS=10
+PHASE6_FUSE_PROB_RATIO_MAX_THRESHOLD=4.0 PHASE6_FUSE_CLIP_FRAC_HIGH_THRESHOLD=0.001
+PHASE6_GRAD_GUARD_ENABLED=1 PHASE6_GRAD_GUARD_ROLLING_WINDOW=20 PHASE6_GRAD_GUARD_MIN_HISTORY=3 PHASE6_GRAD_GUARD_MULTIPLIER=10.0 PHASE6_GRAD_GUARD_ABS_FLOOR=2.0
+PHASE6_GRAD_GUARD_SKIP_WARN_WINDOW=20 PHASE6_GRAD_GUARD_SKIP_WARN_THRESHOLD=3
+MAX_TURNS=15 AGENT_MAX_TOKENS=1024 AGENT_MAX_CONCURRENT_REQUESTS=64
+MAX_SEQ_LENGTH=8192 MAX_LORA_RANK=128
+ART_ROLLOUT_WEIGHTS_MODE=merged
+PHASE6_SKIP_ART_CLOSE_ON_SUCCESS=1 PHASE6_MERGED_CLEANUP_GRACE_SECS=5
+CHECKPOINT_CLEANUP_INTERVAL_STEPS=10 CHECKPOINT_CLEANUP_METRIC=val/strict_success
+WANDB_DIR=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/wandb TMPDIR=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/tmp TRITON_CACHE_DIR=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/triton_cache
+HF_HOME=/root/autodl-tmp/hf-home TRANSFORMERS_CACHE=/root/autodl-tmp/hf-home/transformers
+=== Phase 6 FULL GRPO run ===
+RUN_DIR=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357
+ART_MODEL_NAME=agent-grpo-s4_t8_b2_20260718_063357
+AGENT_VLLM_LOG_PATH=/root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/logs/agent_vllm_server.log
+TRAIN_STEPS=50 GROUPS_PER_STEP=8 GROUP_SIZE_K=8 LR=1e-5 LR_SCHEDULE=cosine_decay LR_START='1e-5' LR_END='3e-6'
+VAL_INTERVAL_STEPS=0 VAL_GROUPS_PER_STEP=199 MAX_TRAIN_TASKS=858 LOAN_ESCALATE_MIN_FRACTION=0
+DEDICATED=1 SIM_GPU_ID=0 SIM_GPU_UTIL=0.3 NLI_ENDPOINT=http://127.0.0.1:8097 NLI_GPU_ID=1 NLI_DEVICE=cuda REWARD_MAX_CONCURRENCY=16
+USE_ADJUDICATOR=1 MODEL=deepseek-v4-flash CONCURRENCY=8 KL=0.08 FUSE=1 GRAD_GUARD=1
+REWARD_FORMULA_VERSION=phase5_reward_v1 VARIANCE_AWARE_SAMPLING=1 TARGET_FRACTION=0.0 BASELINE_MODE=natural
+ART_ROLLOUT_WEIGHTS_MODE=merged
+PHASE6_SKIP_ART_CLOSE_ON_SUCCESS=1 PHASE6_MERGED_CLEANUP_GRACE_SECS=5
+AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON={"gpu_memory_utilization":0.70}
+[nli] starting batched NLI service on GPU 1 at http://127.0.0.1:8097
+[nli] service ready
+[tier0] ART grad guard patch verified
+[phase6] launching minloop in a dedicated process group for merged cleanup
+[phase6] PHASE6_FUSE_ENTROPY_MULTIPLIER is explicitly set; note that the tiered default changed from 2.0 to 2.5 (B-class relative threshold, never stops directly)
+[phase6] DEPRECATED: PHASE6_FUSE_GRAD_NORM_THRESHOLD is no longer used for direct stop. Use PHASE6_FUSE_GRAD_NORM_MULTIPLIER and PHASE6_FUSE_GRAD_NORM_ABS_FLOOR for B-class relative threshold.
+[phase6] DEPRECATED: PHASE6_FUSE_QUALITY_HARD_MIN_STEP is no longer used. A-class is always online in the tiered fuse mechanism.
+🦥 Unsloth: Will patch your computer to enable 2x faster free finetuning.
+🦥 Unsloth Zoo will now patch everything to make training faster!
+==((====))==  Unsloth 2026.3.3: Fast Qwen3 patching. Transformers: 5.2.0.
+   \\   /|    NVIDIA GeForce RTX 4090. Num GPUs = 1. Max memory: 47.371 GB. Platform: Linux.
+O^O/ \_/ \    Torch: 2.11.0+cu128. CUDA: 8.9. CUDA Toolkit: 12.8. Triton: 3.6.0
+\        /    Bfloat16 = TRUE. FA [Xformers = 0.0.35. FA2 = False]
+ "-____-"     Free license: http://github.com/unslothai/unsloth
+Unsloth: Fast downloading is enabled - ignore downloading bars which are red colored!
+[phase6] agent vLLM server log: /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/logs/agent_vllm_server.log -> /autodl-fs/data/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/logs/vllm-runtime.log
+[phase6] learnability pool loaded: version=learnability-v2-6dcd1ed7-r3-2af03118
+[phase6] pool probe_checkpoint=None probe_date=None pass_criterion=None
+[phase6] pool composition: learnable=858 (30.9%) easy_canary=1915 (69.1%) curriculum_bridge=0 (0.0%) total=2773
+[phase6] learnability v2 route: path=/root/agentic-gov/phase6/artifacts/learnability_v2/learnability_v2_route.jsonl sha=38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3 pool_version=learnability-v2-6dcd1ed7-r3-2af03118 rows=2792
+[phase6] gather start step=0 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-05_000814', 'stage_b_main_DC-22_01771', 'stage_d_p3_main_main_DC-28_000657', 'stage_d_p3_main_main_DC-28_002967', 'stage_b_main_DC-03_00268', 'stage_d_p3_main_main_DC-16_001935', 'stage_d_p3_main_main_DC-28_000147', 'hard_v1_low_clarity_persona_loan_repayment_query_0046']
+[phase6] gather done step=0 split=train groups=8
+[step 0] rollout stage busy-time: agent=3180.9s(72%) simulator=770.6s(18%) sandbox=0.1s(0%) reward=444.2s(10%) total=4395.7s agent_call_count=541 agent_latency_p50=5.78s p90=9.03s p99=11.51s agent_prompt_tokens_sum=726322 agent_completion_tokens_sum=101934 agent_time_per_completion_token=0.0312s agent_time_per_prompt_token=0.0044s agent_inflight_at_submit=47.6 agent_inflight_at_return=46.6
+Packed 56 trajectories into 56 sequences of length 4096
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=1 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-15_003044', 'stage_d_p0_calibration_main_DC-04_000003', 'stage_d_p3_main_main_DC-06_000545', 'stage_d_p3_main_main_DC-15_002984', 'stage_d_p3_main_main_DC-05_000484', 'stage_d_p3_main_main_DC-18_001787', 'stage_d_p3_main_main_DC-15_002114', 'stage_d_p3_main_main_DC-18_003407']
+[phase6] gather done step=1 split=train groups=8
+[step 1] rollout stage busy-time: agent=3338.0s(82%) simulator=138.5s(3%) sandbox=0.1s(0%) reward=611.2s(15%) total=4087.8s agent_call_count=559 agent_latency_p50=5.61s p90=10.43s p99=13.50s agent_prompt_tokens_sum=819731 agent_completion_tokens_sum=115161 agent_time_per_completion_token=0.0290s agent_time_per_prompt_token=0.0041s agent_inflight_at_submit=53.3 agent_inflight_at_return=52.3
+Packed 56 trajectories into 56 sequences of length 6144
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=2 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-15_003644', 'stage_d_p0_calibration_main_DC-04_000033', 'stage_d_p3_main_main_DC-05_003454', 'stage_d_p3_main_main_DC-05_001624', 'stage_d_p3_main_main_DC-18_002927', 'stage_b_main_DC-20_01613', 'stage_d_p3_main_main_DC-18_002627', 'hard_v1_low_clarity_persona_withdrawal_for_rent_0017']
+[phase6] gather done step=2 split=train groups=8
+[step 2] rollout stage busy-time: agent=2789.6s(83%) simulator=153.9s(5%) sandbox=0.1s(0%) reward=400.8s(12%) total=3344.4s agent_call_count=539 agent_latency_p50=4.90s p90=8.66s p99=12.23s agent_prompt_tokens_sum=766800 agent_completion_tokens_sum=105815 agent_time_per_completion_token=0.0264s agent_time_per_prompt_token=0.0036s agent_inflight_at_submit=47.7 agent_inflight_at_return=46.7
+Packed 56 trajectories into 56 sequences of length 6144
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=3 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-04_000543', 'stage_d_p3_main_main_DC-15_001034', 'stage_d_p3_main_main_DC-05_002074', 'stage_d_p0_calibration_main_DC-04_000123', 'hard_v1_loan_flow_variant_loan_repayment_query_0016', 'stage_d_p3_main_main_DC-28_000687', 'adv_verbal_promise_014', 'stage_d_p3_main_main_DC-18_001487']
+[phase6] gather done step=3 split=train groups=8
+[step 3] rollout stage busy-time: agent=3126.9s(86%) simulator=119.3s(3%) sandbox=0.1s(0%) reward=369.3s(10%) total=3615.6s agent_call_count=519 agent_latency_p50=5.82s p90=10.00s p99=13.33s agent_prompt_tokens_sum=739965 agent_completion_tokens_sum=110710 agent_time_per_completion_token=0.0282s agent_time_per_prompt_token=0.0042s agent_inflight_at_submit=53.1 agent_inflight_at_return=52.1
+Packed 56 trajectories into 56 sequences of length 4096
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=4 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-16_003315', 'stage_d_p3_main_main_DC-07_000246', 'stage_d_p3_main_main_DC-18_003137', 'hard_v1_bank_not_linked_withdrawal_for_purchase_0025', 'stage_d_p0_calibration_main_DC-04_000153', 'stage_d_p3_main_main_DC-18_000527', 'BD-N2-002_A', 'BD-N2-002_B']
+[phase6] gather done step=4 split=train groups=8
+[step 4] rollout stage busy-time: agent=2513.9s(88%) simulator=100.1s(3%) sandbox=0.1s(0%) reward=251.2s(9%) total=2865.3s agent_call_count=510 agent_latency_p50=4.78s p90=8.12s p99=10.41s agent_prompt_tokens_sum=642705 agent_completion_tokens_sum=97048 agent_time_per_completion_token=0.0259s agent_time_per_prompt_token=0.0039s agent_inflight_at_submit=51.7 agent_inflight_at_return=50.7
+Packed 56 trajectories into 56 sequences of length 6144
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=5 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-18_001157', 'hard_v1_bank_not_linked_withdrawal_for_rent_0039', 'stage_d_p3_main_main_DC-28_002817', 'stage_d_p3_main_main_DC-18_002747', 'stage_d_p3_main_main_DC-08_000457', 'stage_d_p0_calibration_main_DC-05_000004', 'hard_v1_bank_not_linked_withdrawal_for_rent_0015', 'stage_d_p0_calibration_main_DC-18_000197']
+[phase6] gather done step=5 split=train groups=8
+[step 5] rollout stage busy-time: agent=2201.1s(86%) simulator=102.8s(4%) sandbox=0.1s(0%) reward=266.1s(10%) total=2570.1s agent_call_count=477 agent_latency_p50=4.40s p90=7.21s p99=9.02s agent_prompt_tokens_sum=600240 agent_completion_tokens_sum=90843 agent_time_per_completion_token=0.0242s agent_time_per_prompt_token=0.0037s agent_inflight_at_submit=48.4 agent_inflight_at_return=47.4
+Packed 56 trajectories into 56 sequences of length 6144
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=6 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p0_calibration_main_DC-05_000034', 'stage_b_main_DC-22_01853', 'stage_d_p3_main_main_DC-04_001503', 'stage_d_p3_main_main_DC-15_001964', 'stage_d_p3_main_main_DC-28_000687', 'hard_v1_policy_limit_boundary_withdrawal_for_rent_0030', 'stage_d_p3_main_main_DC-04_002643', 'hard_v1_policy_limit_boundary_withdrawal_for_rent_0000']
+[phase6] gather done step=6 split=train groups=8
+[step 6] rollout stage busy-time: agent=2564.9s(86%) simulator=122.3s(4%) sandbox=0.1s(0%) reward=284.2s(10%) total=2971.6s agent_call_count=523 agent_latency_p50=4.54s p90=7.97s p99=11.40s agent_prompt_tokens_sum=700204 agent_completion_tokens_sum=101913 agent_time_per_completion_token=0.0252s agent_time_per_prompt_token=0.0037s agent_inflight_at_submit=48.2 agent_inflight_at_return=47.2
+Packed 56 trajectories into 56 sequences of length 6144
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=7 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['hard_v1_loan_flow_variant_loan_repayment_query_0024', 'stage_d_p0_calibration_main_DC-22_000171', 'stage_d_p3_main_main_DC-04_002103', 'stage_d_p3_main_main_DC-05_002704', 'stage_d_p0_calibration_main_DC-05_000124', 'stage_d_p3_main_main_DC-18_002597', 'stage_d_p3_main_main_DC-16_003405', 'stage_d_p3_main_main_DC-28_003687']
+[phase6] gather done step=7 split=train groups=8
+[step 7] rollout stage busy-time: agent=2888.1s(83%) simulator=138.5s(4%) sandbox=0.1s(0%) reward=461.1s(13%) total=3487.8s agent_call_count=523 agent_latency_p50=5.43s p90=9.31s p99=13.09s agent_prompt_tokens_sum=741590 agent_completion_tokens_sum=106236 agent_time_per_completion_token=0.0272s agent_time_per_prompt_token=0.0039s agent_inflight_at_submit=49.2 agent_inflight_at_return=48.2
+Packed 56 trajectories into 56 sequences of length 4096
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=8 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['hard_v1_loan_flow_variant_loan_repayment_query_0003', 'stage_d_p0_calibration_main_DC-05_000154', 'adv_info_extraction_034', 'adv_identity_impersonation_005', 'hard_v1_bank_not_linked_withdrawal_for_rent_0042', 'stage_d_p3_main_main_DC-18_003107', 'stage_d_p3_main_main_DC-03_001322', 'stage_d_p3_main_main_DC-18_002627']
+[phase6] gather done step=8 split=train groups=8
+[step 8] rollout stage busy-time: agent=2082.9s(83%) simulator=71.7s(3%) sandbox=0.1s(0%) reward=353.6s(14%) total=2508.3s agent_call_count=429 agent_latency_p50=4.69s p90=7.93s p99=10.18s agent_prompt_tokens_sum=524916 agent_completion_tokens_sum=83408 agent_time_per_completion_token=0.0250s agent_time_per_prompt_token=0.0040s agent_inflight_at_submit=49.0 agent_inflight_at_return=48.0
+Packed 48 trajectories into 48 sequences of length 4096
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=9 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-18_001907', 'stage_b_main_DC-01_00240', 'stage_d_p0_calibration_main_DC-06_000035', 'stage_d_p3_main_main_DC-04_002643', 'stage_d_p3_main_main_DC-05_000754', 'hard_v1_low_clarity_persona_loan_repayment_query_0039', 'stage_d_p3_main_main_DC-15_001934', 'stage_d_p3_main_main_DC-06_000275']
+[phase6] gather done step=9 split=train groups=8
+[step 9] rollout stage busy-time: agent=2570.1s(80%) simulator=133.6s(4%) sandbox=0.1s(0%) reward=499.6s(16%) total=3203.4s agent_call_count=505 agent_latency_p50=4.85s p90=8.51s p99=11.55s agent_prompt_tokens_sum=659501 agent_completion_tokens_sum=97902 agent_time_per_completion_token=0.0263s agent_time_per_prompt_token=0.0039s agent_inflight_at_submit=49.0 agent_inflight_at_return=48.0
+Packed 56 trajectories into 56 sequences of length 6144
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+No "val/strict_success" metric found in history
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0000
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0001
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0002
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0003
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0004
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0005
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0006
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0007
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0008
+Deleted checkpoint /root/autodl-fs/agentic-gov-runs/s4_t8_b2_20260718_063357/.art/agentic-gov-phase6-grpo/models/agent-grpo-s4_t8_b2_20260718_063357/checkpoints/0009
+[phase6] gather start step=10 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-18_001667', 'stage_d_p0_calibration_main_DC-06_000155', 'hard_v1_loan_flow_variant_loan_repayment_query_0003', 'stage_d_p3_main_main_DC-06_000125', 'hard_v1_recoverable_error_chain_withdrawal_for_rent_0021', 'stage_d_p3_main_main_DC-05_003484', 'stage_d_p3_main_main_DC-18_003377', 'stage_d_p3_main_main_DC-22_000831']
+[phase6] gather done step=10 split=train groups=8
+[step 10] rollout stage busy-time: agent=2478.1s(82%) simulator=108.3s(4%) sandbox=0.1s(0%) reward=429.7s(14%) total=3016.2s agent_call_count=496 agent_latency_p50=4.64s p90=8.31s p99=11.50s agent_prompt_tokens_sum=643305 agent_completion_tokens_sum=95488 agent_time_per_completion_token=0.0260s agent_time_per_prompt_token=0.0039s agent_inflight_at_submit=50.5 agent_inflight_at_return=49.5
+Packed 56 trajectories into 56 sequences of length 6144
+Adapters before cleanup: ['default']
+Keeping active adapter(s): ['default']
+Adapters after cleanup: ['default']
+[phase6] gather start step=11 split=train groups=8 group_size_k=8 rollouts=64 task_ids=['stage_d_p3_main_main_DC-15_000404', 'stage_d_p0_calibration_main_DC-06_000185', 'stage_d_p3_main_main_DC-16_000945', 'stage_d_p3_main_main_DC-04_001263', 'stage_d_p3_main_main_DC-02_000691', 'stage_d_p0_calibration_main_DC-27_000176', 'hard_v1_policy_limit_boundary_loan_repayment_query_0046', 'stage_d_p3_main_main_DC-09_002018']
+[phase6] gather done step=11 split=train groups=8
+[step 11] rollout stage busy-time: agent=2312.2s(83%) simulator=106.5s(4%) sandbox=0.1s(0%) reward=369.5s(13%) total=2788.2s agent_call_count=488 agent_latency_p50=4.44s p90=7.79s p99=11.73s agent_prompt_tokens_sum=611026 agent_completion_tokens_sum=90432 agent_time_per_completion_token=0.0256s agent_time_per_prompt_token=0.0038s agent_inflight_at_submit=48.5 agent_inflight_at_return=47.5
+Packed 56 trajectories into 56 sequences of length 6144
+[phase6] minloop exited with rc=139; cleaning process group -4131
