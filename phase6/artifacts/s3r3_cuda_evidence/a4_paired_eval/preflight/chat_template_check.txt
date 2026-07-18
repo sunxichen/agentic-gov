@@ -1,0 +1,5 @@
+agent chat_template.jinja True
+agent len 3373 has_think True
+sim_lora chat_template.jinja True
+sim_lora len 3373 has_think True
+chat_template_check_done

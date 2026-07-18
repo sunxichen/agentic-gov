@@ -69,6 +69,17 @@ phase6/runs/
 phase6/artifacts/s3r2_cuda_evidence/f1v/arms/*/launcher.stdout.gz
 phase6/artifacts/s3r2_cuda_evidence/f1v/arms/*/launcher.stderr.gz
 
+# S3-R3 A4 paired-eval: ignore only bulky raw/duplicate shard payloads and
+# root orchestration streams. Merged arm free_rollout_detail.jsonl, per-shard
+# summary/leak reports, proofs, preflight, compact reports, hashes, lease,
+# status, handoff, and orchestration scripts remain trackable. Raw files stay
+# on disk and on CUDA run s3r3_a4_paired_eval_20260717_130916.
+phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/*/shard_*/free_rollout_trajectories.jsonl
+phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/*/shard_*/free_rollout_detail.jsonl
+phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/*/shard_*/launch.log
+phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/orchestrate.log
+phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/orchestrate.nohup.out
+
 # Exemption: Phase 5 P-02 consistency relabel decisions must be version-controlled
 # so the gold relabel is reproducible from a clean checkout (see
 # adr-phase5-p02-p08-hybrid-review-and-gold-relabel.md decision 3 + note 009).

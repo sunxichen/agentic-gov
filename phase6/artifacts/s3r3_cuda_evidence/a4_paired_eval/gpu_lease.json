@@ -1,0 +1,88 @@
+{
+  "run_name": "s3r3_a4_paired_eval_20260717_130916",
+  "run_dir": "/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_130916",
+  "ticket": "S3-R3",
+  "execution_unit": "A4-paired-eval",
+  "agent": "cuda-s3r3-a4-paired-eval",
+  "owner": "cuda-s3r3-a4-paired-eval",
+  "gpus": [
+    0,
+    1
+  ],
+  "gpu_model": "NVIDIA GeForce RTX 4090",
+  "actual_topology": "2 x NVIDIA GeForce RTX 4090",
+  "status": "released",
+  "claimed_at": "2026-07-17T13:10:12Z",
+  "released_at": "2026-07-17T16:46:58Z",
+  "auto_shutdown": false,
+  "concurrent_phase6_gpu_jobs": "forbidden",
+  "lease_scope": "dual_gpu_0_and_1_inference_only",
+  "unit_type": "paired_free_rollout_eval_only",
+  "no_training": true,
+  "no_f5_t8_s4": true,
+  "dev_lineage": "1ee4c60",
+  "adapter_sha256": "ef3389856fbf5e8657e4cb68eae8a7ff0132f6149d5271bc080a282742f1bc98",
+  "stream1_dir": "/root/autodl-tmp/data/stream1_v1.0/stream1_final",
+  "tmp_root": "/tmp/p6s3r3_20260717_130916",
+  "idle_check_at_claim": [
+    {
+      "index": 0,
+      "name": "NVIDIA GeForce RTX 4090",
+      "memory_used_mib": 0.0,
+      "util": 0.0
+    },
+    {
+      "index": 1,
+      "name": "NVIDIA GeForce RTX 4090",
+      "memory_used_mib": 0.0,
+      "util": 0.0
+    }
+  ],
+  "preflight": {
+    "proxy": "pass",
+    "gpus_idle": "pass",
+    "residual_processes": "none",
+    "adapter_sha_match": true,
+    "stream1_flat_path": true,
+    "stream1_sha_match": true,
+    "panel_114_eq_57_plus_57": true,
+    "imports_ok": true,
+    "secret_scan": "PASS",
+    "paths_exist": true,
+    "tmp_root_ipc_budget": "pass_worst_len_67",
+    "historical_immutable": "s3r3_a4_paired_eval_20260717_124409"
+  },
+  "rollout_started": true,
+  "arm_a_launched": true,
+  "arm_b_launched": true,
+  "arm_a_launched_at": "2026-07-17T13:10:12Z",
+  "arm_a_pids": {
+    "PID0": 8673,
+    "PID1": 8674
+  },
+  "arm_b_launched_at": "2026-07-17T14:48:59Z",
+  "arm_a_completed": true,
+  "arm_b_pids": {
+    "PID0": 18830,
+    "PID1": 18831
+  },
+  "arm_b_completed": true,
+  "analyzer_run": true,
+  "analyzer_exit_code": 0,
+  "overall_gate_passed": true,
+  "verdict": "PASS",
+  "release_reason": "unit_complete",
+  "idle_check_at_release": [
+    {
+      "index": 0,
+      "name": "NVIDIA GeForce RTX 4090",
+      "note": "see gpu_idle_at_release.csv"
+    },
+    {
+      "index": 1,
+      "name": "NVIDIA GeForce RTX 4090",
+      "note": "see gpu_idle_at_release.csv"
+    }
+  ],
+  "ticket_processes_at_release": "none"
+}

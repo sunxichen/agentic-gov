@@ -1,0 +1,22 @@
+{
+  "recovery_rows": 114,
+  "recovery_unique": 114,
+  "panel_counts": {
+    "gradient_eligible_non_canary": 99,
+    "canary_observational": 15
+  },
+  "full_split_rows": 114,
+  "shard_gpu0": 57,
+  "shard_gpu1": 57,
+  "disjoint": true,
+  "union_eq_full": true,
+  "t7_supplemental_rows": 17,
+  "hashes": {
+    "recovery_manifest": "500956d6a8e1ffb0f83eb14d9b0cc9d1c2b43105851aa36aa0062de5eb1476a1",
+    "split_manifest": "e1a4ce999802319a3ac452694726ff66322c5869ad4299517b54b9b79e822adf",
+    "shard_gpu0": "5c308ba5b31f53b34caa376635573273a3d3635b676e21cc64c7c66066f2633f",
+    "shard_gpu1": "3cdd6538f171605c2db167c244621a8bcb253c31b47dcb09ab9e82f7db3bc4b1",
+    "t7_supplemental": "f060ca3cda9f0498a9471a1efd16c4c39b0ef2d96ee703e439f49005a2072bef"
+  },
+  "status": "PASS"
+}
