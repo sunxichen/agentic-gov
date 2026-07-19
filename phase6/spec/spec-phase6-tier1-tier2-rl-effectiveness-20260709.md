@@ -273,3 +273,90 @@ Run 类交付（B1/B2/C 系列、probe run、booster）不写单测，验收走 
 
 - **A4-4（兼容与开关）**：既有 metric 名与未开 A4 的 run 行为保持
   兼容；A4 新字段/审计路径必须 feature-gated 且 fail-closed；默认关闭。
+
+---
+
+## Amendment A5（2026-07-19，owner 批准；prospective only）
+
+> 依据：S4/T8 B2 已关闭为 **executed, rejected**。精确变体
+> `B2-resume38-optimizer-reset` 完成 50 次更新且 operational
+> `PASS_WITH_DEVIATION`，但 hard-val primary CI
+> `[-0.0243056, 0.0201389]` 下界不大于 0，Tier-1 efficacy
+> **FAIL/REJECT**；safety 与 old-val canary 通过。S4 后离线审计确认：
+> 349 个 gradient-eligible group 中 loan 为 84.2%、Finish 为 92.3%、
+> T7 hard 为 17.2%，七个 `stage_d_p3_main_main_DC-*` concept/template
+> 前缀占 59.0%。learnability 已解决 zero-variance 吞吐，但没有约束
+> 梯度的目标方向与集中度。
+>
+> 本 Amendment 只向前生效，不追溯修改 T1–T8、A1–A4、S4 冻结 packet
+> 或裁决。执行 ticket：
+> `phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md`。
+
+- **A5-1（成员资格与采样资格分离）**：后续 RL 池先按
+  `task_type × expected_terminal_action` 目标格子分层，再在格内应用
+  learnability 判据。`2 <= success_count <= 6` 只决定任务是否有直接
+  RL 信号；A1-3 的 `s=1` K=16 复检例外保持不变。Learnability 不再
+  单独决定训练份额。Loan 可继续是最大 task-type 桶，但不得因全局
+  learnability 筛选自动占据绝大多数梯度。
+
+- **A5-2（80/10/10 不得静默退化）**：若 packet 声称使用
+  `80% core / 10% easy canary / 10% curriculum bridge`，则三个通道
+  都必须有非零、可追溯成员。目标格子或 curriculum 为空时必须
+  fail-closed 或显式转入数据生成 / K boost / booster 分支；禁止用额外
+  core 静默填补。Canary 仍不进入梯度。
+
+- **A5-3（最小硬约束面）**：sampler 只在三类轴上设置硬约束：
+  1. `task_type × expected_terminal_action` 目标格子；
+  2. formal `family_id` 与 concept/template 前缀集中度；
+  3. 数据 source 份额。
+  `synthesis_dimension`、persona、reveal、learnability 子桶及其他切片
+  必须报告，但默认只作 observational diagnostics，不同时增加硬配额。
+  `DC-*` task-id 前缀在与 manifest 的 formal `family_id` join 前不得
+  被称为正式 family。
+
+- **A5-4（terminal-action 三岔重定向）**：原 Escalate-only 专项改为
+  terminal-action recovery，以 FinishWithRefusal 为默认优先目标；
+  Escalate 只在分层审计证明存在具体缺口时进入修复。每个目标格子独立
+  路由：
+  - `pass@8 > 0`：可进入 direct RL；
+  - `pass@8 = 0 且 pass@32 > 0`：curriculum + 目标桶 K boost；
+  - 最易 L1 变体 `pass@32 = 0`：verified SFT booster，re-probe 脱零后
+    才返回 RL。
+
+- **A5-5（pre-run exposure gate）**：任何新训练 packet 冻结前必须从
+  pool manifest、sidecar 与 sampler 配置静态重放并报告：
+  目标格子份额、source 份额、formal-family/concept concentration、
+  有效多样性、curriculum 非空性、预期 AP/AF、训练与评测 family-disjoint
+  断言及任务级 power 分析。未达到 recovery ticket 冻结的目标覆盖、
+  concentration 与 source 门时禁止启动 CUDA。该 gate 只判断设计是否
+  具备合理通过机会，不得宣称静态证明 run 必然成功或失败。
+
+- **A5-6（短程 run 只验机械契约）**：10-step 左右短程 run 不设置
+  hard-val efficacy 方向门，不以 residual 正负、开发集 lift 正负或与
+  历史 B2 的短程比较决定科学接受。短程退出门仅限：实际暴露符合冻结
+  配额、集中度下降、curriculum 路由生效、reward 有限且无坍缩、
+  AP/AF/grad-guard/format/hard-violation 安全。历史 B2 可作 observational
+  reference，不重跑旧 sampler arm。
+
+- **A5-7（development 与 final claim 分离）**：现有 180-task hard-val
+  降级为 hard development panel，可用于 recovery 诊断与 candidate
+  选择，不再承担新的最终 superiority claim。最终 candidate 冻结后，
+  按预先冻结的 T6-compatible 生成协议生成全新 family-disjoint final
+  holdout。Final 设计必须在 `alpha=0.05`、power `>=80%` 的冻结假设下
+  达到 absolute lift **MDE <= 1.5pp**；不能满足时必须在训练前扩充独立
+  task/family 数、调整 K 或由 owner 前瞻修改 claim，禁止在结果后改门。
+
+- **A5-8（booster 双重基线）**：若 FinishWithRefusal 触发 SFT booster，
+  packet 必须在训练前冻结并分别报告：
+  - RL 增量：`final RL candidate - post-booster checkpoint`；
+  - 端到端增量：`final RL candidate - original pre-RL SFT`；
+  - booster 自身增量：`post-booster checkpoint - original pre-RL SFT`。
+  不得把 booster 的 SFT 贡献默认为 RL 贡献。
+
+- **A5-9（reward 与 rolling rescreen 降级）**：reward 不进入 recovery
+  主线修改。只对 FinishWithRefusal / Escalate 的正确与错误 terminal
+  action 做窄口径 ranking audit，且只阻塞对应 curriculum/booster
+  分支；若失败，另提 prospective Amendment，不与 sampler-v3 混改。
+  Rolling rescreen 不进入当前 recovery critical path；仅当后续
+  30–50 step candidate telemetry 实际显示持续 AP 饱和或目标配额被
+  learnability 漂移侵蚀时，才以新 ticket 重新立项。

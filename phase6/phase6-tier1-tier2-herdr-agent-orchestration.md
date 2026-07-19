@@ -6,6 +6,66 @@
 
 ---
 
+## 2026-07-19 prospective override：S4-R
+
+S4/T8 已关闭为 `executed, rejected`。下文原 T1–T13 编排保留为历史
+执行说明；尚未执行的 T9–T13 路径由 Amendment A5 和
+`phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md`
+前瞻替代。不得用本文件后文的旧 Wave 5、T9–T13 Agent 表启动新任务。
+
+### S4-R 最小执行骨架
+
+```text
+Dev SR1 exposure audit
+  → Dev SR2 capability/power contract
+  → Dev SR3 data generation
+  → CUDA SR3 frozen probe
+  → Dev SR4 sampler-v3 + offline exposure preflight
+  → conditional SR5 probe/K/booster
+  → CUDA SR6 single-arm 10-step mechanical validation
+  → CUDA SR7 30–50 step candidate
+  → CUDA SR7 hard-development eval
+  → Dev SR8 untouched final-panel generation/freeze
+  → CUDA SR8 one-shot final eval
+```
+
+### S4-R Agent 边界
+
+| Agent | 环境 | 单一职责 | 启动条件 |
+|---|---|---|---|
+| `dev-s4r-exposure` | Dev | SR1 joined audit 与 concentration report | S4-R0 close |
+| `dev-s4r-contract` | Dev | SR2 target ranges、MDE/power、final protocol | SR1 accepted |
+| `dev-s4r-data` | Dev | SR3 hard-train-v2 生成与 invariants | SR2 accepted |
+| `cuda-s4r-probe` | CUDA | SR3 分层 K=8/K=32 probe | SR3 manifest frozen |
+| `dev-s4r-sampler` | Dev | SR4 sampler-v3、单测、10/50-step replay | SR3 route frozen |
+| `cuda-s4r-terminal-probe` | CUDA | SR5 target curriculum probe | 仅目标格子触发 |
+| `cuda-s4r-booster-data` | CUDA | SR5 verified trajectories | easiest L1 pass@32=0 |
+| `cuda-s4r-booster-patch` | CUDA | SR5 SFT patch | verified data accepted |
+| `cuda-s4r-booster-reprobe` | CUDA | SR5 patch 后重 probe | patch safety accepted |
+| `cuda-s4r-sampler-smoke` | CUDA | SR6 单臂 10-step mechanical run | SR4 + required SR5 accepted |
+| `cuda-s4r-candidate-run` | CUDA | SR7 30–50 step candidate | SR6 accepted |
+| `cuda-s4r-dev-eval` | CUDA | SR7 当前 hard-dev paired eval | candidate archived |
+| `dev-s4r-final-panel` | Dev | SR8 按冻结协议生成/校验 final panel | candidate hash frozen |
+| `cuda-s4r-final-eval` | CUDA | SR8 one-shot paired final eval | panel power/disjoint gates pass |
+
+### S4-R 资源和科学约束
+
+- CUDA 仍严格一次一个 execution unit 持有 lease。
+- 不创建旧 sampler Arm A；S4 B2 只作 observational reference。
+- SR6 不设 efficacy 方向门，只验 exposure、concentration、方差、稳定性
+  与安全。
+- Rolling rescreen 没有 S4-R Agent；只有 SR7 实际观察到持续饱和或目标
+  配额侵蚀后才能另提 prospective ticket。
+- Reward audit 只检查 FWR/Escalate terminal-action ordering，只阻塞
+  对应 SR5 分支。
+- 当前 hard-val 只用于 SR7 development selection；SR8 必须使用新
+  family-disjoint panel，并在执行前验证冻结的 `MDE <= 1.5pp`、
+  `power >=80%`。
+- 若使用 SFT booster，SR7/SR8 必须同时保留 original SFT、
+  post-booster 与 final candidate 三个冻结 checkpoint 身份。
+
+---
+
 ## 1. 总体结论
 
 采用 **1 个 orchestrator + 5 个 Dev 常驻 Agent + 11–15 个 CUDA 任务级短生命周期 Agent**：

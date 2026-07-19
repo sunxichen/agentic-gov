@@ -2,7 +2,7 @@
 
 > 创建：2026-07-15（此前只存在于 orchestrator 会话中，本文件为其落盘版）
 > 维护者：orchestrator；每个阶段状态变化时更新本文件
-> 上游：`phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`（含 Amendment A1）
+> 上游：`phase6/spec/spec-phase6-tier1-tier2-rl-effectiveness-20260709.md`（含 Amendment A1–A5）
 > 编排：`phase6/phase6-tier1-tier2-herdr-agent-orchestration.md`
 > 环境：`phase6/tickets/cuda-server-environment-phase6-tier1-tier2-20260713.md`
 
@@ -31,10 +31,16 @@
 | **S3-R2 T4-R recovery** | 独立 RCA 落地：F1 long-context short-completion 损失归一化（ART patch）→ F1-V adv family A/B 验证 → F2 梯度采样面去饱和 → F3 A2 + **A3** → T4-R2 15 步；F5 DAPO-lite refill 仅按 gate 触发 | Dev + CUDA | Dev：F1/F2/F3/A3；CUDA：`cuda-f1v-gradnorm-ab` → `cuda-t4r2-b1r2` | `tickets-phase6-s3r2-t4r2-recovery-20260716.md` 的 S3-R2 退出门全勾 | **executed, rejected**（F1/F2/A3 operational goals passed；T4-R2 15/15，但 late residual `-0.108705 <= 0`；F5 未触发；ledger：`handoff/handoff-phase6-s3r2-acceptance-20260717.md`） |
 | **S3-R3 A4 paired-eval recovery** | Amendment **A4**：废止绝对 late residual 主功效门（仅 diagnostic）；冻结 T4-R2 selection 恢复面板 + T7 supplemental；SFT start vs T4-R2 final 成对 free-rollout（K=16）；family-clustered bootstrap 优越性门 + hard safety；**不训练 / 不 F5 / 不 T8** | Dev + CUDA（eval only） | Dev：A4 telemetry + analyzer + manifest + packet；CUDA：`cuda-s3r3-a4-paired-eval` | `tickets-phase6-s3r3-a4-recovery-20260717.md` 退出门全勾 | **accepted under A4**（run `s3r3_a4_paired_eval_20260717_130916`，lineage `1ee4c60`；primary CI LB `0.00442…>0`；safety pass；T4-R2 residual gate-v1 REJECT unchanged；ledger：`handoff/handoff-phase6-s3r3-a4-acceptance-20260718.md`；local evidence `phase6/artifacts/s3r3_cuda_evidence/a4_paired_eval/`） |
 | S4 Tier 1 正式验收 | T8 B2 50-step train → 双 val eval → bootstrap 分析 | Dev + CUDA | `cuda-t8-b2-run` 完成并归档后，才启动 `cuda-t8-b2-eval` | Tier 1 验收结论、显著性 CI、旧 val canary 与完整数据报告 | **executed, rejected**（variant `B2-resume38-optimizer-reset`；train operational **PASS_WITH_DEVIATION** resume@0038；primary CI LB `-0.0243…≤0` **FAIL**；safety+old-val **PASS**；canonical uninterrupted B2 unresolved；no F5；ledger `phase6/artifacts/s4_cuda_evidence/s4_t8_adjudication_ledger.md`；evidence `t8_b2_run/` + `t8_b2_eval/`） |
-| S5 Escalate curriculum 诊断 | T9 L1/L2/L3 生成、闸门与 probe | Dev + CUDA | Dev A5；随后仅 `cuda-t9-escalate-probe` | 得到 direct RL / T10 / T11 的唯一分支结论 | blocked |
-| S6 条件修复路径 | 按 S5 证据执行：直接 RL 则跳过；否则 T10 K boost 或 T11 booster | 视分支而定 | 只启动被实际触发的 Agent；T11 按 data → patch → reprobe 串行 | Escalate pass@8 脱离 0，checkpoint/配置血缘冻结 | blocked |
-| S7 滚动重筛验收 | T12 online success_count、bucket migration、30+ step run | Dev + CUDA | Dev A2；随后 `cuda-t12-rescreen` | 迁移事件可审计，drop rate（修正口径）不回升至 >10% | blocked |
-| S8 Tier 2 正式验收与收口 | T13 C-series train → eval → 最终统计与 experiment note | Dev + CUDA，最终汇总仅 Dev | `cuda-t13-c-run` 归档后启动 `cuda-t13-c-eval`，A4 最终分析 | Tier 2 指标裁决、完整 handoff、所有 Agent stop/archive | blocked |
+| S5 Escalate curriculum 诊断（historical plan） | T9 L1/L2/L3 生成、闸门与 probe | Dev + CUDA | Dev A5；随后 `cuda-t9-escalate-probe` | 得到 direct RL / T10 / T11 分支结论 | **superseded prospectively by Amendment A5 / SR5** |
+| S6 条件修复路径（historical plan） | 按 S5 证据执行 T10 K boost 或 T11 booster | 视分支而定 | T11 data → patch → reprobe | Escalate pass@8 脱离 0，checkpoint/配置血缘冻结 | **superseded prospectively by Amendment A5 / SR5** |
+| S7 滚动重筛验收（historical plan） | T12 online success_count、bucket migration、30+ step run | Dev + CUDA | Dev A2；`cuda-t12-rescreen` | 迁移事件可审计，drop rate 不回升 | **deferred; re-open only on observed saturation/quota erosion** |
+| S8 Tier 2 正式验收与收口（historical plan） | T13 C-series train → eval → 最终统计 | Dev + CUDA | `cuda-t13-c-run` → `cuda-t13-c-eval` | Tier 2 指标裁决与完整 handoff | **superseded prospectively by SR7 development + SR8 final eval** |
+| **S4-R0 recovery freeze** | Amendment A5 + S4-R ticket/DAG，前瞻替代原 T9–T13 执行路径 | 仅 Dev | Orchestrator 文档与验证 | A5、ticket、stage/orchestration 一致并由 owner 批准 | **done** |
+| S4-R1 exposure + contract | SR1 exposure audit → SR2 target capability / final-eval contract | 仅 Dev | 独立短生命周期 Dev Agent | 事实复算完成；owner 已冻结最小硬约束与 final `MDE <= 1.5pp`、power `>=80%` capacity contract | **done, accepted-with-actions.** SR1 remains accepted-with-actions; SR2 is owner-approved prospectively. SR3 is authorized only as future S4-R2 feasibility/data generation and has not executed. Evidence `phase6/artifacts/s4r1_dev_evidence/`; no CUDA, task generation, commit, or push. |
+| S4-R2 data + sampler | SR3 hard-train-v2 生成/probe → SR4 sampler-v3 + pre-run exposure gate；按证据执行 SR5 | Dev + 条件 CUDA probe/SFT | Dev data/sampler Agent；只启动被触发的 probe/booster Agent | 目标格子、source、family/concept concentration、curriculum 契约（声称配额时必须非零）与 AP/AF 门全部通过 | pending |
+| S4-R3 mechanical validation | SR6 sampler-v3 单臂 10-step real-trainer 验证 | CUDA | `cuda-s4r-sampler-smoke` | 只验实际暴露、集中度、方差与安全；不设短程 efficacy 方向门 | pending |
+| S4-R4 candidate | SR7 30–50 step candidate → 当前 hard-dev paired eval | Dev + CUDA | `cuda-s4r-candidate-run` → `cuda-s4r-dev-eval` | candidate selection rule 原样执行；安全/old-val 通过；hash 冻结；不作 untouched-final 主张 | pending |
+| S4-R5 final close | SR8 用冻结 T6-compatible 协议生成全新 family-disjoint panel → one-shot final eval | Dev + CUDA | Dev final-panel freeze → `cuda-s4r-final-eval` | panel 满足冻结 power/MDE；primary CI、安全、old-val 与双基线归因完成 | pending |
 
 ## 当前状态快照（2026-07-18）
 
@@ -174,11 +180,16 @@
   - **Non-claims：** no positive superiority；canonical uninterrupted B2
     unresolved；no F5；no retroactive gate change；T4-R2 residual REJECT
     frozen unchanged.
-  - **Next：** orchestrator reviews uncommitted close tree；S5–S8 remain
-    blocked unless owner amends scope；any uninterrupted-B2 re-attempt is a
-    new unit.
-- Later stages S5–S8 remain blocked after S4 primary rejection (unless owner
-  amends). Do not rejudge completed T4-R / T4-R2 residual-gate results.
+  - **Next at S4 close（historical）：** S5–S8 were blocked pending owner
+    amendment；the owner subsequently approved Amendment A5 / S4-R on
+    2026-07-19. Any uninterrupted-B2 re-attempt remains a new unit and is not
+    in the S4-R efficacy path.
+- Historical S5–S8 / T9–T13 execution path is prospectively superseded by
+  Amendment A5 and
+  `phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md`.
+  S4-R0 and S4-R1 are done; S4-R2 remains pending. No CUDA starts before SR1–SR4
+  upstream gates are accepted. Do not rejudge completed T4-R / T4-R2
+  residual-gate results.
 
 ## 更新规则
 

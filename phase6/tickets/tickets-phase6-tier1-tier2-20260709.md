@@ -4,6 +4,27 @@
 
 按 **frontier** 开工：任何 blocker 全部完成的 ticket 即可开始。当前无阻塞 frontier：T1、T5。条件 ticket（T10、T11）只有触发条件成立才执行。
 
+## Post-S4 prospective status（2026-07-19）
+
+T1–T8 及其恢复链保留为历史执行与验收记录。S4/T8 已关闭为
+`executed, rejected`；不得追溯修改其 packet、evidence 或裁决。
+
+原 T9–T13 的正文保留用于历史追踪，但其后续执行范围已由 spec
+Amendment A5 和以下 recovery ticket **前瞻替代**：
+
+`phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md`
+
+具体处理：
+
+- T9–T11 Escalate-only 路径由 SR5 terminal-action recovery 替代，
+  FinishWithRefusal 为默认优先目标；
+- T10 改为目标格子条件 K boost，不再由历史 Escalate 分诊触发；
+- T12 rolling rescreen 从 recovery critical path 移除，仅在后续长程
+  telemetry 实际观察到持续饱和或目标配额侵蚀时重新立项；
+- T13 拆为 SR7 hard-development candidate selection 与 SR8 untouched
+  final evaluation；
+- 禁止执行 unchanged B2 或旧 sampler 的短程 GPU 对照。
+
 ---
 
 ## T1. Probe learnability sidecar
