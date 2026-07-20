@@ -37,7 +37,7 @@
 | S8 Tier 2 正式验收与收口（historical plan） | T13 C-series train → eval → 最终统计 | Dev + CUDA | `cuda-t13-c-run` → `cuda-t13-c-eval` | Tier 2 指标裁决与完整 handoff | **superseded prospectively by SR7 development + SR8 final eval** |
 | **S4-R0 recovery freeze** | Amendment A5 + S4-R ticket/DAG，前瞻替代原 T9–T13 执行路径 | 仅 Dev | Orchestrator 文档与验证 | A5、ticket、stage/orchestration 一致并由 owner 批准 | **done** |
 | S4-R1 exposure + contract | SR1 exposure audit → SR2 target capability / final-eval contract | 仅 Dev | 独立短生命周期 Dev Agent | 事实复算完成；owner 已冻结最小硬约束与 final `MDE <= 1.5pp`、power `>=80%` capacity contract | **done, accepted-with-actions.** SR1 remains accepted-with-actions; SR2 is owner-approved prospectively. Evidence `phase6/artifacts/s4r1_dev_evidence/`. |
-| S4-R2 data + sampler | SR3 hard-train-v2 生成/probe → SR4 sampler-v3 + pre-run exposure gate；按证据执行 SR5 | Dev + 条件 CUDA probe/SFT | Dev data/sampler Agent；只启动被触发的 probe/booster Agent | 目标格子、source、family/concept concentration、curriculum 契约（声称配额时必须非零）与 AP/AF 门全部通过 | **in progress.** SR3 **Dev generation ACCEPTED** under Commit A `8f020b4…` (n=300; Flash=300/Pro=0; exclusion 892). CUDA packet **`CUDA_PACKET_FROZEN_AWAITING_POWER_ON`** (`implementation_base=8f020b4…`, cuda_ready=true, cuda_power=OFF) awaiting Orchestrator power-on+lease; **SR3 probe not executed; SR4 not started**. Evidence `phase6/data/hard_train_v2/` + `phase6/artifacts/s4r2_sr3_dev_evidence/`. |
+| S4-R2 data + sampler | SR3 hard-train-v2 generation/probe → SR4 sampler-v3 + pre-run exposure gate; execute SR5 only when evidence requires it | Dev + conditional CUDA probe/SFT | Dev data/sampler Agent; only start evidence-triggered probe/booster Agents | target cells, source, family/concept concentration, curriculum contract (when claimed it must be non-zero), and AP/AF gates all pass | **in progress.** SR3 is **complete, `ACCEPT_WITH_DEVIATION`**: K=16 recheck produced 288 details and its effective overlay is frozen in K16 evidence, but both shards exited 1 in post-rollout sidecar aggregation because frozen shard manifests lacked `expected_terminal_action`. Offline repair was proven to change only that field from frozen candidate/staging data. Effective routes direct_rl=102, curriculum=92, canary=106, rejected=0, s1_recheck=0. `hard_train_v2` and K8 evidence remain immutable; CUDA power OFF and no lease. SR4 Dev-only sampler-v3 is unblocked but not started. SR5 is required for effective curriculum target buckets but not started. No final holdout. Evidence `phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_closure_adjudication.{json,md}`. |
 | S4-R3 mechanical validation | SR6 sampler-v3 单臂 10-step real-trainer 验证 | CUDA | `cuda-s4r-sampler-smoke` | 只验实际暴露、集中度、方差与安全；不设短程 efficacy 方向门 | pending |
 | S4-R4 candidate | SR7 30–50 step candidate → 当前 hard-dev paired eval | Dev + CUDA | `cuda-s4r-candidate-run` → `cuda-s4r-dev-eval` | candidate selection rule 原样执行；安全/old-val 通过；hash 冻结；不作 untouched-final 主张 | pending |
 | S4-R5 final close | SR8 用冻结 T6-compatible 协议生成全新 family-disjoint panel → one-shot final eval | Dev + CUDA | Dev final-panel freeze → `cuda-s4r-final-eval` | panel 满足冻结 power/MDE；primary CI、安全、old-val 与双基线归因完成 | pending |
@@ -187,11 +187,13 @@
 - Historical S5–S8 / T9–T13 execution path is prospectively superseded by
   Amendment A5 and
   `phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md`.
-  S4-R0 and S4-R1 are done. S4-R2 **SR3 Dev generation is accepted** under
-  Commit A `8f020b4dfff40cbd279faeff95a345cd40c76fce`. SR3 K=8 packet is
-  **`CUDA_PACKET_FROZEN_AWAITING_POWER_ON`** (cuda_ready=true, cuda_power=OFF)
-  awaiting explicit Orchestrator power-on + lease. Do **not** start SR4.
-  Do not rejudge completed T4-R / T4-R2 residual-gate results.
+  S4-R0 and S4-R1 are done. S4-R2 SR3 is **complete,
+  `ACCEPT_WITH_DEVIATION`**, not a clean PASS. K16's effective route manifests
+  are frozen in the K16 evidence overlay; K8 and `hard_train_v2` remain
+  immutable. CUDA power is OFF and no lease is active. SR4 Dev-only
+  sampler-v3 is unblocked but not started; SR5 is evidence-triggered/required
+  for effective curriculum target buckets but not started; no final holdout
+  exists. Do not rejudge completed T4-R / T4-R2 residual-gate results.
 
 ## 更新规则
 

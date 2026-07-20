@@ -19,13 +19,18 @@
 > `phase6/data/hard_train_v2/` (immutable under Commit A
 > `8f020b4dfff40cbd279faeff95a345cd40c76fce`).
 >
-> SR3 CUDA packet freeze status (Commit B prep):
-> Packet status **`CUDA_PACKET_FROZEN_AWAITING_POWER_ON`** with
-> `implementation_base=8f020b4dfff40cbd279faeff95a345cd40c76fce`,
-> `cuda_ready=true` (packet/lineage only), `cuda_power=OFF` until explicit
-> Orchestrator power-on + lease. Evidence
-> `phase6/artifacts/s4r2_sr3_dev_evidence/`, packet
-> `phase6/cuda-packets/S4-R2-SR3-PROBE/`. **SR4 not started.**
+> SR3 closure status (2026-07-20):
+> **SR3 complete, `ACCEPT_WITH_DEVIATION`, not a clean PASS.** K16 recheck
+> GPU shards each wrote exactly 144 raw details, then exited 1 during sidecar
+> aggregation because frozen shard manifests lacked
+> `expected_terminal_action`. Offline repair was proven to change only that
+> field, sourced exactly from frozen candidate/staging data. The effective K16
+> overlay is frozen at direct_rl=102, curriculum=92, canary=106, rejected=0,
+> s1_recheck=0. CUDA power is OFF, no lease is active, and K8 plus
+> `hard_train_v2` remain immutable. SR4 Dev-only sampler-v3 is unblocked but
+> not started; SR5 is evidence-triggered/required for curriculum target buckets
+> but not started; no final holdout exists. Closure evidence:
+> `phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_closure_adjudication.{json,md}`.
 
 ## Objective
 
@@ -176,14 +181,17 @@ target cells without replacing difficult loan tasks with easy tasks.
 
 **Acceptance:**
 
-- [x] every target cell has an explicit pool membership (12/12 cells filled;
-      direct-RL/curriculum/canary **routes** pending K=8 CUDA probe)
-- [x] no target cell is silently filled with easy tasks (cell-stratified
-      hard-train-v2 generation; learnability routing deferred to probe)
+- [x] every target cell has explicit pool membership (12/12 cells filled);
+      completed effective routes are direct_rl=102, curriculum=92, canary=106,
+      rejected=0, s1_recheck=0 in the frozen K16 overlay
+- [x] no target cell is silently filled with easy tasks; learnability routing
+      is complete in the frozen effective overlay, with K16 resolving 12 tasks
+      to direct RL and 6 to curriculum
 - [x] no training family overlaps current hard-dev or Stream1 val/eval_holdout
       (reserved_family_count=892, overlap=0; final holdout never generated)
-- [ ] every direct-RL task has non-zero probe variance under the frozen
-      criterion (**CUDA K=8 probe pending packet freeze**)
+- [x] every direct-RL task has non-zero probe variance under the frozen
+      criterion (effective K16 overlay frozen; SR3 accepted with the recorded
+      post-rollout sidecar-aggregation deviation)
 - [x] source/formal-family/concept-template cardinalities meet SR2 hard gates
       on the generation pool (single≤0.12, top7≤0.40; 112 prefixes)
 - [x] output includes candidate + empty pre-probe rejected/canary/direct-RL/

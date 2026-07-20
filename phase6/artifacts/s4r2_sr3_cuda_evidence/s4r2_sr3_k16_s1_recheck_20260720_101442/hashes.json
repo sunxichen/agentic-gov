@@ -1,0 +1,21 @@
+{
+  "input": {
+    "hard_tasks_v2.jsonl": "b6db8a11fedef31af320a12e2fa66fa3b274ebbd6613d8ea307d25b3425bddbd",
+    "generation_manifest.jsonl": "cfecf851eae0e468def11f17d4cf1646fd59e208287432ba33e6951e356f8ec6",
+    "sr3_candidate_manifest.jsonl": "df5fa088ea4b1be9facd6a2b43a0dad5fdf589099d7d3dd4e499c32a42a712f4",
+    "s1_recheck_queue.jsonl": "351fb4f9f6f3eba950ac21bdfa9035cbf57f2251ab0619825843d27ac612aaeb"
+  },
+  "output": {
+    "shard0/free_rollout_detail.jsonl": "cbffa47d394d707fb949b5489e539460271e3da8cefa96261245ce4f13c64dd6",
+    "shard1/free_rollout_detail.jsonl": "2013a5b37de6070621f1cdee9599ee364fc363da6c24373eb3b8bff51a0dc101",
+    "shard0/learnability_sidecar.jsonl": "066b397f16dea38119d3ed1e9aa5f092dcc2469790d9b08ebaff3721a62c3884",
+    "shard1/learnability_sidecar.jsonl": "52885d0c8f9a8d328e58a66ef9f2b95b8bfab28903640dace9adbee0147a028a",
+    "merged/free_rollout_detail.jsonl": "9e02ef52fb4320433cc7f75e78fc36e6aed6da39e2bdc5d7606f6aba0f5848a8",
+    "merged/learnability_sidecar.jsonl": "198c36ad31568e844258f9f59dbe5d87da7b9f5e69e255718b989df376aa6c1c",
+    "classification_k16_overlay/direct_rl_manifest.jsonl": "0b17779665bf37bb7dde1ad5644092af15c257f6c5c22d447bea9d3b35b9cbb2",
+    "classification_k16_overlay/curriculum_manifest.jsonl": "a21634586bf60df82df33b7798c7d396a0413cc7321cb832769a389333b5e6e7",
+    "classification_k16_overlay/canary_manifest.jsonl": "d5a25b13d660e80d23fd8307afc180cca9f9d749a02e875e663cab6a7b7aee34",
+    "classification_k16_overlay/s1_recheck_queue.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "classification_k16_overlay/overlay_provenance.json": "0e0bdcaf11c118dc8fdc4e26210a1d1a447c65f4f5ec2f1758ad3c92cb4ca4d9"
+  }
+}
