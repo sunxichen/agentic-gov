@@ -63,8 +63,8 @@ run as an efficacy gate.
 4. Sampler hard constraints use only:
    `task_type × expected_terminal_action`, source, and
    formal-family/concept concentration. Other dimensions are reported only.
-5. The short run has mechanical and safety gates only. Efficacy is decided by
-   the 30–50 step candidate plus paired evaluation.
+5. The short run has mechanical and safety gates only. Efficacy begins at the
+   50-step candidate checkpoint plus paired evaluation.
 
 ## DAG
 
@@ -86,7 +86,7 @@ SR4 sampler-v3 + exposure preflight    │
 SR6 single-arm 10-step mechanical run  │
         │                              │
         ▼                              │
-SR7 30–50 step candidate + dev eval    │
+SR7 50-step candidate + dev eval       │
         │                              │
         ▼                              ▼
 SR8 one-shot untouched final eval
@@ -319,12 +319,13 @@ an efficacy experiment.
 
 **Environment:** CUDA train, then CUDA development evaluation.
 **Blocked by:** SR6 accepted.
-**Purpose:** Run the first adequately dosed efficacy experiment and freeze one
-candidate before final evaluation.
+**Purpose:** Run the first adequately dosed efficacy experiment at 50 total
+steps and freeze one candidate before final evaluation or any justified
+prospective extension.
 
 **Run:**
 
-- 30–50 total outer steps under the accepted sampler-v3 packet;
+- 50 total outer steps under the accepted sampler-v3 packet;
 - current hard-val is the development panel;
 - old-val and safety remain hard non-regression gates;
 - if SR5C was used, evaluate original SFT, post-booster and final candidate
@@ -344,6 +345,18 @@ candidate before final evaluation.
 Rolling rescreen remains out of scope. If SR7 telemetry shows sustained AP
 saturation or target-quota erosion, close SR7 first and propose a separate
 prospective ticket; do not patch the active run.
+
+### Prospective doubling-scale protocol
+
+The concise machine-readable contract is
+`phase6/artifacts/s4r_scale_protocol_evidence/prospective_doubling_scale_contract.json`.
+It is **prepared, awaiting owner confirmation** and does not authorize any
+execution. SR3 reopen is **not started**. It makes 50 total steps the first
+efficacy checkpoint, not a maximum, and governs only optional
+50→100→200→400→800→... extensions after an accepted hard-dev checkpoint and
+recorded continuation justification. The contract is the sole detailed source
+for archived-prefix-plus-suffix total-horizon capacity replay, append-only
+delta handling, SR6 reuse, amendment boundaries, and final-panel exclusion.
 
 ---
 

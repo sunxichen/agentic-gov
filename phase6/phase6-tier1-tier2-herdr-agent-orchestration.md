@@ -23,8 +23,9 @@ Dev SR1 exposure audit                    [done]
   → Dev SR4 sampler-v3 + offline exposure preflight   [remediated, blocked/not accepted]
   → conditional SR5 probe/K/booster
   → CUDA SR6 single-arm 10-step mechanical validation
-  → CUDA SR7 30–50 step candidate
+  → CUDA SR7 first 50-total-step candidate
   → CUDA SR7 hard-development eval
+  → optional owner-justified doubling extension after deterministic total-horizon replay
   → Dev SR8 untouched final-panel generation/freeze
   → CUDA SR8 one-shot final eval
 ```
@@ -59,6 +60,12 @@ Dev SR1 exposure audit                    [done]
   accepted SR5. No final holdout has been generated. Evidence:
   `phase6/artifacts/s4r2_sr4_dev_evidence/`.
 - Immutable S4/S4-R1 evidence is not rewritten.
+- The prospective doubling-scale contract is **prepared, awaiting owner
+  confirmation** at
+  `phase6/artifacts/s4r_scale_protocol_evidence/prospective_doubling_scale_contract.json`.
+  It creates no Agent or execution authorization. SR3 reopen is **not
+  started**; no task generation, provider call, CUDA work, probe, training,
+  SR5, final holdout, or sampler change is authorized by this contract.
 
 ### S4-R Agent 边界
 
@@ -74,7 +81,7 @@ Dev SR1 exposure audit                    [done]
 | `cuda-s4r-booster-patch` | CUDA | SR5 SFT patch | verified data accepted |
 | `cuda-s4r-booster-reprobe` | CUDA | SR5 patch 后重 probe | patch safety accepted |
 | `cuda-s4r-sampler-smoke` | CUDA | SR6 单臂 10-step mechanical run | SR4 + required SR5 accepted |
-| `cuda-s4r-candidate-run` | CUDA | SR7 30–50 step candidate | SR6 accepted |
+| `cuda-s4r-candidate-run` | CUDA | SR7 first 50-total-step candidate, then only owner-justified total-horizon continuation | SR6 accepted; each extension has a passing deterministic capacity replay |
 | `cuda-s4r-dev-eval` | CUDA | SR7 当前 hard-dev paired eval | candidate archived |
 | `dev-s4r-final-panel` | Dev | SR8 按冻结协议生成/校验 final panel | candidate hash frozen |
 | `cuda-s4r-final-eval` | CUDA | SR8 one-shot paired final eval | panel power/disjoint gates pass |

@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "contract_id": "phase6-s4r-prospective-doubling-scale",
+  "status": "PREPARED_AWAITING_OWNER_CONFIRMATION",
+  "baseline": {
+    "head": "878ae6f9204ba9b69f47403351cd9d969ba9d59d",
+    "sr4_status": "DEV_ONLY_BLOCKED_SR3_REMEDIATION",
+    "sr3_reopen": "NOT_STARTED",
+    "final_holdout": "NOT_GENERATED"
+  },
+  "scope": {
+    "kind": "prospective_governance_only",
+    "authority": "phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md",
+    "confirmation_required_before": [
+      "SR3 reopen",
+      "task generation",
+      "provider calls",
+      "CUDA execution",
+      "probes",
+      "training",
+      "SR5 work",
+      "final holdout generation",
+      "sampler changes"
+    ]
+  },
+  "scaling": {
+    "first_efficacy_checkpoint_total_steps": 50,
+    "first_checkpoint_is_not_a_maximum": true,
+    "optional_total_step_horizons": "50,100,200,400,800,...",
+    "continuation_rule": "After an accepted hard-dev checkpoint, proceed only when owner-recorded continuation justification is present.",
+    "training_semantics": "For horizon H after accepted horizon P, continue from P's accepted checkpoint for H-P additional steps; H is total steps, never a restart budget.",
+    "no_upfront_maximum_capacity": true,
+    "no_reserve_bank_pregeneration": true
+  },
+  "per_horizon": {
+    "before_next_horizon": "Archive actual selections and exposures for accepted prefix 0..P-1; deterministically replay only suffix P..H for requested total horizon H, and evaluate every frozen SR2/SR4 capacity gate cumulatively on archived actual prefix plus proposed suffix. Never recompute a counterfactual prefix after a delta.",
+    "capacity_pass": "Use the current immutable pool without data work.",
+    "capacity_failure_dimensions": [
+      "any frozen SR2/SR4 capacity gate",
+      "formal family",
+      "source",
+      "target cell",
+      "concept/template concentration"
+    ],
+    "capacity_failure_action": {
+      "requires_owner_confirmation_for_sr3_reopen": true,
+      "data_change": "Create only an append-only delta tranche under the accepted SR3 generation, invariant, and probe rules.",
+      "probe_scope": "Probe only the delta tranche.",
+      "overlay": "Merge a hash-anchored delta overlay with accepted historical overlays.",
+      "rerun": "Preserve the archived actual prefix, replay only the suffix for the requested total horizon, and reevaluate cumulative frozen SR2/SR4 capacity gates.",
+      "immutable_history": "Never rewrite or re-probe accepted historical tranches."
+    },
+    "evaluation": [
+      "hard-dev",
+      "safety",
+      "old-val"
+    ],
+    "checkpoint_selection": "Apply the frozen SR2 candidate-selection rule, stop and freeze the best eligible checkpoint before SR8 final holdout generation. No final-panel access occurs during scaling."
+  },
+  "validation_reuse": {
+    "sr6": "Reuse accepted SR6 mechanical validation when trainer, sampler, reward, and runtime semantics are unchanged.",
+    "rerun_sr6_when": [
+      "trainer semantics change",
+      "sampler semantics change",
+      "reward semantics change",
+      "runtime semantics change"
+    ],
+    "sr5": "Scope and triggers remain frozen. Out-of-scope cells require owner approval."
+  },
+  "amendment_required_for": [
+    "reward changes",
+    "changes to frozen start or baseline semantics",
+    "substitution of an unaccepted checkpoint",
+    "task taxonomy changes",
+    "source policy or concentration-contract changes",
+    "sampler mechanics changes"
+  ],
+  "ordinary_continuation": "Continuation from accepted P checkpoint selected under frozen SR2 is ordinary and does not require amendment.",
+  "ordinary_delta_extension": "Only a capacity repair within all accepted SR3, SR4, SR5, SR6, and SR2 rules; it does not alter reward, frozen start/baseline semantics, task taxonomy, source/concentration contract, sampler mechanics, or immutable history.",
+  "evidence_refs": {
+    "sr3_closure": "phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_closure_adjudication.json",
+    "sr4_preflight": "phase6/artifacts/s4r2_sr4_dev_evidence/sr4_pre_run_exposure_report.json",
+    "sr6_draft": "phase6/artifacts/s4r2_sr4_dev_evidence/sr6_interface_draft.json"
+  },
+  "discarded_as_disproportionate": [
+    "upfront maximum capacity",
+    "pre-generated reserve bank",
+    "historical tranche rewrites or re-probes",
+    "new framework or agent",
+    "automatic continuation",
+    "final-panel access during scaling"
+  ]
+}
