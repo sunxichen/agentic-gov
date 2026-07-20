@@ -16,11 +16,11 @@ S4/T8 已关闭为 `executed, rejected`。下文原 T1–T13 编排保留为历�
 ### S4-R 最小执行骨架
 
 ```text
-Dev SR1 exposure audit
-  → Dev SR2 capability/power contract
-  → Dev SR3 data generation
-  → CUDA SR3 frozen probe
-  → Dev SR4 sampler-v3 + offline exposure preflight
+Dev SR1 exposure audit                    [done]
+  → Dev SR2 capability/power contract     [done, accepted-with-actions]
+  → Dev SR3 data generation               [done, ACCEPTED 2026-07-20]
+  → CUDA SR3 frozen probe                 [pending packet freeze/commit]
+  → Dev SR4 sampler-v3 + offline exposure preflight   [not started]
   → conditional SR5 probe/K/booster
   → CUDA SR6 single-arm 10-step mechanical validation
   → CUDA SR7 30–50 step candidate
@@ -29,14 +29,25 @@ Dev SR1 exposure audit
   → CUDA SR8 one-shot final eval
 ```
 
+### S4-R status note (2026-07-20)
+
+- SR3 Dev generation **accepted** after post-generation review: hard-train-v2
+  n=300, seed 20260719, Flash=300/Pro=0, reserved exclusion 892,
+  concentration gates pass. Artifacts:
+  `phase6/data/hard_train_v2/`, `phase6/artifacts/s4r2_sr3_dev_evidence/`.
+- CUDA task packet remains **`DRAFT_NOT_CUDA_READY`** until freeze/commit
+  sets `implementation_base` and promotes status. **Do not start
+  `cuda-s4r-probe` or any SR4 agent** until that promotion.
+- Immutable S4/S4-R1 evidence is not rewritten.
+
 ### S4-R Agent 边界
 
 | Agent | 环境 | 单一职责 | 启动条件 |
 |---|---|---|---|
 | `dev-s4r-exposure` | Dev | SR1 joined audit 与 concentration report | S4-R0 close |
 | `dev-s4r-contract` | Dev | SR2 target ranges、MDE/power、final protocol | SR1 accepted |
-| `dev-s4r-data` | Dev | SR3 hard-train-v2 生成与 invariants | SR2 accepted |
-| `cuda-s4r-probe` | CUDA | SR3 分层 K=8/K=32 probe | SR3 manifest frozen |
+| `dev-s4r-data` | Dev | SR3 hard-train-v2 生成与 invariants | SR2 accepted — **generation ACCEPTED** |
+| `cuda-s4r-probe` | CUDA | SR3 分层 K=8/K=32 probe | SR3 packet **CUDA_PACKET_FROZEN_AWAITING_POWER_ON** after freeze/commit |
 | `dev-s4r-sampler` | Dev | SR4 sampler-v3、单测、10/50-step replay | SR3 route frozen |
 | `cuda-s4r-terminal-probe` | CUDA | SR5 target curriculum probe | 仅目标格子触发 |
 | `cuda-s4r-booster-data` | CUDA | SR5 verified trajectories | easiest L1 pass@32=0 |

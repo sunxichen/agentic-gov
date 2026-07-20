@@ -1,0 +1,23 @@
+{
+  "flash_calls": 300,
+  "flash_ceiling": 360,
+  "offline_builds": 0,
+  "paid": {
+    "flash_calls": 300,
+    "offline_builds_during_paid_phase": 0,
+    "pro_calls": 0,
+    "total_calls": 300
+  },
+  "pro_calls": 0,
+  "pro_ceiling": 50,
+  "structural_offline": {
+    "accepted": 300,
+    "attempted": 307,
+    "note": "Structural fill uses AGENTIC_GOV_OPENING_MODE=offline_test only; these attempts are not Flash/Pro calls.",
+    "paid_provider_calls": 0,
+    "rejected": 7
+  },
+  "total_calls": 300,
+  "total_ceiling": 400,
+  "within_ceilings": true
+}

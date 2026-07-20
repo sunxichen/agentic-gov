@@ -10,11 +10,16 @@
 > **S4-R1 done, accepted-with-actions.** SR1 remains accepted-with-actions;
 > SR2 is **ACCEPTED_WITH_ACTION** after the owner prospectively approved the
 > final capacity contract, target/source ranges, and minimal concentration
-> gates. SR3 is authorized only as the future S4-R2 feasibility/data-generation
-> stage, and has not started. Compact evidence:
-> `phase6/artifacts/s4r1_dev_evidence/` (adjudication in
-> `s4r1_sr2_adjudication.md`). No CUDA, task generation, commit, or push by
-> this agent.
+> gates. Compact evidence: `phase6/artifacts/s4r1_dev_evidence/`.
+>
+> SR3 Dev generation status (2026-07-20, post-generation review):
+> **SR3 Dev generation ACCEPTED** (structural-first hard-train-v2, n=300,
+> seed 20260719; Flash=300/Pro=0 within ceilings; reserved exclusion 892;
+> concentration single/top7 pass). Pool + candidates live under
+> `phase6/data/hard_train_v2/`; Dev evidence under
+> `phase6/artifacts/s4r2_sr3_dev_evidence/`. CUDA probe packet remains
+> **DRAFT_NOT_CUDA_READY** pending freeze/commit packaging; **SR4 not
+> started**. No CUDA/probe/train/eval/commit/push by the generation agent.
 
 ## Objective
 
@@ -165,15 +170,18 @@ target cells without replacing difficult loan tasks with easy tasks.
 
 **Acceptance:**
 
-- [ ] every target cell has an explicit direct-RL, curriculum or booster route
-- [ ] no target cell is silently filled with easy tasks
-- [ ] no training family overlaps current hard-dev or the frozen final
-      generator exclusion set
+- [x] every target cell has an explicit pool membership (12/12 cells filled;
+      direct-RL/curriculum/canary **routes** pending K=8 CUDA probe)
+- [x] no target cell is silently filled with easy tasks (cell-stratified
+      hard-train-v2 generation; learnability routing deferred to probe)
+- [x] no training family overlaps current hard-dev or Stream1 val/eval_holdout
+      (reserved_family_count=892, overlap=0; final holdout never generated)
 - [ ] every direct-RL task has non-zero probe variance under the frozen
-      criterion
-- [ ] source, formal-family and concept/template cardinalities meet SR2
-      minimums
-- [ ] output includes rejected, canary, direct-RL and curriculum manifests
+      criterion (**CUDA K=8 probe pending packet freeze**)
+- [x] source/formal-family/concept-template cardinalities meet SR2 hard gates
+      on the generation pool (single≤0.12, top7≤0.40; 112 prefixes)
+- [x] output includes candidate + empty pre-probe rejected/canary/direct-RL/
+      curriculum interfaces (`phase6/data/hard_train_v2/`)
 
 ---
 

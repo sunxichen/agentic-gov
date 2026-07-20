@@ -1,0 +1,35 @@
+{
+  "exclusion": {
+    "component_sum": 892,
+    "final_holdout_families_loaded": 0,
+    "final_holdout_generated": false,
+    "hard_v1_families": 400,
+    "hard_v1_manifest": "phase6/data/hard_instances_v1/generation_manifest.jsonl",
+    "hard_val_families": 180,
+    "hard_val_manifest": "phase6/data/hard_val_v1/generation_manifest.jsonl",
+    "pairwise_disjoint": true,
+    "require_complete": true,
+    "stream1_root": "phase3/datasets/stream1_v1.0",
+    "stream1_val_eval_families": 312,
+    "total_reserved": 892
+  },
+  "family_disjoint": {
+    "internal_duplicate_families": [],
+    "new_family_count": 300,
+    "ok": true,
+    "overlap_count": 0,
+    "overlap_sample": [],
+    "reserved_family_count": 892
+  },
+  "final_holdout_generated": false,
+  "namespaces": {
+    "family_prefix": "fam_hard_v2_",
+    "hard_v1_family_prefix": "fam_hard_v1_",
+    "hard_v1_task_id_prefix": "hard_v1_",
+    "hard_val_family_prefix": "fam_hard_val_v1_",
+    "hard_val_task_id_prefix": "hard_val_v1_",
+    "task_id_prefix": "hard_v2_"
+  },
+  "ok": true,
+  "reserved_family_count": 892
+}

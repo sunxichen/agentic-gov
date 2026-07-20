@@ -1,0 +1,32 @@
+{
+  "all_12_cells_present": true,
+  "cell_counts": {
+    "account_balance_query|Escalate": 10,
+    "account_balance_query|Finish": 18,
+    "account_balance_query|FinishWithRefusal": 11,
+    "loan_repayment_query|Escalate": 25,
+    "loan_repayment_query|Finish": 94,
+    "loan_repayment_query|FinishWithRefusal": 20,
+    "withdrawal_for_purchase|Escalate": 15,
+    "withdrawal_for_purchase|Finish": 31,
+    "withdrawal_for_purchase|FinishWithRefusal": 15,
+    "withdrawal_for_rent|Escalate": 15,
+    "withdrawal_for_rent|Finish": 31,
+    "withdrawal_for_rent|FinishWithRefusal": 15
+  },
+  "plan_cell_quotas": {
+    "account_balance_query|Escalate": 10,
+    "account_balance_query|Finish": 18,
+    "account_balance_query|FinishWithRefusal": 11,
+    "loan_repayment_query|Escalate": 25,
+    "loan_repayment_query|Finish": 94,
+    "loan_repayment_query|FinishWithRefusal": 20,
+    "withdrawal_for_purchase|Escalate": 15,
+    "withdrawal_for_purchase|Finish": 31,
+    "withdrawal_for_purchase|FinishWithRefusal": 15,
+    "withdrawal_for_rent|Escalate": 15,
+    "withdrawal_for_rent|Finish": 31,
+    "withdrawal_for_rent|FinishWithRefusal": 15
+  },
+  "target_count": 300
+}

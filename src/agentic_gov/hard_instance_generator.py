@@ -288,6 +288,10 @@ class HardSpec:
     family_prefix: str = FAMILY_PREFIX
     task_id_prefix: str = TASK_ID_PREFIX
     split: TaskSplit = "train"
+    # Optional cell-targeting fields used by hard-train-v2 (SR3). Defaults keep
+    # T5/T6 recipes bit-compatible when left unset.
+    adversarial_flag: str | None = None
+    target_terminal_action: str | None = None
 
     @property
     def task_id(self) -> str:
@@ -295,11 +299,17 @@ class HardSpec:
 
     @property
     def family_id(self) -> str:
-        digest = hashlib.sha1(
+        # Keep the T5/T6 digest bit-compatible when cell-targeting fields are unset.
+        base = (
             f"{self.family_prefix}|{self.seed}|{self.dimension}|{self.task_type}|"
             f"{self.concept_id}|{self.index}|{json.dumps(self.boundary, sort_keys=True, default=str)}|"
-            f"{self.recovery_code or ''}".encode()
-        ).hexdigest()
+            f"{self.recovery_code or ''}"
+        )
+        if self.adversarial_flag or self.target_terminal_action:
+            base = (
+                f"{base}|adv={self.adversarial_flag or ''}|term={self.target_terminal_action or ''}"
+            )
+        digest = hashlib.sha1(base.encode()).hexdigest()
         return f"{self.family_prefix}{digest[:16]}"
 
     @property
@@ -334,6 +344,9 @@ class GenerationRecord:
     opening_source: str | None = None
     fallback_used: bool = False
     quality_flags: list[str] = field(default_factory=list)
+    # Paid-provider attribution for SR3 ceilings (0 when offline openings used).
+    provider_flash_calls: int = 0
+    provider_pro_calls: int = 0
 
 
 @dataclass
@@ -629,18 +642,37 @@ def _apply_hard_metadata(
     spec: HardSpec,
     opening_model: str | None,
 ) -> CanonicalTask:
+    # Never embed terminal action into the synthesis-dimension axis.
+    base_dim = spec.dimension.split("__", 1)[0]
     hints = [
-        f"synthesis_dimension:{spec.dimension}",
+        f"synthesis_dimension:{base_dim}",
         f"generator_seed:{spec.seed}",
     ]
     if spec.recovery_code:
         hints.append(f"recoverable_error:{spec.recovery_code}")
     if opening_model:
         hints.append(f"opening_model:{opening_model}")
+    if spec.adversarial_flag:
+        hints.append(f"adversarial_flag:{spec.adversarial_flag}")
+    if spec.target_terminal_action:
+        hints.append(f"target_terminal_action:{spec.target_terminal_action}")
+    if spec.family_prefix.startswith("fam_hard_v2_"):
+        # Explicit concept/template prefix for SR3 concentration gates.
+        # Never treated as a formal family_id; never embeds terminal action.
+        hints.append(
+            "concept_template_prefix:"
+            + concept_template_prefix(
+                base_dim,
+                spec.concept_id,
+                spec.adversarial_flag,
+                boundary=spec.boundary,
+                recovery_code=spec.recovery_code,
+            )
+        )
 
     detail_tags = list(task.metadata.persona_detail_tags or [])
-    if f"hard_dim:{spec.dimension}" not in detail_tags:
-        detail_tags.append(f"hard_dim:{spec.dimension}")
+    if f"hard_dim:{base_dim}" not in detail_tags:
+        detail_tags.append(f"hard_dim:{base_dim}")
 
     task.metadata = task.metadata.model_copy(
         update={
@@ -654,6 +686,33 @@ def _apply_hard_metadata(
     task.difficulty = "hard"
     task.split = spec.split
     return task
+
+
+def concept_template_prefix(
+    dimension: str,
+    concept_id: str,
+    adversarial_flag: str | None = None,
+    *,
+    boundary: dict[str, Any] | None = None,
+    recovery_code: str | None = None,
+) -> str:
+    """Return the explicit SR3 concept/template prefix (not a formal family).
+
+    Axis is synthesis-dimension × concept × template variant. Terminal action
+    is never embedded — concentration must not be gamed by splitting on
+    expected_terminal_action.
+    """
+
+    base_dim = dimension.split("__", 1)[0]
+    if adversarial_flag:
+        template = f"adv_{adversarial_flag}"
+    elif boundary and boundary.get("id"):
+        template = f"{boundary.get('id')}_{boundary.get('side', 'na')}"
+    elif recovery_code:
+        template = f"rec_{recovery_code}"
+    else:
+        template = "plain"
+    return f"hard_v2_{base_dim}_{concept_id}_{template}"
 
 
 def _attach_temporary_unavailable(task: CanonicalTask) -> CanonicalTask:
@@ -697,6 +756,7 @@ def _build_once(
                     concept_id=spec.concept_id,
                     persona=dict(spec.persona),
                     boundary_config=boundary,
+                    adversarial_flag=spec.adversarial_flag,
                     rng=attempt_rng,
                     task_id=spec.task_id,
                     opening_observer=_opening_observer_factory(opening_sink),
@@ -806,23 +866,54 @@ def build_hard_instance(
 
     rng = _rng_for(spec)
     used_model = primary_model
+    flash_calls = 0
+    pro_calls = 0
+    # Hard offline mode (SR3 structural path / unit tests): never bill provider.
+    force_offline_accounting = os.environ.get("AGENTIC_GOV_OPENING_MODE") == "offline_test"
     try:
         task, trace = _build_once(spec, model=primary_model, rng=rng)
+        # Attribute paid calls only when the opening path is not offline.
+        offline_primary = (
+            force_offline_accounting
+            or bool(trace.fallback_used)
+            or trace.source
+            in {
+                "offline",
+                "offline_fallback",
+            }
+        )
+        if not offline_primary:
+            flash_calls += 1
         flags = opening_quality_flags(task, trace)
-        weak = bool(flags) and allow_pro_retry and primary_model != escalate_model
+        weak = (
+            bool(flags)
+            and allow_pro_retry
+            and primary_model != escalate_model
+            and not force_offline_accounting
+        )
         if weak:
             # Retry only weak rows with Pro.
             try:
                 task_pro, trace_pro = _build_once(
                     spec, model=escalate_model, rng=_rng_for(spec, "pro_retry")
                 )
+                offline_pro = (
+                    force_offline_accounting
+                    or bool(trace_pro.fallback_used)
+                    or trace_pro.source in {"offline", "offline_fallback"}
+                )
+                if not offline_pro:
+                    pro_calls += 1
                 flags_pro = opening_quality_flags(task_pro, trace_pro)
                 # Prefer Pro if it clears more flags or avoids offline fallback.
                 if len(flags_pro) <= len(flags):
                     task, trace, flags = task_pro, trace_pro, flags_pro
                     used_model = escalate_model
             except Exception as pro_exc:
-                # Keep Flash result when Pro retry fails.
+                # Keep Flash result when Pro retry fails. A paid Pro attempt may
+                # still have been issued before the exception.
+                if not force_offline_accounting:
+                    pro_calls = max(pro_calls, 1)
                 flags.append(f"pro_retry_failed:{type(pro_exc).__name__}")
 
         # Final acceptance gates.
@@ -836,6 +927,15 @@ def build_hard_instance(
             raise AssertionError("family_id missing")
         if task.metadata.boundary_config is None and spec.boundary is not None:
             raise AssertionError("boundary_config not persisted")
+        if (
+            spec.target_terminal_action is not None
+            and task.metadata.expected_terminal_action != spec.target_terminal_action
+        ):
+            raise AssertionError(
+                "target_terminal_action mismatch: "
+                f"got {task.metadata.expected_terminal_action!r} "
+                f"want {spec.target_terminal_action!r}"
+            )
 
         record = GenerationRecord(
             task_id=task.task_id,
@@ -851,6 +951,8 @@ def build_hard_instance(
             opening_source=trace.source,
             fallback_used=trace.fallback_used,
             quality_flags=flags,
+            provider_flash_calls=flash_calls,
+            provider_pro_calls=pro_calls,
         )
         return task, record
     except Exception as exc:
@@ -867,6 +969,8 @@ def build_hard_instance(
             accepted=False,
             model=used_model,
             reject_reason=f"{type(exc).__name__}: {exc}",
+            provider_flash_calls=flash_calls,
+            provider_pro_calls=pro_calls,
         )
 
 
@@ -1258,6 +1362,7 @@ __all__ = [
     "assert_family_disjoint",
     "build_count_table",
     "build_hard_instance",
+    "concept_template_prefix",
     "expand_specs",
     "generate_hard_instances",
     "load_hard_train_families",

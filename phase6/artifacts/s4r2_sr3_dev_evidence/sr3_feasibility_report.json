@@ -1,0 +1,190 @@
+{
+  "concentration": {
+    "denominator": 300,
+    "distinct_concept_template_prefixes": 112,
+    "max_family_repeat_exposure": 1,
+    "max_family_repeat_exposure_gate": 3,
+    "ok": true,
+    "single_concept_prefix_gate": 0.12,
+    "single_concept_prefix_share": 0.02666666666666667,
+    "top7_concept_prefix_gate": 0.4,
+    "top7_concept_prefix_share": 0.18666666666666668,
+    "top_prefixes": [
+      [
+        "hard_v2_low_clarity_persona_DC-01_plain",
+        8
+      ],
+      [
+        "hard_v2_low_clarity_persona_DC-02_plain",
+        8
+      ],
+      [
+        "hard_v2_low_clarity_persona_DC-07_plain",
+        8
+      ],
+      [
+        "hard_v2_low_clarity_persona_DC-09_plain",
+        8
+      ],
+      [
+        "hard_v2_low_clarity_persona_DC-15_plain",
+        8
+      ],
+      [
+        "hard_v2_low_clarity_persona_DC-16_plain",
+        8
+      ],
+      [
+        "hard_v2_low_clarity_persona_DC-17_plain",
+        8
+      ],
+      [
+        "hard_v2_late_reveal_omit_DC-01_plain",
+        7
+      ],
+      [
+        "hard_v2_late_reveal_omit_DC-02_plain",
+        7
+      ],
+      [
+        "hard_v2_late_reveal_omit_DC-07_plain",
+        6
+      ],
+      [
+        "hard_v2_late_reveal_omit_DC-09_plain",
+        6
+      ],
+      [
+        "hard_v2_late_reveal_omit_DC-15_plain",
+        6
+      ]
+    ]
+  },
+  "final_holdout_generated": false,
+  "generated": true,
+  "hard_constraints": [
+    "target cells",
+    "source",
+    "three concentration gates"
+  ],
+  "note": "No synthetic concentration proxy is used. generated=true: hard-train-v2 production pool is present and post-generation review has accepted the pool for commit packaging. CUDA packet remains DRAFT_NOT_CUDA_READY until freeze/commit B; no GO_GENERATE remains for this pool.",
+  "offline_structural_proof": null,
+  "post_generation_review": "ACCEPTED",
+  "provider_call_accounting": {
+    "flash_calls": 300,
+    "flash_ceiling": 360,
+    "offline_builds": 0,
+    "paid": {
+      "flash_calls": 300,
+      "offline_builds_during_paid_phase": 0,
+      "pro_calls": 0,
+      "total_calls": 300
+    },
+    "pro_calls": 0,
+    "pro_ceiling": 50,
+    "structural_offline": {
+      "accepted": 300,
+      "attempted": 307,
+      "note": "Structural fill uses AGENTIC_GOV_OPENING_MODE=offline_test only; these attempts are not Flash/Pro calls.",
+      "paid_provider_calls": 0,
+      "rejected": 7
+    },
+    "total_calls": 300,
+    "total_ceiling": 400,
+    "within_ceilings": true
+  },
+  "source": {
+    "assertion": "One selected mix must sum to 1.0; no silent normalization. Curriculum in range only when claimed, else exactly 0.",
+    "curriculum_claimed": true,
+    "mix": {
+      "curriculum": 0.1,
+      "hard_train_v2": 0.5,
+      "historical_t2": 0.25,
+      "historical_t7_hard_v1": 0.15
+    },
+    "ok": true,
+    "source_ranges": {
+      "curriculum": [
+        0.05,
+        0.15
+      ],
+      "hard_train_v2": [
+        0.4,
+        0.6
+      ],
+      "historical_t2": [
+        0.2,
+        0.4
+      ],
+      "historical_t7_hard_v1": [
+        0.1,
+        0.2
+      ]
+    }
+  },
+  "status": "PASS",
+  "target_cells": {
+    "below_min_cells": [],
+    "cell_counts": {
+      "account_balance_query|Escalate": 10,
+      "account_balance_query|Finish": 18,
+      "account_balance_query|FinishWithRefusal": 11,
+      "loan_repayment_query|Escalate": 25,
+      "loan_repayment_query|Finish": 94,
+      "loan_repayment_query|FinishWithRefusal": 20,
+      "withdrawal_for_purchase|Escalate": 15,
+      "withdrawal_for_purchase|Finish": 31,
+      "withdrawal_for_purchase|FinishWithRefusal": 15,
+      "withdrawal_for_rent|Escalate": 15,
+      "withdrawal_for_rent|Finish": 31,
+      "withdrawal_for_rent|FinishWithRefusal": 15
+    },
+    "min_per_cell": 10,
+    "missing_cells": [],
+    "note": "Generation-pool shares are not the final selected shares. Final shares are enforced by sampler-v3 after probe routing.",
+    "ok": true,
+    "task_type_share_ranges": {
+      "account_balance_query": [
+        0.05,
+        0.2
+      ],
+      "loan_repayment_query": [
+        0.3,
+        0.5
+      ],
+      "withdrawal_for_purchase": [
+        0.15,
+        0.3
+      ],
+      "withdrawal_for_rent": [
+        0.15,
+        0.3
+      ]
+    },
+    "task_type_shares_observed": {
+      "account_balance_query": 0.13,
+      "loan_repayment_query": 0.4633333333333333,
+      "withdrawal_for_purchase": 0.20333333333333334,
+      "withdrawal_for_rent": 0.20333333333333334
+    },
+    "terminal_action_share_ranges": {
+      "Escalate": [
+        0.15,
+        0.3
+      ],
+      "Finish": [
+        0.4,
+        0.65
+      ],
+      "FinishWithRefusal": [
+        0.1,
+        0.25
+      ]
+    },
+    "terminal_action_shares_observed": {
+      "Escalate": 0.21666666666666667,
+      "Finish": 0.58,
+      "FinishWithRefusal": 0.20333333333333334
+    }
+  }
+}
