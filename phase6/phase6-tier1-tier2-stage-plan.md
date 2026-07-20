@@ -37,7 +37,7 @@
 | S8 Tier 2 正式验收与收口（historical plan） | T13 C-series train → eval → 最终统计 | Dev + CUDA | `cuda-t13-c-run` → `cuda-t13-c-eval` | Tier 2 指标裁决与完整 handoff | **superseded prospectively by SR7 development + SR8 final eval** |
 | **S4-R0 recovery freeze** | Amendment A5 + S4-R ticket/DAG，前瞻替代原 T9–T13 执行路径 | 仅 Dev | Orchestrator 文档与验证 | A5、ticket、stage/orchestration 一致并由 owner 批准 | **done** |
 | S4-R1 exposure + contract | SR1 exposure audit → SR2 target capability / final-eval contract | 仅 Dev | 独立短生命周期 Dev Agent | 事实复算完成；owner 已冻结最小硬约束与 final `MDE <= 1.5pp`、power `>=80%` capacity contract | **done, accepted-with-actions.** SR1 remains accepted-with-actions; SR2 is owner-approved prospectively. Evidence `phase6/artifacts/s4r1_dev_evidence/`. |
-| S4-R2 data + sampler | SR3 hard-train-v2 generation/probe → SR4 sampler-v3 + pre-run exposure gate; execute SR5 only when evidence requires it | Dev + conditional CUDA probe/SFT | Dev data/sampler Agent; only start evidence-triggered probe/booster Agents | target cells, source, family/concept concentration, curriculum contract (when claimed it must be non-zero), and AP/AF gates all pass | **in progress.** SR3 is **complete, `ACCEPT_WITH_DEVIATION`**: K=16 recheck produced 288 details and its effective overlay is frozen in K16 evidence, but both shards exited 1 in post-rollout sidecar aggregation because frozen shard manifests lacked `expected_terminal_action`. Offline repair was proven to change only that field from frozen candidate/staging data. Effective routes direct_rl=102, curriculum=92, canary=106, rejected=0, s1_recheck=0. `hard_train_v2` and K8 evidence remain immutable; CUDA power OFF and no lease. SR4 Dev-only sampler-v3 is unblocked but not started. SR5 is required for effective curriculum target buckets but not started. No final holdout. Evidence `phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_closure_adjudication.{json,md}`. |
+| S4-R2 data + sampler | SR3 hard-train-v2 generation/probe → SR4 sampler-v3 + pre-run exposure gate; execute SR5 only when evidence requires it | Dev + conditional CUDA probe/SFT | Dev data/sampler Agent; only start evidence-triggered probe/booster Agents | target cells, source, family/concept concentration, curriculum contract (when claimed it must be non-zero), and AP/AF gates all pass | **in progress, SR4 Dev remediated but blocked and not accepted.** SR3 is **complete, `ACCEPT_WITH_DEVIATION`**: K=16 recheck produced 288 details and its effective overlay is frozen in K16 evidence, but both shards exited 1 in post-rollout sidecar aggregation because frozen shard manifests lacked `expected_terminal_action`. Offline repair was proven to change only that field from frozen candidate/staging data. Effective routes direct_rl=102, curriculum=92, canary=106, rejected=0, s1_recheck=0. `hard_train_v2` and K8 evidence remain immutable; CUDA power OFF and no lease. SR4 now authenticates lineage, preserves F2 pair-unit exclusions, and passes source/marginal/concentration/AP-AF gates in deterministic 10/50-step replays. The sole failure is no non-canary `account_balance_query × Finish` route because all 18 rows are canary. This requires SR3 data/routing remediation or an owner-approved scope amendment, not a silent SR5 expansion, before SR4 acceptance/SR6. No final holdout. Evidence `phase6/artifacts/s4r2_sr4_dev_evidence/`. |
 | S4-R3 mechanical validation | SR6 sampler-v3 单臂 10-step real-trainer 验证 | CUDA | `cuda-s4r-sampler-smoke` | 只验实际暴露、集中度、方差与安全；不设短程 efficacy 方向门 | pending |
 | S4-R4 candidate | SR7 30–50 step candidate → 当前 hard-dev paired eval | Dev + CUDA | `cuda-s4r-candidate-run` → `cuda-s4r-dev-eval` | candidate selection rule 原样执行；安全/old-val 通过；hash 冻结；不作 untouched-final 主张 | pending |
 | S4-R5 final close | SR8 用冻结 T6-compatible 协议生成全新 family-disjoint panel → one-shot final eval | Dev + CUDA | Dev final-panel freeze → `cuda-s4r-final-eval` | panel 满足冻结 power/MDE；primary CI、安全、old-val 与双基线归因完成 | pending |
@@ -191,8 +191,13 @@
   `ACCEPT_WITH_DEVIATION`**, not a clean PASS. K16's effective route manifests
   are frozen in the K16 evidence overlay; K8 and `hard_train_v2` remain
   immutable. CUDA power is OFF and no lease is active. SR4 Dev-only
-  sampler-v3 is unblocked but not started; SR5 is evidence-triggered/required
-  for effective curriculum target buckets but not started; no final holdout
+  sampler-v3 code, focused tests, and deterministic 10/50-step preflight are
+  remediated but blocked, not accepted. It authenticates Stream1/T7/overlay
+  lineage, preserves F2 pair-unit exclusions, and passes source, marginal,
+  concentration, and AP/AF gates. The sole failure is no non-canary
+  `account_balance_query × Finish` row, because all 18 rows are canary. SR3
+  data/routing remediation or an owner-approved scope amendment is required
+  before SR4 acceptance/SR6; SR5 is not silently broadened. No final holdout
   exists. Do not rejudge completed T4-R / T4-R2 residual-gate results.
 
 ## 更新规则

@@ -1,0 +1,12 @@
+{
+  "forbidden": [
+    "CUDA execution",
+    "training",
+    "final holdout generation"
+  ],
+  "required_preconditions": [
+    "SR4 design gates pass",
+    "SR5 effective curriculum activation accepted"
+  ],
+  "status": "DRAFT_BLOCKED"
+}

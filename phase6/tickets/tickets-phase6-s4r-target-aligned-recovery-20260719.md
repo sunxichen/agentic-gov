@@ -27,9 +27,14 @@
 > field, sourced exactly from frozen candidate/staging data. The effective K16
 > overlay is frozen at direct_rl=102, curriculum=92, canary=106, rejected=0,
 > s1_recheck=0. CUDA power is OFF, no lease is active, and K8 plus
-> `hard_train_v2` remain immutable. SR4 Dev-only sampler-v3 is unblocked but
-> not started; SR5 is evidence-triggered/required for curriculum target buckets
-> but not started; no final holdout exists. Closure evidence:
+> `hard_train_v2` remain immutable. SR4 Dev-only sampler-v3 implementation and
+> deterministic replay evidence are complete but **blocked, not accepted**:
+> all 18 `account_balance_query × Finish` rows are canary, leaving no non-canary
+> route. F2 pair-unit exclusions, source/marginal/concentration gates, and
+> AP/AF now pass. This is an SR3 data/routing inconsistency outside the current
+> SR5 FinishWithRefusal/Escalate scope, requiring SR3 remediation or an
+> owner-approved scope amendment before SR4 acceptance/SR6. No final holdout
+> exists. Closure evidence:
 > `phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_closure_adjudication.{json,md}`.
 
 ## Objective
@@ -227,6 +232,17 @@ training starts.
       operational limits
 - [ ] no hard quota is added for synthesis/persona/reveal dimensions
 - [ ] pre-run exposure report and manifest hashes are packet-ready
+
+**SR4 Dev progress (2026-07-20):** Implemented and replayed against the
+authoritative K=16 effective overlay. The 10/50-step reports preserve source
+shares, canary exclusion, F2 pair atomicity, concentration caps, and AP/AF
+limits. The sole substantive failure is absent non-canary
+`account_balance_query × Finish` coverage (all 18 rows are canary). This
+requires SR3 data/routing remediation or an owner-approved scope amendment,
+not a silent SR5 expansion. Existing curriculum rows are selected/audited but
+remain non-gradient until separately accepted SR5. SR4 is **not accepted**,
+and SR6 remains blocked.
+Evidence: `phase6/artifacts/s4r2_sr4_dev_evidence/`.
 
 ---
 
