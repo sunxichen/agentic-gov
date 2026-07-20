@@ -1,4 +1,5 @@
 {
+  "commit_a": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
   "concentration": {
     "denominator": 300,
     "distinct_concept_template_prefixes": 112,
@@ -67,8 +68,10 @@
     "source",
     "three concentration gates"
   ],
-  "note": "No synthetic concentration proxy is used. generated=true: hard-train-v2 production pool is present and post-generation review has accepted the pool for commit packaging. CUDA packet remains DRAFT_NOT_CUDA_READY until freeze/commit B; no GO_GENERATE remains for this pool.",
+  "implementation_base": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
+  "note": "No synthetic concentration proxy is used. generated=true and post_generation_review=ACCEPTED. Hard-train-v2 pool is immutable under Commit A 8f020b4dfff40cbd279faeff95a345cd40c76fce. CUDA packet status is CUDA_PACKET_FROZEN_AWAITING_POWER_ON with cuda_ready=true (packet/lineage execution-ready) while cuda_power remains OFF until explicit Orchestrator power-on + lease. SR4 not started.",
   "offline_structural_proof": null,
+  "packet_status": "CUDA_PACKET_FROZEN_AWAITING_POWER_ON",
   "post_generation_review": "ACCEPTED",
   "provider_call_accounting": {
     "flash_calls": 300,
@@ -122,6 +125,7 @@
       ]
     }
   },
+  "sr4_status": "not_started",
   "status": "PASS",
   "target_cells": {
     "below_min_cells": [],

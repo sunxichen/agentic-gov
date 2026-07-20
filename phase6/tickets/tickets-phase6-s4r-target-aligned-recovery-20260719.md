@@ -16,10 +16,16 @@
 > **SR3 Dev generation ACCEPTED** (structural-first hard-train-v2, n=300,
 > seed 20260719; Flash=300/Pro=0 within ceilings; reserved exclusion 892;
 > concentration single/top7 pass). Pool + candidates live under
-> `phase6/data/hard_train_v2/`; Dev evidence under
-> `phase6/artifacts/s4r2_sr3_dev_evidence/`. CUDA probe packet remains
-> **DRAFT_NOT_CUDA_READY** pending freeze/commit packaging; **SR4 not
-> started**. No CUDA/probe/train/eval/commit/push by the generation agent.
+> `phase6/data/hard_train_v2/` (immutable under Commit A
+> `8f020b4dfff40cbd279faeff95a345cd40c76fce`).
+>
+> SR3 CUDA packet freeze status (Commit B prep):
+> Packet status **`CUDA_PACKET_FROZEN_AWAITING_POWER_ON`** with
+> `implementation_base=8f020b4dfff40cbd279faeff95a345cd40c76fce`,
+> `cuda_ready=true` (packet/lineage only), `cuda_power=OFF` until explicit
+> Orchestrator power-on + lease. Evidence
+> `phase6/artifacts/s4r2_sr3_dev_evidence/`, packet
+> `phase6/cuda-packets/S4-R2-SR3-PROBE/`. **SR4 not started.**
 
 ## Objective
 

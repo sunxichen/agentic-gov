@@ -1,4 +1,5 @@
 {
+  "commit_a": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
   "commits_performed": false,
   "cuda_run": false,
   "exclusion": {
@@ -15,46 +16,28 @@
   "full_static_validators": "FULL_STATIC_VALIDATORS_PASS",
   "no_regeneration": true,
   "packet": {
-    "cuda_ready": false,
-    "implementation_base": null,
+    "cuda_power": "OFF",
+    "cuda_ready": true,
+    "implementation_base": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
     "input_hashes_present": [
       "candidate_manifest",
       "generation_manifest",
       "hard_tasks"
     ],
-    "status": "DRAFT_NOT_CUDA_READY"
+    "status": "CUDA_PACKET_FROZEN_AWAITING_POWER_ON"
   },
   "pool_review": "ACCEPTED",
   "proposed_two_step_freeze": {
     "commit_A": {
-      "implementation_base": null,
-      "includes": [
-        "src/agentic_gov/hard_instance_generator.py",
-        "src/agentic_gov/hard_train_v2.py",
-        "src/agentic_gov/sr3_probe_gate.py",
-        "phase6/s4r3_hard_train_v2.py",
-        "scripts/generate_phase6_hard_train_v2.py",
-        "tests/phase6/test_hard_train_v2.py",
-        "tests/phase6/test_s4r3_sr3_dev.py",
-        "phase6/data/hard_train_v2/**",
-        "phase6/artifacts/s4r2_sr3_dev_evidence/** (DRAFT packet)",
-        "phase6/cuda-packets/S4-R2-SR3-PROBE/**",
-        "phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md",
-        "phase6/phase6-tier1-tier2-stage-plan.md",
-        "phase6/phase6-tier1-tier2-herdr-agent-orchestration.md"
-      ],
-      "packet_status_after": "DRAFT_NOT_CUDA_READY",
-      "purpose": "Code + accepted pool data + draft packet/evidence (no implementation_base yet)"
+      "purpose": "Code + accepted pool data + draft packet/evidence",
+      "sha": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
+      "status": "immutable"
     },
     "commit_B": {
-      "purpose": "Promote CUDA packet after commit A SHA is known",
-      "steps": [
-        "Set implementation_base = commit_A SHA (40-hex)",
-        "Set packet status = CUDA_PACKET_FROZEN_AWAITING_POWER_ON",
-        "Recompute packet/task_packet/evidence hashes only (no pool regen)",
-        "Commit B: packet promotion + rehash artifacts"
-      ],
-      "then": "Orchestrator may power CUDA for SR3 K=8 probe only; SR4 still blocked until probe routes freeze"
+      "packet_status": "CUDA_PACKET_FROZEN_AWAITING_POWER_ON",
+      "purpose": "Promote CUDA packet with implementation_base=Commit A",
+      "status": "prepared_not_committed",
+      "then": "Orchestrator may power CUDA for SR3 K=8 probe only; SR4 still blocked"
     }
   },
   "provider_calls": {
@@ -70,7 +53,7 @@
     "structural_offline_attempted": 307,
     "structural_offline_rejected": 7
   },
-  "status": "READY_FOR_ORCHESTRATOR_COMMIT_REVIEW",
+  "status": "FROZEN_PACKET_READY_FOR_COMMIT_B",
   "validator_results_path": "phase6/artifacts/s4r2_sr3_dev_evidence/sr3_precommit_validator_results.json",
   "validators_recorded_at_utc": "2026-07-20T05:47:24Z"
 }

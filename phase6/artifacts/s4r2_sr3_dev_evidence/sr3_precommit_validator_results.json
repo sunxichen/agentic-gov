@@ -1,55 +1,61 @@
 {
-  "cuda_power": "OFF",
+  "accepted_pool_hashes_verified": {
+    "candidate_manifest": "df5fa088ea4b1be9facd6a2b43a0dad5fdf589099d7d3dd4e499c32a42a712f4",
+    "generation_manifest": "cfecf851eae0e468def11f17d4cf1646fd59e208287432ba33e6951e356f8ec6",
+    "hard_tasks": "b6db8a11fedef31af320a12e2fa66fa3b274ebbd6613d8ea307d25b3425bddbd",
+    "hard_train_v2_modified": false,
+    "match": true
+  },
+  "commit_a": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
+  "commits_performed": false,
+  "cuda_run": false,
   "final_holdout_generated": false,
-  "full_static_validators": "FULL_STATIC_VALIDATORS_PASS",
-  "generated": true,
-  "notes": [
-    "Full static gates use exact repo-standard commands: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`.",
-    "SR3-introduced format drift in merge_and_route_sr3.py template and hard_instance_generator.py was fixed; no unrelated historical code changed for silence.",
-    "Packet remains DRAFT_NOT_CUDA_READY; no commit/push/CUDA/generation/probe/SR4."
-  ],
-  "packet_status": "DRAFT_NOT_CUDA_READY",
-  "recorded_at_utc": "2026-07-20T05:47:24Z",
-  "scope": "SR3 pre-commit closure \u2014 repository-standard full static gates",
+  "marker": "FROZEN_PACKET_READY_FOR_COMMIT_B",
+  "packet": {
+    "cuda_power": "OFF",
+    "cuda_ready": true,
+    "implementation_base": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
+    "probe_date": "TBD_ON_CUDA_POWER_ON",
+    "status": "CUDA_PACKET_FROZEN_AWAITING_POWER_ON"
+  },
+  "recorded_at_utc": "2026-07-20T06:00:26Z",
+  "scope": "Commit B packet freeze preparation (pool immutable)",
+  "sr4_status": "not_started",
   "status": "PASS",
   "validators": {
-    "focused_pytest": {
+    "focused_sr3_pytest": {
       "command": "AGENTIC_GOV_OPENING_MODE=offline_test uv run pytest tests/phase6/test_hard_train_v2.py tests/phase6/test_s4r3_sr3_dev.py -q --tb=line",
       "exit_code": 0,
-      "scope_note": "Focused SR3 unit tests retained from pre-commit closure.",
       "summary": "22 passed",
-      "tail": "......................                                                   [100%]\n22 passed in 2.06s\nFOCUSED_EXIT:0"
-    },
-    "full_pytest": {
-      "command": "AGENTIC_GOV_OPENING_MODE=offline_test uv run pytest -q --tb=line",
-      "exit_code": 0,
-      "scope_note": "Full repository pytest suite retained from pre-commit closure.",
-      "summary": "1942 passed, 7 warnings",
-      "tail": "......................................................................   [100%]\n=============================== warnings summary ===============================\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\ntests/unit/test_phase2_u9_model_backend.py::test_U9_model_v1_end_to_end_smoke\n  /Users/sunxichen/Projects/agentic-gov/.venv/lib/python3.12/site-packages/torch/jit/_script.py:1488: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.\n    warnings.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n1942 passed, 7 warnings in 73.77s (0:01:13)\nFULL_EXIT:0"
+      "tail": "......................                                                   [100%]\n22 passed in 2.03s\nFOCUSED:0"
     },
     "git_diff_check": {
       "command": "git diff --check",
       "exit_code": 0,
-      "summary": "no whitespace errors",
-      "tail": "DIFF_CHECK_EXIT:0"
+      "summary": "clean",
+      "tail": "DIFF:0"
+    },
+    "hash_consistency": {
+      "exit_code": 0,
+      "summary": "pool + packet input hashes match Commit A"
     },
     "mypy_full": {
       "command": "uv run mypy",
       "exit_code": 0,
       "summary": "Success: no issues found in 246 source files",
-      "tail": "Success: no issues found in 246 source files\nMYPY_EXIT:0"
+      "tail": "Success: no issues found in 246 source files\nMYPY:0"
     },
     "ruff_check_full": {
       "command": "uv run ruff check .",
       "exit_code": 0,
       "summary": "All checks passed!",
-      "tail": "All checks passed!\nRUFF_CHECK_EXIT:0"
+      "tail": "All checks passed!\nRUFF_CHECK:0"
     },
     "ruff_format_check_full": {
       "command": "uv run ruff format --check .",
       "exit_code": 0,
       "summary": "331 files already formatted",
-      "tail": "331 files already formatted\nRUFF_FORMAT_EXIT:0"
+      "tail": "331 files already formatted\nRUFF_FORMAT:0"
     }
   }
 }

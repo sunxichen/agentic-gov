@@ -18,8 +18,8 @@ S4/T8 已关闭为 `executed, rejected`。下文原 T1–T13 编排保留为历�
 ```text
 Dev SR1 exposure audit                    [done]
   → Dev SR2 capability/power contract     [done, accepted-with-actions]
-  → Dev SR3 data generation               [done, ACCEPTED 2026-07-20]
-  → CUDA SR3 frozen probe                 [pending packet freeze/commit]
+  → Dev SR3 data generation               [done, ACCEPTED 2026-07-20; Commit A 8f020b4…]
+  → CUDA SR3 frozen probe                 [packet FROZEN_AWAITING_POWER_ON; power OFF]
   → Dev SR4 sampler-v3 + offline exposure preflight   [not started]
   → conditional SR5 probe/K/booster
   → CUDA SR6 single-arm 10-step mechanical validation
@@ -29,15 +29,19 @@ Dev SR1 exposure audit                    [done]
   → CUDA SR8 one-shot final eval
 ```
 
-### S4-R status note (2026-07-20)
+### S4-R status note (2026-07-20 / Commit B packet freeze)
 
 - SR3 Dev generation **accepted** after post-generation review: hard-train-v2
   n=300, seed 20260719, Flash=300/Pro=0, reserved exclusion 892,
-  concentration gates pass. Artifacts:
-  `phase6/data/hard_train_v2/`, `phase6/artifacts/s4r2_sr3_dev_evidence/`.
-- CUDA task packet remains **`DRAFT_NOT_CUDA_READY`** until freeze/commit
-  sets `implementation_base` and promotes status. **Do not start
-  `cuda-s4r-probe` or any SR4 agent** until that promotion.
+  concentration gates pass. Pool immutable under Commit A
+  `8f020b4dfff40cbd279faeff95a345cd40c76fce`
+  (`phase6/data/hard_train_v2/`).
+- SR3 K=8 CUDA packet status **`CUDA_PACKET_FROZEN_AWAITING_POWER_ON`**:
+  `implementation_base=8f020b4…`, `cuda_ready=true` (packet/lineage only),
+  `cuda_power=OFF` until explicit Orchestrator power-on + lease.
+  Packet: `phase6/cuda-packets/S4-R2-SR3-PROBE/`; evidence:
+  `phase6/artifacts/s4r2_sr3_dev_evidence/`.
+- **Do not start SR4** or any agent beyond the authorized SR3 probe unit.
 - Immutable S4/S4-R1 evidence is not rewritten.
 
 ### S4-R Agent 边界
@@ -47,7 +51,7 @@ Dev SR1 exposure audit                    [done]
 | `dev-s4r-exposure` | Dev | SR1 joined audit 与 concentration report | S4-R0 close |
 | `dev-s4r-contract` | Dev | SR2 target ranges、MDE/power、final protocol | SR1 accepted |
 | `dev-s4r-data` | Dev | SR3 hard-train-v2 生成与 invariants | SR2 accepted — **generation ACCEPTED** |
-| `cuda-s4r-probe` | CUDA | SR3 分层 K=8/K=32 probe | SR3 packet **CUDA_PACKET_FROZEN_AWAITING_POWER_ON** after freeze/commit |
+| `cuda-s4r-probe` | CUDA | SR3 分层 K=8 probe | Packet **CUDA_PACKET_FROZEN_AWAITING_POWER_ON** + Orchestrator power-on + lease |
 | `dev-s4r-sampler` | Dev | SR4 sampler-v3、单测、10/50-step replay | SR3 route frozen |
 | `cuda-s4r-terminal-probe` | CUDA | SR5 target curriculum probe | 仅目标格子触发 |
 | `cuda-s4r-booster-data` | CUDA | SR5 verified trajectories | easiest L1 pass@32=0 |

@@ -13,13 +13,15 @@
     "withdrawal_for_rent|Finish": 31,
     "withdrawal_for_rent|FinishWithRefusal": 15
   },
+  "commit_a": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
   "cuda_power": "OFF",
-  "cuda_ready": false,
-  "do_not_run_until": "Post-generation review + orchestrator CUDA power-on + lease grant",
+  "cuda_ready": true,
+  "do_not_run_until": "Explicit Orchestrator CUDA power-on approval + Phase 6 GPU lease grant. cuda_ready=true means packet/lineage is execution-ready, not that power is on.",
   "execution_unit": "S4-R2-SR3-K8-STRATIFIED-PROBE",
   "final_holdout_generated": false,
-  "implementation_base": null,
-  "implementation_base_status": "uncommitted_until_post_generation_review",
+  "freeze_stage": "COMMIT_B_PACKET_PROMOTION",
+  "implementation_base": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
+  "implementation_base_status": "pinned_to_commit_A=8f020b4dfff40cbd279faeff95a345cd40c76fce; packet frozen for Commit B packaging",
   "input_hashes": {
     "candidate_manifest": "df5fa088ea4b1be9facd6a2b43a0dad5fdf589099d7d3dd4e499c32a42a712f4",
     "generation_manifest": "cfecf851eae0e468def11f17d4cf1646fd59e208287432ba33e6951e356f8ec6",
@@ -103,6 +105,7 @@
       "shard": 1
     }
   ],
-  "status": "DRAFT_NOT_CUDA_READY",
+  "sr4_status": "not_started",
+  "status": "CUDA_PACKET_FROZEN_AWAITING_POWER_ON",
   "ticket": "SR3"
 }
