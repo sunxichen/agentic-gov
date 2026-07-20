@@ -3,7 +3,7 @@
 ## Status
 
 - K=8: **PASSED** (immutable evidence)
-- K=16 packet: **DRAFT_NOT_CUDA_READY** until atomic freeze commit + promotion pin exist
+- K=16 packet: **CUDA_PACKET_FROZEN_AWAITING_POWER_ON** (`freeze_sha=594315bd618fa454c62dc52b0d9e2cdb5373f68d`; cuda_power=OFF; no lease)
 - SR4: **not started**
 - SR5: **not started** (FWR curriculum concentration is diagnostic only)
 
@@ -115,5 +115,5 @@ Do **not** start SR5 from this packet.
 
 ## Freeze lineage (simplified)
 
-1. **Atomic freeze commit**: K=8 evidence tree + corrected K=16 draft packet together → `freeze_sha`
-2. **Promotion commit**: pin `freeze_sha`, set status `CUDA_PACKET_FROZEN_AWAITING_POWER_ON` (no content rewrite of pool/evidence)
+1. **Atomic freeze commit**: complete → `freeze_sha=594315bd618fa454c62dc52b0d9e2cdb5373f68d`
+2. **Promotion**: metadata pins that SHA; status `CUDA_PACKET_FROZEN_AWAITING_POWER_ON`; cuda_power=OFF; no lease (no pool/K8 rewrite)

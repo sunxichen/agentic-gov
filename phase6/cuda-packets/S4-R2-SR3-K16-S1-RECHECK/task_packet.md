@@ -1,10 +1,10 @@
 # Phase 6 S4-R2 SR3 CUDA Task Packet — K=16 s1_recheck
 
-> **Status: `DRAFT_NOT_CUDA_READY`.**
-> Do **not** claim a lease or launch free_rollout until:
-> 1. An **atomic freeze commit** exists (K=8 evidence + this corrected K=16 draft), then a
->    **promotion commit** pins that SHA, and
-> 2. Orchestrator promotes the packet and grants CUDA power-on + Phase 6 GPU lease.
+> **Status: `CUDA_PACKET_FROZEN_AWAITING_POWER_ON`.**
+> Packet/lineage is execution-ready (`cuda_ready=true`), but **CUDA power remains OFF**.
+> `freeze_sha`: `594315bd618fa454c62dc52b0d9e2cdb5373f68d`
+> Do **not** claim a lease or launch free_rollout until the Orchestrator grants
+> explicit power-on + a Phase 6 GPU lease.
 
 ## Governance
 
@@ -31,7 +31,7 @@ modify `phase6/data/hard_train_v2/`.
 - `implementation_base`: `fd7eed7d4ef073d58dee2662cf06cf7a9c704abc` (Commit B)
 - `commit_a_pool`: `8f020b4dfff40cbd279faeff95a345cd40c76fce`
 - `cuda_power`: **OFF**
-- `cuda_ready`: **false** (DRAFT)
+- `cuda_ready`: **true** (packet/lineage only; power OFF)
 
 ## Frozen probe contract (same as K=8 except K and N)
 
@@ -78,7 +78,6 @@ modify `phase6/data/hard_train_v2/`.
 
 ## Stop conditions
 
-- Packet still `DRAFT_NOT_CUDA_READY` / missing freeze commit SHAs
 - CUDA still off / no Orchestrator power-on / no lease
 - Any input hash mismatch
 - Any attempt to modify pool or K=8 evidence
@@ -86,8 +85,8 @@ modify `phase6/data/hard_train_v2/`.
 
 ## Freeze lineage (minimal)
 
-1. **Atomic freeze** — one commit containing K=8 evidence + this corrected K=16 draft → `freeze_sha`
-2. **Promotion** — one commit pinning `freeze_sha` and promoting status to `CUDA_PACKET_FROZEN_AWAITING_POWER_ON`
+1. **Atomic freeze** — complete: `freeze_sha=594315bd618fa454c62dc52b0d9e2cdb5373f68d`
+2. **Promotion** — metadata applied: status `CUDA_PACKET_FROZEN_AWAITING_POWER_ON` (pin above SHA); CUDA power still OFF
 
 ## Overlay (required detail args)
 
