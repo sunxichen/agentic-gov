@@ -1,0 +1,30 @@
+{
+  "run_name": "s4r2_sr3_k8_stratified_probe_20260720_144516",
+  "ticket": "SR3",
+  "execution_unit": "S4-R2-SR3-K8-STRATIFIED-PROBE",
+  "agent": "cuda-s4r2-sr3-k8-probe-20260720",
+  "gpus": [
+    0,
+    1
+  ],
+  "gpu_model": "NVIDIA GeForce RTX 4090",
+  "status": "released",
+  "claimed_at": "2026-07-20T06:45:16Z",
+  "released_at": "2026-07-20T08:26:43Z",
+  "auto_shutdown": false,
+  "concurrent_phase6_gpu_jobs": "forbidden",
+  "phase6_lease": true,
+  "orchestrator_grant": "one Phase 6 lease for GPUs [0,1]",
+  "owner_cuda_power": "ON",
+  "preflight_ready": true,
+  "preflight_checks": {
+    "input_hashes": "pass",
+    "gpus_idle": "pass",
+    "residual_processes": "none",
+    "checkpoint_paths": "pass"
+  },
+  "release_evidence": {
+    "residual_processes": "",
+    "nvsmi_note": "see logs/release_nvsmi.txt"
+  }
+}

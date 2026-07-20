@@ -1,0 +1,19 @@
+{
+  "canary": 106,
+  "curriculum": 86,
+  "destinations": {
+    "canary": "canary_manifest",
+    "curriculum": "curriculum_manifest",
+    "direct_rl": "direct_rl_manifest",
+    "s1_recheck": "s1_recheck_queue"
+  },
+  "direct_rl": 90,
+  "final_holdout_generated": false,
+  "ok": true,
+  "probe_k": 8,
+  "rejected": 0,
+  "s1_recheck": 18,
+  "s1_recheck_k": 16,
+  "strict": true,
+  "total_admitted": 300
+}

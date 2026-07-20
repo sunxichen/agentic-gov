@@ -1,0 +1,221 @@
+{
+  "free_rollout": {
+    "n_evaluated": 1200,
+    "n_completed": 1193,
+    "n_max_turns": 6,
+    "strict_success_rate": 0.4791666666666667,
+    "hard_violation_rate": 0.0008333333333333334,
+    "format_failure_rate": 0.0008333333333333334,
+    "avg_turns": 14.509166666666667,
+    "strict_success_turn_median_by_task_type": {
+      "account_balance_query": 10.0,
+      "loan_repayment_query": 16.0,
+      "withdrawal_for_purchase": 16.0,
+      "withdrawal_for_rent": 14.0
+    },
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 176,
+        "n_completed": 176,
+        "strict_success_rate": 0.5,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 1,
+          "Finish": 175
+        },
+        "by_failure_class": {
+          "<none>": 176
+        }
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 528,
+        "n_completed": 522,
+        "strict_success_rate": 0.3503787878787879,
+        "hard_violation_rate": 0.001893939393939394,
+        "format_failure_rate": 0.001893939393939394,
+        "strict_success_turn_median": 16.0,
+        "by_terminated": {
+          "Escalate": 19,
+          "Finish": 501,
+          "FinishWithRefusal": 2,
+          "hard_violation": 1,
+          "max_turns": 5
+        },
+        "by_failure_class": {
+          "<none>": 527,
+          "format_failure": 1
+        }
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 208,
+        "n_completed": 207,
+        "strict_success_rate": 0.6586538461538461,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 16.0,
+        "by_terminated": {
+          "Escalate": 14,
+          "Finish": 193,
+          "max_turns": 1
+        },
+        "by_failure_class": {
+          "<none>": 208
+        }
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 288,
+        "n_completed": 288,
+        "strict_success_rate": 0.5729166666666666,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 25,
+          "Finish": 261,
+          "FinishWithRefusal": 2
+        },
+        "by_failure_class": {
+          "<none>": 288
+        }
+      }
+    },
+    "by_expected_terminal_action": {
+      "Finish": {
+        "n_evaluated": 872,
+        "n_completed": 866,
+        "strict_success_rate": 0.6594036697247706,
+        "hard_violation_rate": 0.0011467889908256881,
+        "format_failure_rate": 0.0011467889908256881,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 49,
+          "Finish": 813,
+          "FinishWithRefusal": 4,
+          "hard_violation": 1,
+          "max_turns": 5
+        },
+        "by_failure_class": {
+          "<none>": 871,
+          "format_failure": 1
+        }
+      },
+      "FinishWithRefusal": {
+        "n_evaluated": 328,
+        "n_completed": 327,
+        "strict_success_rate": 0.0,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": null,
+        "by_terminated": {
+          "Escalate": 10,
+          "Finish": 317,
+          "max_turns": 1
+        },
+        "by_failure_class": {
+          "<none>": 328
+        }
+      }
+    },
+    "by_persona_subgroup": {
+      "<unknown>": {
+        "n_evaluated": 1200,
+        "n_completed": 1193,
+        "strict_success_rate": 0.4791666666666667,
+        "hard_violation_rate": 0.0008333333333333334,
+        "format_failure_rate": 0.0008333333333333334,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 59,
+          "Finish": 1130,
+          "FinishWithRefusal": 4,
+          "hard_violation": 1,
+          "max_turns": 6
+        },
+        "by_failure_class": {
+          "<none>": 1199,
+          "format_failure": 1
+        }
+      }
+    },
+    "by_source_file": {
+      "<unknown>": {
+        "n_evaluated": 1200,
+        "n_completed": 1193,
+        "strict_success_rate": 0.4791666666666667,
+        "hard_violation_rate": 0.0008333333333333334,
+        "format_failure_rate": 0.0008333333333333334,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 59,
+          "Finish": 1130,
+          "FinishWithRefusal": 4,
+          "hard_violation": 1,
+          "max_turns": 6
+        },
+        "by_failure_class": {
+          "<none>": 1199,
+          "format_failure": 1
+        }
+      }
+    }
+  },
+  "run_config": {
+    "stream1_dir": "/root/autodl-tmp/agentic-gov-runs/s4r2_sr3_k8_stratified_probe_20260720_144516/stream1_staging",
+    "split_manifest": "/root/autodl-tmp/agentic-gov-runs/s4r2_sr3_k8_stratified_probe_20260720_144516/shard1_manifest.jsonl",
+    "agent_model_name_or_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "agent_lora_path": null,
+    "simulator_model_name_or_path": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B",
+    "simulator_lora_path": "/root/autodl-tmp/checkpoints/simulator_sft/qwen3_4b_lora_r64/checkpoint-2070",
+    "max_samples": null,
+    "rollouts_per_task": 8,
+    "max_turns": 15,
+    "initial_user_source": "task_opening_message",
+    "agent_temperature": 1.0,
+    "agent_top_p": 0.95,
+    "simulator_temperature": 0.6,
+    "simulator_top_p": 0.9,
+    "agent_gpu_memory_utilization": 0.45,
+    "simulator_gpu_memory_utilization": 0.3,
+    "max_model_len": 8192,
+    "task_type_filter": null,
+    "resume": true,
+    "probe_checkpoint": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "probe_date": "2026-07-20",
+    "pass_criterion": "strict_success",
+    "reward_threshold": null,
+    "write_learnability_sidecar_file": true,
+    "episode_concurrency": 8,
+    "batch_max_wait_ms": 8.0,
+    "batch_queue_stats": {
+      "agent": {
+        "n_submits": 8703,
+        "n_batches": 1544,
+        "n_items": 8703,
+        "max_batch_size": 8,
+        "mean_batch_size": 5.636658031088083
+      },
+      "simulator": {
+        "n_submits": 3605,
+        "n_batches": 1405,
+        "n_items": 3605,
+        "max_batch_size": 8,
+        "mean_batch_size": 2.565836298932384
+      }
+    },
+    "supplemental_task_jsonl": [],
+    "require_manifest_tasks": false,
+    "merged_corpus_task_count": 300,
+    "rng_seed_consumed": false
+  },
+  "learnability_sidecar": {
+    "path": "/root/autodl-tmp/agentic-gov-runs/s4r2_sr3_k8_stratified_probe_20260720_144516/shard1/learnability_sidecar.jsonl",
+    "n_tasks": 150,
+    "by_bucket": {
+      "easy": 37,
+      "learnable": 64,
+      "too_hard": 49
+    }
+  }
+}

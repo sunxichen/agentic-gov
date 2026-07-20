@@ -1,0 +1,6 @@
+# Draft packet must never ship bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
