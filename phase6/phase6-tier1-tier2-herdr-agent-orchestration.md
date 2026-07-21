@@ -70,9 +70,14 @@ Dev SR1 exposure audit                    [done]
   (2026-07-21), which is a training-exposure semantics change only and does
   not authorize provider calls, CUDA, probes, training, SR5, sampler
   mechanics changes beyond the ABF training exception, or final holdout
-  access. The rejected `S4-R2-SR3-ABF-DELTA1` narrow-reopen draft is
-  superseded and not followed. CUDA probe still requires separate
-  confirmation.
+  access. The rejected `S4-R2-SR3-ABF-DELTA1` narrow-reopen draft was never accepted or executed; its four untracked roots were owner-authorized deleted at HEAD
+  `721c9e4`; four ignored compiled remnants were also owner-authorized deleted.
+  The record at
+  `phase6/artifacts/s4r2_sr4_amendment_evidence/rejected_abf_delta1_cleanup_record.json`
+  contains deletion-time operator observations only: the untracked/ignored
+  paths, hashes, and bytes were not independently verified or anchored by a
+  pre-delete Git commit or immutable snapshot.
+  CUDA probe still requires separate confirmation.
 
 ### S4-R Agent 边界
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
+from typing import TypedDict
 
 from phase6.s4r2_final_eval_contract import (
     FINAL_EVALUATION_ROLLOUTS,
@@ -17,6 +19,12 @@ from phase6.s4r2_final_eval_contract import (
     valid_source_mix,
     write_evidence,
 )
+
+
+class CleanupInventoryEntry(TypedDict):
+    path: str
+    bytes: int
+    sha256: str
 
 
 def test_sr2_is_accepted_with_action_and_authorizes_only_future_sr3() -> None:
@@ -164,6 +172,131 @@ def test_doubling_contract_requires_checkpoint_retention_at_boundaries_and_befor
     assert "no rerouting" in retention["failure_rule"]
     assert "Before SR8" in retention["before_sr8_rule"]
     assert "evaluate and checkpoint eligibility must PASS" in retention["before_sr8_rule"]
+
+
+def test_owner_authorized_rejected_draft_cleanup_is_auditable_and_complete() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    evidence_path = (
+        repo_root / "phase6/artifacts/s4r2_sr4_amendment_evidence/"
+        "rejected_abf_delta1_cleanup_record.json"
+    )
+    record = json.loads(evidence_path.read_text())
+    expected_roots = [
+        "phase6/artifacts/s4r2_sr3_abf_delta1_dev_evidence",
+        "phase6/data/s4r2_sr3_abf_delta1",
+        "phase6/s4r2_sr3_abf_delta1.py",
+        "tests/phase6/test_s4r2_sr3_abf_delta1.py",
+    ]
+    assert record["status"] == "OWNER_AUTHORIZED_DELETED"
+    assert record["baseline"]["head_short"] == "721c9e4"
+    assert record["deletion_reason"] == {
+        "draft_status": "independent review REJECT",
+        "not_accepted_or_executed": True,
+        "superseded_by": "owner-approved canary-only ABF amendment",
+        "superseding_commit": "721c9e4",
+    }
+    assert record["deleted_roots"] == expected_roots
+    inventory = record["observed_before_deletion_inventory"]
+    inventory_paths = [item["path"] for item in inventory]
+    assert len(inventory) == 6
+    assert inventory_paths == sorted(inventory_paths)
+    assert len(set(inventory_paths)) == len(inventory_paths)
+    assert all(
+        any(path == root or path.startswith(f"{root}/") for root in expected_roots)
+        for path in inventory_paths
+    )
+    assert all(
+        item["bytes"] > 0 and bool(re.fullmatch(r"[0-9a-f]{64}", item["sha256"]))
+        for item in inventory
+    )
+    assert record["observed_before_deletion_totals"] == {
+        "file_count": len(inventory),
+        "bytes": sum(item["bytes"] for item in inventory),
+    }
+
+    cache_cleanup = record["compiled_cache_cleanup"]
+    expected_cache_inventory: list[CleanupInventoryEntry] = [
+        {
+            "path": "phase6/__pycache__/s4r2_sr3_abf_delta1.cpython-312.pyc",
+            "bytes": 16389,
+            "sha256": "f9d8067eea145293e49902ef12391861addfec6d40b1c6827855937426e17ea1",
+        },
+        {
+            "path": "phase6/__pycache__/s4r2_sr3_abf_delta1.cpython-313.pyc",
+            "bytes": 16591,
+            "sha256": "29f66ea9d218c88eb1ecc7260100a06ca9c8f001b5b4216e88321d2857a55a8e",
+        },
+        {
+            "path": "tests/phase6/__pycache__/test_s4r2_sr3_abf_delta1.cpython-312-pytest-9.0.3.pyc",
+            "bytes": 16251,
+            "sha256": "68885393c58aee04729dbf3b4346ba75f76c7c46528a3361a47fa49a5015c624",
+        },
+        {
+            "path": "tests/phase6/__pycache__/test_s4r2_sr3_abf_delta1.cpython-313-pytest-9.0.2.pyc",
+            "bytes": 16853,
+            "sha256": "6bfb21a9a2b6cca5ebaecfb5a9c7995f641bc8ce4f2a320675fcbf9d43f92a7e",
+        },
+    ]
+    assert cache_cleanup["status"] == "OWNER_AUTHORIZED_DELETED"
+    assert cache_cleanup["exact_authorized_paths"] == [
+        item["path"] for item in expected_cache_inventory
+    ]
+    assert cache_cleanup["observed_before_deletion_inventory"] == expected_cache_inventory
+    assert cache_cleanup["observed_before_deletion_totals"] == {
+        "file_count": len(expected_cache_inventory),
+        "bytes": sum(item["bytes"] for item in expected_cache_inventory),
+    }
+    assert all(
+        not (repo_root / str(path)).exists()
+        for path in [*expected_roots, *cache_cleanup["exact_authorized_paths"]]
+    )
+    for limitations in (
+        record["inventory_attestation"]["verification_limitations"],
+        cache_cleanup["verification_limitations"],
+    ):
+        assert limitations["source_roots_were_untracked_or_ignored"] is True
+        assert limitations["pre_delete_git_commit_anchor"] is False
+        assert limitations["independent_immutable_snapshot_anchor"] is False
+        assert "not independently verified" in limitations["statement"]
+    assert record["execution_facts"] == {
+        "cuda": False,
+        "final_holdout_access_or_generation": False,
+        "probe": False,
+        "provider_calls": False,
+        "training": False,
+    }
+
+    scale_contract = json.loads(
+        (
+            repo_root / "phase6/artifacts/s4r_scale_protocol_evidence/"
+            "prospective_doubling_scale_contract.json"
+        ).read_text()
+    )
+    relative_record = (
+        "phase6/artifacts/s4r2_sr4_amendment_evidence/rejected_abf_delta1_cleanup_record.json"
+    )
+    assert scale_contract["baseline"]["rejected_abf_delta1_cleanup"] == (
+        "OWNER_AUTHORIZED_DELETED_AT_721c9e4"
+    )
+    assert scale_contract["baseline"]["rejected_abf_delta1_cleanup_attestation"] == (
+        "DELETION_TIME_OPERATOR_OBSERVATION_UNTRACKED_OR_IGNORED_"
+        "NO_PREDELETE_GIT_OR_IMMUTABLE_SNAPSHOT"
+    )
+    assert (
+        "not independently verified"
+        in scale_contract["baseline"]["rejected_abf_delta1_cleanup_attestation_note"]
+    )
+    assert scale_contract["evidence_refs"]["rejected_abf_delta1_cleanup"] == relative_record
+    for governance_path in (
+        "phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md",
+        "phase6/phase6-tier1-tier2-stage-plan.md",
+        "phase6/phase6-tier1-tier2-herdr-agent-orchestration.md",
+    ):
+        governance = (repo_root / governance_path).read_text()
+        assert relative_record in governance
+        assert "never accepted or executed" in governance
+        assert "not independently verified" in governance
+        assert "pre-delete Git commit or immutable snapshot" in governance
 
 
 def test_training_exposure_amendment_separates_training_from_final_eval() -> None:

@@ -48,8 +48,18 @@
 > blocker is removed; SR4 still requires separately accepted SR5 curriculum
 > activation before SR6. The rejected `S4-R2-SR3-ABF-DELTA1` narrow-reopen
 > draft (60 candidates / Flash provider budget) is superseded and not
-> followed. The immutable `hard_train_v2`, SR3 K8/K16 evidence, SR3 closure,
-> and committed historical SR4 evidence are inputs, not rewrite targets.
+> followed. At owner authorization on HEAD `721c9e4`, its four untracked draft
+> roots and four ignored compiled remnants were deleted as `OWNER_AUTHORIZED_DELETED`.
+> The record at
+> `phase6/artifacts/s4r2_sr4_amendment_evidence/rejected_abf_delta1_cleanup_record.json`
+> contains deletion-time operator observations of paths/SHA-256/bytes and
+> non-execution facts; because the draft was untracked and the caches ignored,
+> those observations were not independently verified or anchored by a
+> pre-delete Git commit or immutable snapshot. The draft was review-rejected,
+> never accepted or executed, and remains governance-auditable only through
+> that limited attestation plus committed rejection/supersession text.
+> The immutable `hard_train_v2`, SR3 K8/K16 evidence, SR3 closure, and
+> committed historical SR4 evidence are inputs, not rewrite targets.
 > CUDA power OFF, no lease; no provider calls, CUDA, probe, training, SR5,
 > sampler-mechanics change, or final holdout. Prospective amendment evidence:
 > `phase6/artifacts/s4r2_sr4_amendment_evidence/`; retention gate:

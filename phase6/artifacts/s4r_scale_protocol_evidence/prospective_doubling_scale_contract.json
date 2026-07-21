@@ -7,6 +7,9 @@
     "sr4_status": "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY",
     "sr2_amendment": "OWNER_APPROVED_PROSPECTIVE_ABF_CANARY_ONLY_20260721",
     "sr3_reopen": "NOT_STARTED_ABDELTA1_REJECTED_SUPERSEDED",
+    "rejected_abf_delta1_cleanup": "OWNER_AUTHORIZED_DELETED_AT_721c9e4",
+    "rejected_abf_delta1_cleanup_attestation": "DELETION_TIME_OPERATOR_OBSERVATION_UNTRACKED_OR_IGNORED_NO_PREDELETE_GIT_OR_IMMUTABLE_SNAPSHOT",
+    "rejected_abf_delta1_cleanup_attestation_note": "Deletion-time operator observations only; not independently verified and not anchored by a pre-delete Git commit or immutable snapshot.",
     "final_holdout": "NOT_GENERATED"
   },
   "scope": {
@@ -108,6 +111,7 @@
     "sr4_preflight_historical": "phase6/artifacts/s4r2_sr4_dev_evidence/sr4_pre_run_exposure_report.json",
     "sr4_amendment_preflight": "phase6/artifacts/s4r2_sr4_amendment_evidence/sr4_pre_run_exposure_report.json",
     "sr4_amendment_retention_gate": "phase6/artifacts/s4r2_sr4_amendment_evidence/canary_retention_gate_report.json",
+    "rejected_abf_delta1_cleanup": "phase6/artifacts/s4r2_sr4_amendment_evidence/rejected_abf_delta1_cleanup_record.json",
     "sr6_draft": "phase6/artifacts/s4r2_sr4_dev_evidence/sr6_interface_draft.json"
   },
   "discarded_as_disproportionate": [
