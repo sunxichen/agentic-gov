@@ -81,6 +81,7 @@ from phase6.art.tier0_stability import (
     record_fuse_trigger,
     record_probe_result,
 )
+from phase6.s4r2_sr5_readiness import SR5KBoostConfig, assert_sr5_k_boost_runtime_blocked
 
 RolloutFactory = Callable[[Any, RLTaskScenario], Any]
 
@@ -139,6 +140,9 @@ class GRPOTrainConfig:
     f2_desat_surface_enabled: bool = False
     # Amendment A4 — matched pre-filter non-canary residual telemetry.
     a4_residual_accounting_enabled: bool = False
+    # SR5 prospective per-target K collection plan. Default off; enabled runtime
+    # is blocked until ART heterogeneous-group loss weighting is accepted.
+    sr5_k_boost: SR5KBoostConfig = field(default_factory=SR5KBoostConfig)
 
 
 def reward_variance(rewards: Sequence[float]) -> float:
@@ -355,6 +359,9 @@ async def train_grpo(
 ) -> dict[str, Any]:
     """Run the Phase 6 ART GRPO loop on the CUDA server."""
 
+    # This check happens before any ART/model/backend registration. The default
+    # disabled config is a no-op and preserves the existing scalar-K path.
+    assert_sr5_k_boost_runtime_blocked(train_config.sr5_k_boost)
     if (
         train_config.learnability_pool_enabled
         and train_config.learnability_v2_route_path is not None
