@@ -20,7 +20,7 @@ Dev SR1 exposure audit                    [done]
   → Dev SR2 capability/power contract     [done, accepted-with-actions]
   → Dev SR3 data generation               [done, ACCEPTED 2026-07-20; Commit A 8f020b4…]
   → CUDA SR3 frozen probe                 [complete, ACCEPT_WITH_DEVIATION; power OFF, no lease]
-  → Dev SR4 sampler-v3 + offline exposure preflight   [remediated, blocked/not accepted]
+  → Dev SR4 sampler-v3 + offline exposure preflight   [prospective ABF canary-only amendment applied; pending SR5]
   → conditional SR5 probe/K/booster
   → CUDA SR6 single-arm 10-step mechanical validation
   → CUDA SR7 first 50-total-step candidate
@@ -49,23 +49,30 @@ Dev SR1 exposure audit                    [done]
   and K8 evidence are immutable. Closure evidence:
   `phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_closure_adjudication.{json,md}`.
 - SR4 Dev-only sampler-v3, focused tests, and deterministic 10/50-step
-  exposure replays are remediated but **blocked, not accepted**. The preflight
-  authenticates frozen Stream1/T7/overlay lineage, preserves F2 pair-unit
-  exclusions, and passes source, marginal, concentration, and AP/AF gates.
-  Its sole substantive failure is absent `account_balance_query × Finish`
-  non-canary coverage, because all 18 rows are canary. This is outside current
-  SR5 FinishWithRefusal/Escalate scope and requires SR3 data/routing remediation
-  or an owner-approved scope amendment before SR4 acceptance/SR6. Existing
-  curriculum rows remain selected/audited but non-gradient until separately
-  accepted SR5. No final holdout has been generated. Evidence:
-  `phase6/artifacts/s4r2_sr4_dev_evidence/`.
+  exposure replays are remediated. Under the owner-approved prospective SR2
+  amendment (2026-07-21, canary-only ABF), `account_balance_query × Finish`
+  is exactly 0% among gradient-eligible non-canary training groups and is
+  retained as canary-monitor-only; the 18 ABF canary rows stay non-gradient
+  and excluded from backend.train, drop-gate, AP/AF, source-share and
+  concentration denominators. SR8/final-eval ABF × Finish representation
+  remains 2%–10% unchanged. The ABF non-canary training blocker is removed;
+  SR4 still requires separately accepted SR5 curriculum activation before
+  SR6. Existing curriculum rows remain selected/audited but non-gradient
+  until separately accepted SR5. No final holdout has been generated.
+  Historical SR4 evidence (`phase6/artifacts/s4r2_sr4_dev_evidence/`) is
+  immutable and unchanged; prospective amendment evidence is at
+  `phase6/artifacts/s4r2_sr4_amendment_evidence/`.
 - Immutable S4/S4-R1 evidence is not rewritten.
-- The prospective doubling-scale contract is **prepared, awaiting owner
-  confirmation** at
+- The prospective doubling-scale contract is **owner-confirmed governance
+  only** at
   `phase6/artifacts/s4r_scale_protocol_evidence/prospective_doubling_scale_contract.json`.
-  It creates no Agent or execution authorization. SR3 reopen is **not
-  started**; no task generation, provider call, CUDA work, probe, training,
-  SR5, final holdout, or sampler change is authorized by this contract.
+  The owner approved the prospective SR2 canary-only ABF amendment
+  (2026-07-21), which is a training-exposure semantics change only and does
+  not authorize provider calls, CUDA, probes, training, SR5, sampler
+  mechanics changes beyond the ABF training exception, or final holdout
+  access. The rejected `S4-R2-SR3-ABF-DELTA1` narrow-reopen draft is
+  superseded and not followed. CUDA probe still requires separate
+  confirmation.
 
 ### S4-R Agent 边界
 

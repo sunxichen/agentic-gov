@@ -143,3 +143,86 @@ def test_normal_proxy_is_positive() -> None:
     estimate = normal_approximation_from_ci()
     assert estimate["se"] > 0
     assert estimate["task_delta_sd"] > estimate["se"]
+
+
+def test_doubling_contract_requires_checkpoint_retention_at_boundaries_and_before_sr8() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    scale_contract = json.loads(
+        (
+            repo_root / "phase6/artifacts/s4r_scale_protocol_evidence/"
+            "prospective_doubling_scale_contract.json"
+        ).read_text()
+    )
+    retention = scale_contract["checkpoint_retention_gate"]
+    assert scale_contract["evidence_refs"]["sr4_amendment_retention_gate"] == (
+        "phase6/artifacts/s4r2_sr4_amendment_evidence/canary_retention_gate_report.json"
+    )
+    assert "H=50*2^n" in retention["boundary_rule"]
+    assert "artifact must be evaluated" in retention["boundary_rule"]
+    assert "eligibility must PASS" in retention["boundary_rule"]
+    assert "preserves the last accepted checkpoint" in retention["failure_rule"]
+    assert "no rerouting" in retention["failure_rule"]
+    assert "Before SR8" in retention["before_sr8_rule"]
+    assert "evaluate and checkpoint eligibility must PASS" in retention["before_sr8_rule"]
+
+
+def test_training_exposure_amendment_separates_training_from_final_eval() -> None:
+    from phase6.s4r2_final_eval_contract import (
+        TRAINING_EXPOSURE_AMENDMENT,
+        abf_finish_cell,
+        training_exposure_exceptions,
+        training_required_cells,
+    )
+
+    data = contract()
+    assert data["training_exposure_amendment"] == TRAINING_EXPOSURE_AMENDMENT
+    amendment = TRAINING_EXPOSURE_AMENDMENT
+    assert amendment["amendment_id"] == "SR2-AMENDMENT-ABF-CANARY-ONLY-20260721"
+    assert amendment["status"] == "OWNER_APPROVED_PROSPECTIVE"
+    assert amendment["cell"] == {"task_type": "account_balance_query", "action": "Finish"}
+    # Final-eval representation is unchanged at 2%-10%.
+    assert amendment["final_eval_representation"]["low"] == 0.02
+    assert amendment["final_eval_representation"]["high"] == 0.10
+    assert amendment["final_eval_representation"]["status"] == "unchanged in TARGET_CELLS"
+    # Training exposure must equal exactly 0.00, not merely a lower bound of zero.
+    assert amendment["training_exposure"]["gradient_eligible_noncanary_share"] == 0.00
+    assert "exactly 0.00" in amendment["training_exposure"]["requirement"]
+    assert amendment["training_exposure"]["retention"] == "canary-monitor-only"
+    # Canary rows remain non-gradient and excluded from every training denominator.
+    canary = amendment["canary_rows"]
+    assert canary == {
+        "count": 18,
+        "formal_families": 18,
+        "k": 8,
+        "rollouts": 144,
+        "gradient": False,
+        "excluded_from": [
+            "backend.train",
+            "dynamic/drop-gate numerators",
+            "AP/AF denominators",
+            "source-share denominators",
+            "concentration denominators",
+        ],
+    }
+    # Claim boundaries: retention-under-zero-exposure permitted; causal/mastery claims prohibited.
+    assert "retention under zero direct gradient exposure" in amendment["permitted_claims"]
+    assert "zero exposure caused efficacy improvement" in amendment["prohibited_claims"]
+    assert "KL alone prevented forgetting" in amendment["prohibited_claims"]
+    assert "144/144 proves broad mastery" in amendment["prohibited_claims"]
+    # abf_finish_cell + training_required_cells + exceptions are consistent.
+    assert abf_finish_cell() == ("account_balance_query", "Finish")
+    assert len(training_required_cells()) == 11
+    assert training_exposure_exceptions() == [amendment]
+    # TARGET_CELLS still contains the ABF x Finish cell at 2%-10% (final-eval).
+    abf_in_target = [
+        cell
+        for cell in TARGET_CELLS
+        if cell["task_type"] == "account_balance_query" and cell["action"] == "Finish"
+    ]
+    assert len(abf_in_target) == 1
+    assert abf_in_target[0]["low"] == 0.02
+    assert abf_in_target[0]["high"] == 0.10
+    # The training-required set excludes exactly the ABF x Finish cell.
+    assert abf_finish_cell() not in {
+        (cell["task_type"], cell["action"]) for cell in training_required_cells()
+    }

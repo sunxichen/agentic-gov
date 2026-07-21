@@ -113,6 +113,98 @@ LEARNABILITY_SEMANTICS = {
     "canary": "K=8 success_count=7 or K is canary: selected/audited, never gradient or drop-gate numerator.",
     "cell_rule": "SR3 must use learnable direct-RL or curriculum routing and may not fill approved cells with easy tasks.",
 }
+
+# ---------------------------------------------------------------------------
+# Prospective SR2 amendment (owner-approved 2026-07-21): canary-only ABF.
+#
+# This separates training-exposure semantics from final-evaluation
+# representation. ``TARGET_CELLS`` remains the frozen SR8/final-eval
+# representation (``account_balance_query x Finish`` stays 2%-10%) and is not
+# mutated. For training, the ABF x Finish cell is retained as
+# canary-monitor-only: its share among gradient-eligible non-canary training
+# groups must equal exactly 0.00 (not merely a lower bound of zero), and the
+# 18 frozen ABF canary rows remain in canary selection/rotation/audit as
+# non-gradient rows excluded from every training denominator.
+# ---------------------------------------------------------------------------
+ABF_TASK_TYPE = "account_balance_query"
+ABF_TERMINAL_ACTION = "Finish"
+ABF_CANARY_ROW_COUNT = 18
+ABF_CANARY_FAMILY_COUNT = 18
+ABF_CANARY_K = 8
+ABF_CANARY_ROLLOUTS = ABF_CANARY_ROW_COUNT * ABF_CANARY_K  # 144
+
+TRAINING_EXPOSURE_AMENDMENT: dict[str, Any] = {
+    "amendment_id": "SR2-AMENDMENT-ABF-CANARY-ONLY-20260721",
+    "status": "OWNER_APPROVED_PROSPECTIVE",
+    "approval": "Owner approved 2026-07-21; prospective training-exposure semantics only.",
+    "scope": (
+        "Separates training-exposure semantics from final-evaluation "
+        "representation. Does not alter SR8/final-eval composition, provider "
+        "calls, CUDA, probes, training, SR5, SR6, sampler mechanics beyond the "
+        "ABF training exception, or final holdout."
+    ),
+    "cell": {"task_type": ABF_TASK_TYPE, "action": ABF_TERMINAL_ACTION},
+    "final_eval_representation": {
+        "low": 0.02,
+        "high": 0.10,
+        "status": "unchanged in TARGET_CELLS",
+        "note": "SR8/final-eval ABF x Finish representation remains 2%-10%.",
+    },
+    "training_exposure": {
+        "gradient_eligible_noncanary_share": 0.00,
+        "requirement": "exactly 0.00 among gradient-eligible non-canary groups, not merely a lower bound of zero",
+        "retention": "canary-monitor-only",
+    },
+    "canary_rows": {
+        "count": ABF_CANARY_ROW_COUNT,
+        "formal_families": ABF_CANARY_FAMILY_COUNT,
+        "k": ABF_CANARY_K,
+        "rollouts": ABF_CANARY_ROLLOUTS,
+        "gradient": False,
+        "excluded_from": [
+            "backend.train",
+            "dynamic/drop-gate numerators",
+            "AP/AF denominators",
+            "source-share denominators",
+            "concentration denominators",
+        ],
+    },
+    "permitted_claims": ["retention under zero direct gradient exposure"],
+    "prohibited_claims": [
+        "zero exposure caused efficacy improvement",
+        "KL alone prevented forgetting",
+        "144/144 proves broad mastery",
+    ],
+}
+
+
+def abf_finish_cell() -> tuple[str, str]:
+    """Return the canary-monitor-only ABF x Finish cell key."""
+
+    return (ABF_TASK_TYPE, ABF_TERMINAL_ACTION)
+
+
+def training_required_cells() -> list[dict[str, Any]]:
+    """Return the 11 training-required target cells (ABF x Finish excepted).
+
+    These are the cells that must have non-canary route coverage for SR4
+    training acceptance. The ABF x Finish cell is removed from the
+    required-nonempty set by the owner-approved prospective amendment; it is
+    governed instead by ``training_exposure_exceptions``.
+    """
+
+    excepted = abf_finish_cell()
+    return [
+        cell for cell in TARGET_CELLS if (str(cell["task_type"]), str(cell["action"])) != excepted
+    ]
+
+
+def training_exposure_exceptions() -> list[dict[str, Any]]:
+    """Return the prospective training-exposure exceptions (ABF x Finish only)."""
+
+    return [TRAINING_EXPOSURE_AMENDMENT]
+
+
 CANDIDATE_SELECTION = {
     "criterion": "Highest hard-development paired delta (candidate minus start checkpoint) among operationally eligible candidates.",
     "forbidden": ["No final holdout results during selection.", "No post-result contract change."],
@@ -188,6 +280,9 @@ def contract() -> dict[str, Any]:
         "hard_constraints": ["target cells", "source", "three concentration gates"],
         "observational_dimensions": OBSERVATIONAL_DIMENSIONS,
         "learnability_semantics": LEARNABILITY_SEMANTICS,
+        "training_exposure_amendment": TRAINING_EXPOSURE_AMENDMENT,
+        "training_required_cells": training_required_cells(),
+        "training_exposure_exceptions": training_exposure_exceptions(),
         "final_holdout_protocol": {
             "status": "protocol only; no contents generated",
             "generator": "T6-compatible hard-val generator with new task_ids and formal family_ids",
@@ -253,6 +348,25 @@ def _report(data: dict[str, Any]) -> str:
             f"- {data['source_mix_assertion']}",
             f"- concentration hard gates: {json.dumps(data['concentration_hard_gates'], sort_keys=True)}",
             f"- concentration observational metrics: {', '.join(data['concentration_observational'])}",
+            "",
+            "## Prospective SR2 amendment: canary-only ABF (2026-07-21)",
+            "",
+            f"- {data['training_exposure_amendment']['approval']}",
+            "- cell: account_balance_query x Finish",
+            "- final-eval representation unchanged: "
+            f"{data['training_exposure_amendment']['final_eval_representation']['low']:.2f}-"
+            f"{data['training_exposure_amendment']['final_eval_representation']['high']:.2f}",
+            f"- training exposure: "
+            f"{data['training_exposure_amendment']['training_exposure']['requirement']}",
+            f"- canary rows: {data['training_exposure_amendment']['canary_rows']['count']} "
+            f"(families={data['training_exposure_amendment']['canary_rows']['formal_families']}, "
+            f"K={data['training_exposure_amendment']['canary_rows']['k']}, "
+            f"rollouts={data['training_exposure_amendment']['canary_rows']['rollouts']}, "
+            f"gradient={data['training_exposure_amendment']['canary_rows']['gradient']})",
+            f"- permitted claims: "
+            f"{', '.join(data['training_exposure_amendment']['permitted_claims'])}",
+            f"- prohibited claims: "
+            f"{'; '.join(data['training_exposure_amendment']['prohibited_claims'])}",
             "",
             "## Preconditions retained",
             "",

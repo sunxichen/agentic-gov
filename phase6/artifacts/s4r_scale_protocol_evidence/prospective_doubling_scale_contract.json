@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
   "contract_id": "phase6-s4r-prospective-doubling-scale",
-  "status": "PREPARED_AWAITING_OWNER_CONFIRMATION",
+  "status": "OWNER_CONFIRMED_GOVERNANCE_ONLY",
   "baseline": {
-    "head": "878ae6f9204ba9b69f47403351cd9d969ba9d59d",
-    "sr4_status": "DEV_ONLY_BLOCKED_SR3_REMEDIATION",
-    "sr3_reopen": "NOT_STARTED",
+    "head": "64321d4",
+    "sr4_status": "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY",
+    "sr2_amendment": "OWNER_APPROVED_PROSPECTIVE_ABF_CANARY_ONLY_20260721",
+    "sr3_reopen": "NOT_STARTED_ABDELTA1_REJECTED_SUPERSEDED",
     "final_holdout": "NOT_GENERATED"
   },
   "scope": {
     "kind": "prospective_governance_only",
     "authority": "phase6/tickets/tickets-phase6-s4r-target-aligned-recovery-20260719.md",
     "confirmation_required_before": [
-      "SR3 reopen",
       "task generation",
       "provider calls",
       "CUDA execution",
@@ -23,6 +23,27 @@
       "sampler changes"
     ]
   },
+  "owner_confirmation": {
+    "confirmed": true,
+    "confirmed_scope": [
+      "prospective doubling-scale governance",
+      "prospective SR2 canary-only ABF amendment (training-exposure semantics only, 2026-07-21)"
+    ],
+    "not_authorized": [
+      "provider/API calls",
+      "final candidate generation",
+      "CUDA",
+      "probe",
+      "training",
+      "SR5",
+      "sampler mechanics changes beyond the ABF training exception",
+      "final holdout access"
+    ],
+    "cuda_probe_requires_separate_confirmation": true,
+    "rejected_superseded": [
+      "S4-R2-SR3-ABF-DELTA1 narrow-reopen draft (60 candidates / Flash provider budget) is rejected and superseded by the canary-only ABF amendment"
+    ]
+  },
   "scaling": {
     "first_efficacy_checkpoint_total_steps": 50,
     "first_checkpoint_is_not_a_maximum": true,
@@ -31,6 +52,11 @@
     "training_semantics": "For horizon H after accepted horizon P, continue from P's accepted checkpoint for H-P additional steps; H is total steps, never a restart budget.",
     "no_upfront_maximum_capacity": true,
     "no_reserve_bank_pregeneration": true
+  },
+  "checkpoint_retention_gate": {
+    "boundary_rule": "At every total horizon H=50*2^n for integer n>=0, the current checkpoint-bound manual result artifact must be evaluated against the ledger-anchored frozen ABF panel and checkpoint eligibility must PASS before the checkpoint is accepted.",
+    "failure_rule": "A missing, invalid, non-matching, or failed artifact makes the current checkpoint ineligible and preserves the last accepted checkpoint; no rerouting or active-run patching occurs.",
+    "before_sr8_rule": "Before SR8 final-holdout eligibility, the current checkpoint-bound manual result artifact must again evaluate and checkpoint eligibility must PASS at its H=50*2^n boundary."
   },
   "per_horizon": {
     "before_next_horizon": "Archive actual selections and exposures for accepted prefix 0..P-1; deterministically replay only suffix P..H for requested total horizon H, and evaluate every frozen SR2/SR4 capacity gate cumulatively on archived actual prefix plus proposed suffix. Never recompute a counterfactual prefix after a delta.",
@@ -79,7 +105,9 @@
   "ordinary_delta_extension": "Only a capacity repair within all accepted SR3, SR4, SR5, SR6, and SR2 rules; it does not alter reward, frozen start/baseline semantics, task taxonomy, source/concentration contract, sampler mechanics, or immutable history.",
   "evidence_refs": {
     "sr3_closure": "phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_closure_adjudication.json",
-    "sr4_preflight": "phase6/artifacts/s4r2_sr4_dev_evidence/sr4_pre_run_exposure_report.json",
+    "sr4_preflight_historical": "phase6/artifacts/s4r2_sr4_dev_evidence/sr4_pre_run_exposure_report.json",
+    "sr4_amendment_preflight": "phase6/artifacts/s4r2_sr4_amendment_evidence/sr4_pre_run_exposure_report.json",
+    "sr4_amendment_retention_gate": "phase6/artifacts/s4r2_sr4_amendment_evidence/canary_retention_gate_report.json",
     "sr6_draft": "phase6/artifacts/s4r2_sr4_dev_evidence/sr6_interface_draft.json"
   },
   "discarded_as_disproportionate": [

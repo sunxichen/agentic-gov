@@ -116,18 +116,70 @@ def test_replays_preserve_source_mix_canary_and_concentration_contract() -> None
         assert report["no_hard_quotas"] == ["synthesis_dimension", "persona", "reveal"]
 
 
-def test_preflight_has_only_sr3_account_balance_finish_blocker() -> None:
+def test_preflight_applies_prospective_abf_canary_only_amendment() -> None:
     data = build_preflight()
-    assert ["account_balance_query", "Finish"] in data["pool_contract"][
+    # ABF x Finish is removed from the training-required-nonempty set by the
+    # owner-approved prospective SR2 amendment; it is no longer a blocker.
+    assert ["account_balance_query", "Finish"] not in data["pool_contract"][
         "empty_required_target_cells"
     ]
+    assert data["pool_contract"]["empty_required_target_cells"] == []
+    assert ["account_balance_query", "Finish"] not in data["pool_contract"][
+        "training_required_cells"
+    ]
+    exception = data["pool_contract"]["training_exposure_exception"]
+    assert exception["cell"] == ["account_balance_query", "Finish"]
+    assert exception["amendment_id"] == "SR2-AMENDMENT-ABF-CANARY-ONLY-20260721"
+    assert exception["noncanary_rows"] == 0
+    assert exception["gradient_eligible_noncanary_rows"] == 0
+    assert exception["required_gradient_eligible_noncanary_share"] == 0.00
     for replay in data["replays"].values():
         report = replay["report"]
-        assert report["gates"]["required_target_cells_nonempty"] is False
-        assert report["gates"]["all_design_gates_pass"] is False
+        # The 11 non-excepted training-required cells are all non-empty.
+        assert report["gates"]["required_target_cells_nonempty"] is True
+        # ABF x Finish training exposure is exactly 0%.
+        assert report["gates"]["abf_finish_training_exposure_exactly_zero"] is True
+        amendment = report["training_exposure_amendment"]
+        assert amendment["abf_finish_gradient_eligible_count"] == 0
+        assert amendment["abf_finish_training_exposure_share"] == 0.0
+        assert amendment["required_share"] == 0.00
+        assert amendment["gate"] is True
+        assert amendment["final_eval_representation_unchanged"] == "2%-10% in TARGET_CELLS"
+        # Final-eval target range for ABF x Finish is reported as eval-only.
+        assert report["gates"]["abf_finish_target_range_final_eval_only"]["low"] == 0.02
+        assert report["gates"]["abf_finish_target_range_final_eval_only"]["high"] == 0.10
+        # All design gates now pass under the amendment.
+        assert report["gates"]["all_design_gates_pass"] is True
         assert report["gates"]["noncanary_expected_af_lt_0_02"] is True
         assert report["curriculum"]["sr5_required_before_sr6"] is True
-        assert report["status"] == "DEV_ONLY_BLOCKED_SR3_REMEDIATION"
+        assert report["status"] == "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY"
+        # Prohibited claims are carried in the report.
+        assert "144/144 proves broad mastery" in amendment["prohibited_claims"]
+        assert "retention under zero direct gradient exposure" in amendment["permitted_claims"]
+
+
+def test_final_eval_target_cells_remain_unchanged_at_2_to_10_pct_for_abf() -> None:
+    from phase6.s4r2_final_eval_contract import TARGET_CELLS
+
+    abf = next(
+        cell
+        for cell in TARGET_CELLS
+        if cell["task_type"] == "account_balance_query" and cell["action"] == "Finish"
+    )
+    assert abf["low"] == 0.02
+    assert abf["high"] == 0.10
+
+
+def test_training_required_cells_exclude_abf_finish_and_keep_other_eleven() -> None:
+    from phase6.s4r2_final_eval_contract import TARGET_CELLS, training_required_cells
+
+    training_cells = training_required_cells()
+    assert len(training_cells) == 11
+    assert {(cell["task_type"], cell["action"]) for cell in training_cells} == {
+        (cell["task_type"], cell["action"])
+        for cell in TARGET_CELLS
+        if not (cell["task_type"] == "account_balance_query" and cell["action"] == "Finish")
+    }
 
 
 def test_curriculum_is_nonzero_source_not_a_required_route_for_every_target_cell() -> None:
@@ -196,8 +248,8 @@ def test_evidence_is_deterministic_and_has_draft_only_sr6_interface(tmp_path: Pa
     assert first == second
     report = json.loads((tmp_path / "one" / "sr4_pre_run_exposure_report.json").read_text())
     interface = json.loads((tmp_path / "one" / "sr6_interface_draft.json").read_text())
-    assert report["status"] == "DEV_ONLY_BLOCKED_SR3_REMEDIATION"
-    assert interface["status"] == "DRAFT_BLOCKED"
+    assert report["status"] == "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY"
+    assert interface["status"] == "DRAFT_BLOCKED_PENDING_SR5"
 
 
 def test_empty_required_cell_is_reported_as_a_closed_gate() -> None:

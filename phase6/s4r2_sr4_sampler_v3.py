@@ -25,6 +25,9 @@ from phase6.s4r2_final_eval_contract import (
     TARGET_CELLS,
     TASK_TYPE_SHARES,
     TERMINAL_ACTION_SHARES,
+    TRAINING_EXPOSURE_AMENDMENT,
+    abf_finish_cell,
+    training_required_cells,
     valid_source_mix,
 )
 
@@ -391,20 +394,41 @@ def load_sr4_pool(
 
 
 def _required_cells() -> tuple[Cell, ...]:
+    """All 12 frozen final-eval target cells (SR8 representation)."""
+
     return tuple((str(cell["task_type"]), str(cell["action"])) for cell in TARGET_CELLS)
+
+
+def _training_required_cells() -> tuple[Cell, ...]:
+    """The 11 training-required cells (ABF x Finish removed by amendment)."""
+
+    return tuple(
+        (str(cell["task_type"]), str(cell["action"])) for cell in training_required_cells()
+    )
 
 
 def validate_pool_contract(
     records: Sequence[SampleRecord], config: SamplerV3Config
 ) -> dict[str, Any]:
-    """Report closed target-cell gates without replacing missing routes."""
+    """Report closed target-cell gates without replacing missing routes.
+
+    The ABF x Finish cell is removed from the training-required-nonempty set by
+    the owner-approved prospective SR2 amendment (canary-monitor-only). It is
+    reported separately as a training-exposure exception whose gradient-eligible
+    non-canary share must equal exactly 0.00. All other target/source/marginal/
+    concentration/AP/AF/F2 gates remain unchanged.
+    """
 
     config.validate()
     by_cell = defaultdict(list)
     for row in records:
         if not row.is_canary:
             by_cell[row.cell].append(row)
-    missing_required = sorted(cell for cell in _required_cells() if not by_cell[cell])
+    training_cells = _training_required_cells()
+    missing_required = sorted(cell for cell in training_cells if not by_cell[cell])
+    abf_cell = abf_finish_cell()
+    abf_noncanary_rows = by_cell.get(abf_cell, [])
+    abf_gradient_rows = [row for row in abf_noncanary_rows if row.gradient_eligible]
     curriculum_cells = {row.cell for row in records if row.route_bucket == CURRICULUM}
     if config.curriculum_claimed and not curriculum_cells:
         raise SamplerV3Error("claimed curriculum source has no route rows")
@@ -413,7 +437,16 @@ def validate_pool_contract(
     # the evidence records the exact failed surface and prevents CUDA release.
     return {
         "required_target_cells": [list(cell) for cell in _required_cells()],
+        "training_required_cells": [list(cell) for cell in training_cells],
         "empty_required_target_cells": [list(cell) for cell in missing_required],
+        "training_exposure_exception": {
+            "cell": [abf_cell[0], abf_cell[1]],
+            "amendment_id": TRAINING_EXPOSURE_AMENDMENT["amendment_id"],
+            "noncanary_rows": len(abf_noncanary_rows),
+            "gradient_eligible_noncanary_rows": len(abf_gradient_rows),
+            "required_gradient_eligible_noncanary_share": 0.00,
+            "retention": "canary-monitor-only",
+        },
         "curriculum_cells": [list(cell) for cell in sorted(curriculum_cells)],
         "curriculum_nonzero_required": config.curriculum_claimed,
     }
@@ -708,22 +741,39 @@ def exposure_report(
     )
     concentration = _concentration(audit)
     source_gates = _share_checks(source_counts, len(noncanary), SOURCE_RANGES)
+    abf_cell = abf_finish_cell()
+    abf_finish_noncanary = cell_counts[abf_cell]
+    abf_finish_gradient = sum(
+        1
+        for row in audit
+        if (str(row["task_type"]), str(row["expected_terminal_action"])) == abf_cell
+        and bool(row["gradient_eligible"])
+    )
+    gradient_noncanary_total = len(gradient)
+    abf_finish_training_exposure_share = (
+        abf_finish_gradient / gradient_noncanary_total if gradient_noncanary_total else 0.0
+    )
+    # Target range gates apply to the 11 non-excepted cells only. The ABF x
+    # Finish cell is governed by the exactly-zero training-exposure gate below.
+    training_cells = _training_required_cells()
     target_gates = {
         f"{task_type}|{action}": bool(
             len(noncanary) and low <= cell_counts[(task_type, action)] / len(noncanary) <= high
         )
         for task_type, action, low, high in (
             (str(cell["task_type"]), str(cell["action"]), float(cell["low"]), float(cell["high"]))
-            for cell in TARGET_CELLS
+            for cell in training_required_cells()
         )
     }
+    abf_finish_exactly_zero = abf_finish_training_exposure_share == 0.0
     task_type_gates = _share_checks(task_counts, len(noncanary), TASK_TYPE_SHARES)
     action_gates = _share_checks(action_counts, len(noncanary), TERMINAL_ACTION_SHARES)
     curriculum_selected = source_counts[CURRICULUM]
     all_gates = {
         "required_target_cells_nonempty": not bool(
-            [cell for cell in _required_cells() if not cell_counts[cell]]
+            [cell for cell in training_cells if not cell_counts[cell]]
         ),
+        "abf_finish_training_exposure_exactly_zero": abf_finish_exactly_zero,
         "source_ranges": all(source_gates.values()),
         "target_cells": all(target_gates.values()),
         "task_type_ranges": all(task_type_gates.values()),
@@ -736,7 +786,7 @@ def exposure_report(
     }
     return {
         "schema_version": 1,
-        "status": "DEV_ONLY_BLOCKED_SR3_REMEDIATION",
+        "status": "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY",
         "steps": steps,
         "groups_per_step": config.groups_per_step,
         "total_group_budget": steps * config.groups_per_step,
@@ -750,6 +800,19 @@ def exposure_report(
         "target_cell_counts_noncanary": {
             f"{task_type}|{action}": cell_counts[(task_type, action)]
             for task_type, action in _required_cells()
+        },
+        "training_exposure_amendment": {
+            "amendment_id": TRAINING_EXPOSURE_AMENDMENT["amendment_id"],
+            "cell": [abf_cell[0], abf_cell[1]],
+            "abf_finish_noncanary_count": abf_finish_noncanary,
+            "abf_finish_gradient_eligible_count": abf_finish_gradient,
+            "gradient_eligible_noncanary_total": gradient_noncanary_total,
+            "abf_finish_training_exposure_share": abf_finish_training_exposure_share,
+            "required_share": 0.00,
+            "gate": abf_finish_exactly_zero,
+            "final_eval_representation_unchanged": "2%-10% in TARGET_CELLS",
+            "permitted_claims": TRAINING_EXPOSURE_AMENDMENT["permitted_claims"],
+            "prohibited_claims": TRAINING_EXPOSURE_AMENDMENT["prohibited_claims"],
         },
         "task_type_counts_noncanary": dict(sorted(task_counts.items())),
         "terminal_action_counts_noncanary": dict(sorted(action_counts.items())),
@@ -775,17 +838,33 @@ def exposure_report(
             **all_gates,
             "source_detail": source_gates,
             "target_detail": target_gates,
+            "abf_finish_target_range_final_eval_only": {
+                "low": 0.02,
+                "high": 0.10,
+                "applies_to": "SR8/final-eval representation only, not training exposure",
+            },
             "task_type_detail": task_type_gates,
             "terminal_action_detail": action_gates,
             "all_design_gates_pass": all(all_gates.values()),
         },
         "no_hard_quotas": ["synthesis_dimension", "persona", "reveal"],
-        "blocker": (
-            "The sole substantive SR4 blocker is the absent account_balance_query × Finish "
-            "non-canary route (all 18 available rows are canary). This is an SR3 data/routing "
-            "inconsistency outside current SR5 FinishWithRefusal/Escalate scope and requires "
-            "SR3 remediation or an owner-approved scope amendment before SR4 acceptance/SR6. "
-            "Existing selected curriculum rows remain non-gradient until separately accepted SR5."
+        "amendment_note": (
+            "Owner-approved prospective SR2 amendment (2026-07-21): "
+            "account_balance_query x Finish is canary-monitor-only for training. "
+            "Its gradient-eligible non-canary training share must equal exactly "
+            "0.00; the 18 ABF canary rows remain non-gradient and excluded from "
+            "backend.train, drop-gate, AP/AF, source-share and concentration "
+            "denominators. SR8/final-eval ABF x Finish representation remains "
+            "2%-10% unchanged. Contract language permits only retention-under-"
+            "zero-direct-gradient-exposure claims; it must not claim zero "
+            "exposure caused efficacy improvement, KL alone prevented "
+            "forgetting, or 144/144 proves broad mastery."
+        ),
+        "remaining_blocker": (
+            "The ABF x Finish non-canary training blocker is removed by the "
+            "owner-approved prospective SR2 amendment. SR4 remains pending "
+            "separately accepted SR5 curriculum activation before SR6; "
+            "curriculum rows stay selected/audited and non-gradient until then."
         ),
     }
 
@@ -815,13 +894,13 @@ def build_preflight(
             "audit_rows": audit,
         }
     return {
-        "status": "DEV_ONLY_BLOCKED_SR3_REMEDIATION",
+        "status": "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY",
         "pool_contract": contract,
         "config": asdict(config),
         "inputs": inputs,
         "f2_pair_atomic_surface": {
             "ineligible_historical_unit_count": len(f2_ineligible_units),
-            "ineligible_historical_unit_keys": f2_ineligible_units,
+            "ineligible_historical_unit_keys": sorted(f2_ineligible_units),
             "rule": (
                 "derive_f2_gradient_surface excludes an entire historical pair/naturalized "
                 "unit whenever any member is F2 gradient-ineligible."
@@ -829,9 +908,9 @@ def build_preflight(
         },
         "replays": reports,
         "sr6_interface": {
-            "status": "DRAFT_BLOCKED",
+            "status": "DRAFT_BLOCKED_PENDING_SR5",
             "required_preconditions": [
-                "SR4 design gates pass",
+                "SR4 design gates pass under the prospective ABF canary-only amendment",
                 "SR5 effective curriculum activation accepted",
             ],
             "forbidden": ["CUDA execution", "training", "final holdout generation"],

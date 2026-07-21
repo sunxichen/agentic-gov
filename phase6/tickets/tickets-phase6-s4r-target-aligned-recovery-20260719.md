@@ -36,6 +36,24 @@
 > owner-approved scope amendment before SR4 acceptance/SR6. No final holdout
 > exists. Closure evidence:
 > `phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_closure_adjudication.{json,md}`.
+>
+> Prospective SR2 amendment status (2026-07-21, baseline `64321d4`):
+> **Owner-approved prospective SR2 amendment (canary-only ABF) applied.** It
+> makes `account_balance_query × Finish` exactly 0% among gradient-eligible
+> non-canary training groups and retains the cell as canary-monitor-only; the
+> 18 ABF canary rows (18 families, K=8, 144 rollouts) stay non-gradient and
+> excluded from backend.train, drop-gate, AP/AF, source-share and
+> concentration denominators. SR8/final-eval ABF × Finish representation
+> remains 2%–10% unchanged in `TARGET_CELLS`. The ABF non-canary training
+> blocker is removed; SR4 still requires separately accepted SR5 curriculum
+> activation before SR6. The rejected `S4-R2-SR3-ABF-DELTA1` narrow-reopen
+> draft (60 candidates / Flash provider budget) is superseded and not
+> followed. The immutable `hard_train_v2`, SR3 K8/K16 evidence, SR3 closure,
+> and committed historical SR4 evidence are inputs, not rewrite targets.
+> CUDA power OFF, no lease; no provider calls, CUDA, probe, training, SR5,
+> sampler-mechanics change, or final holdout. Prospective amendment evidence:
+> `phase6/artifacts/s4r2_sr4_amendment_evidence/`; retention gate:
+> `canary_retention_gate_report.json`.
 
 ## Objective
 
@@ -233,16 +251,23 @@ training starts.
 - [ ] no hard quota is added for synthesis/persona/reveal dimensions
 - [ ] pre-run exposure report and manifest hashes are packet-ready
 
-**SR4 Dev progress (2026-07-20):** Implemented and replayed against the
-authoritative K=16 effective overlay. The 10/50-step reports preserve source
-shares, canary exclusion, F2 pair atomicity, concentration caps, and AP/AF
-limits. The sole substantive failure is absent non-canary
-`account_balance_query × Finish` coverage (all 18 rows are canary). This
-requires SR3 data/routing remediation or an owner-approved scope amendment,
-not a silent SR5 expansion. Existing curriculum rows are selected/audited but
-remain non-gradient until separately accepted SR5. SR4 is **not accepted**,
-and SR6 remains blocked.
-Evidence: `phase6/artifacts/s4r2_sr4_dev_evidence/`.
+**SR4 Dev progress (2026-07-20 / amended 2026-07-21):** Implemented and
+replayed against the authoritative K=16 effective overlay. The 10/50-step
+reports preserve source shares, canary exclusion, F2 pair atomicity,
+concentration caps, and AP/AF limits. The owner-approved prospective SR2
+amendment (2026-07-21, canary-only ABF) removes the ABF non-canary training
+blocker: `account_balance_query × Finish` is exactly 0% among
+gradient-eligible non-canary training groups and retained as
+canary-monitor-only; the 18 ABF canary rows stay non-gradient and excluded
+from backend.train, drop-gate, AP/AF, source-share and concentration
+denominators. SR8/final-eval ABF × Finish representation remains 2%–10%
+unchanged. All SR4 design gates now pass under the amendment; SR4 still
+requires separately accepted SR5 curriculum activation before SR6, and SR6
+remains blocked until then. Existing curriculum rows are selected/audited but
+remain non-gradient until separately accepted SR5.
+Historical evidence: `phase6/artifacts/s4r2_sr4_dev_evidence/` (immutable,
+unchanged). Prospective amendment evidence:
+`phase6/artifacts/s4r2_sr4_amendment_evidence/`.
 
 ---
 
@@ -350,8 +375,13 @@ prospective ticket; do not patch the active run.
 
 The concise machine-readable contract is
 `phase6/artifacts/s4r_scale_protocol_evidence/prospective_doubling_scale_contract.json`.
-It is **prepared, awaiting owner confirmation** and does not authorize any
-execution. SR3 reopen is **not started**. It makes 50 total steps the first
+It is **owner-confirmed governance only**. The owner approved the prospective
+SR2 canary-only ABF amendment (2026-07-21), a training-exposure semantics
+change only; it does not authorize task generation, provider calls, CUDA,
+probes, training, SR5, sampler-mechanics changes beyond the ABF training
+exception, or final-panel access. SR3 delta generation is **not started** and
+the rejected `S4-R2-SR3-ABF-DELTA1` narrow-reopen draft is superseded and not
+followed. It makes 50 total steps the first
 efficacy checkpoint, not a maximum, and governs only optional
 50→100→200→400→800→... extensions after an accepted hard-dev checkpoint and
 recorded continuation justification. The contract is the sole detailed source
