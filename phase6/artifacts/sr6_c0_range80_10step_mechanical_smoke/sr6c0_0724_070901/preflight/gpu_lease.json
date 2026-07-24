@@ -1,0 +1,27 @@
+{
+  "lease_id": "sr6-c0-range80-10step",
+  "claimed_gpus": [
+    0,
+    1
+  ],
+  "devices": [
+    {
+      "index": "0",
+      "name": "NVIDIA GeForce RTX 4090",
+      "uuid": "GPU-44c6ed7b-bd83-d352-60f5-3c6106e9228b",
+      "memory_used": "1 MiB",
+      "memory_total": "49140 MiB",
+      "utilization_gpu": "0 %"
+    },
+    {
+      "index": "1",
+      "name": "NVIDIA GeForce RTX 4090",
+      "uuid": "GPU-0e5caafb-b4be-e19a-576b-2ca0cf54cb5d",
+      "memory_used": "1 MiB",
+      "memory_total": "49140 MiB",
+      "utilization_gpu": "0 %"
+    }
+  ],
+  "claimed_at_utc": "2026-07-24T07:32:46Z",
+  "owner": "sr6-cuda-execution-agent"
+}

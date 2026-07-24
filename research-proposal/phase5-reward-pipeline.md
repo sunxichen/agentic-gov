@@ -15,6 +15,12 @@ Phase 5 把一条 rollout 的 `EpisodeResult` 映射为 `reward_breakdown`（研
 
 ---
 
+## 前瞻性说明：Phase 6 Reward v3（不改变本文件的历史实现）
+
+本文件记录的 Phase 5 / `phase5_reward_v1` 实现、公式、artifact 与验收结论保持原样且仅对其历史版本权威：其中 state-only 的 `R_complete`、`R_escalate`、§4.7 的 v1 公式和历史 `Success_strict` 均不得被回溯重命名、重算或解释为 terminal-gated 结果。
+
+未来只有在另行明确授权、并将完整 effective reward/verifier config 以 hash 绑定到 evaluation/run manifest 的 `phase6_reward_v3_terminal_gated_outcome` 工作中，才适用 [Phase 6 Reward v3 ADR](adr-phase6-grpo-reward-v3-terminal-gated-outcome.md)：它将 state-side 判定命名为 `R_state`，以实际终局动作精确匹配定义 `R_terminal`，并使用 `R_complete = R_state * R_terminal` 门控 completion；v3 training sum 移除 `R_escalate`，且 strict success 必须 terminal-aware。该 ADR 是纯前瞻设计，不表示 v3 已实现、默认启用或获准用于本文件的 Phase 5 artifact。
+
 ## 1. 设计原则
 
 | 原则 | 落地约束 |

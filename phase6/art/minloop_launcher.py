@@ -37,6 +37,8 @@ from typing import Any
 from agentic_gov.reward import RewardConfig, frozen_v2_bundle_sha256
 from agentic_gov.reward.adjudicator_limiter import LimitedAdjudicator
 from agentic_gov.reward.cache import CachedAdjudicator
+from agentic_gov.reward.schemas import RewardV3ConfigBinding
+from agentic_gov.reward.v3_config_binding import build_v3_config_binding
 from agentic_gov.runtime.frozen_simulator_backend import (
     FrozenSimulatorBackend,
     SimulatorGenerationConfig,
@@ -58,6 +60,80 @@ from phase6.art.scenario_sampler import BucketKey, parse_bucket_list, parse_buck
 from phase6.art.sim_server import SimServerHandle, start_sim_server
 from phase6.art.tier0_stability import GradGuardConfig, TrainFuseConfig, normalize_lr_schedule
 from phase6.art.train_grpo import GRPOTrainConfig, should_skip_art_close_on_success, train_grpo
+from phase6.sr6_c0_range80_manifest_loader import (
+    EXPECTED_BINDING_ID,
+    EXPECTED_CONFIG_SHA256,
+    EXPECTED_FREEZE_SHA256,
+    EXPECTED_MANIFEST_SHA256,
+    EXPECTED_SCHEDULE_SHA256,
+)
+
+V3_REWARD_FORMULA_VERSION = "phase6_reward_v3_terminal_gated_outcome"
+SR6_V3_RUNTIME_TOKEN = "sr6-c0-range80-10step-mechanical-smoke-v1"
+FORMAL_C0_C15_V3_RUNTIME_TOKEN = "formal-range80-c0-c15-v1"
+
+
+def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]:
+    """Authorize Reward-v3 for hash-bound Range-80 smoke or formal C0→C15 only.
+
+    Arbitrary env digests or booleans are not accepted.  The exact frozen
+    binding_id + config_sha256 + freeze_sha256 + manifest_sha256 must match,
+    and an owner-authorized runtime token must be present.
+    """
+
+    formula = os.getenv("REWARD_FORMULA_VERSION", "phase5_reward_v1")
+    if formula != V3_REWARD_FORMULA_VERSION:
+        return None, None
+
+    token = os.getenv("PHASE6_REWARD_V3_RUNTIME_AUTHORIZATION", "")
+    binding_id = os.getenv("REWARD_V3_BINDING_ID", "")
+    config_sha = os.getenv("REWARD_V3_CONFIG_SHA256", "")
+    freeze_sha = os.getenv("REWARD_V3_FREEZE_SHA256", "")
+    manifest_sha = os.getenv("EXACT_CANDIDATE_MANIFEST_SHA256", "")
+    manifest_path = os.getenv("EXACT_CANDIDATE_MANIFEST_PATH", "")
+    mode = os.getenv("EXACT_MANIFEST_MODE", "smoke").strip() or "smoke"
+    schedule_sha = os.getenv("EXACT_FORMAL_SCHEDULE_SHA256", "")
+    schedule_path = os.getenv("EXACT_FORMAL_SCHEDULE_PATH", "")
+
+    base_ok = (
+        binding_id == EXPECTED_BINDING_ID
+        and config_sha == EXPECTED_CONFIG_SHA256
+        and freeze_sha == EXPECTED_FREEZE_SHA256
+        and manifest_sha == EXPECTED_MANIFEST_SHA256
+        and bool(manifest_path.strip())
+    )
+    if mode == "formal_c0_c15":
+        token_ok = token == FORMAL_C0_C15_V3_RUNTIME_TOKEN
+        schedule_ok = (
+            schedule_sha == EXPECTED_SCHEDULE_SHA256 and bool(schedule_path.strip())
+        )
+    else:
+        token_ok = token == SR6_V3_RUNTIME_TOKEN
+        schedule_ok = True
+    if not (base_ok and token_ok and schedule_ok):
+        raise RuntimeError(
+            "Reward v3 runtime refused: missing or mismatched hash-bound "
+            f"Range-80 authorization surface (mode={mode}; binding/config/"
+            "freeze/manifest/token[/schedule]). Silent v1 fallback is forbidden "
+            "when REWARD_FORMULA_VERSION=v3."
+        )
+
+    config = RewardConfig(
+        reward_formula_version=V3_REWARD_FORMULA_VERSION,
+        nli_bundle_sha256=frozen_v2_bundle_sha256(),
+    )
+    binding = build_v3_config_binding(config, binding_id=EXPECTED_BINDING_ID)
+    if binding.config_sha256 != EXPECTED_CONFIG_SHA256:
+        raise RuntimeError(
+            f"Reward v3 live config_sha256 drifted: {binding.config_sha256} "
+            f"!= {EXPECTED_CONFIG_SHA256}"
+        )
+    print(
+        f"[phase6] Reward-v3 runtime authorized: mode={mode} binding={EXPECTED_BINDING_ID} "
+        f"config_sha={EXPECTED_CONFIG_SHA256} freeze_sha={EXPECTED_FREEZE_SHA256}",
+        flush=True,
+    )
+    return binding, EXPECTED_BINDING_ID
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -272,9 +348,26 @@ def make_adjudicator() -> Any | None:
 
 
 def reward_config() -> RewardConfig:
+    formula = os.getenv("REWARD_FORMULA_VERSION", "phase5_reward_v1")
     return RewardConfig(
-        reward_formula_version=os.getenv("REWARD_FORMULA_VERSION", "phase5_reward_v1"),
+        reward_formula_version=formula,
         nli_bundle_sha256=frozen_v2_bundle_sha256(),
+    )
+
+
+def _reward_clients(
+    *,
+    nli_checker: Any,
+    adjudicator: Any,
+    v3_binding: RewardV3ConfigBinding | None,
+    expected_binding_id: str | None,
+) -> RewardClients:
+    return RewardClients(
+        nli_checker=nli_checker,
+        adjudicator=adjudicator,
+        reward_config=reward_config(),
+        v3_config_binding=v3_binding,
+        expected_v3_config_binding_id=expected_binding_id,
     )
 
 
@@ -404,6 +497,7 @@ def scenarios() -> list[Any]:
 
 
 async def smoke() -> dict[str, Any]:
+    v3_binding, expected_binding_id = _assert_v3_runtime_gate()
     model, backend = await register_model_with_backend(model_config(), backend_config())
     simulator, sim_server = build_simulator()
     try:
@@ -411,10 +505,11 @@ async def smoke() -> dict[str, Any]:
             model,
             scenarios()[0],
             simulator=simulator,
-            reward_clients=RewardClients(
+            reward_clients=_reward_clients(
                 nli_checker=make_nli(),
                 adjudicator=make_adjudicator(),
-                reward_config=reward_config(),
+                v3_binding=v3_binding,
+                expected_binding_id=expected_binding_id,
             ),
             config=rollout_config(),
         )
@@ -449,6 +544,35 @@ async def smoke() -> dict[str, Any]:
 
 
 async def train() -> dict[str, Any]:
+    v3_binding, expected_binding_id = _assert_v3_runtime_gate()
+    exact_manifest = _env_optional_path("EXACT_CANDIDATE_MANIFEST_PATH")
+    exact_stream1 = _env_optional_path("EXACT_MANIFEST_STREAM1_TASK_DIR") or _env_optional_path(
+        "STREAM1_TASK_DIR"
+    )
+    exact_ledger = _env_optional_path("EXACT_EXPOSURE_LEDGER_PATH")
+    exact_mode = (os.getenv("EXACT_MANIFEST_MODE") or "smoke").strip() or "smoke"
+    exact_schedule = _env_optional_path("EXACT_FORMAL_SCHEDULE_PATH")
+    if exact_manifest is not None:
+        if _env_bool("LEARNABILITY_POOL_ENABLED", False) or _env_bool(
+            "VARIANCE_AWARE_SAMPLING", False
+        ):
+            raise RuntimeError(
+                "exact candidate manifest forbids learnability pool and variance-aware sampling"
+            )
+        if exact_stream1 is None:
+            raise RuntimeError(
+                "EXACT_CANDIDATE_MANIFEST_PATH requires EXACT_MANIFEST_STREAM1_TASK_DIR "
+                "or STREAM1_TASK_DIR"
+            )
+        if os.getenv("REWARD_FORMULA_VERSION") != V3_REWARD_FORMULA_VERSION:
+            raise RuntimeError(
+                "exact Range-80 path requires Reward-v3 "
+                f"({V3_REWARD_FORMULA_VERSION}); silent v1 fallback forbidden"
+            )
+        if exact_mode == "formal_c0_c15" and exact_schedule is None:
+            raise RuntimeError(
+                "formal_c0_c15 requires EXACT_FORMAL_SCHEDULE_PATH for audit schedule binding"
+            )
     simulator, sim_server = build_simulator()
     adjudicator = make_adjudicator()
     try:
@@ -536,12 +660,18 @@ async def train() -> dict[str, Any]:
                 # S3-R2 F2: default off; T4-R2 packet sets PHASE6_F2_DESAT_SURFACE=1
                 f2_desat_surface_enabled=_env_bool("PHASE6_F2_DESAT_SURFACE", False),
                 a4_residual_accounting_enabled=_env_bool("PHASE6_A4_RESIDUAL_ACCOUNTING", False),
+                exact_candidate_manifest_path=exact_manifest,
+                exact_manifest_stream1_task_dir=exact_stream1,
+                exact_exposure_ledger_path=exact_ledger,
+                exact_manifest_mode=exact_mode,
+                exact_formal_schedule_path=exact_schedule,
             ),
             simulator=simulator,
-            reward_clients=RewardClients(
+            reward_clients=_reward_clients(
                 nli_checker=make_nli(),
                 adjudicator=adjudicator,
-                reward_config=reward_config(),
+                v3_binding=v3_binding,
+                expected_binding_id=expected_binding_id,
             ),
             rollout_config=rollout_config(),
         )
@@ -594,6 +724,8 @@ async def async_main() -> int:
     import sys
     import traceback
 
+    # Reward-v3 gate is evaluated inside smoke()/train() so binding can be
+    # threaded into RewardClients without silent v1 fallback.
     mode = os.getenv("MODE", "smoke")
     try:
         if mode == "smoke":

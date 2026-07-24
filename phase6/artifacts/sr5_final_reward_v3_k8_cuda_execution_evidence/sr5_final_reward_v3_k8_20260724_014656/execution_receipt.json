@@ -1,0 +1,32 @@
+{
+  "admission": false,
+  "authorization_boundary": {
+    "admission": false,
+    "final_eval_accessed": false,
+    "final_holdout_accessed": false,
+    "ten_step_packet": false,
+    "training": false
+  },
+  "classification_counts": {
+    "GRADIENT_CANDIDATE_ONLY_NOT_ADMISSION_NOT_TRAINING": 175,
+    "MONITORING_ONLY_NEVER_GRADIENT": 111,
+    "NON_GRADIENT": 78,
+    "UNKNOWN_FAIL_CLOSED": 26
+  },
+  "completed_pairs": 3093,
+  "hard_wallclock_cap_seconds": "OWNER_MONITORED_NO_TOTAL_CAP",
+  "rejected_episodes": 27,
+  "remaining_without_pair": 27,
+  "scheduled_episodes": 3120,
+  "schema_version": 1,
+  "shard_pairs": {
+    "0": 1544,
+    "1": 1549
+  },
+  "shard_rejected": {
+    "0": 16,
+    "1": 11
+  },
+  "status": "FINISHED_WITH_INCOMPLETE",
+  "training": false
+}

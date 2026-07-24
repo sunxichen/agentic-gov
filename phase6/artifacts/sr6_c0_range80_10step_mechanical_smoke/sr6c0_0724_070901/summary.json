@@ -1,0 +1,51 @@
+{
+  "status": "train_completed",
+  "rollout_weights_mode": "merged",
+  "cleanup_status": "art_close_skipped",
+  "cleanup_mode": "skip_art_close_then_hard_exit",
+  "art_close_skipped": true,
+  "cleanup_reason": "ART merged NCCL destroy_comm can hang after successful training",
+  "adjudicator": {
+    "requests_total": 578,
+    "cache_entries": 819,
+    "cache_hits": 0,
+    "cache_misses": 578,
+    "live_calls": 578,
+    "usage": {
+      "completion_tokens": 128068,
+      "prompt_cache_hit_tokens": 264320,
+      "prompt_cache_miss_tokens": 434126,
+      "prompt_tokens": 698446,
+      "total_tokens": 826514
+    },
+    "by_hypothesis": {
+      "P-08": 161,
+      "P-01": 12,
+      "N1-04": 24
+    },
+    "by_result_shape": {
+      "p02_like": 622
+    },
+    "failures": 0,
+    "local_fallback_after_error": 0,
+    "cache_path": "/root/autodl-tmp/agentic-gov-runs/sr6c0_0724_070901/adjudicator_cache.json"
+  },
+  "adjudicator_metrics": {
+    "adjudicator/requests_total": 578.0,
+    "adjudicator/cache_entries": 819.0,
+    "adjudicator/cache_hits": 0.0,
+    "adjudicator/cache_misses": 578.0,
+    "adjudicator/live_calls": 578.0,
+    "adjudicator/provider_prompt_cache_hit_tokens": 264320.0,
+    "adjudicator/provider_prompt_cache_miss_tokens": 434126.0,
+    "adjudicator/prompt_tokens": 698446.0,
+    "adjudicator/completion_tokens": 128068.0,
+    "adjudicator/estimated_cost_rmb": 0.6955484000000001,
+    "adjudicator/failures": 0.0,
+    "adjudicator/local_fallback_after_error": 0.0,
+    "adjudicator/by_result_shape/p02_like": 622.0,
+    "adjudicator/by_hypothesis/P-08": 161.0,
+    "adjudicator/by_hypothesis/P-01": 12.0,
+    "adjudicator/by_hypothesis/N1-04": 24.0
+  }
+}

@@ -81,7 +81,7 @@ from phase6.art.tier0_stability import (
     record_fuse_trigger,
     record_probe_result,
 )
-from phase6.s4r2_sr5_readiness import SR5KBoostConfig, assert_sr5_k_boost_runtime_blocked
+from phase6.s4r2_sr5_readiness import SR5RuntimeConfig, assert_sr5_runtime_guard
 
 RolloutFactory = Callable[[Any, RLTaskScenario], Any]
 
@@ -140,9 +140,16 @@ class GRPOTrainConfig:
     f2_desat_surface_enabled: bool = False
     # Amendment A4 — matched pre-filter non-canary residual telemetry.
     a4_residual_accounting_enabled: bool = False
-    # SR5 prospective per-target K collection plan. Default off; enabled runtime
-    # is blocked until ART heterogeneous-group loss weighting is accepted.
-    sr5_k_boost: SR5KBoostConfig = field(default_factory=SR5KBoostConfig)
+    # A7 Dev-only diagnostic: any requested SR5 activation fails before ART.
+    # It deliberately does not implement curriculum progression or authorization.
+    sr5_runtime: SR5RuntimeConfig = field(default_factory=SR5RuntimeConfig)
+    # Authorized SR6 C0 Range-80 exact-manifest path (no resample / no ART pool).
+    exact_candidate_manifest_path: Path | None = None
+    exact_manifest_stream1_task_dir: Path | None = None
+    exact_exposure_ledger_path: Path | None = None
+    # ``smoke`` (10-step) or ``formal_c0_c15`` (15-step natural cyclic + audit schedule).
+    exact_manifest_mode: str = "smoke"
+    exact_formal_schedule_path: Path | None = None
 
 
 def reward_variance(rewards: Sequence[float]) -> float:
@@ -183,6 +190,36 @@ def select_step_scenarios(
     """Deterministically cycle through scenarios while preserving sibling keys."""
 
     return natural_cyclic_select(scenarios, step=step, groups_per_step=groups_per_step)
+
+
+def _maybe_append_exact_exposure_ledger(
+    train_config: GRPOTrainConfig,
+    *,
+    step: int,
+    batch: Sequence[RLTaskScenario],
+    groups: Sequence[Any],
+    metrics: dict[str, Any],
+) -> None:
+    """Persist SR6 exact-manifest step exposure when ledger path is configured."""
+
+    ledger_path = train_config.exact_exposure_ledger_path
+    if ledger_path is None:
+        return
+    from phase6.sr6_c0_range80_manifest_loader import append_step_exposure_ledger
+
+    variances: list[float] = []
+    for group in groups:
+        trajectories = list(getattr(group, "trajectories", []) or [])
+        rewards = [float(getattr(traj, "reward", 0.0)) for traj in trajectories]
+        variances.append(float(reward_variance(rewards)))
+    append_step_exposure_ledger(
+        ledger_path,
+        step=step,
+        batch=batch,
+        group_size_k=train_config.group_size_k,
+        metrics=metrics,
+        within_group_variances=variances,
+    )
 
 
 def configure_agent_request_limiter(config: RolloutConfig) -> RolloutConfig:
@@ -360,8 +397,10 @@ async def train_grpo(
     """Run the Phase 6 ART GRPO loop on the CUDA server."""
 
     # This check happens before any ART/model/backend registration. The default
-    # disabled config is a no-op and preserves the existing scalar-K path.
-    assert_sr5_k_boost_runtime_blocked(train_config.sr5_k_boost)
+    # disabled config preserves the existing scalar-K path; SR5 activation fails closed.
+    assert_sr5_runtime_guard(
+        train_config.sr5_runtime, actual_gradient_group_k=train_config.group_size_k
+    )
     if (
         train_config.learnability_pool_enabled
         and train_config.learnability_v2_route_path is not None
@@ -389,7 +428,47 @@ async def train_grpo(
     try:
         learnability_pool: LearnabilityPool | None = None
         v2_route: V2Route | None = None
-        if train_config.learnability_pool_enabled:
+        exact_manifest_active = train_config.exact_candidate_manifest_path is not None
+        if exact_manifest_active:
+            if (
+                train_config.learnability_pool_enabled
+                or train_config.variance_aware_sampling
+                or train_config.f2_desat_surface_enabled
+                or train_config.a4_residual_accounting_enabled
+                or train_config.learnability_v2_route_path is not None
+            ):
+                raise ValueError(
+                    "exact_candidate_manifest_path forbids learnability/variance-aware/"
+                    "F2/A4/ART prototype sampling surfaces"
+                )
+            if train_config.exact_manifest_stream1_task_dir is None:
+                raise ValueError(
+                    "exact_candidate_manifest_path requires exact_manifest_stream1_task_dir"
+                )
+            from phase6.sr6_c0_range80_manifest_loader import load_range80_scenarios
+
+            mode = train_config.exact_manifest_mode or "smoke"
+            if mode == "formal_c0_c15":
+                if train_config.train_steps != 15 or train_config.groups_per_step != 8:
+                    raise ValueError(
+                        "formal_c0_c15 exact manifest requires train_steps=15 and groups_per_step=8"
+                    )
+                if train_config.group_size_k != 8:
+                    raise ValueError("formal_c0_c15 exact manifest requires group_size_k=8")
+            loaded = load_range80_scenarios(
+                manifest_path=train_config.exact_candidate_manifest_path,
+                stream1_task_dir=train_config.exact_manifest_stream1_task_dir,
+                mode=mode,
+                schedule_path=train_config.exact_formal_schedule_path,
+            )
+            scenarios = list(loaded.scenarios)
+            print(
+                f"[phase6] exact Range-80 manifest loaded: mode={mode} n={len(scenarios)} "
+                f"sha={loaded.manifest_sha256} binding={loaded.binding_id} "
+                f"config_sha={loaded.config_sha256} train_steps={train_config.train_steps}",
+                flush=True,
+            )
+        elif train_config.learnability_pool_enabled:
             if train_config.learnability_v2_route_path is not None:
                 v2_route, pool_result = _load_v2_learnability_pool_or_fallback(train_config)
                 if pool_result is not None:
@@ -440,14 +519,17 @@ async def train_grpo(
             )
         if not scenarios:
             raise ValueError("no RL training scenarios loaded")
-        val_scenarios = load_rl_task_pool(
-            dataset_root=train_config.dataset_root,
-            split=train_config.val_split,
-            stream1_task_dir=train_config.stream1_task_dir,
-            task_type_filter=train_config.task_type_filter,
-            max_tasks=train_config.max_val_tasks,
-            seed=train_config.seed + 1,
-        )
+        if exact_manifest_active:
+            val_scenarios: list[RLTaskScenario] = []
+        else:
+            val_scenarios = load_rl_task_pool(
+                dataset_root=train_config.dataset_root,
+                split=train_config.val_split,
+                stream1_task_dir=train_config.stream1_task_dir,
+                task_type_filter=train_config.task_type_filter,
+                max_tasks=train_config.max_val_tasks,
+                seed=train_config.seed + 1,
+            )
         if (
             val_scenarios
             and train_config.task_type_filter is None
@@ -604,6 +686,13 @@ async def train_grpo(
                     step=step,
                     split="train",
                 )
+                _maybe_append_exact_exposure_ledger(
+                    train_config,
+                    step=step,
+                    batch=batch,
+                    groups=groups,
+                    metrics=dynamic_metrics,
+                )
                 await _maybe_log_val_rollouts(
                     model=model,
                     step=step,
@@ -659,6 +748,13 @@ async def train_grpo(
             if stage_breakdown is not None and stage_breakdown.total > 0:
                 metrics.update(stage_breakdown.metrics())
             await model.log(train_groups, metrics=metrics, step=result.step, split="train")
+            _maybe_append_exact_exposure_ledger(
+                train_config,
+                step=int(result.step),
+                batch=batch,
+                groups=groups,
+                metrics=metrics,
+            )
             _print_fuse_warnings(post_fuse_decision, step=result.step)
             _print_fuse_probe(post_fuse_decision, step=result.step)
             if post_fuse_decision.probe_requested:

@@ -302,9 +302,11 @@ def test_generated_baseline_evidence_is_deterministic_and_pending_not_run(tmp_pa
 
 def test_exposure_amendment_stays_zero_training_and_two_to_ten_percent_final_eval() -> None:
     preflight = build_preflight()
-    exposure = preflight["replays"]["50"]["report"]["training_exposure_amendment"]
-    assert exposure["required_share"] == 0.00
-    assert exposure["abf_finish_training_exposure_share"] == 0.00
+    exposure = preflight["replays"]["50"]["report"][
+        "preflight_selection_exposure_amendment"
+    ]
+    assert exposure["required_selected_share"] == 0.00
+    assert exposure["abf_finish_selected_exposure_share"] == 0.00
     assert exposure["gate"] is True
     assert TRAINING_EXPOSURE_AMENDMENT["final_eval_representation"] == {
         "low": 0.02,

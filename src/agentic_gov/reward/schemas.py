@@ -33,6 +33,7 @@ class RewardConfig(BaseModel):
     reward_formula_version: Literal[
         "phase5_reward_v1",
         "phase6_reward_v2_quality_ceiling_1",
+        "phase6_reward_v3_terminal_gated_outcome",
     ] = "phase5_reward_v1"
 
     weight_complete: float = 0.50
@@ -67,6 +68,44 @@ class CompleteRewardResult(BaseModel):
     compare_spec: dict[str, str] = Field(default_factory=dict)
     mismatch_field_paths: list[str] = Field(default_factory=list)
     fail_reason_codes: list[str] = Field(default_factory=list)
+
+
+class TerminalRewardResult(BaseModel):
+    """Fail-closed v3 terminal-action verification result."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    score: float
+    expected_terminal_action: str | None = None
+    actual_terminal_action: str | None = None
+    validity_reason: str
+    raw_actual_type: str
+    raw_actual_terminal_action: Any = None
+    raw_structured_terminal_action: Any = None
+    structured_evidence_status: str = "not_checked"
+
+
+class RewardV3ConfigBinding(BaseModel):
+    """Caller-supplied identity for a materialized v3 reward configuration."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    binding_id: str
+    canonical_config_json: str
+    config_sha256: str
+
+
+class TerminalTelemetrySummary(BaseModel):
+    """Stable aggregate telemetry for terminal-action correctness."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    total_count: int
+    valid_count: int
+    matched_count: int
+    confusion_counts: dict[str, dict[str, int]]
+    invalid_counts: dict[str, int]
+    actual_action_rates: dict[str, float]
 
 
 class DisclosureConceptResult(BaseModel):

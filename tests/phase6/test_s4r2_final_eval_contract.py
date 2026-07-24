@@ -299,6 +299,45 @@ def test_owner_authorized_rejected_draft_cleanup_is_auditable_and_complete() -> 
         assert "pre-delete Git commit or immutable snapshot" in governance
 
 
+def test_c0_c15_recovery_action_amendment_is_separate_from_final_eval() -> None:
+    from phase6.s4r2_final_eval_contract import (
+        RECOVERY_C0_C15_TRAINING_ACTION_CENTER,
+        RECOVERY_C0_C15_TRAINING_ACTION_SHARES,
+        RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT,
+        TERMINAL_ACTION_SHARES,
+    )
+
+    assert TERMINAL_ACTION_SHARES == {
+        "Finish": [0.40, 0.65],
+        "Escalate": [0.15, 0.30],
+        "FinishWithRefusal": [0.10, 0.25],
+    }
+    assert RECOVERY_C0_C15_TRAINING_ACTION_SHARES == {
+        "Finish": [0.45, 0.55],
+        "Escalate": [0.20, 0.30],
+        "FinishWithRefusal": [0.20, 0.30],
+    }
+    assert RECOVERY_C0_C15_TRAINING_ACTION_CENTER == {
+        "Finish": 0.50,
+        "Escalate": 0.25,
+        "FinishWithRefusal": 0.25,
+    }
+    amendment = RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT
+    assert amendment["preflight_selection_denominator"] == "gradient-eligible selected groups"
+    assert "hash-bound actual admission/training evidence" in amendment[
+        "actual_compliance_requirement"
+    ]
+    assert amendment["reference_70_gradient_groups"] == {
+        "Finish": 35,
+        "Escalate": 18,
+        "FinishWithRefusal": 17,
+    }
+    assert amendment["membership"] == "immutable within C0→C15; reassessment is permitted only at C15"
+    assert amendment["stage_1_curriculum"] == "remains NO-GO; it must not be relabeled or admitted"
+    assert amendment["final_eval_representation"] == "unchanged; use TERMINAL_ACTION_SHARES"
+    assert contract()["terminal_action_shares"] == TERMINAL_ACTION_SHARES
+
+
 def test_training_exposure_amendment_separates_training_from_final_eval() -> None:
     from phase6.s4r2_final_eval_contract import (
         TRAINING_EXPOSURE_AMENDMENT,

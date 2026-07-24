@@ -114,3 +114,41 @@ review-Loop/
 
 # Weights & Biases local run logs
 wandb/
+
+# SR5 combined-K8 raw rollout rows and launcher streams duplicate the compact
+# receipts, hashes, summaries, and reports retained in the evidence package.
+phase6/artifacts/s4r2_sr5_combined_k8_stage1_evidence/**/free_rollout_trajectories.jsonl
+phase6/artifacts/s4r2_sr5_combined_k8_stage1_evidence/**/free_rollout_detail.jsonl
+phase6/artifacts/s4r2_sr5_combined_k8_stage1_evidence/**/launcher.log
+phase6/artifacts/s4r2_sr5_combined_k8_stage1_evidence/**/reward_v3_analysis.jsonl
+
+# SR5 final K8 raw worker logs, process IDs, and remote payload locator remain
+# local; the hash-bound ledger, receipt, classification, and rejection summary are retained.
+phase6/artifacts/sr5_final_reward_v3_k8_cuda_execution_evidence/**/logs/
+phase6/artifacts/sr5_final_reward_v3_k8_cuda_execution_evidence/**/remote_pair_location.txt
+
+# SR6 smoke/formal runtime environment captures and launcher streams are
+# transient; canonical receipts, schedules, hashes, and mechanical summaries are retained.
+phase6/artifacts/sr6_c0_range80_10step_mechanical_smoke/**/config.env
+phase6/artifacts/sr6_c0_range80_10step_mechanical_smoke/**/preflight/launch_identity.env
+phase6/artifacts/sr6_c0_range80_10step_mechanical_smoke/**/logs/
+phase6/artifacts/sr6_c0_c15_formal_execution_evidence/**/config.env
+phase6/artifacts/sr6_c0_c15_formal_execution_evidence/**/preflight/launch_identity.env
+phase6/artifacts/sr6_c0_c15_formal_execution_evidence/**/logs/
+
+# C15 re-K8 raw process state and duplicated local payload mirror remain local;
+# canonical root-level ledgers, reports, receipts, and classifications are retained.
+phase6/artifacts/sr6_c15_rek8_cuda_execution_evidence/**/logs/
+phase6/artifacts/sr6_c15_rek8_cuda_execution_evidence/**/evidence/
+phase6/artifacts/sr6_c15_rek8_cuda_execution_evidence/**/remote_pair_location.txt
+phase6/artifacts/sr6_c15_rek8_cuda_execution_evidence/**/shard*_rejected_episodes.jsonl
+
+# Wave-1 opening-cache entries and failed-attempt workspaces are regenerated
+# local cache/history; frozen task manifests and validation reports are retained.
+phase6/data/sr5_curriculum_wave1/opening_cache/
+phase6/data/sr5_curriculum_wave1/attempt_history/
+
+# Live supplemental request/attempt copies are raw provider traces; frozen task
+# payloads plus compact authorization, validation, hash, and summary evidence are retained.
+phase6/data/sr5_mixed_rare_action_pilot_live/attempts/
+phase6/data/sr5_mixed_rare_action_pilot_live/request_records/

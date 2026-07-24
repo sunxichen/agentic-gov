@@ -980,6 +980,8 @@ async def run_free_rollout_eval(
 
     resolved_checkpoint = probe_checkpoint or (agent_lora_path or agent_model_name_or_path)
     resolved_probe_date = probe_date or date.today().isoformat()
+    effective_agent_tokenizer = agent_tokenizer_name_or_path or agent_model_name_or_path
+    effective_simulator_tokenizer = simulator_tokenizer_name_or_path or simulator_model_name_or_path
     sampling_params = build_sampling_params_summary(
         rollouts_per_task=rollouts_per_task,
         max_turns=max_turns,
@@ -1005,24 +1007,35 @@ async def run_free_rollout_eval(
 
     report = {
         "free_rollout": _summarize(detail_rows),
+        # This is the runner-native record used by packet validators.  Keep every
+        # consumed selection/generation/evidence control explicit; callers must not
+        # reconstruct omitted facts in separate metadata.
         "run_config": {
             "stream1_dir": str(stream1_dir),
             "split_manifest": str(split_manifest),
+            "out_dir": str(out_dir),
             "agent_model_name_or_path": agent_model_name_or_path,
             "agent_lora_path": agent_lora_path,
+            "agent_tokenizer_name_or_path": agent_tokenizer_name_or_path,
+            "effective_agent_tokenizer_name_or_path": effective_agent_tokenizer,
             "simulator_model_name_or_path": simulator_model_name_or_path,
             "simulator_lora_path": simulator_lora_path,
+            "simulator_tokenizer_name_or_path": simulator_tokenizer_name_or_path,
+            "effective_simulator_tokenizer_name_or_path": effective_simulator_tokenizer,
             "max_samples": max_samples,
             "rollouts_per_task": rollouts_per_task,
             "max_turns": max_turns,
             "initial_user_source": "task_opening_message",
             "agent_temperature": agent_temperature,
             "agent_top_p": agent_top_p,
+            "agent_max_tokens": agent_max_tokens,
             "simulator_temperature": simulator_temperature,
             "simulator_top_p": simulator_top_p,
+            "simulator_max_tokens": simulator_max_tokens,
             "agent_gpu_memory_utilization": agent_gpu_memory_utilization,
             "simulator_gpu_memory_utilization": simulator_gpu_memory_utilization,
             "max_model_len": max_model_len,
+            "leak_warn_threshold": leak_warn_threshold,
             "task_type_filter": sorted(task_type_filter) if task_type_filter else None,
             "resume": resume,
             "probe_checkpoint": resolved_checkpoint,

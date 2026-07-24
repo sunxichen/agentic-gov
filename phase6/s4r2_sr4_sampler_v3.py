@@ -21,6 +21,9 @@ from typing import Any, cast
 from phase6.art.learnability_pool_v2 import derive_f2_gradient_surface, f2_unit_key, load_v2_route
 from phase6.s4r2_final_eval_contract import (
     CONCENTRATION_HARD_GATES,
+    RECOVERY_C0_C15_TRAINING_ACTION_CENTER,
+    RECOVERY_C0_C15_TRAINING_ACTION_SHARES,
+    RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT,
     SOURCE_RANGES,
     TARGET_CELLS,
     TASK_TYPE_SHARES,
@@ -56,6 +59,15 @@ DEFAULT_SEED = 20260720
 RUNTIME_GROUP_K = 8
 NONCANARY_EXPECTED_ALL_PASS_MAX = 0.08
 NONCANARY_EXPECTED_ALL_FAIL_MAX = 0.02
+# Recovery-only multiplier: preserves the unchanged AF gate while the
+# recovery action-center term selects the named prospective preflights.
+RECOVERY_GROUP_RISK_WEIGHT = 12.0
+SR6_10_STEP_PREFLIGHT = "SR6_10_STEP_MECHANICAL_PREFLIGHT"
+C0_C15_RECOVERY_PREFLIGHT = "C0_C15_RECOVERY_PREFLIGHT"
+RECOVERY_PREFLIGHT_STEPS = {
+    SR6_10_STEP_PREFLIGHT: 10,
+    C0_C15_RECOVERY_PREFLIGHT: 15,
+}
 FROZEN_ROUTE_SHA256 = "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3"
 FROZEN_K16_HASH_LEDGER_SHA256 = "700579f81982847be8404964b7007de1e79f2886957f29f934509123e3a03edd"
 
@@ -121,7 +133,7 @@ class SampleRecord:
             "pair_id": self.pair_id,
             "pair_side": self.pair_side,
             "naturalization_of": self.naturalization_of,
-            "gradient_eligible": self.gradient_eligible,
+            "gradient_eligible_selected": self.gradient_eligible,
             "f2_gradient_eligible": self.f2_gradient_eligible,
             "requires_sr5": self.requires_sr5,
             "canary": self.is_canary,
@@ -439,17 +451,32 @@ def validate_pool_contract(
         "required_target_cells": [list(cell) for cell in _required_cells()],
         "training_required_cells": [list(cell) for cell in training_cells],
         "empty_required_target_cells": [list(cell) for cell in missing_required],
-        "training_exposure_exception": {
+        "selection_exposure_exception": {
             "cell": [abf_cell[0], abf_cell[1]],
             "amendment_id": TRAINING_EXPOSURE_AMENDMENT["amendment_id"],
             "noncanary_rows": len(abf_noncanary_rows),
-            "gradient_eligible_noncanary_rows": len(abf_gradient_rows),
-            "required_gradient_eligible_noncanary_share": 0.00,
+            "gradient_eligible_selected_noncanary_rows": len(abf_gradient_rows),
+            "required_gradient_eligible_selected_noncanary_share": 0.00,
             "retention": "canary-monitor-only",
         },
         "curriculum_cells": [list(cell) for cell in sorted(curriculum_cells)],
         "curriculum_nonzero_required": config.curriculum_claimed,
     }
+
+
+def _recovery_preflight_applies(preflight_id: str | None, *, steps: int) -> bool:
+    """Return whether this exact named preflight uses recovery selection rules."""
+
+    if preflight_id is None:
+        return False
+    expected_steps = RECOVERY_PREFLIGHT_STEPS.get(preflight_id)
+    if expected_steps is None:
+        raise SamplerV3Error(f"unknown recovery preflight identity: {preflight_id!r}")
+    if steps != expected_steps:
+        raise SamplerV3Error(
+            f"recovery preflight {preflight_id} requires exactly {expected_steps} steps"
+        )
+    return True
 
 
 def _target_midpoints() -> dict[Cell, float]:
@@ -478,6 +505,9 @@ def _pick_unit(
     source: str,
     selected_count: int,
     cell_counts: Counter[Cell],
+    gradient_action_counts: Counter[str],
+    gradient_selected_count: int,
+    recovery_action_targeting: bool,
     family_counts: Counter[str],
     concept_counts: Counter[str],
     disallowed: set[str],
@@ -539,22 +569,57 @@ def _pick_unit(
             )
             for row in unit
         )
-        action_deficit = sum(
-            max(
-                0.0,
-                float(TERMINAL_ACTION_SHARES[row.expected_terminal_action][0])
-                * (selected_count + 1)
-                - sum(
-                    count
-                    for (_task_type, action), count in cell_counts.items()
-                    if action == row.expected_terminal_action
-                ),
+        if recovery_action_targeting:
+            # Recovery action shares apply only to groups that can actually train.
+            # Selected canaries, inactive curriculum, and any other non-gradient
+            # group must not influence either this targeting signal or its gate.
+            gradient_members = [row for row in unit if row.gradient_eligible]
+            projected_gradient_count = gradient_selected_count + len(gradient_members)
+            projected_actions = gradient_action_counts.copy()
+            projected_actions.update(row.expected_terminal_action for row in gradient_members)
+            action_deficit = sum(
+                max(
+                    0.0,
+                    float(RECOVERY_C0_C15_TRAINING_ACTION_SHARES[action][0])
+                    * projected_gradient_count
+                    - projected_actions[action],
+                )
+                for action in RECOVERY_C0_C15_TRAINING_ACTION_SHARES
             )
-            for row in unit
-        )
+            action_center_distance = (
+                sum(
+                    abs(
+                        projected_actions[action] / projected_gradient_count
+                        - RECOVERY_C0_C15_TRAINING_ACTION_CENTER[action]
+                    )
+                    for action in RECOVERY_C0_C15_TRAINING_ACTION_CENTER
+                )
+                if projected_gradient_count
+                else 0.0
+            )
+            action_score = 25.0 * action_deficit - 100.0 * action_center_distance
+        else:
+            # The existing 50-step diagnostic is outside C0→C15 and therefore
+            # continues to use its frozen non-recovery diagnostic targeting.
+            action_score = sum(
+                max(
+                    0.0,
+                    float(TERMINAL_ACTION_SHARES[row.expected_terminal_action][0])
+                    * (selected_count + 1)
+                    - sum(
+                        count
+                        for (_task_type, action), count in cell_counts.items()
+                        if action == row.expected_terminal_action
+                    ),
+                )
+                for row in unit
+            ) * 4.0
         concept_load = sum(concept_counts[row.concept_template] for row in unit)
         return (
-            cell_deficit + 4.0 * (task_deficit + action_deficit) - 8.0 * group_risk,
+            (2.0 if recovery_action_targeting else 1.0) * cell_deficit
+            + 4.0 * task_deficit
+            + action_score
+            - (RECOVERY_GROUP_RISK_WEIGHT if recovery_action_targeting else 8.0) * group_risk,
             -group_risk,
             -concept_load,
             min(row.task_id for row in unit),
@@ -568,12 +633,14 @@ def replay_selection(
     *,
     steps: int,
     config: SamplerV3Config,
+    preflight_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Replay selected units deterministically, retaining every contrast-pair member."""
 
     if steps <= 0:
         raise SamplerV3Error("replay steps must be positive")
     validate_pool_contract(records, config)
+    recovery_action_targeting = _recovery_preflight_applies(preflight_id, steps=steps)
     units = _group_units(records)
     noncanary_units = {
         key: unit
@@ -590,6 +657,8 @@ def replay_selection(
     audit: list[dict[str, Any]] = []
     source_counts: Counter[str] = Counter()
     cell_counts: Counter[Cell] = Counter()
+    gradient_action_counts: Counter[str] = Counter()
+    gradient_selected_count = 0
     family_counts: Counter[str] = Counter()
     concept_counts: Counter[str] = Counter()
     canary_keys = sorted(canary_units)
@@ -614,6 +683,9 @@ def replay_selection(
                 source=source,
                 selected_count=noncanary_index,
                 cell_counts=cell_counts,
+                gradient_action_counts=gradient_action_counts,
+                gradient_selected_count=gradient_selected_count,
+                recovery_action_targeting=recovery_action_targeting,
                 family_counts=family_counts,
                 concept_counts=concept_counts,
                 disallowed=step_units,
@@ -628,6 +700,9 @@ def replay_selection(
                         source=other,
                         selected_count=noncanary_index,
                         cell_counts=cell_counts,
+                        gradient_action_counts=gradient_action_counts,
+                        gradient_selected_count=gradient_selected_count,
+                        recovery_action_targeting=recovery_action_targeting,
                         family_counts=family_counts,
                         concept_counts=concept_counts,
                         disallowed=step_units,
@@ -655,6 +730,8 @@ def replay_selection(
                 source_counts[row.source] += 1
                 cell_counts[row.cell] += 1
                 if row.gradient_eligible:
+                    gradient_action_counts[row.expected_terminal_action] += 1
+                    gradient_selected_count += 1
                     family_counts[row.family_id] += 1
                     concept_counts[row.concept_template] += 1
                 noncanary_index += 1
@@ -673,7 +750,7 @@ def _share_checks(
 
 
 def _concentration(audit: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    gradient = [row for row in audit if row["gradient_eligible"]]
+    gradient = [row for row in audit if row["gradient_eligible_selected"]]
     family = Counter(str(row["formal_family_id"]) for row in gradient)
     concept = Counter(str(row["concept_template"]) for row in gradient)
     denominator = len(gradient)
@@ -684,7 +761,7 @@ def _concentration(audit: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         return sum(sorted(counts.values(), reverse=True)[:n]) / denominator
 
     return {
-        "gradient_noncanary_count": denominator,
+        "gradient_eligible_selected_count": denominator,
         "max_family_repeat_exposure": max(family.values(), default=0),
         "top1_concept_template_share": top(concept, 1),
         "top7_concept_template_share": top(concept, 7),
@@ -718,14 +795,18 @@ def exposure_report(
     steps: int,
     config: SamplerV3Config,
     inputs: Mapping[str, str],
+    preflight_id: str | None = None,
 ) -> dict[str, Any]:
     noncanary = [row for row in audit if not row["canary"]]
-    gradient = [row for row in audit if row["gradient_eligible"]]
+    gradient = [row for row in audit if row["gradient_eligible_selected"]]
     cell_counts = Counter(
         (str(row["task_type"]), str(row["expected_terminal_action"])) for row in noncanary
     )
     task_counts = Counter(str(row["task_type"]) for row in noncanary)
     action_counts = Counter(str(row["expected_terminal_action"]) for row in noncanary)
+    gradient_action_counts = Counter(
+        str(row["expected_terminal_action"]) for row in gradient
+    )
     source_counts = Counter(str(row["source"]) for row in noncanary)
     expected_ap = (
         sum(float(row["effective_probe"]["pass_rate"]) ** RUNTIME_GROUP_K for row in gradient)
@@ -747,11 +828,11 @@ def exposure_report(
         1
         for row in audit
         if (str(row["task_type"]), str(row["expected_terminal_action"])) == abf_cell
-        and bool(row["gradient_eligible"])
+        and bool(row["gradient_eligible_selected"])
     )
-    gradient_noncanary_total = len(gradient)
-    abf_finish_training_exposure_share = (
-        abf_finish_gradient / gradient_noncanary_total if gradient_noncanary_total else 0.0
+    gradient_selected_total = len(gradient)
+    abf_finish_selected_exposure_share = (
+        abf_finish_gradient / gradient_selected_total if gradient_selected_total else 0.0
     )
     # Target range gates apply to the 11 non-excepted cells only. The ABF x
     # Finish cell is governed by the exactly-zero training-exposure gate below.
@@ -765,29 +846,37 @@ def exposure_report(
             for cell in training_required_cells()
         )
     }
-    abf_finish_exactly_zero = abf_finish_training_exposure_share == 0.0
+    abf_finish_exactly_zero = abf_finish_selected_exposure_share == 0.0
     task_type_gates = _share_checks(task_counts, len(noncanary), TASK_TYPE_SHARES)
-    action_gates = _share_checks(action_counts, len(noncanary), TERMINAL_ACTION_SHARES)
+    recovery_action_ranges_apply = _recovery_preflight_applies(preflight_id, steps=steps)
+    action_gates = _share_checks(
+        gradient_action_counts if recovery_action_ranges_apply else action_counts,
+        len(gradient) if recovery_action_ranges_apply else len(noncanary),
+        RECOVERY_C0_C15_TRAINING_ACTION_SHARES
+        if recovery_action_ranges_apply
+        else TERMINAL_ACTION_SHARES,
+    )
     curriculum_selected = source_counts[CURRICULUM]
     all_gates = {
         "required_target_cells_nonempty": not bool(
             [cell for cell in training_cells if not cell_counts[cell]]
         ),
-        "abf_finish_training_exposure_exactly_zero": abf_finish_exactly_zero,
+        "abf_finish_selected_exposure_exactly_zero": abf_finish_exactly_zero,
         "source_ranges": all(source_gates.values()),
         "target_cells": all(target_gates.values()),
         "task_type_ranges": all(task_type_gates.values()),
         "terminal_action_ranges": all(action_gates.values()),
         "concentration": all(concentration["gates"].values()),
         "curriculum_nonzero": curriculum_selected > 0,
-        "noncanary_expected_ap_lt_0_08": expected_ap < NONCANARY_EXPECTED_ALL_PASS_MAX,
-        "noncanary_expected_af_lt_0_02": expected_af < NONCANARY_EXPECTED_ALL_FAIL_MAX,
+        "selected_expected_ap_lt_0_08": expected_ap < NONCANARY_EXPECTED_ALL_PASS_MAX,
+        "selected_expected_af_lt_0_02": expected_af < NONCANARY_EXPECTED_ALL_FAIL_MAX,
         "total_group_budget": len(audit) == steps * config.groups_per_step,
     }
     return {
         "schema_version": 1,
         "status": "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY",
         "steps": steps,
+        "preflight_identity": preflight_id or "UNRELATED_DIAGNOSTIC",
         "groups_per_step": config.groups_per_step,
         "total_group_budget": steps * config.groups_per_step,
         "runtime_group_k": RUNTIME_GROUP_K,
@@ -801,38 +890,72 @@ def exposure_report(
             f"{task_type}|{action}": cell_counts[(task_type, action)]
             for task_type, action in _required_cells()
         },
-        "training_exposure_amendment": {
+        "preflight_selection_exposure_amendment": {
             "amendment_id": TRAINING_EXPOSURE_AMENDMENT["amendment_id"],
             "cell": [abf_cell[0], abf_cell[1]],
             "abf_finish_noncanary_count": abf_finish_noncanary,
-            "abf_finish_gradient_eligible_count": abf_finish_gradient,
-            "gradient_eligible_noncanary_total": gradient_noncanary_total,
-            "abf_finish_training_exposure_share": abf_finish_training_exposure_share,
-            "required_share": 0.00,
+            "abf_finish_gradient_eligible_selected_count": abf_finish_gradient,
+            "gradient_eligible_selected_noncanary_total": gradient_selected_total,
+            "abf_finish_selected_exposure_share": abf_finish_selected_exposure_share,
+            "required_selected_share": 0.00,
             "gate": abf_finish_exactly_zero,
             "final_eval_representation_unchanged": "2%-10% in TARGET_CELLS",
             "permitted_claims": TRAINING_EXPOSURE_AMENDMENT["permitted_claims"],
             "prohibited_claims": TRAINING_EXPOSURE_AMENDMENT["prohibited_claims"],
         },
         "task_type_counts_noncanary": dict(sorted(task_counts.items())),
+        # Raw selected counts remain diagnostic only.  The recovery range gate
+        # deliberately uses the separate prospective gradient-eligible-selected
+        # denominator below.
         "terminal_action_counts_noncanary": dict(sorted(action_counts.items())),
+        "terminal_action_contract": {
+            "recovery_applies": recovery_action_ranges_apply,
+            "ranges": (
+                RECOVERY_C0_C15_TRAINING_ACTION_SHARES
+                if recovery_action_ranges_apply
+                else TERMINAL_ACTION_SHARES
+            ),
+        },
+        "recovery_c0_c15_preflight_selection": {
+            "amendment_id": RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT["amendment_id"],
+            "gradient_eligible_selected_count": len(gradient),
+            "terminal_action_counts_gradient_eligible_selected": dict(
+                sorted(gradient_action_counts.items())
+            ),
+            "terminal_action_shares_gradient_eligible_selected": {
+                action: gradient_action_counts[action] / len(gradient) if gradient else 0.0
+                for action in RECOVERY_C0_C15_TRAINING_ACTION_SHARES
+            },
+            "ranges": RECOVERY_C0_C15_TRAINING_ACTION_SHARES,
+            "enforced_for_this_preflight": recovery_action_ranges_apply,
+            "design_center": RECOVERY_C0_C15_TRAINING_ACTION_CENTER,
+            "reference_70_gradient_groups": RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT[
+                "reference_70_gradient_groups"
+            ],
+            "excluded_from_denominator": RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT[
+                "excluded_from_denominator"
+            ],
+            "membership": RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT["membership"],
+            "selection_only_not_training_evidence": True,
+            "final_eval_representation_unchanged": True,
+        },
         "canary": {
             "selected": sum(bool(row["canary"]) for row in audit),
-            "gradient_eligible": sum(
-                bool(row["canary"] and row["gradient_eligible"]) for row in audit
+            "gradient_eligible_selected": sum(
+                bool(row["canary"] and row["gradient_eligible_selected"]) for row in audit
             ),
             "rule": "selected and audited, never gradient eligible",
         },
         "curriculum": {
             "selected": curriculum_selected,
-            "effective_gradient_eligible": sum(
-                bool(row["requires_sr5"] and row["gradient_eligible"]) for row in audit
+            "effective_gradient_eligible_selected": sum(
+                bool(row["requires_sr5"] and row["gradient_eligible_selected"]) for row in audit
             ),
             "sr5_required_before_sr6": True,
             "rule": "selected/audited as a required nonzero route, not activated for gradient until SR5",
         },
-        "expected_noncanary_gradient_ap": expected_ap,
-        "expected_noncanary_gradient_af": expected_af,
+        "expected_gradient_eligible_selected_ap": expected_ap,
+        "expected_gradient_eligible_selected_af": expected_af,
         "concentration": concentration,
         "gates": {
             **all_gates,
@@ -845,6 +968,11 @@ def exposure_report(
             },
             "task_type_detail": task_type_gates,
             "terminal_action_detail": action_gates,
+            "terminal_action_denominator": (
+                "gradient-eligible selected groups (prospective selection only)"
+                if recovery_action_ranges_apply
+                else "noncanary selected groups (outside C0→C15 recovery window)"
+            ),
             "all_design_gates_pass": all(all_gates.values()),
         },
         "no_hard_quotas": ["synthesis_dimension", "persona", "reveal"],
@@ -887,10 +1015,27 @@ def build_preflight(
         }
     )
     reports: dict[str, Any] = {}
-    for steps in (10, 50):
-        audit = replay_selection(records, steps=steps, config=config)
+    # Only these two named prospective selection preflights use the recovery
+    # contract. The established 50-step diagnostic remains outside that scope.
+    for steps, preflight_id in (
+        (10, SR6_10_STEP_PREFLIGHT),
+        (15, C0_C15_RECOVERY_PREFLIGHT),
+        (50, None),
+    ):
+        audit = replay_selection(
+            records,
+            steps=steps,
+            config=config,
+            preflight_id=preflight_id,
+        )
         reports[str(steps)] = {
-            "report": exposure_report(audit, steps=steps, config=config, inputs=inputs),
+            "report": exposure_report(
+                audit,
+                steps=steps,
+                config=config,
+                inputs=inputs,
+                preflight_id=preflight_id,
+            ),
             "audit_rows": audit,
         }
     return {
@@ -909,6 +1054,18 @@ def build_preflight(
         "replays": reports,
         "sr6_interface": {
             "status": "DRAFT_BLOCKED_PENDING_SR5",
+            "recovery_c0_c15_preflight_selection": {
+                "amendment_id": RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT["amendment_id"],
+                "ranges": RECOVERY_C0_C15_TRAINING_ACTION_SHARES,
+                "design_center": RECOVERY_C0_C15_TRAINING_ACTION_CENTER,
+                "denominator": "gradient-eligible selected groups (prospective selection only)",
+                "named_preflights": dict(RECOVERY_PREFLIGHT_STEPS),
+                "actual_compliance_requirement": (
+                    "recompute from hash-bound actual admission/training evidence before any claim"
+                ),
+                "membership": "immutable within C0→C15; reassessment only at C15",
+                "final_eval_representation": "unchanged",
+            },
             "required_preconditions": [
                 "SR4 design gates pass under the prospective ABF canary-only amendment",
                 "SR5 effective curriculum activation accepted",

@@ -64,6 +64,13 @@
 > sampler-mechanics change, or final holdout. Prospective amendment evidence:
 > `phase6/artifacts/s4r2_sr4_amendment_evidence/`; retention gate:
 > `canary_retention_gate_report.json`.
+>
+> **A7 homogeneous-K8 status (owner approved; documentation only):** Owner
+> approved the prospective SR5/SR7 route in spec Amendment A7. It supersedes
+> only future SR5/SR7 K16/Target-K32 routing as stated there; SR3/SR4 history
+> remains immutable. This approval authorizes authoritative documentation
+> updates only—not provider calls, CUDA, probes, generation, training, SFT,
+> final-holdout access, commit or push.
 
 ## Objective
 
@@ -290,35 +297,92 @@ out of an all-fail dead zone.
 
 ### SR5A. Narrow reward-ordering check
 
-Check only whether correct FinishWithRefusal/Escalate terminal actions rank
-above matched incorrect actions under the current reward. This check blocks
-only the affected SR5 branch.
+SR5A evidence is immutable and bound to the exact target cell **and** to an
+explicit reward version/config/hash contract; historical v1 and future v3
+artifacts are separate, never interchangeable. Current narrow status is:
+
+- four `FinishWithRefusal` cells failed historical v1 SR5A and also tie under a
+  read-only recomputation using the existing v2 inputs; the latter is diagnostic
+  only and is **not** a newly persisted v2 evidence artifact;
+- the immutable generation-time `sr5a_report` for
+  `loan_repayment_query × Escalate` remains
+  `EXECUTED_PASS_PENDING_INDEPENDENT_ACCEPTANCE` with `owner_accepted: false` and
+  must not be mutated or described as accepted. After generation, independent
+  Wave-1 Standards and Scientific-Governance reviews returned `ACCEPT`; the
+  owner then separately accepted only this cell's historical v1 exact-cell
+  ordering result. This ticket and the authoritative amendment record that later
+  scoped decision. It satisfies only the narrow reward-ordering prerequisite for
+  **consideration** of a separately authorized frozen K8 probe—not automatic
+  probe qualification, v3 evidence, packet acceptance, admission or training
+  authorization;
+- `withdrawal_for_purchase × FinishWithRefusal` independently remains
+  `NOT_ELIGIBLE_AS_MONOTONIC_LADDER`; a reward version change cannot remove that
+  blocker.
+
+The four `FinishWithRefusal` branches require separately authorized,
+implemented and independently reviewed
+`phase6_reward_v3_terminal_gated_outcome`, followed by a new, separately
+persisted, v3 version/config/hash-bound exact-cell SR5A PASS before any K8,
+admission, P0/P1/P2, packet execution or training. The prospective v3 contract
+is `R_state`, `R_terminal`, and `R_complete = R_state * R_terminal`; it uses the
+ADR's unified formula, removes `R_escalate` from the v3 training sum, and makes
+strict success terminal-aware. Missing, not-run and FAIL remain fail closed.
+
+For every forward SR5B/SR6/SR7 reference, “existing reward” means only the
+packet/evaluation's explicitly accepted, version/config/hash-bound reward
+contract. A compatibility-default v1 reward cannot silently authorize an
+affected `FinishWithRefusal` branch; v3 requires the ADR's explicit reproducible
+config binding. This does not broaden the audit or reclassify any historical
+v1/v2 evidence.
 
 - [ ] matched examples isolate terminal-action choice
-- [ ] result is recorded by target cell
-- [ ] failure creates a separate prospective reward amendment; sampler-v3
-      mainline is not silently changed
+- [ ] PASS artifact records the exact target cell and reward version/config/hash
+- [ ] missing/not-run/FAIL prevents affected packet acceptance/execution
+- [ ] affected FinishWithRefusal branch has separately persisted v3 SR5A PASS
+      after separate authorization, implementation and independent review
 
-### SR5B. Curriculum and K routing
+### SR5B. Homogeneous-K8 curriculum generation and routing
 
-- `pass@8 > 0`: direct RL, no K boost;
-- `pass@8 = 0 && pass@32 > 0`: L1 curriculum plus target-bucket K=16;
-- easiest L1 `pass@32 = 0`: proceed to SR5C.
+The frozen 92 remediation rows are **raw candidates only**, not accepted
+L1/L2/L3: 80 rows across the five current FinishWithRefusal / diagnosed-Escalate
+cells are SR5 generation scope; 12 Finish rows remain recorded but outside this
+scope and cannot be silently admitted. From the 80 rows, generate effective
+L1→L2→L3 plus a finite harder reserve using only current supported task
+types/tools/schema. Every candidate must pass golden-chain, policy,
+formal-family-disjoint and existing invariant checks and receive a frozen K8
+probe result. The reserve is candidate-only: it is not an effective
+L1/L2/L3/Target, gradient-eligible, packet-admissible or curriculum-10%-source
+coverage merely because it observed `2–6/8`. Only a later explicit hash-bound
+packet decision may promote an identified reserve candidate, subject to
+exact-cell accepted SR5A, frozen K8 routing, source/route-share, concentration,
+lineage, preflight and fail-closed controls. No arbitrary reserve count,
+pre-generated scale reserve bank or automatic promotion exists; count, IDs and
+hashes belong to the generation/packet artifact.
 
-- [ ] L1/L2/L3 data pass the SR3 invariants
-- [ ] K boost affects only the target bucket and has an explicit cost guard
-- [ ] each target cell has one auditable route
+For accepted effective tasks under the frozen K8 probe: observed `2–6/8` is
+gradient-eligible; `7–8/8` is monitoring-only; `0–1/8` is non-gradient.
+All gradient groups are K=8. Target K32 and target-bucket K16 are not used:
+K16 is deferred, not disproven, pending a new owner decision plus accepted
+production group-loss weighting/retention contract. K32 is permitted only when
+the easiest L1 is `0/8`; it never trains or enters loss/source/concentration/
+AP-AF/gradient accounting, and `0/32` alone may separately propose SR5C.
+
+- [ ] each effective level/reserve task passes the stated checks and has a
+      frozen K8 result; raw rows have no implicit admission
+- [ ] exact-cell SR5A PASS is bound before affected packet acceptance/execution
+- [ ] each target cell has one auditable K8 route; 12 Finish rows remain out
 
 ### SR5C. Conditional SFT booster
 
-Generate verified target trajectories, apply a replay-mixed SFT patch, validate
-safety/old-val, and re-probe. The post-booster checkpoint becomes the RL start
-only after the target L1 pass@8 becomes non-zero.
+Only an **easiest effective L1** with frozen K8 `0/8` and frozen K32 `0/32`
+may separately propose a replay-mixed verified SFT patch. It remains separately
+owner-authorized; post-booster safety/format/old-val and dual-baseline rules
+apply before any re-probe or RL start.
 
-- [ ] trigger evidence is easiest-L1 `pass@32 = 0`
+- [ ] trigger evidence is exact easiest-L1 frozen K32 `0/32`
 - [ ] all booster trajectories pass the verifier funnel
 - [ ] patch safety, format and old-val gates pass
-- [ ] post-booster target L1 pass@8 is non-zero
+- [ ] post-booster easiest L1 frozen K8 result is `2–6/8` before any RL start
 - [ ] original-SFT and post-booster hashes are frozen for SR7/SR8 dual-baseline
       reporting
 
@@ -326,77 +390,91 @@ only after the target L1 pass@8 becomes non-zero.
 
 ## SR6. Single-arm 10-step mechanical validation
 
-**Environment:** CUDA, one fresh execution unit.
+**Environment:** CUDA, one fresh execution unit (separately authorized).
 **Blocked by:** SR4 and any required SR5 branch.
-**Purpose:** Verify sampler-v3 and routing under the real trainer. This is not
-an efficacy experiment.
+**Purpose:** Independently verify sampler-v3 and routing under the real trainer.
+It is a separate C0-based mechanical run, not an efficacy experiment and not
+the first 10 steps of C0→C50.
 
 **Run contract:**
 
-- one sampler-v3 arm only;
-- SFT start unless SR5C was triggered and accepted;
-- existing reward, LR/KL, K, trainer and safety configuration;
+- one sampler-v3 arm only; every training group is K=8;
+- SFT start unless separately authorized SR5C was triggered and accepted;
+- the packet/evaluation's explicitly accepted, version/config/hash-bound reward
+  contract, LR/KL, trainer and safety configuration; compatibility-default v1
+  cannot silently authorize an affected FinishWithRefusal branch;
 - current hard-dev metrics may be reported as diagnostic only.
 
 **Acceptance:**
 
-- [ ] actual target/source/concentration exposure matches SR4 tolerances
+- [ ] actual target/source/concentration and route-role exposure matches SR4/A7 tolerances
 - [ ] curriculum selection is non-zero when claimed
 - [ ] non-canary groups retain usable within-group variance
 - [ ] reward is finite and does not operationally collapse
 - [ ] AP/AF, grad guard, format, hard violation and lease gates pass
 - [ ] no residual sign, hard-dev lift sign or historical-B2 comparison is an
       acceptance gate
+- [ ] acceptance does not create C10/P1 or count toward the efficacy prefix
 
 ---
 
 ## SR7. Target-aligned candidate run and development evaluation
 
-**Environment:** CUDA train, then CUDA development evaluation.
+**Environment:** CUDA train, then CUDA development evaluation (each separately
+authorized).
 **Blocked by:** SR6 accepted.
-**Purpose:** Run the first adequately dosed efficacy experiment at 50 total
-steps and freeze one candidate before final evaluation or any justified
-prospective extension.
+**Purpose:** Run the first adequately dosed efficacy experiment to C50 and
+freeze one candidate before final evaluation or any justified extension.
 
 **Run:**
 
-- 50 total outer steps under the accepted sampler-v3 packet;
-- current hard-val is the development panel;
-- old-val and safety remain hard non-regression gates;
-- if SR5C was used, evaluate original SFT, post-booster and final candidate
-  under the preregistered dual-baseline contract.
+- immutable P0 C0→C15, P1 C15→C30 and P2 C30→C50; packet membership changes
+  only after the frozen C15/C30 routing probe, never within a segment;
+- C0/C15/C30 routing probes use frozen training tasks or a separately frozen
+  routing panel with IDs/hashes and formal-family disjointness from hard-dev
+  and the ungenerated final holdout; hard-dev is reserved for C50 candidate
+  evaluation, and final holdout remains untouched;
+- every training group is K=8; per packet/replay horizon, source shares remain
+  `hard_train_v2` 50%, historical T2 25%, historical T7 hard 15%, accepted
+  curriculum 10% under frozen tolerances; packet preflight separately reports
+  and enforces immutable source and current route-role shares; either mismatch
+  fails closed, and promotion never relabels source;
+- old-val and safety remain hard non-regression gates; if SR5C was used,
+  evaluate original SFT, post-booster and final candidate under the
+  preregistered dual-baseline contract.
 
 **Acceptance:**
 
-- [ ] full run completes with operational gates passing
-- [ ] exposure and concentration remain within the frozen contract
-- [ ] candidate-selection rule was frozen in SR2 and is applied without
-      modification
+- [ ] all three segments complete with operational gates passing and immutable packets
+- [ ] source/route-role exposure and concentration remain within the frozen contract
+- [ ] candidate-selection rule was frozen in SR2 and is applied without modification
 - [ ] paired hard-dev evaluation is complete and candidate hash is frozen
 - [ ] safety and old-val pass
 - [ ] current hard-dev result selects a candidate but makes no untouched-final
       superiority claim
 
-Rolling rescreen remains out of scope. If SR7 telemetry shows sustained AP
-saturation or target-quota erosion, close SR7 first and propose a separate
-prospective ticket; do not patch the active run.
+C50 is the first efficacy checkpoint and freezes evidence only: it cannot
+create P3, C100 or CUDA automatically. Any C50→C100 proposal defers completely
+to the scale contract: all H=50 gates, frozen SR2 candidate selection, accepted
+hard-dev checkpoint, checkpoint-bound retention/eligibility artifact and
+owner-recorded continuation justification are required. Rolling rescreen
+remains out of scope; do not patch an active segment.
 
 ### Prospective doubling-scale protocol
 
 The concise machine-readable contract is
 `phase6/artifacts/s4r_scale_protocol_evidence/prospective_doubling_scale_contract.json`.
-It is **owner-confirmed governance only**. The owner approved the prospective
-SR2 canary-only ABF amendment (2026-07-21), a training-exposure semantics
-change only; it does not authorize task generation, provider calls, CUDA,
-probes, training, SR5, sampler-mechanics changes beyond the ABF training
-exception, or final-panel access. SR3 delta generation is **not started** and
-the rejected `S4-R2-SR3-ABF-DELTA1` narrow-reopen draft is superseded and not
-followed. It makes 50 total steps the first
-efficacy checkpoint, not a maximum, and governs only optional
-50→100→200→400→800→... extensions after an accepted hard-dev checkpoint and
-recorded continuation justification. The contract is the sole detailed source
-for archived-prefix-plus-suffix total-horizon capacity replay, append-only
-delta handling, SR6 reuse, amendment boundaries, and final-panel exclusion.
+It remains **owner-confirmed governance only**. The prior SR2 canary-only ABF
+amendment and owner-approved A7 documentation update do not authorize task
+generation, provider calls, CUDA, probes, training, SFT, sampler-mechanics
+changes or final-panel access. SR3 delta generation is **not started** and the
+rejected `S4-R2-SR3-ABF-DELTA1` narrow-reopen draft is superseded and not
+followed. It makes 50 total steps the first efficacy checkpoint, not a maximum,
+and governs only optional 50→100→200→400→800→... extensions after the full
+H=50 acceptance conditions and recorded continuation justification. The
+contract is the sole detailed source for archived-prefix-plus-suffix
+capacity replay, append-only delta handling, SR6 reuse, amendment boundaries
+and final-panel exclusion.
 
 ---
 
@@ -439,7 +517,10 @@ family-disjoint panel.
   observed.
 - Original T13 evaluation on the current hard-val: superseded by SR7 dev
   selection plus SR8 untouched final evaluation.
-- Broad reward-v2 work: out of scope unless SR5A fails.
+- Broad reward-v2 work: remains out of scope. SR5A did fail for four
+  FinishWithRefusal cells; the narrow separate prospective v3 ADR now freezes
+  the design repair, while broad reward work and every implementation remain
+  separately gated.
 
 ## Stage exit
 

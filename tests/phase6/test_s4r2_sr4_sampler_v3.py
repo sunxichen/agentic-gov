@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from phase6.s4r2_sr4_sampler_v3 import (
+    C0_C15_RECOVERY_PREFLIGHT,
     CURRICULUM,
     DEFAULT_SOURCE_MIX,
+    SR6_10_STEP_PREFLIGHT,
     SampleRecord,
     SamplerV3Config,
     SamplerV3Error,
@@ -101,19 +104,72 @@ def test_pair_units_are_selected_atomically() -> None:
 
 def test_replays_preserve_source_mix_canary_and_concentration_contract() -> None:
     data = build_preflight()
+    assert set(data["replays"]) == {"10", "15", "50"}
     for replay in data["replays"].values():
         report = replay["report"]
         assert report["total_group_budget"] == report["steps"] * report["groups_per_step"]
         assert report["canary"]["selected"] == report["steps"]
-        assert report["canary"]["gradient_eligible"] == 0
+        assert report["canary"]["gradient_eligible_selected"] == 0
         assert report["curriculum"]["selected"] > 0
-        assert report["curriculum"]["effective_gradient_eligible"] == 0
+        assert report["curriculum"]["effective_gradient_eligible_selected"] == 0
         assert report["concentration"]["gates"] == {"family": True, "top1": True, "top7": True}
         assert report["gates"]["source_ranges"] is True
         assert report["gates"]["curriculum_nonzero"] is True
-        assert report["gates"]["noncanary_expected_ap_lt_0_08"] is True
-        assert report["gates"]["noncanary_expected_af_lt_0_02"] is True
+        assert report["gates"]["selected_expected_ap_lt_0_08"] is True
+        assert report["gates"]["terminal_action_ranges"] is True
+        if report["preflight_identity"] in {
+            SR6_10_STEP_PREFLIGHT,
+            C0_C15_RECOVERY_PREFLIGHT,
+        }:
+            assert report["gates"]["terminal_action_denominator"] == (
+                "gradient-eligible selected groups (prospective selection only)"
+            )
+            assert report["recovery_c0_c15_preflight_selection"]["enforced_for_this_preflight"]
+        else:
+            assert report["preflight_identity"] == "UNRELATED_DIAGNOSTIC"
+            assert not report["recovery_c0_c15_preflight_selection"]["enforced_for_this_preflight"]
         assert report["no_hard_quotas"] == ["synthesis_dimension", "persona", "reveal"]
+
+
+def test_named_recovery_preflights_pass_action_and_expected_af_gates() -> None:
+    data = build_preflight()
+    expected = {
+        "10": SR6_10_STEP_PREFLIGHT,
+        "15": C0_C15_RECOVERY_PREFLIGHT,
+    }
+    for steps, identity in expected.items():
+        report = data["replays"][steps]["report"]
+        assert report["preflight_identity"] == identity
+        assert report["terminal_action_contract"]["recovery_applies"] is True
+        assert report["gates"]["terminal_action_ranges"] is True
+        assert report["gates"]["selected_expected_af_lt_0_02"] is True
+        assert report["gates"]["all_design_gates_pass"] is True
+
+
+def test_unrelated_short_diagnostic_retains_final_eval_action_contract() -> None:
+    from phase6.s4r2_final_eval_contract import TERMINAL_ACTION_SHARES
+
+    config = SamplerV3Config(DEFAULT_SOURCE_MIX)
+    report = exposure_report(
+        [_record("unrelated-short").audit_row(step=0)],
+        steps=1,
+        config=config,
+        inputs={},
+    )
+
+    assert report["preflight_identity"] == "UNRELATED_DIAGNOSTIC"
+    assert report["terminal_action_contract"] == {
+        "recovery_applies": False,
+        "ranges": TERMINAL_ACTION_SHARES,
+    }
+    assert report["recovery_c0_c15_preflight_selection"]["enforced_for_this_preflight"] is False
+    with pytest.raises(SamplerV3Error, match="requires exactly 10 steps"):
+        replay_selection(
+            load_sr4_pool(),
+            steps=1,
+            config=config,
+            preflight_id=SR6_10_STEP_PREFLIGHT,
+        )
 
 
 def test_preflight_applies_prospective_abf_canary_only_amendment() -> None:
@@ -127,35 +183,87 @@ def test_preflight_applies_prospective_abf_canary_only_amendment() -> None:
     assert ["account_balance_query", "Finish"] not in data["pool_contract"][
         "training_required_cells"
     ]
-    exception = data["pool_contract"]["training_exposure_exception"]
+    exception = data["pool_contract"]["selection_exposure_exception"]
     assert exception["cell"] == ["account_balance_query", "Finish"]
     assert exception["amendment_id"] == "SR2-AMENDMENT-ABF-CANARY-ONLY-20260721"
     assert exception["noncanary_rows"] == 0
-    assert exception["gradient_eligible_noncanary_rows"] == 0
-    assert exception["required_gradient_eligible_noncanary_share"] == 0.00
+    assert exception["gradient_eligible_selected_noncanary_rows"] == 0
+    assert exception["required_gradient_eligible_selected_noncanary_share"] == 0.00
     for replay in data["replays"].values():
         report = replay["report"]
         # The 11 non-excepted training-required cells are all non-empty.
         assert report["gates"]["required_target_cells_nonempty"] is True
-        # ABF x Finish training exposure is exactly 0%.
-        assert report["gates"]["abf_finish_training_exposure_exactly_zero"] is True
-        amendment = report["training_exposure_amendment"]
-        assert amendment["abf_finish_gradient_eligible_count"] == 0
-        assert amendment["abf_finish_training_exposure_share"] == 0.0
-        assert amendment["required_share"] == 0.00
+        # ABF x Finish selected exposure is exactly 0%.
+        assert report["gates"]["abf_finish_selected_exposure_exactly_zero"] is True
+        amendment = report["preflight_selection_exposure_amendment"]
+        assert amendment["abf_finish_gradient_eligible_selected_count"] == 0
+        assert amendment["abf_finish_selected_exposure_share"] == 0.0
+        assert amendment["required_selected_share"] == 0.00
         assert amendment["gate"] is True
         assert amendment["final_eval_representation_unchanged"] == "2%-10% in TARGET_CELLS"
         # Final-eval target range for ABF x Finish is reported as eval-only.
         assert report["gates"]["abf_finish_target_range_final_eval_only"]["low"] == 0.02
         assert report["gates"]["abf_finish_target_range_final_eval_only"]["high"] == 0.10
-        # All design gates now pass under the amendment.
-        assert report["gates"]["all_design_gates_pass"] is True
-        assert report["gates"]["noncanary_expected_af_lt_0_02"] is True
+        # Recovery action shares are independently enforced; unrelated AP/AF
+        # gates remain fail-closed rather than being silently relaxed.
+        recovery = report["recovery_c0_c15_preflight_selection"]
+        assert recovery["ranges"] == {
+            "Finish": [0.45, 0.55],
+            "Escalate": [0.20, 0.30],
+            "FinishWithRefusal": [0.20, 0.30],
+        }
+        assert report["gates"]["terminal_action_ranges"] is True
+        assert recovery["final_eval_representation_unchanged"] is True
+        assert recovery["enforced_for_this_preflight"] is (
+            report["preflight_identity"]
+            in {SR6_10_STEP_PREFLIGHT, C0_C15_RECOVERY_PREFLIGHT}
+        )
         assert report["curriculum"]["sr5_required_before_sr6"] is True
         assert report["status"] == "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY"
         # Prohibited claims are carried in the report.
         assert "144/144 proves broad mastery" in amendment["prohibited_claims"]
         assert "retention under zero direct gradient exposure" in amendment["permitted_claims"]
+
+
+def test_recovery_action_ranges_count_only_gradient_groups() -> None:
+    config = SamplerV3Config(DEFAULT_SOURCE_MIX)
+    gradient = [
+        *[_record(f"finish-{index}", action="Finish") for index in range(35)],
+        *[_record(f"escalate-{index}", action="Escalate") for index in range(18)],
+        *[_record(f"refusal-{index}", action="FinishWithRefusal") for index in range(17)],
+    ]
+    excluded = [
+        _record("canary", route_bucket="canary", action="Escalate"),
+        _record("inactive-curriculum", source=CURRICULUM, route_bucket=CURRICULUM, action="Finish"),
+        replace(
+            _record("non-gradient", action="FinishWithRefusal"),
+            f2_gradient_eligible=False,
+        ),
+    ]
+    audit = [record.audit_row(step=0) for record in [*gradient, *excluded]]
+    report = exposure_report(
+        audit,
+        steps=10,
+        config=config,
+        inputs={},
+        preflight_id=SR6_10_STEP_PREFLIGHT,
+    )
+
+    assert report["terminal_action_counts_noncanary"]["Finish"] == 36
+    recovery = report["recovery_c0_c15_preflight_selection"]
+    assert recovery["gradient_eligible_selected_count"] == 70
+    assert recovery["selection_only_not_training_evidence"] is True
+    assert recovery["terminal_action_counts_gradient_eligible_selected"] == {
+        "Escalate": 18,
+        "Finish": 35,
+        "FinishWithRefusal": 17,
+    }
+    assert recovery["reference_70_gradient_groups"] == {
+        "Finish": 35,
+        "Escalate": 18,
+        "FinishWithRefusal": 17,
+    }
+    assert report["gates"]["terminal_action_ranges"] is True
 
 
 def test_final_eval_target_cells_remain_unchanged_at_2_to_10_pct_for_abf() -> None:
@@ -199,11 +307,13 @@ def test_f2_pair_unit_exclusions_never_enter_gradient_replay_denominators() -> N
     assert ineligible_units
     audit = replay_selection(records, steps=50, config=SamplerV3Config(DEFAULT_SOURCE_MIX))
     selected_gradient_units = {
-        str(row["sampling_unit_key"]) for row in audit if bool(row["gradient_eligible"])
+        str(row["sampling_unit_key"])
+        for row in audit
+        if bool(row["gradient_eligible_selected"])
     }
     assert not selected_gradient_units & ineligible_units
     assert all(
-        not row["gradient_eligible"]
+        not row["gradient_eligible_selected"]
         for row in audit
         if str(row["sampling_unit_key"]) in ineligible_units
     )
@@ -250,6 +360,14 @@ def test_evidence_is_deterministic_and_has_draft_only_sr6_interface(tmp_path: Pa
     interface = json.loads((tmp_path / "one" / "sr6_interface_draft.json").read_text())
     assert report["status"] == "DEV_ONLY_PROSPECTIVE_AMENDMENT_ABF_CANARY_ONLY"
     assert interface["status"] == "DRAFT_BLOCKED_PENDING_SR5"
+    assert interface["recovery_c0_c15_preflight_selection"]["ranges"] == {
+        "Finish": [0.45, 0.55],
+        "Escalate": [0.20, 0.30],
+        "FinishWithRefusal": [0.20, 0.30],
+    }
+    assert interface["recovery_c0_c15_preflight_selection"]["membership"] == (
+        "immutable within C0→C15; reassessment only at C15"
+    )
 
 
 def test_empty_required_cell_is_reported_as_a_closed_gate() -> None:

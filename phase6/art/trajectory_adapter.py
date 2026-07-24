@@ -8,6 +8,7 @@ contains no top-level ``art`` / ``torch`` / ``vllm`` imports.  The pure
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
@@ -43,6 +44,26 @@ class ArtTrajectorySpec:
         return messages_from_messages_and_choices(self.messages_and_choices)
 
 
+def _art_safe_metadata_value(value: Any) -> Any:
+    """Coerce nested diagnostics into ART Trajectory.metadata scalar types.
+
+    ART's Trajectory metadata accepts only float/int/str/bool.  Reward-v3 may
+    emit nested dict/list evidence (e.g. raw_structured_terminal_action
+    fail-closed categories).  Preserve evidence via compact JSON strings.
+    """
+
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _art_safe_metadata(raw: dict[str, Any]) -> dict[str, Any]:
+    return {key: _art_safe_metadata_value(value) for key, value in raw.items()}
+
+
 def to_art_trajectory(spec: ArtTrajectorySpec) -> Any:
     """Materialise a real ``art.Trajectory`` from a dependency-free spec.
 
@@ -63,7 +84,7 @@ def to_art_trajectory(spec: ArtTrajectorySpec) -> Any:
     raw_metrics = spec.metrics or {}
     numeric_metrics = {k: v for k, v in raw_metrics.items() if isinstance(v, (int, float))}
     non_numeric_metrics = {k: v for k, v in raw_metrics.items() if not isinstance(v, (int, float))}
-    metadata = {**non_numeric_metrics, **spec.metadata}
+    metadata = _art_safe_metadata({**non_numeric_metrics, **spec.metadata})
 
     kwargs: dict[str, Any] = {
         "messages_and_choices": normalize_messages_and_choices_for_art(spec.messages_and_choices),
@@ -97,7 +118,7 @@ def build_art_trajectory_spec(
         messages_and_choices=normalize_messages_and_choices_for_art(messages_and_choices),
         reward=breakdown.r_total,
         metrics=reward_metrics(breakdown, episode_result),
-        metadata=task_metadata(task, episode_result),
+        metadata={**task_metadata(task, episode_result), **reward_metadata(breakdown)},
         tools=tools,
     )
 
@@ -131,7 +152,41 @@ def reward_metrics(breakdown: RewardBreakdown, episode_result: EpisodeResult) ->
     ):
         if key in breakdown.diagnostics:
             metrics[key] = breakdown.diagnostics[key]
+    if breakdown.reward_version == "phase6_reward_v3_terminal_gated_outcome":
+        for key in (
+            "r_state",
+            "r_terminal",
+            "reward_v2_shadow_total",
+            "reward_v3_total",
+            "reward_delta_v3_minus_v1",
+            "reward_delta_v3_minus_v2",
+        ):
+            if key in breakdown.diagnostics:
+                metrics[key] = breakdown.diagnostics[key]
     return metrics
+
+
+def reward_metadata(breakdown: RewardBreakdown) -> dict[str, Any]:
+    """Return v3 categorical reward evidence for ART metadata."""
+
+    if breakdown.reward_version != "phase6_reward_v3_terminal_gated_outcome":
+        return {}
+    return {
+        key: breakdown.diagnostics[key]
+        for key in (
+            "reward_formula_version",
+            "expected_terminal_action",
+            "actual_terminal_action",
+            "terminal_validity_reason",
+            "terminal_raw_actual_type",
+            "raw_actual_terminal_action",
+            "raw_structured_terminal_action",
+            "terminal_structured_evidence_status",
+            "config_sha256",
+            "v3_config_binding_id",
+        )
+        if key in breakdown.diagnostics
+    }
 
 
 def task_metadata(
@@ -263,6 +318,7 @@ __all__ = [
     "messages_from_messages_and_choices",
     "normalize_messages_and_choices_for_art",
     "observation_message",
+    "reward_metadata",
     "reward_metrics",
     "task_metadata",
     "to_art_trajectory",

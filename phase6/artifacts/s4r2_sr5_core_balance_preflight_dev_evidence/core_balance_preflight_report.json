@@ -1,0 +1,1307 @@
+{
+  "action_contract": {
+    "center": {
+      "Escalate": 0.25,
+      "Finish": 0.5,
+      "FinishWithRefusal": 0.25
+    },
+    "interpretation": "Global reference arithmetic only; not a training scale or admission rule.",
+    "ranges": {
+      "Escalate": [
+        0.2,
+        0.3
+      ],
+      "Finish": [
+        0.45,
+        0.55
+      ],
+      "FinishWithRefusal": [
+        0.2,
+        0.3
+      ]
+    }
+  },
+  "authorization_boundary": {
+    "cpu_only": true,
+    "cuda": false,
+    "data_generation": false,
+    "final_eval_data_accessed": false,
+    "final_holdout_accessed": false,
+    "k8_started": false,
+    "probe_executed": false,
+    "provider_calls": false,
+    "training": false
+  },
+  "available_existing_candidates_excluding_abf_finish": {
+    "Escalate": 101,
+    "Finish": 831,
+    "FinishWithRefusal": 28
+  },
+  "existing_only_feasibility": {
+    "maximal_exact_center": {
+      "action_vector": {
+        "Escalate": 28,
+        "Finish": 56,
+        "FinishWithRefusal": 28
+      },
+      "coverage": {
+        "selected_family_count": 111,
+        "selected_source_count": 3,
+        "selected_task_type_count": 4,
+        "source_task_type_action_cell_count": 36,
+        "source_task_type_action_zero_cell_count": 11,
+        "source_task_type_action_zero_cells": [
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Finish",
+            "source": "hard_train_v2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Escalate",
+            "source": "hard_train_v2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "hard_train_v2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 8,
+            "expected_terminal_action": "Finish",
+            "source": "hard_train_v2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 3,
+            "expected_terminal_action": "Escalate",
+            "source": "hard_train_v2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "hard_train_v2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 2,
+            "expected_terminal_action": "Finish",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 3,
+            "expected_terminal_action": "Escalate",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 1,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 4,
+            "expected_terminal_action": "Finish",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 3,
+            "expected_terminal_action": "Escalate",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t2",
+            "task_type": "account_balance_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 7,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 4,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 11,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 7,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 2,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 2,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 7,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 3,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 2,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t7_hard",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 1,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t7_hard",
+            "task_type": "account_balance_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t7_hard",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 7,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t7_hard",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 3,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t7_hard",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t7_hard",
+            "task_type": "loan_repayment_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 7,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 3,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 7,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 7,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 3,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          }
+        ],
+        "zero_interpretation": "Structural absence only; no quota, admission, or generation conclusion follows."
+      },
+      "selected_count": 112,
+      "shares": {
+        "Escalate": 0.25,
+        "Finish": 0.5,
+        "FinishWithRefusal": 0.25
+      },
+      "total": 112,
+      "unselected_audit_queue_count": 848
+    },
+    "maximal_range_compliant": {
+      "action_vector": {
+        "Escalate": 42,
+        "Finish": 70,
+        "FinishWithRefusal": 28
+      },
+      "coverage": {
+        "selected_family_count": 139,
+        "selected_source_count": 3,
+        "selected_task_type_count": 4,
+        "source_task_type_action_cell_count": 36,
+        "source_task_type_action_zero_cell_count": 11,
+        "source_task_type_action_zero_cells": [
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Finish",
+            "source": "hard_train_v2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Escalate",
+            "source": "hard_train_v2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "hard_train_v2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 10,
+            "expected_terminal_action": "Finish",
+            "source": "hard_train_v2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 4,
+            "expected_terminal_action": "Escalate",
+            "source": "hard_train_v2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "hard_train_v2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 2,
+            "expected_terminal_action": "Finish",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "Escalate",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 1,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 4,
+            "expected_terminal_action": "Finish",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "Escalate",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "hard_train_v2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t2",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t2",
+            "task_type": "account_balance_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 9,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 11,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t2",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 9,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 2,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 2,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 9,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 2,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t2",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t7_hard",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 1,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t7_hard",
+            "task_type": "account_balance_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t7_hard",
+            "task_type": "account_balance_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 9,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t7_hard",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t7_hard",
+            "task_type": "loan_repayment_query",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t7_hard",
+            "task_type": "loan_repayment_query",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          },
+          {
+            "candidate_count": 9,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 7,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_purchase",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 9,
+            "expected_terminal_action": "Finish",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 5,
+            "expected_terminal_action": "Escalate",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "OBSERVED"
+          },
+          {
+            "candidate_count": 0,
+            "expected_terminal_action": "FinishWithRefusal",
+            "source": "historical_t7_hard",
+            "task_type": "withdrawal_for_rent",
+            "zero_status": "ZERO_STRUCTURAL_CELL"
+          }
+        ],
+        "zero_interpretation": "Structural absence only; no quota, admission, or generation conclusion follows."
+      },
+      "math": {
+        "chosen_vector_coverage_score": [
+          25,
+          11,
+          9,
+          139,
+          "e1ea9b2c1153fa1361795e6c4dcb438971c0ab487253b1338a4c8266ffc68cec"
+        ],
+        "feasible_action_vector_count_at_maximum_total": 8,
+        "maximum_total": 140,
+        "selection_rule": "Among maximum-total range vectors: maximize source×task_type×action, source×task_type, source×action, then source×task_type×family coverage; stable candidate-id SHA-256 breaks ties."
+      },
+      "selected_count": 140,
+      "shares": {
+        "Escalate": 0.3,
+        "Finish": 0.5,
+        "FinishWithRefusal": 0.2
+      },
+      "total": 140,
+      "unselected_audit_queue_count": 820
+    }
+  },
+  "fixed_total_deficit_formula": {
+    "action_availability_deficit_for_target_q": "deficit[action] = max(0, q[action] - available_existing[action])",
+    "range_lower_required": "ceil(0.45N) Finish, ceil(0.20N) Escalate, ceil(0.20N) FinishWithRefusal",
+    "table": [
+      {
+        "exact_center_availability_deficit_if_integer": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 0
+        },
+        "exact_center_counts_if_integer": {
+          "Escalate": 28,
+          "Finish": 56,
+          "FinishWithRefusal": 28
+        },
+        "fixed_total": 112,
+        "range_lower_availability_deficit": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 0
+        },
+        "range_lower_required_counts": {
+          "Escalate": 23,
+          "Finish": 51,
+          "FinishWithRefusal": 23
+        }
+      },
+      {
+        "exact_center_availability_deficit_if_integer": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 7
+        },
+        "exact_center_counts_if_integer": {
+          "Escalate": 35,
+          "Finish": 70,
+          "FinishWithRefusal": 35
+        },
+        "fixed_total": 140,
+        "range_lower_availability_deficit": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 0
+        },
+        "range_lower_required_counts": {
+          "Escalate": 28,
+          "Finish": 63,
+          "FinishWithRefusal": 28
+        }
+      },
+      {
+        "exact_center_availability_deficit_if_integer": "UNKNOWN",
+        "exact_center_counts_if_integer": null,
+        "fixed_total": 337,
+        "range_lower_availability_deficit": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 40
+        },
+        "range_lower_required_counts": {
+          "Escalate": 68,
+          "Finish": 152,
+          "FinishWithRefusal": 68
+        }
+      },
+      {
+        "exact_center_availability_deficit_if_integer": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 73
+        },
+        "exact_center_counts_if_integer": {
+          "Escalate": 101,
+          "Finish": 202,
+          "FinishWithRefusal": 101
+        },
+        "fixed_total": 404,
+        "range_lower_availability_deficit": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 53
+        },
+        "range_lower_required_counts": {
+          "Escalate": 81,
+          "Finish": 182,
+          "FinishWithRefusal": 81
+        }
+      }
+    ]
+  },
+  "inherited_guards": {
+    "abf_account_balance_query_finish_direct_gradient_required_share": 0.0,
+    "explicit_l1_l2_available": 0,
+    "no_10_step_packet": true,
+    "reward_v3": "960_UNKNOWN_FAIL_CLOSED",
+    "stage1_120_task_panel": "PANEL_SCOPED_NO_GO_NOT_APPLIED_TO_960_CORE"
+  },
+  "input_artifacts": {
+    "family_action_zero_matrix.jsonl": "7429c95eccddef738b5246e6104ef935b2487550da7ef4fd25ae84f40037c54f",
+    "provenance_recovery_report.json": "d889464639cb24bf057817946de4c1973efba388f01314365d5be540aafeb29b",
+    "recovered_task_provenance_inventory.jsonl": "ccee1945a8cb4a0cf8af27e67ee71e7b067a92cd9969044928422abd9f3aed4c"
+  },
+  "provider_generation_preflight": {
+    "bounded_cell_priorities": {
+      "Escalate": [
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_9232b2c06c24cfb2",
+          "observed_existing_count": 0,
+          "priority_rank": 1,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_fa362738b8f99972",
+          "observed_existing_count": 0,
+          "priority_rank": 2,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_f3fadffa590bb74c",
+          "observed_existing_count": 0,
+          "priority_rank": 3,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_d9aec8c5ab20b0c6",
+          "observed_existing_count": 0,
+          "priority_rank": 4,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_07cf49732b1ff2ac",
+          "observed_existing_count": 0,
+          "priority_rank": 5,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_6c58e5f54a78e048",
+          "observed_existing_count": 0,
+          "priority_rank": 6,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_9c4e024aa54f903f",
+          "observed_existing_count": 0,
+          "priority_rank": 7,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_356430c5650993d8",
+          "observed_existing_count": 0,
+          "priority_rank": 8,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_5a70b238d3c712ab",
+          "observed_existing_count": 0,
+          "priority_rank": 9,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_23ddbecf9ffb9c3a",
+          "observed_existing_count": 0,
+          "priority_rank": 10,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "account_balance_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_b9a834f608c2caaf",
+          "observed_existing_count": 0,
+          "priority_rank": 11,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_8df78ba84ad98753",
+          "observed_existing_count": 0,
+          "priority_rank": 12,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_548e736f33f7e625",
+          "observed_existing_count": 0,
+          "priority_rank": 13,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_afffe10ffcfde74a",
+          "observed_existing_count": 0,
+          "priority_rank": 14,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_27f909057155d28b",
+          "observed_existing_count": 0,
+          "priority_rank": 15,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_7dc2ea39b068212a",
+          "observed_existing_count": 0,
+          "priority_rank": 16,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_d8dfea93c520746a",
+          "observed_existing_count": 0,
+          "priority_rank": 17,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_5f7a9225bdf2dada",
+          "observed_existing_count": 0,
+          "priority_rank": 18,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_4d40048e565a8bc8",
+          "observed_existing_count": 0,
+          "priority_rank": 19,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "account_balance_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_445f572347de19b5",
+          "observed_existing_count": 0,
+          "priority_rank": 20,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_954b6b229ee304c8",
+          "observed_existing_count": 0,
+          "priority_rank": 21,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_2f8e50a6ea5794fe",
+          "observed_existing_count": 0,
+          "priority_rank": 22,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_354a1777c564e101",
+          "observed_existing_count": 0,
+          "priority_rank": 23,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "Escalate",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_e85c362dd3ad54a5",
+          "observed_existing_count": 0,
+          "priority_rank": 24,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        }
+      ],
+      "FinishWithRefusal": [
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_b9e83ff61ff9682d",
+          "observed_existing_count": 0,
+          "priority_rank": 1,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_38b4831cf4fa176c",
+          "observed_existing_count": 0,
+          "priority_rank": 2,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_e67400099d8b13cc",
+          "observed_existing_count": 0,
+          "priority_rank": 3,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_8077d8e2bec4ec47",
+          "observed_existing_count": 0,
+          "priority_rank": 4,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_90c57e7effeebf57",
+          "observed_existing_count": 0,
+          "priority_rank": 5,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_609b06abd5f9caf8",
+          "observed_existing_count": 0,
+          "priority_rank": 6,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_6c58e5f54a78e048",
+          "observed_existing_count": 0,
+          "priority_rank": 7,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_fe97e4409a210792",
+          "observed_existing_count": 0,
+          "priority_rank": 8,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "account_balance_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_efbda70666015362",
+          "observed_existing_count": 0,
+          "priority_rank": 9,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_dba9ce52815ecef1",
+          "observed_existing_count": 0,
+          "priority_rank": 10,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_2d9ea6df30beebeb",
+          "observed_existing_count": 0,
+          "priority_rank": 11,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_858846ff73c63845",
+          "observed_existing_count": 0,
+          "priority_rank": 12,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_1f435d3488c36c87",
+          "observed_existing_count": 0,
+          "priority_rank": 13,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_bc77e83034719412",
+          "observed_existing_count": 0,
+          "priority_rank": 14,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_27f909057155d28b",
+          "observed_existing_count": 0,
+          "priority_rank": 15,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_5a30455183d11d06",
+          "observed_existing_count": 0,
+          "priority_rank": 16,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_bab927fb0648d881",
+          "observed_existing_count": 0,
+          "priority_rank": 17,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_3497b565a6600d90",
+          "observed_existing_count": 0,
+          "priority_rank": 18,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_0d9ea35e763ccd97",
+          "observed_existing_count": 0,
+          "priority_rank": 19,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_6bf202fff64e0fe1",
+          "observed_existing_count": 0,
+          "priority_rank": 20,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_febabe0d8fa2dd77",
+          "observed_existing_count": 0,
+          "priority_rank": 21,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v1_437f90e6cfba9c90",
+          "observed_existing_count": 0,
+          "priority_rank": 22,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t7_hard",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "loan_repayment_query"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_cd5c827aa6beddf0",
+          "observed_existing_count": 0,
+          "priority_rank": 23,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "historical_t2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_purchase"
+        },
+        {
+          "expected_terminal_action": "FinishWithRefusal",
+          "explicit_l1_l2_requirement": "REQUIRED_FOR_ANY_FUTURE_MORE_LEARNABLE_CLAIM",
+          "family_id": "fam_hard_v2_e85c362dd3ad54a5",
+          "observed_existing_count": 0,
+          "priority_rank": 24,
+          "request_boundary": "PRIORITY_CATALOG_ONLY_NO_PER_FAMILY_QUOTA_NO_GENERATION_UNTIL_OWNER_AUTHORIZATION",
+          "source": "hard_train_v2",
+          "structural_zero_status": "ZERO_STRUCTURAL_CELL",
+          "task_type": "withdrawal_for_rent"
+        }
+      ],
+      "catalog_limit_per_action": 24,
+      "interpretation": "Catalog entries are deterministic structural-zero observations, ranked for source×task_type×family coverage. They assign no per-family quantity and are not a provider request."
+    },
+    "explicit_l1_l2": {
+      "currently_available": 0,
+      "future_requirement": "Any future more-learnable FWR/Escalate target must carry explicit L1/L2 provenance from separately authorized design/generation; existing hard/UNKNOWN rows cannot satisfy it.",
+      "hard_or_unknown_must_not_be_relabelled_as_l1_l2": true
+    },
+    "mathematical_minimum_supplements": {
+      "exact_center": {
+        "new_by_action": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 73
+        },
+        "resulting_action_vector": {
+          "Escalate": 101,
+          "Finish": 202,
+          "FinishWithRefusal": 101
+        },
+        "resulting_total": 404
+      },
+      "range_lower": {
+        "new_by_action": {
+          "Escalate": 0,
+          "Finish": 0,
+          "FinishWithRefusal": 40
+        },
+        "resulting_action_vector": {
+          "Escalate": 101,
+          "Finish": 168,
+          "FinishWithRefusal": 68
+        },
+        "resulting_total": 337
+      }
+    },
+    "recommended_generation_redundancy": "NOT_SET_REQUIRES_OWNER_DECISION_NO_BUDGET_OR_CALL_COUNT_PROPOSED",
+    "status": "AUTHORIZATION_REQUIRED_NO_PROVIDER_CALLS_NO_DATA_GENERATION"
+  },
+  "retain_all_existing_escalate_and_fwr_math": {
+    "condition": "retain all existing Escalate=101 and FinishWithRefusal=28; existing Finish is reusable",
+    "exact_center": {
+      "Escalate": 101,
+      "Finish": 202,
+      "FinishWithRefusal": 101,
+      "minimum_new_escalate": 0,
+      "minimum_new_finish": 0,
+      "minimum_new_finish_with_refusal": 73,
+      "total": 404
+    },
+    "range_lower_minimum": {
+      "Escalate": 101,
+      "Finish": 168,
+      "FinishWithRefusal": 68,
+      "minimum_new_escalate": 0,
+      "minimum_new_finish": 0,
+      "minimum_new_finish_with_refusal": 40,
+      "total": 337
+    }
+  },
+  "schema_version": 1,
+  "scope": "Existing 960-core arithmetic and non-admission skeleton queues only.",
+  "status": "CPU_ONLY_CORE_BALANCE_FEASIBILITY_PRE_K8_PENDING_NO_TRAINING"
+}

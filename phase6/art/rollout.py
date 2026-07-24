@@ -17,7 +17,7 @@ from typing import Any, cast
 
 from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
 
-from agentic_gov.reward.schemas import RewardConfig
+from agentic_gov.reward.schemas import RewardConfig, RewardV3ConfigBinding
 from agentic_gov.runtime.episode_runner import (
     EpisodeResult,
     ReplayDiverged,
@@ -72,6 +72,8 @@ class RewardClients:
     adjudicator: AdjudicatorClient | None = None
     nli_bundle: ThresholdBundle | None = None
     reward_config: RewardConfig | None = None
+    v3_config_binding: RewardV3ConfigBinding | None = None
+    expected_v3_config_binding_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -324,6 +326,8 @@ async def _attach_reward_breakdown_async(
             adjudicator=reward_clients.adjudicator,
             nli_bundle=reward_clients.nli_bundle,
             config=reward_clients.reward_config,
+            v3_config_binding=reward_clients.v3_config_binding,
+            expected_v3_config_binding_id=reward_clients.expected_v3_config_binding_id,
         )
 
     if reward_limiter is None:

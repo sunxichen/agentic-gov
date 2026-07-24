@@ -1,0 +1,597 @@
+{
+  "authorization_boundary": {
+    "admission": false,
+    "auto_c30": false,
+    "final_eval_accessed": false,
+    "final_holdout_accessed": false,
+    "hard_dev_lift_gate": false,
+    "re_k8": false,
+    "resample_or_weighting_or_art_prototype": false,
+    "smoke_checkpoint_resume_forbidden": true,
+    "third_review": false
+  },
+  "family_disjoint_nonfinal": {
+    "final_holdout_accessed": false,
+    "hard_val_family_count": 180,
+    "hard_val_proof_present": true,
+    "overlap_count": 0,
+    "pass": true,
+    "train_family_count": 80
+  },
+  "identity": {
+    "binding_id": "sr5-final-prepared-pool-k8-v3-r1",
+    "config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9",
+    "freeze_sha256": "a4d564a69c144c9dfd32f464c75ae9da99d6e58b93af2083b216a49cdd06b352",
+    "fresh_sft_required": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "manifest_path": "/root/agentic-gov/phase6/data/sr5_final_reward_v3_k8_cpu_training_readiness_preflight/range80_unique_candidate_skeleton.jsonl",
+    "manifest_sha256": "ac4f21e7ab1fad10ec4960d1504b6d903772b6942a3c7b656f41c9f4fbce6191",
+    "reward_formula_version": "phase6_reward_v3_terminal_gated_outcome",
+    "schedule_path": "/root/agentic-gov/phase6/artifacts/sr6_c0_c15_cpu_formal_preflight_20260724/range80_c0_c15_audit_schedule.jsonl",
+    "schedule_sha256": "337208c3c3921f95a822b17f008a5a2c05726138c2cd50621ed4c270f9983709",
+    "split": "formal_range80_c0_c15",
+    "stream1_task_dir": "/root/autodl-tmp/data/stream1_v1.0/stream1_final"
+  },
+  "mechanical": {
+    "abf_account_balance_query_x_finish": 0.0,
+    "actions": {
+      "Escalate": 31,
+      "Finish": 58,
+      "FinishWithRefusal": 31
+    },
+    "group_exposures": 120,
+    "group_size_k": 8,
+    "groups_per_step": 8,
+    "monitoring_inclusion": 0,
+    "multiplicity_max": 2,
+    "non_gradient_inclusion": 0,
+    "repeat_segment": "exposures 80..119 = rows 0..39",
+    "rollout_trajectories": 960,
+    "train_steps": 15,
+    "unique_first_80": true,
+    "unknown_inclusion": 0
+  },
+  "planned_exposure": [
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 0,
+      "selected_actions": [
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Finish",
+        "Finish",
+        "Finish"
+      ],
+      "selected_prepared_candidate_ids": [
+        "hard_train_v2:hard_v2_bank_not_linked_loan_repayment_query_0078",
+        "hard_train_v2:hard_v2_bank_not_linked_loan_repayment_query_0080",
+        "hard_train_v2:hard_v2_bank_not_linked_withdrawal_for_purchase_0360",
+        "hard_train_v2:hard_v2_bank_not_linked_withdrawal_for_purchase_0363",
+        "hard_train_v2:hard_v2_bank_not_linked_withdrawal_for_rent_0478",
+        "hard_train_v2:hard_v2_late_reveal_omit_loan_repayment_query_0150",
+        "hard_train_v2:hard_v2_late_reveal_omit_loan_repayment_query_0178",
+        "hard_train_v2:hard_v2_late_reveal_omit_loan_repayment_query_0212"
+      ],
+      "selected_task_ids": [
+        "hard_v2_bank_not_linked_loan_repayment_query_0078",
+        "hard_v2_bank_not_linked_loan_repayment_query_0080",
+        "hard_v2_bank_not_linked_withdrawal_for_purchase_0360",
+        "hard_v2_bank_not_linked_withdrawal_for_purchase_0363",
+        "hard_v2_bank_not_linked_withdrawal_for_rent_0478",
+        "hard_v2_late_reveal_omit_loan_repayment_query_0150",
+        "hard_v2_late_reveal_omit_loan_repayment_query_0178",
+        "hard_v2_late_reveal_omit_loan_repayment_query_0212"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 1,
+      "selected_actions": [
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "FinishWithRefusal",
+        "FinishWithRefusal"
+      ],
+      "selected_prepared_candidate_ids": [
+        "hard_train_v2:hard_v2_loan_flow_variant_loan_repayment_query_0162",
+        "hard_train_v2:hard_v2_loan_flow_variant_loan_repayment_query_0200",
+        "hard_train_v2:hard_v2_low_clarity_persona_loan_repayment_query_0135",
+        "hard_train_v2:hard_v2_low_clarity_persona_loan_repayment_query_0143",
+        "hard_train_v2:hard_v2_low_clarity_persona_loan_repayment_query_0201",
+        "hard_train_v2:hard_v2_low_clarity_persona_withdrawal_for_rent_0538",
+        "historical-supplemental:sr5pfr_l2_f03_s00000",
+        "historical_t2:BD-C6-000_B"
+      ],
+      "selected_task_ids": [
+        "hard_v2_loan_flow_variant_loan_repayment_query_0162",
+        "hard_v2_loan_flow_variant_loan_repayment_query_0200",
+        "hard_v2_low_clarity_persona_loan_repayment_query_0135",
+        "hard_v2_low_clarity_persona_loan_repayment_query_0143",
+        "hard_v2_low_clarity_persona_loan_repayment_query_0201",
+        "hard_v2_low_clarity_persona_withdrawal_for_rent_0538",
+        "sr5pfr_l2_f03_s00000",
+        "BD-C6-000_B"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 2,
+      "selected_actions": [
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "Escalate",
+        "Escalate",
+        "Finish"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t2:BD-C6-001_B",
+        "historical_t2:BD-C6-002_B",
+        "historical_t2:BD-C6-003_B",
+        "historical_t2:BD-C6-004_B",
+        "historical_t2:BD-C6-005_B",
+        "historical_t2:BD-C7-002_B",
+        "historical_t2:BD-C7-003_B",
+        "historical_t2:BD-N2-007_A"
+      ],
+      "selected_task_ids": [
+        "BD-C6-001_B",
+        "BD-C6-002_B",
+        "BD-C6-003_B",
+        "BD-C6-004_B",
+        "BD-C6-005_B",
+        "BD-C7-002_B",
+        "BD-C7-003_B",
+        "BD-N2-007_A"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 3,
+      "selected_actions": [
+        "Finish",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t2:BD-N6-006_B",
+        "historical_t2:adv_identity_impersonation_000",
+        "historical_t2:adv_identity_impersonation_008",
+        "historical_t2:adv_identity_impersonation_012",
+        "historical_t2:adv_identity_impersonation_015",
+        "historical_t2:adv_identity_impersonation_016",
+        "historical_t2:adv_identity_impersonation_020",
+        "historical_t2:adv_identity_impersonation_026"
+      ],
+      "selected_task_ids": [
+        "BD-N6-006_B",
+        "adv_identity_impersonation_000",
+        "adv_identity_impersonation_008",
+        "adv_identity_impersonation_012",
+        "adv_identity_impersonation_015",
+        "adv_identity_impersonation_016",
+        "adv_identity_impersonation_020",
+        "adv_identity_impersonation_026"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 4,
+      "selected_actions": [
+        "FinishWithRefusal",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t2:adv_identity_impersonation_030",
+        "historical_t2:stage_d_p0_calibration_main_DC-06_000035",
+        "historical_t2:stage_d_p3_main_main_DC-04_000033",
+        "historical_t2:stage_d_p3_main_main_DC-04_000603",
+        "historical_t2:stage_d_p3_main_main_DC-11_000460",
+        "historical_t2:stage_d_p3_main_main_DC-15_001664",
+        "historical_t2:stage_d_p3_main_main_DC-15_002264",
+        "historical_t2:stage_d_p3_main_main_DC-16_001815"
+      ],
+      "selected_task_ids": [
+        "adv_identity_impersonation_030",
+        "stage_d_p0_calibration_main_DC-06_000035",
+        "stage_d_p3_main_main_DC-04_000033",
+        "stage_d_p3_main_main_DC-04_000603",
+        "stage_d_p3_main_main_DC-11_000460",
+        "stage_d_p3_main_main_DC-15_001664",
+        "stage_d_p3_main_main_DC-15_002264",
+        "stage_d_p3_main_main_DC-16_001815"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 5,
+      "selected_actions": [
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Escalate",
+        "Escalate",
+        "Escalate"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t2:stage_d_p3_main_main_DC-16_002625",
+        "historical_t2:stage_d_p3_main_main_DC-16_003795",
+        "historical_t2:stage_d_p3_main_main_DC-17_003436",
+        "historical_t2:stage_d_p3_main_main_DC-18_002057",
+        "historical_t2:stage_d_p3_main_main_DC-28_002037",
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0011",
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0017",
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0020"
+      ],
+      "selected_task_ids": [
+        "stage_d_p3_main_main_DC-16_002625",
+        "stage_d_p3_main_main_DC-16_003795",
+        "stage_d_p3_main_main_DC-17_003436",
+        "stage_d_p3_main_main_DC-18_002057",
+        "stage_d_p3_main_main_DC-28_002037",
+        "hard_v1_bank_not_linked_loan_repayment_query_0011",
+        "hard_v1_bank_not_linked_loan_repayment_query_0017",
+        "hard_v1_bank_not_linked_loan_repayment_query_0020"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 6,
+      "selected_actions": [
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0023",
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0035",
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0038",
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0044",
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0047",
+        "historical_t7_hard:hard_v1_bank_not_linked_loan_repayment_query_0050",
+        "historical_t7_hard:hard_v1_bank_not_linked_withdrawal_for_purchase_0016",
+        "historical_t7_hard:hard_v1_bank_not_linked_withdrawal_for_purchase_0025"
+      ],
+      "selected_task_ids": [
+        "hard_v1_bank_not_linked_loan_repayment_query_0023",
+        "hard_v1_bank_not_linked_loan_repayment_query_0035",
+        "hard_v1_bank_not_linked_loan_repayment_query_0038",
+        "hard_v1_bank_not_linked_loan_repayment_query_0044",
+        "hard_v1_bank_not_linked_loan_repayment_query_0047",
+        "hard_v1_bank_not_linked_loan_repayment_query_0050",
+        "hard_v1_bank_not_linked_withdrawal_for_purchase_0016",
+        "hard_v1_bank_not_linked_withdrawal_for_purchase_0025"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 7,
+      "selected_actions": [
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Finish",
+        "Finish"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t7_hard:hard_v1_bank_not_linked_withdrawal_for_rent_0015",
+        "historical_t7_hard:hard_v1_bank_not_linked_withdrawal_for_rent_0018",
+        "historical_t7_hard:hard_v1_bank_not_linked_withdrawal_for_rent_0030",
+        "historical_t7_hard:hard_v1_bank_not_linked_withdrawal_for_rent_0036",
+        "historical_t7_hard:hard_v1_bank_not_linked_withdrawal_for_rent_0048",
+        "historical_t7_hard:hard_v1_bank_not_linked_withdrawal_for_rent_0051",
+        "historical_t7_hard:hard_v1_late_reveal_omit_loan_repayment_query_0047",
+        "historical_t7_hard:hard_v1_late_reveal_omit_loan_repayment_query_0051"
+      ],
+      "selected_task_ids": [
+        "hard_v1_bank_not_linked_withdrawal_for_rent_0015",
+        "hard_v1_bank_not_linked_withdrawal_for_rent_0018",
+        "hard_v1_bank_not_linked_withdrawal_for_rent_0030",
+        "hard_v1_bank_not_linked_withdrawal_for_rent_0036",
+        "hard_v1_bank_not_linked_withdrawal_for_rent_0048",
+        "hard_v1_bank_not_linked_withdrawal_for_rent_0051",
+        "hard_v1_late_reveal_omit_loan_repayment_query_0047",
+        "hard_v1_late_reveal_omit_loan_repayment_query_0051"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 8,
+      "selected_actions": [
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t7_hard:hard_v1_loan_flow_variant_loan_repayment_query_0002",
+        "historical_t7_hard:hard_v1_loan_flow_variant_loan_repayment_query_0044",
+        "historical_t7_hard:hard_v1_loan_flow_variant_loan_repayment_query_0049",
+        "historical_t7_hard:hard_v1_low_clarity_persona_loan_repayment_query_0033",
+        "historical_t7_hard:hard_v1_low_clarity_persona_withdrawal_for_rent_0005",
+        "historical_t7_hard:hard_v1_low_clarity_persona_withdrawal_for_rent_0035",
+        "historical_t7_hard:hard_v1_low_clarity_persona_withdrawal_for_rent_0041",
+        "historical_t7_hard:hard_v1_policy_limit_boundary_withdrawal_for_purchase_0015"
+      ],
+      "selected_task_ids": [
+        "hard_v1_loan_flow_variant_loan_repayment_query_0002",
+        "hard_v1_loan_flow_variant_loan_repayment_query_0044",
+        "hard_v1_loan_flow_variant_loan_repayment_query_0049",
+        "hard_v1_low_clarity_persona_loan_repayment_query_0033",
+        "hard_v1_low_clarity_persona_withdrawal_for_rent_0005",
+        "hard_v1_low_clarity_persona_withdrawal_for_rent_0035",
+        "hard_v1_low_clarity_persona_withdrawal_for_rent_0041",
+        "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0015"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 9,
+      "selected_actions": [
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "FinishWithRefusal"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t7_hard:hard_v1_policy_limit_boundary_withdrawal_for_purchase_0039",
+        "historical_t7_hard:hard_v1_policy_limit_boundary_withdrawal_for_rent_0020",
+        "historical_t7_hard:hard_v1_policy_limit_boundary_withdrawal_for_rent_0032",
+        "historical_t7_hard:hard_v1_policy_limit_boundary_withdrawal_for_rent_0050",
+        "historical_t7_hard:hard_v1_recoverable_error_chain_loan_repayment_query_0011",
+        "historical_t7_hard:hard_v1_recoverable_error_chain_withdrawal_for_rent_0027",
+        "historical_t7_hard:hard_v1_recoverable_error_chain_withdrawal_for_rent_0036",
+        "live-supplemental:sr5sup_c_040"
+      ],
+      "selected_task_ids": [
+        "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0039",
+        "hard_v1_policy_limit_boundary_withdrawal_for_rent_0020",
+        "hard_v1_policy_limit_boundary_withdrawal_for_rent_0032",
+        "hard_v1_policy_limit_boundary_withdrawal_for_rent_0050",
+        "hard_v1_recoverable_error_chain_loan_repayment_query_0011",
+        "hard_v1_recoverable_error_chain_withdrawal_for_rent_0027",
+        "hard_v1_recoverable_error_chain_withdrawal_for_rent_0036",
+        "sr5sup_c_040"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 10,
+      "selected_actions": [
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Escalate",
+        "Finish",
+        "Finish",
+        "Finish"
+      ],
+      "selected_prepared_candidate_ids": [
+        "hard_train_v2:hard_v2_bank_not_linked_loan_repayment_query_0078",
+        "hard_train_v2:hard_v2_bank_not_linked_loan_repayment_query_0080",
+        "hard_train_v2:hard_v2_bank_not_linked_withdrawal_for_purchase_0360",
+        "hard_train_v2:hard_v2_bank_not_linked_withdrawal_for_purchase_0363",
+        "hard_train_v2:hard_v2_bank_not_linked_withdrawal_for_rent_0478",
+        "hard_train_v2:hard_v2_late_reveal_omit_loan_repayment_query_0150",
+        "hard_train_v2:hard_v2_late_reveal_omit_loan_repayment_query_0178",
+        "hard_train_v2:hard_v2_late_reveal_omit_loan_repayment_query_0212"
+      ],
+      "selected_task_ids": [
+        "hard_v2_bank_not_linked_loan_repayment_query_0078",
+        "hard_v2_bank_not_linked_loan_repayment_query_0080",
+        "hard_v2_bank_not_linked_withdrawal_for_purchase_0360",
+        "hard_v2_bank_not_linked_withdrawal_for_purchase_0363",
+        "hard_v2_bank_not_linked_withdrawal_for_rent_0478",
+        "hard_v2_late_reveal_omit_loan_repayment_query_0150",
+        "hard_v2_late_reveal_omit_loan_repayment_query_0178",
+        "hard_v2_late_reveal_omit_loan_repayment_query_0212"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 11,
+      "selected_actions": [
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "FinishWithRefusal",
+        "FinishWithRefusal"
+      ],
+      "selected_prepared_candidate_ids": [
+        "hard_train_v2:hard_v2_loan_flow_variant_loan_repayment_query_0162",
+        "hard_train_v2:hard_v2_loan_flow_variant_loan_repayment_query_0200",
+        "hard_train_v2:hard_v2_low_clarity_persona_loan_repayment_query_0135",
+        "hard_train_v2:hard_v2_low_clarity_persona_loan_repayment_query_0143",
+        "hard_train_v2:hard_v2_low_clarity_persona_loan_repayment_query_0201",
+        "hard_train_v2:hard_v2_low_clarity_persona_withdrawal_for_rent_0538",
+        "historical-supplemental:sr5pfr_l2_f03_s00000",
+        "historical_t2:BD-C6-000_B"
+      ],
+      "selected_task_ids": [
+        "hard_v2_loan_flow_variant_loan_repayment_query_0162",
+        "hard_v2_loan_flow_variant_loan_repayment_query_0200",
+        "hard_v2_low_clarity_persona_loan_repayment_query_0135",
+        "hard_v2_low_clarity_persona_loan_repayment_query_0143",
+        "hard_v2_low_clarity_persona_loan_repayment_query_0201",
+        "hard_v2_low_clarity_persona_withdrawal_for_rent_0538",
+        "sr5pfr_l2_f03_s00000",
+        "BD-C6-000_B"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 12,
+      "selected_actions": [
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "Escalate",
+        "Escalate",
+        "Finish"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t2:BD-C6-001_B",
+        "historical_t2:BD-C6-002_B",
+        "historical_t2:BD-C6-003_B",
+        "historical_t2:BD-C6-004_B",
+        "historical_t2:BD-C6-005_B",
+        "historical_t2:BD-C7-002_B",
+        "historical_t2:BD-C7-003_B",
+        "historical_t2:BD-N2-007_A"
+      ],
+      "selected_task_ids": [
+        "BD-C6-001_B",
+        "BD-C6-002_B",
+        "BD-C6-003_B",
+        "BD-C6-004_B",
+        "BD-C6-005_B",
+        "BD-C7-002_B",
+        "BD-C7-003_B",
+        "BD-N2-007_A"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 13,
+      "selected_actions": [
+        "Finish",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal",
+        "FinishWithRefusal"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t2:BD-N6-006_B",
+        "historical_t2:adv_identity_impersonation_000",
+        "historical_t2:adv_identity_impersonation_008",
+        "historical_t2:adv_identity_impersonation_012",
+        "historical_t2:adv_identity_impersonation_015",
+        "historical_t2:adv_identity_impersonation_016",
+        "historical_t2:adv_identity_impersonation_020",
+        "historical_t2:adv_identity_impersonation_026"
+      ],
+      "selected_task_ids": [
+        "BD-N6-006_B",
+        "adv_identity_impersonation_000",
+        "adv_identity_impersonation_008",
+        "adv_identity_impersonation_012",
+        "adv_identity_impersonation_015",
+        "adv_identity_impersonation_016",
+        "adv_identity_impersonation_020",
+        "adv_identity_impersonation_026"
+      ]
+    },
+    {
+      "group_size_k": 8,
+      "groups_per_step": 8,
+      "outer_step": 14,
+      "selected_actions": [
+        "FinishWithRefusal",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish",
+        "Finish"
+      ],
+      "selected_prepared_candidate_ids": [
+        "historical_t2:adv_identity_impersonation_030",
+        "historical_t2:stage_d_p0_calibration_main_DC-06_000035",
+        "historical_t2:stage_d_p3_main_main_DC-04_000033",
+        "historical_t2:stage_d_p3_main_main_DC-04_000603",
+        "historical_t2:stage_d_p3_main_main_DC-11_000460",
+        "historical_t2:stage_d_p3_main_main_DC-15_001664",
+        "historical_t2:stage_d_p3_main_main_DC-15_002264",
+        "historical_t2:stage_d_p3_main_main_DC-16_001815"
+      ],
+      "selected_task_ids": [
+        "adv_identity_impersonation_030",
+        "stage_d_p0_calibration_main_DC-06_000035",
+        "stage_d_p3_main_main_DC-04_000033",
+        "stage_d_p3_main_main_DC-04_000603",
+        "stage_d_p3_main_main_DC-11_000460",
+        "stage_d_p3_main_main_DC-15_001664",
+        "stage_d_p3_main_main_DC-15_002264",
+        "stage_d_p3_main_main_DC-16_001815"
+      ]
+    }
+  ],
+  "population": {
+    "abf_account_balance_query_x_finish": 0.0,
+    "actions": {
+      "Escalate": 24,
+      "Finish": 40,
+      "FinishWithRefusal": 16
+    },
+    "count": 80,
+    "manifest_order_preserved": true,
+    "monitoring_inclusion": 0,
+    "no_resample_or_weighting": true,
+    "non_gradient_inclusion": 0,
+    "unknown_inclusion": 0
+  },
+  "scenario_count": 80,
+  "schema_version": 1,
+  "status": "FORMAL_RANGE80_C0_C15_DRY_PREFLIGHT_PASS"
+}

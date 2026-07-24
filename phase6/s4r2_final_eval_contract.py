@@ -63,10 +63,51 @@ TASK_TYPE_SHARES = {
     "withdrawal_for_rent": [0.15, 0.30],
     "account_balance_query": [0.05, 0.20],
 }
+# Frozen SR8/final-evaluation action representation.  This is deliberately
+# distinct from the temporary C0→C15 recovery-training exposure below.
 TERMINAL_ACTION_SHARES = {
     "Finish": [0.40, 0.65],
     "Escalate": [0.15, 0.30],
     "FinishWithRefusal": [0.10, 0.25],
+}
+
+# Owner-accepted recovery-training amendment.  These ranges apply to
+# gradient-eligible groups selected by the named prospective preflights for the
+# next C0→C15 segment; canary, monitoring-only (7–8/8), non-gradient (0–1/8),
+# and inactive curriculum rows are excluded from the selection denominator.
+# They do not alter the frozen final-evaluation representation above.
+RECOVERY_C0_C15_TRAINING_ACTION_SHARES = {
+    "Finish": [0.45, 0.55],
+    "Escalate": [0.20, 0.30],
+    "FinishWithRefusal": [0.20, 0.30],
+}
+RECOVERY_C0_C15_TRAINING_ACTION_CENTER = {
+    "Finish": 0.50,
+    "Escalate": 0.25,
+    "FinishWithRefusal": 0.25,
+}
+RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT: dict[str, Any] = {
+    "amendment_id": "SR4-SR6-RECOVERY-TERMINAL-EXPOSURE-20260724",
+    "status": "OWNER_ACCEPTED_PROSPECTIVE",
+    "scope": "next C0→C15 recovery-training segment only",
+    "preflight_selection_denominator": "gradient-eligible selected groups",
+    "action_ranges": RECOVERY_C0_C15_TRAINING_ACTION_SHARES,
+    "design_center": RECOVERY_C0_C15_TRAINING_ACTION_CENTER,
+    "reference_70_gradient_groups": {"Finish": 35, "Escalate": 18, "FinishWithRefusal": 17},
+    "excluded_from_denominator": [
+        "canary",
+        "monitoring-only 7–8/8",
+        "non-gradient 0–1/8",
+        "inactive curriculum",
+    ],
+    "membership": "immutable within C0→C15; reassessment is permitted only at C15",
+    "stage_1_curriculum": "remains NO-GO; it must not be relabeled or admitted",
+    "actual_compliance_requirement": (
+        "Before any compliance claim, an authorized executor must recompute these "
+        "shares from hash-bound actual admission/training evidence."
+    ),
+    "final_eval_representation": "unchanged; use TERMINAL_ACTION_SHARES",
+    "does_not_authorize": ["CUDA", "training", "provider calls", "final-holdout access"],
 }
 
 SOURCE_TAXONOMY = {
@@ -272,6 +313,9 @@ def contract() -> dict[str, Any]:
         "target_cells": TARGET_CELLS,
         "task_type_shares": TASK_TYPE_SHARES,
         "terminal_action_shares": TERMINAL_ACTION_SHARES,
+        "recovery_c0_c15_training_exposure_amendment": (
+            RECOVERY_C0_C15_TRAINING_EXPOSURE_AMENDMENT
+        ),
         "source_taxonomy": SOURCE_TAXONOMY,
         "source_ranges": SOURCE_RANGES,
         "source_mix_assertion": "One selected mix must sum to 1.0; no silent normalization or core replacement. Curriculum 0.05-0.15 only when claimed, else exactly 0.",

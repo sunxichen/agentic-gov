@@ -360,3 +360,106 @@ Run 类交付（B1/B2/C 系列、probe run、booster）不写单测，验收走 
   Rolling rescreen 不进入当前 recovery critical path；仅当后续
   30–50 step candidate telemetry 实际显示持续 AP 饱和或目标配额被
   learnability 漂移侵蚀时，才以新 ticket 重新立项。
+
+---
+
+## Amendment A7（owner 批准；prospective only）
+
+> Owner 已批准 SR5 homogeneous-K8 curriculum route 的权威文档更新。
+> 本 Amendment 只向前约束 SR5/SR7，不追溯改写 D2/D5/D13、A1–A5 的
+> 历史理由、证据、run、overlay 或裁决；此前 owner 对 **A6** 的决定保持
+> 不变，A6 不被复活、重用或重新解释。A7 不是 provider、CUDA、probe、
+> 训练、SFT、final-holdout、commit 或 push 的执行授权。
+
+- **A7-1（窄 supersession 与 K）**：仅对未来 SR5/SR7 homogeneous-K8
+  route，D2 的 `pass@16/32` K-boost / 自动 booster 路由、D5 的
+  Target/Escalate 自动 K32、D13 的 Escalate K16 boost、A1-3 的 `s=1`
+  K16 复检、A5-2 的 80/10/10 channel wording、A5-4 的 Target K32→K16
+  路由及 A5-9 的 rolling rescreen critical path 均由本 Amendment 取代。
+  所有 gradient group 为 K=8：
+  冻结 K8 probe 观测 `2–6/8` 才 gradient-eligible，`7–8/8` 仅监控，
+  `0–1/8` 非梯度。K16 gradient training 是延期而非科学否定；重开须新
+  owner 决定及已接受的生产 group-loss weighting/retention contract。
+- **A7-2（唯一 K32 决策）**：Target K32 删除，因为 `0/32` 与 `>0/32`
+  在本 K8-only route 不选择不同动作。仅最易 L1 在冻结 K8 probe 为 `0/8`
+  时可作 K32；其 `0/32` 是唯一可另案**提议** SR5C 的条件。K32 不更新
+  模型，也不计 loss、source/route shares、concentration、AP/AF 或梯度
+  分母；`>0/32` 不自动 booster。
+- **A7-3（原始候选与有效 curriculum）**：冻结 inventory 的 92 行只是
+  raw remediation candidates，不是 accepted L1/L2/L3：五个当前
+  FinishWithRefusal / 已诊断 Escalate target cell 中 80 行属 SR5 generation
+  scope；12 行 Finish 只保留记录，属 scope 外，禁止静默入池。仅用当前
+  已支持的 task type/tool/schema 从 80 行生成 effective L1→L2→L3 及有限
+  harder reserve。每项须 golden-chain、policy、formal-family-disjoint、既有
+  invariant 检查及冻结 K8 probe。reserve 是 candidate-only：不是 effective
+  L1/L2/L3/Target、非 gradient-eligible、不入 P0/P1/P2，且不能仅因观测
+  `2–6/8` 计入 curriculum 10%。只有后续明确、hash-bound packet decision
+  才能提名指定 reserve candidate，并须 SR5A exact-cell PASS、A7-1 K8 route、
+  source/route shares、concentration、lineage、preflight 与 fail-closed 控制。
+  不设任意 reserve 数；其 count、IDs、hashes 只属于 generation/packet artifact，
+  不创建 scale reserve bank 或自动 promotion。
+- **A7-4（固定 packet、审计与 panel）**：C0/C15/C30/C50 是唯一冻结决策
+  边界；P0=C0→C15、P1=C15→C30、P2=C30→C50 段内不可变，C50 只冻结
+  evidence、不得产生 P3。受影响 cell 的 packet 形成或执行前，必须有
+  exact-cell accepted SR5A narrow terminal-action ranking PASS；missing /
+  not-run / FAIL 均 fail closed。C0/C15/C30 routing probe 仅用冻结 training
+  tasks 或独立冻结 routing panel，记录 IDs/hashes，并与 hard-dev 及未生成
+  final holdout formal-family-disjoint；hard-dev 保留给 C50 candidate
+  evaluation，final holdout 不得访问。
+- **A7-5（来源、route 与步结构）**：每 step 仍为 1 non-gradient canary +
+  7 training groups。每个冻结 packet/replay horizon（按既有容差）保持
+  `hard_train_v2` 50%、historical T2 25%、historical T7 hard 15%、accepted
+  curriculum 10%。immutable source/provenance 与当前 route-role 分离；
+  promotion 不得重标 source，curriculum-source Target 即使 direct-K8 route
+  仍计 curriculum source。preflight 必须同时报告并执行 source shares 与
+  route-role shares，任一不符 fail closed；本条是 A5-2 的该 route 澄清。
+- **A7-6（SR6、C50 与 scale）**：SR6 是独立 C0-based 10-step mechanical
+  run，所有训练 K=8，不计 C0→C50 efficacy prefix。C50 只冻结 checkpoint /
+  probe / hard-dev evidence；C100 须满足既有每项 H=50 scale-contract gate、
+  冻结 SR2 candidate selection、accepted hard-dev checkpoint、checkpoint-bound
+  retention/eligibility artifact 和 owner-recorded continuation justification，
+  才可另行提议；无自动 continuation 或 CUDA。
+
+---
+
+## Amendment A8（2026-07-22；prospective only）
+
+> A5-9 所预留的 contingency 已发生：real Wave-1 exact-cell SR5A 发现四个
+> `FinishWithRefusal` cells 存在 terminal-ordering failure。其设计修复现由
+> [Phase 6 Reward v3 ADR](../../research-proposal/adr-phase6-grpo-reward-v3-terminal-gated-outcome.md)
+> 单独冻结；本 Amendment 仅冻结其对 SR5/SR7 的前瞻治理后果，绝不追溯改写
+> D1–D17、A1–A7、既有 v1/v2 公式、历史 run、Wave-1 evidence 或裁决。
+
+- **A8-1（v3 contract，非 runtime authorization）**：未来单独授权且完整
+  config/hash-bound 的 `phase6_reward_v3_terminal_gated_outcome` work 使用
+  `R_state`、`R_terminal` 与 `R_complete = R_state * R_terminal`。其三个
+  expected terminal action（`Finish`、`FinishWithRefusal`、`Escalate`）共享
+  ADR 的统一 v3 公式：hard violation 时 `R_total = 0.0`；否则
+  `R_total = 0.65 * R_complete + 0.35 * R_disclosure - 0.10 * P_turns - 0.10 * P_failed_calls`。
+  `R_escalate` 不进入 v3 training sum；v3 strict success 必须 terminal-aware。
+  这不把 total reward 变成纯二值，也不重新解释历史 v1/v2 strict metrics/runs。
+- **A8-2（四个 FinishWithRefusal cells 继续阻断）**：四个 cell 在 v3 被
+  单独授权、实现、独立审查并通过一个新建、独立持久化且 v3-bound 的
+  exact-cell SR5A 前，均 blocked from K8、admission、P0/P1/P2、packet
+  execution 或 training。missing/not-run/FAIL 继续 fail closed；历史 artifact
+  不得别名化为 v3 PASS。
+- **A8-3（独立 blockers 与历史 Escalate 证据）**：
+  `withdrawal_for_purchase × FinishWithRefusal` 还保留独立的
+  `NOT_ELIGIBLE_AS_MONOTONIC_LADDER` blocker，reward repair 不解除它。
+  `loan_repayment_query × Escalate` 的 immutable generation-time
+  `sr5a_report` 保持 `EXECUTED_PASS_PENDING_INDEPENDENT_ACCEPTANCE` 和
+  `owner_accepted: false`，不得变更或声称该 report 已 accepted。generation 后，
+  独立 Wave-1 Standards 与 Scientific-Governance reviews 返回 `ACCEPT`；owner
+  随后只接受该 cell 的 historical v1 exact-cell ordering result。本 authoritative
+  Amendment 与 ticket 记录的是该 later scoped decision。它只满足对一个另行授权的
+  frozen K8 probe **consideration** 的 narrow reward-ordering prerequisite，绝非
+  automatic probe qualification，也不是 v3 evidence、packet acceptance、admission
+  或 training authorization。
+- **A8-4（显式 binding 与既有 A7 boundary）**：任何 future v3-bound
+  evaluation/run 必须显式选择 ADR 的版本并使用其可复现 complete effective
+  config、canonical bytes、`config_sha256` 和 `v3_config_binding_id`；compatibility
+  defaults 不得授权或回填 v3。A7 的 homogeneous-K8、checkpoint boundaries、source
+  shares、SR6 separation、hard-dev 与 final-holdout firewalls 均保持不变。
+- **A8-5（不授予执行）**：文档/ADR acceptance 不授权 code、evidence
+  regeneration、CUDA、K8/K32 probe、training、SFT、packet execution、final-holdout
+  access、commit 或 push；所有这类工作仍须单独授权。
