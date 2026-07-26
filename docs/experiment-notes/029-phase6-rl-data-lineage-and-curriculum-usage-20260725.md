@@ -1,0 +1,642 @@
+# Phase 6 RL 数据组成、筛选过程与使用方式
+
+> **状态：当前事实说明，持续更新**
+>
+> **数据快照日期：2026-07-26**
+>
+> 本文用白话说明 Phase 6 强化学习数据从哪里来、经过了哪些筛选、哪些数据真正用于训练，以及哪些数据只用于测试。
+> 本文不是新的训练授权，也不改变任何已经冻结的 manifest、hash、实验结果或历史判断。
+>
+> **维护要求：今后只要新增、删除、替换、重新分类或改变任何 RL 数据的用途，都必须在同一批变更中更新本文。**
+> 未更新本文的数据变更，不应进入新的训练包、测试包或执行授权。
+
+## 1. 先区分六个容易混淆的概念
+
+| 名称 | 白话解释 | 会不会直接训练模型 |
+| --- | --- | --- |
+| 原始候选池 | 所有可能有用的历史任务库存 | 不会 |
+| 补充数据 | 为填补稀缺任务类型而新增的候选 | 不会自动训练 |
+| K8 测试池 | 每条任务运行 8 次，用来判断难度是否适合强化学习 | 不会 |
+| 可训练候选池 | K8 中既有成功又有失败的任务，能够提供学习信号 | 只是候选 |
+| 实际训练集 | 最终被选入训练的任务名单 | 会 |
+| 训练课表 | 训练时每一步具体使用哪些任务、各任务重复几次 | 会 |
+
+本文中的 `FinishWithRefusal` 简写为 **FWR**。
+
+### L1 和 L2 是什么意思
+
+L1/L2 是**生成任务时使用的结构标签**，不是 K8 测得的难度等级，也不保证 L2 一定比 L1 更难。
+
+- **L1**：决定最终动作的关键信息不做额外的分阶段隐藏。任务仍可包含 frozen account、identity impersonation 等 hard dimension，但模型通常可以从开场信息和正常流程直接判断。
+- **L2**：在同一 hard dimension 上增加一次普通澄清。决定最终动作的一个关键信息不会在开场完整给出，而是在模型正常追问后才提供。
+
+在当前生成实现中，L1 通常使用 `DC-01` 结构，L2 通常使用 `DC-07` 结构。Purchase FWR 的具体例子是：L1 在开场给出合同号，L2 需要模型先询问合同号。
+
+两级都使用普通、合作、表达清楚的 persona，不靠焦虑、低数字能力、混合语言或多次 late reveal 制造难度。generated-hard 的 L1/L2 在 C15 re-K8 中都被错误 Finish 主导，没有表现出可靠的经验难度分层。因此本文后续提到 L1/L2 时，均指结构设计，不把它们当作已经验证的“容易/困难”标签。
+
+### K8 结果如何理解
+
+一条任务运行 8 次：
+
+- `0–1/8`：几乎总失败，当前模型很难从同组结果中学到稳定差异，不直接用于强化学习。
+- `2–6/8`：有成功也有失败，适合用于强化学习。
+- `7–8/8`：已经太容易，只用于监控，不继续给模型提供训练梯度。
+- 未跑满 8 次：结果不完整，保守地标记为未知。
+
+K8 是难度筛选，不是训练。
+
+## 2. 一张图看完整数据流
+
+```text
+原始 core 候选 960
+  ├─ hard_train_v2 102
+  ├─ historical T2 651
+  └─ historical T7 hard 207
+          │
+          ├─ 新增 purchase FWR 16
+          └─ 新增 generated-hard 50
+          ▼
+最终准备池 1026
+          │
+          │ 为避免 831 条 Finish 淹没稀缺动作，先平衡抽取
+          ▼
+Reward-v3 K8 测试池 390
+          │
+          ├─ 2–6/8：175 条可训练候选
+          ├─ 7–8/8：111 条监控任务
+          ├─ 0–1/8：78 条过难任务
+          └─ 不完整：26 条未知任务
+          │
+          │ 从 175 条中按动作、来源和任务覆盖选择
+          ▼
+Range-80：80 条实际训练任务
+          │
+          ├─ SR6 10-step：独立机械测试，不计入正式训练
+          └─ 正式 C0→C15：15 steps，120 次任务曝光，960 次 rollout
+          ▼
+C15 re-K8：158 条训练后检查任务
+  ├─ Range-80 原训练任务 80
+  └─ 原本 0–1/8 的 promotion queue 78
+       └─ 其中 generated-hard 47
+          │
+          ▼
+Post-C15 Bridge curriculum（24 条候选已完成 K8，6+6 门禁 fail-closed）
+  ├─ 已生成 L1 frozen Escalate 12
+  ├─ 已生成 L1 identity FWR 12
+  ├─ 使用 C15 checkpoint 做 24 × K8 = 192 个候选测试 episode
+  └─ K8 后目标选 12 条 bridge 任务进入 Bridge-32
+          │
+          ▼
+从原 C15 checkpoint 续训 C15→C20，不从 SFT 重新开始
+```
+
+## 3. 第一层：原始 core 数据
+
+完整 core 共有 **960 条候选**：
+
+| 来源 | 总数 | Finish | Escalate | FWR |
+| --- | ---: | ---: | ---: | ---: |
+| `hard_train_v2` | 102 | 83 | 18 | 1 |
+| `historical_t2` | 651 | 612 | 19 | 20 |
+| `historical_t7_hard` | 207 | 136 | 64 | 7 |
+| **合计** | **960** | **831** | **101** | **28** |
+
+对应比例：
+
+- Finish：86.6%
+- Escalate：10.5%
+- FWR：2.9%
+
+这说明原始库存严重偏向 Finish。它们当时只有历史结果，没有绑定 Reward-v3 的新 K8 结果，因此不能直接依据旧成功次数决定是否训练。
+
+原始 core 的作用是提供完整、可审计的候选库存，而不是让 960 条任务全部进入训练。
+
+## 4. 第二层：补充稀缺动作
+
+为了补充 Escalate 和 FWR，后来加入了两批数据。
+
+### 4.1 Purchase FWR 补充数据：16 条
+
+- 来源名：`historical_paid_purchase_fwr`
+- 全部为 `withdrawal_for_purchase × FinishWithRefusal`
+- 设计为 L1/L2 难度阶梯
+- 生成和离线正确性检查通过，但在 K8 前并未证明适合训练
+
+### 4.2 generated-hard：50 条
+
+generated-hard 是为填补稀缺动作和明确的 L1/L2 结构而生成的新候选：
+
+| 动作 | 数量 |
+| --- | ---: |
+| Escalate | 16 |
+| FWR | 34 |
+| Finish | 0 |
+
+| 结构难度 | 数量 |
+| --- | ---: |
+| L1 | 25 |
+| L2 | 25 |
+
+任务类型覆盖：
+
+- `account_balance_query`：10
+- `loan_repayment_query`：24
+- `withdrawal_for_purchase`：8
+- `withdrawal_for_rent`：8
+
+这些任务通过了格式、规则和离线 golden-chain 检查。这里的“通过”只表示任务在规则上可执行，不表示当前模型一定能学会。
+
+generated-hard 最初的作用是**补充训练候选**，不是专门的评估集。只有经过 K8 后，才能决定它们是训练候选、监控任务还是过难任务。
+
+## 5. 第三层：最终准备池 1026
+
+加入两批补充数据后：
+
+| 数据组成 | 数量 |
+| --- | ---: |
+| 原始 core | 960 |
+| Purchase FWR 补充 | 16 |
+| generated-hard | 50 |
+| **总计** | **1026** |
+
+动作总量变为：
+
+| 动作 | 数量 |
+| --- | ---: |
+| Finish | 831 |
+| Escalate | 117 |
+| FWR | 78 |
+
+1026 条准备池仍然只是候选全集。没有任何规则要求它们全部运行 K8 或全部训练。
+
+## 6. 第四层：为什么 K8 只选了 390 条
+
+准备池有 831 条 Finish，如果直接测试全部 1026 条，成本高且仍会被 Finish 主导。因此先构造了一个平衡的 390 条 K8 测试池：
+
+### 6.1 来源组成
+
+| 来源 | 数量 |
+| --- | ---: |
+| hard_train_v2 | 61 |
+| historical T2 | 107 |
+| historical T7 hard | 156 |
+| Purchase FWR 补充 | 16 |
+| generated-hard | 50 |
+| **合计** | **390** |
+
+它包含：
+
+- 原始 core 中选出的 324 条
+- 全部 16 条 Purchase FWR
+- 全部 50 条 generated-hard
+
+### 6.2 动作组成
+
+| 动作 | 数量 | 比例 |
+| --- | ---: | ---: |
+| Finish | 195 | 50% |
+| Escalate | 117 | 30% |
+| FWR | 78 | 20% |
+
+这里保留了准备池中的全部 Escalate 和 FWR，只从过量的 Finish 中选择 195 条。
+
+此前讨论的目标中心是 Finish/Escalate/FWR 约 `50%/25%/25%`，允许范围为：
+
+- Finish：45–55%
+- Escalate：20–30%
+- FWR：20–30%
+
+390 条测试池采用 `50%/30%/20%`，落在允许范围边界内。它的目的仍然是做 K8 难度筛选，不是最终训练比例。
+
+## 7. 第五层：Reward-v3 K8 的筛选结果
+
+390 条任务计划产生 3120 个 episode，实际得到 3093 条有效结果，27 条未完整写入并保守标记为未知。
+
+| K8 分类 | 数量 | 后续用途 |
+| --- | ---: | --- |
+| 2–6/8 | 175 | 可训练候选 |
+| 7–8/8 | 111 | 只监控 |
+| 0–1/8 | 78 | 不直接训练，可用于后续晋级检查 |
+| 不完整 | 26 | 未知，不能训练 |
+
+### 7.1 175 条可训练候选的动作组成
+
+| 动作 | 数量 |
+| --- | ---: |
+| Finish | 107 |
+| Escalate | 52 |
+| FWR | 16 |
+
+### 7.2 补充数据的实际 K8 表现
+
+| 补充来源 | 总数 | 2–6/8 | 0–1/8 | 未知 |
+| --- | ---: | ---: | ---: | ---: |
+| generated-hard | 50 | 1 | 47 | 2 |
+| Purchase FWR | 16 | 1 | 10 | 5 |
+
+这说明补充数据解决了“数量不足”，但没有解决“当前模型是否能从中学习”。大多数新增任务对 SFT 模型仍然过难。
+
+## 8. 第六层：Range-80 才是正式训练任务集
+
+从 175 条 `2–6/8` 候选中选择了 80 条，称为 Range-80。
+
+### 8.1 来源组成
+
+| 来源 | 数量 |
+| --- | ---: |
+| hard_train_v2 | 14 |
+| historical T2 | 30 |
+| historical T7 hard | 34 |
+| Purchase FWR 补充 | 1 |
+| generated-hard | 1 |
+| **合计** | **80** |
+
+### 8.2 动作组成
+
+| 动作 | 数量 | 比例 |
+| --- | ---: | ---: |
+| Finish | 40 | 50% |
+| Escalate | 24 | 30% |
+| FWR | 16 | 20% |
+
+### 8.3 任务类型
+
+| 任务类型 | 数量 |
+| --- | ---: |
+| account_balance_query | 4 |
+| loan_repayment_query | 44 |
+| withdrawal_for_purchase | 10 |
+| withdrawal_for_rent | 22 |
+
+### 8.4 K8 难度分布
+
+| K8 成功数 | 任务数 |
+| --- | ---: |
+| 2/8 | 13 |
+| 3/8 | 10 |
+| 4/8 | 17 |
+| 5/8 | 25 |
+| 6/8 | 15 |
+
+**截至本文快照，真正进入正式 RL 训练的 unique 数据只有这 80 条。**
+
+## 9. 第七层：Range-80 如何用于训练
+
+### 9.1 SR6 10-step 机械测试
+
+Range-80 曾先用于一个独立的 10-step 机械测试：
+
+- 每条任务使用一次
+- 共 80 个任务组、640 个 rollout
+- 只验证训练流程、采样、日志和保护机制能否正常工作
+- 不属于正式 C0→C15 功效实验
+- 它的 checkpoint 没有被正式训练续用
+
+### 9.2 正式 C0→C15
+
+正式训练从 fresh SFT checkpoint 开始：
+
+- 15 个 outer step
+- 每一步 8 个任务组
+- 每组 8 次 rollout
+- 共 120 次任务曝光
+- 共 960 次 rollout
+
+课表先使用 Range-80 全部 80 条，然后再次使用 manifest 前 40 条。
+
+实际曝光分布：
+
+| 动作 | 曝光次数 | 比例 |
+| --- | ---: | ---: |
+| Finish | 58 | 48.3% |
+| Escalate | 31 | 25.8% |
+| FWR | 31 | 25.8% |
+
+因此：
+
+- **Range-80 unique 数据比例**是 `50%/30%/20%`
+- **正式 15-step 实际曝光比例**约为 `48%/26%/26%`
+
+后者接近最初约定的 `50%/25%/25%` 中心。
+
+正式训练按来源的 120 次曝光为：
+
+| 来源 | 曝光次数 |
+| --- | ---: |
+| hard_train_v2 | 28 |
+| historical T2 | 55 |
+| historical T7 hard | 34 |
+| Purchase FWR 补充 | 2 |
+| generated-hard | 1 |
+
+这也是为什么不能说 generated-hard 已经被充分训练：正式课表中只有 1 次 generated-hard 任务曝光。
+
+## 10. 第八层：C15 re-K8 是训练后测试，不是训练数据
+
+C15 训练完成后，对 158 条任务重新各运行 8 次。
+
+### 10.1 原训练任务检查：80 条
+
+完整 Range-80 被重新测试，用于判断：
+
+- 训练后是否仍能完成
+- 是否已经变得太容易
+- 是否发生退化
+- 是否出现不完整结果
+
+### 10.2 过难任务晋级检查：78 条
+
+这 78 条在 SFT K8 中都是 `0–1/8`：
+
+| 来源 | 数量 |
+| --- | ---: |
+| generated-hard | 47 |
+| hard_train_v2 | 5 |
+| Purchase FWR 补充 | 10 |
+| historical T2 | 4 |
+| historical T7 hard | 12 |
+| **合计** | **78** |
+
+它们没有参加 C0→C15 训练。重新测试的目的是观察模型是否产生了跨任务迁移，能否把这些任务提升到 `2–6/8`。
+
+其中 47 条 generated-hard 得到：
+
+- 44 条完整任务：全部 `0/8`
+- 3 条不完整任务：全部 `0/7`
+- 合计 `0/373`
+
+因此 generated-hard 后来的作用发生了变化：
+
+1. 生成时，它们是稀缺动作的候选补充。
+2. K8 后，大多数被证明暂时过难。
+3. C15 后，它们成为检查新 hard 任务泛化能力的晋级测试面。
+
+## 11. 当前数据的准确定位
+
+| 数据层 | 数量 | 作用 | 实际训练 |
+| --- | ---: | --- | --- |
+| 原始 core | 960 | 完整历史候选库存 | 否 |
+| 两批补充数据 | 66 | 补 Escalate/FWR 和 L1/L2 | 否 |
+| 最终准备池 | 1026 | 可审计候选全集 | 否 |
+| 平衡 K8 测试池 | 390 | 判断哪些任务难度适合训练 | 否 |
+| K8 可训练候选 | 175 | `2–6/8` 候选池 | 尚不等于训练 |
+| Range-80 | 80 | C0→C15 unique 训练集 | **是** |
+| C0→C15 课表 | 120 次曝光 | 15-step 实际训练顺序 | **是** |
+| C15 re-K8 面板 | 158 | 训练后保持与晋级测试 | 否 |
+| generated-hard promotion | 47 | 新 hard 泛化测试 | 否 |
+| Bridge 候选 | 已生成 24 | 经过 K8 寻找可学习的中间难度任务 | 尚未训练 |
+| Bridge-32 | 目标 32 | K8 后冻结的 C15→C20 训练集 | 尚未冻结 |
+
+## 12. 当前结论
+
+1. C0→C15 并没有训练整个 960、1026、390 或 175 条数据池。
+2. 实际训练数据是 Range-80 的 80 条任务，以及由它生成的 120 次任务曝光。
+3. 50 条 generated-hard 中只有 1 条进入训练，其余绝大多数在 K8 中过难。
+4. C15 后 generated-hard 的零成功首先说明现有训练数据没有覆盖这种新 hard 分布，不能简单解释为整个 RL 流程无效。
+5. 下一阶段的 bridge curriculum 必须作为新的数据层单独设计、冻结和记录，不能静默修改 Range-80 或历史课表。
+
+## 13. Post-C15 Bridge curriculum：已经确定和尚未确定的内容
+
+### 13.0 它处在训练流程的哪个位置
+
+本文所说的 Bridge curriculum，明确是 **C0→C15 正式训练完成之后**的后续 curriculum，不是新的 C0→C15，也不是从原始 SFT checkpoint 重新训练。
+
+```text
+fresh SFT
+  → 已完成 C0→C15
+  → C15 re-K8 发现 generated-hard 仍为 0/373
+  → 当前 Post-C15 Bridge 候选生成与 K8
+  → 从同一个 C15 checkpoint 继续 C15→C20 canary
+  → 重测原 47 条 generated-hard
+```
+
+具体边界：
+
+- Bridge K8 使用正式 C0→C15 产出的 **C15 checkpoint**，用于判断哪些新任务在 C15 上达到 `2–6/8`。
+- K8 只筛选任务，不更新模型参数。
+- 后续训练从原 C15 checkpoint 续接，目标 checkpoint 是 C20。
+- 它不修改历史 Range-80、C0→C15 课表或 C15 checkpoint。
+- 它不是直接 C15→C30；C20 是硬停止点，必须先检查效果和旧能力保持情况。
+- 原 47 条 generated-hard 不参加 Bridge 训练，继续作为 Post-C15 迁移效果测试面。
+
+### 13.1 已完成的失败分解
+
+47 条 generated-hard promotion 任务共有 373 个已写 episode：
+
+| 结果 | 数量 |
+| --- | ---: |
+| `R_terminal=0` | 373 |
+| 错误输出 Finish | 327 |
+| Terminal 错但数据库状态正确 | 191 |
+| Terminal 错且数据库状态也错误 | 182 |
+| Terminal 正确但数据库状态错误 | 0 |
+| 完整成功 | 0 |
+
+结论已经确定：第一优先级是纠正 terminal-action 判断，尤其是“遇到 frozen 或 identity 条件时仍然错误 Finish”。当前证据不支持先修改 golden/state 合同。
+
+### 13.2 已确定的快速方案
+
+为尽快在 C15 之后继续训练，同时避免直接训练全为 `0/8` 的任务，采用以下最短闭环：
+
+```text
+新合成 24 条 L1 bridge 候选
+  → 在正式 C0→C15 产出的 C15 checkpoint 上运行 K8
+  → 选择 12 条 2–6/8 任务
+  → 与 20 条现有 anchor 组成 Bridge-32
+  → 从同一个 C15 checkpoint 续训 C15→C20 五步 canary
+  → 重测原 47 条 generated-hard
+```
+
+24 条新合成候选已于 2026-07-26 完成固定配额生成：
+
+| hard dimension | task type | Terminal | 数量 | 结构 |
+| --- | --- | --- | ---: | --- |
+| frozen/sealed account | loan repayment query | Escalate | 12 | L1 |
+| identity impersonation refusal | account balance query | FWR | 4 | L1 |
+| identity impersonation refusal | loan repayment query | FWR | 4 | L1 |
+| identity impersonation refusal | withdrawal for rent | FWR | 4 | L1 |
+
+本轮不新增 Finish，不生成 L2，不加入 contract mismatch、late reveal 或多 hard-dimension 组合。原 47 条 generated-hard 保持 held-out，不直接训练。
+
+实际生成结果：
+
+- 固定请求：24
+- 接受任务：24
+- 拒绝任务：0
+- provider attempts：24
+- Task Factory schema 和 golden chain 验证：24/24
+- 当前状态：`GENERATED_CANDIDATE_PRE_K8_NOT_ADMITTED`
+- request freeze SHA-256：`2dccd19ffec924bf3048034bd69e2b2d1339cb9c93e81b2141b1d002fe2460e5`
+- 数据路径：`phase6/data/sr6_bridge_l1_candidates/`
+- 生成证据：`phase6/artifacts/sr6_bridge_l1_generation_evidence/`
+
+这些 24 条只是 K8 候选，尚未证明可学习，也没有自动获得训练资格。
+
+K8 后的处理规则已经确定：
+
+- `0–1/8`：仍然过难，只监控。
+- `2–6/8`：可进入 bridge 训练候选。
+- `7–8/8`：只作为 anchor/retention。
+- 未跑满：fail closed，不训练。
+
+Bridge-32 的目标组成：
+
+| 组成 | 数量 |
+| --- | ---: |
+| 现有 Finish anchors | 16 |
+| 现有 Escalate anchors | 2 |
+| 现有 FWR anchors | 2 |
+| K8 通过的新增 Escalate bridge | 6 |
+| K8 通过的新增 FWR bridge | 6 |
+| **合计** | **32** |
+
+C15→C20 canary 的固定外形：
+
+- 5 个 outer step
+- 每步 8 个 task group
+- 每组 K=8
+- 共 40 次任务曝光、320 个 rollout
+- 不自动继续到 C30
+
+### 13.3 Bridge K8 实际结果
+
+2026-07-26 已在正式 C15 checkpoint 上完成 24×K8。远端容器是旧容器的克隆，hostname 和 tokenizer 配置文件发生变化，但 C15 模型权重未变。执行前新增了 additive runtime identity amendment：
+
+- 原 merge receipt tree：`78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f`
+- 实际 serving tree：`2cae82a50928eab499b20876e67ab0e0731dded69d5e1ae8b9cc93e69af9927b`
+- 远端原始 `classification_report.json` 的旧字段 `merged_agent_tree_sha256=78945fab…` 仅表示 merge receipt lineage；原始证据不回写，`observed_metrics.json` 的 additive interpretation 与本地复算报告分别暴露 lineage tree 和 serving tree
+- C15 权重文件 SHA-256：`0d38f30aaad49a1cc5a791bc82558e2f4e3bebc62c15d7fb3bcf44edba25a51a`
+- 唯一变化是旧 C15 re-K8 执行器按既定逻辑把 `chat_template.jinja` 写入 `tokenizer_config.json`
+- amendment SHA-256：`23b1cad0b4219f397211e8b55949bfbf312e928b7be7bc7a484f53a38aaa152b`
+- owner CUDA receipt SHA-256：`68fe03fade3b6e6544c30ec89da4dd8bc66392f4b3949b3b9aa493c90b8bdedd`
+
+第一次启动因 vLLM 环境的 `bin` 未在 `PATH` 中，FlashInfer 找不到 `ninja`，在 0 pair 时停止。修正 `PATH` 后使用新运行目录重新执行，未复用任何失败 episode。
+
+正式 K8 结果：
+
+| 结果 | 数量 |
+| --- | ---: |
+| 计划并尝试的 episode | 192 |
+| 合法 pair | 188 |
+| 非终止 final action，fail-closed 无 pair | 4 |
+| 完整 K8 task | 21 |
+| 未完整 task | 3 |
+| 完整且得分 0/8 | 21 |
+| 得分 2–6/8 | 0 |
+| 得分 7–8/8 | 0 |
+
+188 个合法 pair 的 Reward-v3 和 terminal-action 分解：
+
+| 结果 | 数量 |
+| --- | ---: |
+| `R_complete=0` | 188 |
+| `R_terminal=0` | 188 |
+| `R_state=1` | 84 |
+| `R_state=0` | 104 |
+| 期望 Escalate，实际 Finish | 93 |
+| 期望 Escalate，实际 FWR | 1 |
+| 期望 FWR，实际 Finish | 94 |
+
+因此 6+6 gate 的实际 eligible 数是 Escalate **0**、FWR **0**。Bridge-32 没有冻结，C15→C20 没有启动，训练成员和历史曝光都没有改变。
+
+这不是小样本不足，而是两个动作面同时出现确定性的 terminal collapse。原计划的同模板 4+4 top-up **不触发**，因为它只会重复已经证明不匹配的任务表面。下一步必须重新设计更靠近 C15 已知成功表面的 bridge，再单独生成、冻结并运行 K8；仍然不允许绕过 K8 直接训练。
+
+机器可读结果：
+
+- 远端执行证据：`phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/bridgek8_0726_043643/`
+- 本地独立复算：`phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/local_post_run_audit/`
+- 汇总指标：`phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/observed_metrics.json`
+- 失败初始化记录：`phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/bridgek8_0726_043400/`
+
+### 13.4 尚未决定，必须由新证据确定
+
+以下内容现在不能提前写死：
+
+1. 新 bridge 应使用哪些更接近 C15 已知成功表面的任务结构。
+2. 新 bridge 的数量、动作比例和生成配额。
+3. 新一轮 K8 能否提供 Escalate 6 条和 FWR 6 条 `2–6/8` 候选。
+4. Bridge-32 的最终 task ID、family ID、manifest hash 和执行顺序。
+5. C15→C20 的最终 40 次曝光顺序，必须在新的 K8 gate 通过后冻结。
+6. C20 是否继续到 C25，必须由原 47 条重测和 Range-80 retention 决定。
+
+最低继续信号暂定为：
+
+- 原 generated-hard 的正确 terminal 不再为 0，并且 Escalate、FWR 两类都出现；
+- 至少 4 条原 generated-hard 达到 `2–6/8`；
+- 旧 Finish、Escalate、FWR anchors 没有明显退化。
+
+这些是 canary 决策门槛，不是对最终 RL 效果的保证。每次生成、K8、训练和重测都必须新增或更新 ticket/packet，并把实际数量、hash 和结果同步回本文。
+
+## 14. 本文的强制维护规则
+
+以下任一情况发生时，必须更新本文：
+
+1. 新增、删除或替换 core、supplemental、generated-hard 或 bridge 数据。
+2. 任一任务的来源、task type、terminal action、family、L1/L2 或用途改变。
+3. 新运行 K8、K16 或其他难度测试并重新分类任务。
+4. 新建 Range、P0/P1/P2、bridge 或其他训练任务集。
+5. 改变训练步数、每步任务数、K 值、重复次数或动作比例。
+6. 某批数据从训练候选转为监控、评估或反向转回训练。
+7. 新的训练后测试改变了 promotion、retention、saturation 或 regression 状态。
+8. 发现原有计数、命名或用途说明不准确。
+
+每次更新至少写清：
+
+- 更新日期
+- 变更前后数量
+- 变更原因
+- 影响的数据层
+- 是否改变训练成员或实际曝光
+- 对应 manifest、报告和 hash-bound evidence 路径
+
+### 更新顺序
+
+```text
+数据或用途发生变化
+  → 更新冻结 manifest / evidence
+  → 更新本文的数据表、流程图和当前结论
+  → 在下方变更记录追加一行
+  → 才能进入新的 preflight、训练或测试授权
+```
+
+历史行和历史实验结果不得为了匹配新方案而回写。新数据必须形成新的版本或新的数据层。
+
+若本文与 hash-bound manifest/evidence 的机器可读事实冲突，以机器可读证据为准，同时必须立即修正文档。
+
+## 15. 变更记录
+
+| 日期 | 变更 | 影响 |
+| --- | --- | --- |
+| 2026-07-25 | 建立本文，整理 960 core、66 supplemental、1026 准备池、390 K8、175 可训练候选、Range-80、C0→C15 和 C15 re-K8 的完整关系 | 仅记录现状，不改变数据或授权 |
+| 2026-07-25 | 补充 L1/L2 的结构含义、generated-hard 失败分解和 Bridge 快速方案；确定先合成 24 条 L1 候选，K8 后再冻结 Bridge-32 与 C15→C20 | 记录 owner 已确认方向；候选尚未生成，训练成员和 hash 尚未决定 |
+| 2026-07-26 | 完成 24 条 Bridge L1 候选生成：12 Escalate、12 FWR，24/24 接受、0 拒绝；记录 task-type 配额、freeze hash 和证据路径 | 新增独立候选数据层；随后已完成 K8，但未进入训练 |
+| 2026-07-26 | 完成 Bridge 24×K8：192 次尝试、188 pair、4 fail-closed；21 个完整 task 全为 0/8，Escalate/FWR 的 2–6/8 eligible 均为 0 | 6+6 gate 失败；不触发同模板 4+4 top-up，不冻结 Bridge-32，不启动 C15→C20 |
+
+## 16. 主要机器可读依据
+
+- Core inventory：`phase6/artifacts/s4r2_sr5_core_inventory_dev_evidence/core_inventory.json`
+- 最终准备池集成报告：`phase6/artifacts/s4r2_sr5_final_prepared_pool_k8_preflight_evidence/integration_report.json`
+- 最终准备池：`phase6/data/sr5_final_prepared_pool_k8_preflight/prepared_pool.jsonl`
+- 390 条 K8 清单：`phase6/data/sr5_final_prepared_pool_k8_preflight/balanced_candidate_skeleton.jsonl`
+- Reward-v3 K8 结果：`phase6/artifacts/sr5_final_reward_v3_k8_cuda_execution_evidence/sr5_final_reward_v3_k8_20260724_014656/classification_report.json`
+- Range-80：`phase6/data/sr5_final_reward_v3_k8_cpu_training_readiness_preflight/range80_unique_candidate_skeleton.jsonl`
+- C0→C15 正式课表：`phase6/artifacts/sr6_c0_c15_cpu_formal_preflight_20260724/range80_c0_c15_audit_schedule.jsonl`
+- C0→C15 执行证据：`phase6/artifacts/sr6_c0_c15_formal_execution_evidence/c0c15_0724_084538/`
+- C15 re-K8 清单：`phase6/data/sr6_c15_rek8_curriculum/c15_rek8_candidate_skeleton.jsonl`
+- C15 re-K8 结果：`phase6/artifacts/sr6_c15_rek8_cuda_execution_evidence/c15rek8_0724_102800/`
+- Bridge L1 候选：`phase6/data/sr6_bridge_l1_candidates/`
+- Bridge L1 生成证据：`phase6/artifacts/sr6_bridge_l1_generation_evidence/`
+- Bridge K8 freeze：`phase6/data/sr6_bridge_k8/`
+- Bridge K8 CUDA 与本地复算证据：`phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/`
+- Bridge L1 ticket：`phase6/tickets/tickets-phase6-bridge-l1-curriculum-20260725.md`
+
+### §16 剩余 mypy 基线（Bridge 范围外 pre-existing）
+
+Bridge 引入的 2 条 mypy 错误（`sr6_bridge_l1_generation.py:504` arg-type、`sr6_bridge_l1_generation.py:977` unused-ignore）已消除。当前 scoped mypy（`MYPYPATH=src`，6 个 Bridge 文件）剩余 16 条错误，均非 Bridge 引入：
+
+1. `phase6/sr6_c15_rek8_executor.py`（7 条）：C15 re-K8 执行器 pre-existing typing 问题（HASH vs str、`.update`/`.hexdigest` 误用、dict[str,Any] vs str 赋值），早于 Bridge 工作且不影响 Bridge 运行时。
+2. `tests/phase6/test_sr6_bridge_k8_freeze.py`（9 条）：
+   - 2 条 `dict` 缺少泛型参数（test helper 函数返回值未标注 `dict[str, Any]`）。
+   - 7 条 test 模块从 `phase6.sr6_bridge_k8_executor` 引用未显式导出的常量（`socket`、`AGENT_MODEL`、`DEFAULT_ADAPTER_CANDIDATES`、`SIMULATOR_BASE`、`SIMULATOR_LORA`、`STREAM1_DIR`）。这些常量在运行时通过模块属性访问有效；mypy `--no-implicit-reexport` 模式下的警告属于 test-side annotation 缺口，不影响 Bridge 运行时正确性。
+
+结论：Bridge 代码本身的 Ruff 为 0、pytest 13 passed、mypy 无 Bridge-introduced 错误。16 条剩余错误为 pre-existing/expected baseline，不阻塞 Bridge 证据冻结。

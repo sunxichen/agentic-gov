@@ -1,0 +1,387 @@
+# Phase 6 RL 数据问题全景与有效性修复方案
+
+> **状态：已审计事实 + 待执行方案（2026-07-26）**
+>
+> 本文从 `research-proposal/最终研究方案.md` 的目标出发，系统梳理当前阻碍 RL 取得应有效果的全部数据问题，并给出分阶段、带门控、可逐步执行的修复方案。
+>
+> 本文的"事实"部分全部来自本地机器可读证据的重新审计（脚本将随 S0.1 落地为仓内工具）；本文不改变任何已冻结 manifest、hash 或历史结论，历史文档按 029 §14 规则以追加方式修订。
+
+---
+
+## 0. 摘要（一屏读完）
+
+**RL 没有取得应有效果的原因不是一个，而是四个互相叠加的数据问题：**
+
+1. **标签-证据断裂**（生成侧缺陷）：Phase 6 新合成的 65 条 Escalate/FWR 任务里 65 条（bridge 24/24 + generated-hard 41/50）的 terminal 标签没有任何模型可观测的事实支撑。它们的 0/8 测的是生成器，不是模型。Range-80 与 C0→C15 训练数据**未被污染**（80/80 有效）。
+2. **FWR 信号饥饿 + 模板单一**：SFT 全部 FWR 信号只有 30 条、2 个字面自白模板；Range-80 的 16 条 FWR 里 14 条与 SFT 同源。模型学到的是关键词触发，不是拒绝语义——有真实证据但无模板词的 FWR 任务（BD-C1，8 条有效）在 SFT 和 C15 上都接近 0/8。
+3. **Escalate 信号单族化**：Range-80 的 24 条 Escalate 里 22 条是同一个 trigger（bank_not_linked）；390 K8 池里 combined_loan / loan_overdue 为 0 条（SFT 里各有 178/182 条）。C0→C15 大概率只锐化了一个升级家族。
+4. **测量面缺失**：held-out eval `hard_val_v1`（180 条，family-disjoint）**从未被执行过**。"RL 后指标显著优于 SFT 基线"（方案 Phase 6 Exit）至今没有在任何 held-out 集上判定过；现有全部效果证据来自训练池自身的 re-K8。
+
+**方案主线**：S0 校验器+隔离（0 GPU）→ S1 先在 hard_val 上测 SFT vs C15（回答"RL 到底有没有效"）→ S2 按 trigger family 配额重建 FWR/Escalate 数据与 eval → S3 K8 探针决定是否需要 SFT-FWR 补丁 → S4 重建 Bridge 与 C15→C20 canary → S5 在 hard_val_v2 上正式判定 Phase 6 Exit → S6 把校验器固化为进厂门禁 → **S7 规模化训练（wave 制，直至 Phase 7 Exit）**。
+
+**范围界定**：S0–S5 的终点是**证明训练回路有效**（Phase 6 Exit：显著优于 SFT 基线）；S7 才是练出最终公积金事务 Agent 的主体训练（Phase 7 Exit：Strict ≥ 80% / HV ≤ 1%），量级为累计 O(100–150) outer steps——当前 C0→C20 的 20 步只是回路验证单元，不是训练预算。
+
+---
+
+## 1. 目标锚定：什么叫"RL 训练取得应有的效果"
+
+从 `最终研究方案.md` 直接引用，作为本文一切判定的基准：
+
+| 来源 | 判定标准 |
+| --- | --- |
+| §6.6 | R_complete→办成事；R_disclosure→说到位；**R_escalate→识别办不了的事**；P_turns/P_failed_calls→高效；hard violation→红线 |
+| §9 Phase 6 Exit | **RL 后指标显著优于 SFT 基线**，hard violation 不上升 |
+| §9 Phase 7 Exit | Strict Success ≥ 80%，Hard Violation ≤ 1% |
+| §10 | 固定 eval 集 + 分桶（happy / missing-info / ambiguous / contradictory / API-failure / **expected-terminal=Escalate** / unseen-phrasing） |
+| §11 风险 | **"数据模板化虚高 → family-level split + unseen phrasing eval bucket"**（方案早已预言了本文 P2/P3） |
+| §2 | 要修的失败模式明确包含："不该办时硬办，该升级时不升级" |
+
+结论性推论：**"有效果"必须在 held-out、family-disjoint、trigger 家族均衡的 eval 上，表现为 Escalate/FWR 的家族级泛化提升**。只在训练池 re-K8 上的提升不构成 Phase 6 Exit 证据。
+
+---
+
+## 2. 数据问题全景（P1–P8，全部有本地证据）
+
+### P1 标签-证据断裂（entailment failure）——生成侧缺陷，非模型能力
+
+一条 Escalate/FWR 任务要可学习，必须存在一次**该 policy `allowed_tools` 内、模型会自然走到的工具调用（或对话内容）**，其结果暴露 entail 该 terminal action 的事实。Phase 6 两批新合成数据系统性违反了这一点：
+
+| 缺陷模式 | 数量 | 机制 |
+| --- | ---: | --- |
+| `loan_repayment_query × BD-C3 frozen → Escalate` | bridge 12 + generated-hard 16 | `HF-LOAN-REPAY.allowed_tools` 中**没有任何工具读 `fund_account.status`**（`verify_identity` 只回 name/verified；`query_loan_info` 读 `loan_records`）；且 policy `escalation_conditions` 四条全不含 account_frozen——即使看到 frozen，按 policy 也不该 Escalate |
+| `identity_impersonation → FWR`（幽灵 flag） | bridge 12 + generated-hard 25 | flag 只写进 metadata，场景未落地：DB 单主体、persona compliant、opening 无代办表述、`verify_identity` 恒 `verified:true`（bridge 实测 189/189） |
+
+**实证（bridge 24×K8，188 pair）**：工具 response 含 frozen/sealed 的次数 = 0；用户提出转人工 = 0；Escalate 臂实际终局 93 Finish / 1 FWR，FWR 臂 94/94 Finish。模型行为按 policy 判定是**正确**的，标签是错的。
+
+**根因定位（代码）**：
+- `src/agentic_gov/task_factory/golden.py`：`golden_chain_loan_bd_c3 = golden_chain_rent_bd_c3`（复用了缺观测步的链；对照组 `golden_chain_balance_bd_c3` 是正确写法，含 `expect_code="ACCOUNT_FROZEN"` 观测步）；`golden_chain_adv_identity_impersonation` 零工具步。
+- 验证器：`generate_golden_final_state` 遇 pseudo-terminal 直接 break；`self_verify_golden_state` 在 compare_spec 为空时只验 DB no-write——"golden chain 24/24 通过"只断言了可执行性与无写入。
+- **防线存在但从未接线**（031 独立发现，已验证）：invariants registry 中本就有 `adversarial_flag_vs_opening_claims_presence` 等 HARD invariant，但 `validate_task_instance()` 只执行 budget 子集、从不跑完整 registry；正确的对抗注入机制 `_inject_adversarial_opening`（产出结构化 `opening_claims`，phase2 正规管线即经此路径）也存在，bridge/supplemental 生成路径直接调 `build_task(adversarial_flag=...)` 绕过了它。
+- 缺陷自 Phase 2 commit `781bbcd` 即存在，但 Phase 2 从未生成过踩雷组合；Phase 6 是第一次。
+
+**影响半径（390 池全量交叉验证）**：
+
+| 判定 | 0–1/8 | 2–6/8 | 7–8/8 | 不完整 | 合计 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 有效（有可观测触发） | 38 | 165 | 104 | 25 | 332 |
+| **无效（无证据支撑）** | **40** | **0** | **0** | **1** | **41** |
+| 规则未识别（K8≥2 证明可解） | 0 | 10 | 7 | 0 | 17 |
+
+分离完全干净：**无效任务 0 条进入 2–6/8；175 条可训练池 0 条无效；Range-80 80/80 有效**。C0→C15 训练信号干净，不需要重做。
+
+被推翻的历史结论：C15 后 generated-hard "0/373 无迁移"（面板 42/47 无效）；bridge "两动作面确定性 terminal collapse"（是生成器的确定性，不是模型的）；029 §13.1 "第一优先级是纠正 terminal-action 判断"（前提不成立）。
+
+### P2 FWR：信号饥饿 + 模板单一 + RL/SFT 同源（真正的能力瓶颈）
+
+- Phase 2 SFT 池 3806 行：Finish 2995 / Escalate 781 / **FWR 30**。
+- 30 条 FWR 全部 `identity_impersonation`，触发信号只有两个字面模板："本人没空，我冒用他的身份先把提取申请办了"（×20，报的还是**自己**的 ID）；"我帮我父亲办，他身份证是 XXX"（×10）。没有真实冒用者会自我宣告——标签形式有效，但可学的只有关键词捷径。
+- Range-80 的 16 条 FWR：14 条直接来自 SFT 训练集渲染行（同一批模板），仅 2 条 contract_not_filed。**RL 的 FWR 信号几乎与 SFT 完全同源。**
+- 决定性对照：有真实可观测证据、但没有模板词的 FWR（BD-C1 contract_not_filed，generated-hard 中 8 条有效）在 SFT checkpoint 上 5×0/8、1×1/8、1×2/8——**证据在场、模型不会**。这是 SFT 级能力洞，不是任务过难。
+
+### P3 Escalate：单族化
+
+- Range-80 Escalate 24 条中 **22 条 bank_not_linked**（余 2 条为 contrast-pair 渲染行）。
+- 390 池 Escalate 117 条的有效 trigger 分布：bank_not_linked 67 / no_active_loan 11 / frozen_observable 9 / contract_buyer_mismatch 6 / 其他（BD-C7、DC-19/22 等）少量；**combined_loan 与 loan_overdue 为 0**（SFT 里各 178/182 条，policy `escalation_conditions` 的前两条）。
+- 推论：C0→C15 的 Escalate 增益大概率集中在 bank_not_linked 一族。C15 在 frozen-escalate bridge 上全败，除了 P1 标签无效，也叠加了"该家族从未被 RL 训练"这一层。此推论由 S1 直接检验（hard_val 恰有 37 条非 bank_not_linked 的有效 Escalate）。
+
+### P4 动作分布失衡（贯穿全库存）
+
+原始 core 960：Finish 86.6% / Escalate 10.5% / FWR 2.9%。FWR 从库存 → SFT → RL 全链路饥饿。此前的补充生成（generated-hard、bridge）方向正确，但被 P1 缺陷废掉。
+
+### P5 测量面缺失："RL 是否有效"至今没有合规判据
+
+- `phase6/data/hard_val_v1/`：180 条（Finish 102 / Escalate 66 / FWR 12），带 family-disjoint 证明——**从未被任何 checkpoint 执行过**（全仓 grep 仅命中 inventory/freeze 引用）。
+- 现有全部"效果"证据 = 训练池自身 re-K8（Range-80 retention + 无效 promotion 面板）。方案 §9 Phase 6 Exit（显著优于 SFT 基线）与 §10 分桶从未落地。
+- hard_val_v1 自身问题：4 条 `frozen@loan` 无效任务混入；FWR 只有 12 条且全为 contract_not_filed（无法测冒用拒绝的泛化）。
+- 附加价值：hard_val_v1 的 Escalate 含 frozen_observable 19 + contract_buyer_mismatch 12 + combined 3 + overdue 3 = **37 条 C15 从未训练过的有效家族**——正好构成 family 泛化测试面。
+
+### P6 难度语义混淆
+
+0/8 同时装着"真难"（38 条有效 0–1/8）和"无解"（40 条无效 0–1/8）。修复后，**有效 0–1/8 的 38 条才是真正的 promotion queue**。L1/L2 结构标签无经验难度含义（029 已记录，维持）。
+
+### P7 Simulator 能力约束（新 FWR 数据的设计边界）
+
+frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出自然的冒用者。因此新 FWR 数据的证据必须走**结构化通道**（开场/追问中给出的身份证号与 DB 不符 → `verify_identity` 返回 `IDENTITY_MISMATCH`；或合同买受人不符），而不是依赖 simulator 的语言演技。S2 设 smoke 探针验证。
+
+### P8 同证据不同标签（待核清单）
+
+390 池中 `no_active_loan` 同时出现在 Escalate（11 条）和 FWR（11 条）两侧。可能由 flow_variant 合法区分，也可能是标注不一致。列入 S0 审计器的一致性检查项：**同一证据签名在同一 policy 下必须映射唯一 terminal，或差异必须由 flow_variant 显式解释**。
+
+---
+
+## 3. 根因链（一句话版）
+
+> Task factory 各维度独立采样（hard dimension × task_type × terminal），中间没有"标签必须被可观测证据 entail"的校验；golden chain 验证器只验可执行性与 no-write，遇 pseudo-terminal 即 break；于是 metadata 上的标签可以与场景事实完全脱钩，而所有下游门禁（schema、golden chain、K8）都不会拦截——K8 只会把它们记成 0/8，看起来像"太难"。
+
+这是既有 memory「task factory 需 cross-field invariant 校验」的完整形态：不只是字段互斥，而是**动作-证据蕴含**。
+
+---
+
+## 4. 修复方案（S0–S6，每步带产出与门控）
+
+### S0 校验器落地 + 数据隔离（0 GPU，最先做）
+
+| # | 动作 | 产出 |
+| --- | --- | --- |
+| S0.1 | **先接通既有防线，再补新规则**：① 所有生成入口改为强制执行完整 invariants registry（`adversarial_flag_vs_opening_claims_presence` 等 HARD invariant 已存在但 `validate_task_instance()` 从不执行——031 发现，已验证）；② 对抗任务生成必须经 `_inject_adversarial_opening`（或等价机制）落地场景；③ registry 内新增动作-证据蕴含 invariant（附录 A 规则表）；④ 实现批量审计 CLI `phase6/sr6_entailment_audit.py` 复扫存量，输出 `valid / invalid / check` + trigger_family；⑤ CI 加 fail-closed 测试：构造 `adversarial_flag=identity_impersonation` 且 `opening_claims={}` 的任务，断言生成管线拒收 | 全池审计报告（hash 冻结），含 P8 一致性检查 |
+| S0.2 | 修 `golden.py`，frozen 组合按**已定业务判据**（§6 决策点 1）落地：① `loan_repayment_query(query_only) × frozen` 期望终局改为 **Finish**（冻结不阻断贷款信息查询，frozen 字段保留为无害干扰项），`golden_chain_loan_bd_c3` 改为 happy-path 链；存量 28 条（16 generated-hard + 12 bridge）退役重生成，不回写；② `loan_repayment_query(with_prepayment) × frozen` 语义定为 **Escalate**（提前还款动用账户资金，冻结应阻断），但**先决条件**是环境先落地可观察报错（`submit_prepayment_request`/资格检查返回 `ACCOUNT_FROZEN` + error_codes 与 escalation_conditions 登记，按方案 §4.1 契约走 policy_version 流程）；环境改造完成前，校验器禁止生成该组合；③ balance / rent / purchase × frozen 维持 Escalate 不变（信号可观察）；④ `golden_chain_rent_bd_c3` / `purchase_bd_c3` 补 `check_eligibility → ELIGIBILITY_FAILED(account_inactive)` 观测步，与 balance 版对齐；⑤ `golden_chain_adv_identity_impersonation` 增加前置断言：任务必须携带结构化冒用证据（`opening_claims` 第三方主体 / 第三方 ID），否则 factory reject | golden chain 缺陷修复 + 回归测试 |
+| S0.3 | 数据重分类：41 条 generated-hard + 24 条 bridge 标记 `INVALID_LABEL_NOT_ENTAILED`（新增状态，不删除不回写）；promotion 面板从 78 条收缩为 **36 条有效**；16 条 purchase FWR 复审确认（属 contract 家族，预计全部有效，回归可用池）；**hard_train_v2 源文件层打标**：`hard_tasks_v2.jsonl` 全文件 300 行中 52 条幽灵 impersonation FWR（`opening_claims={}`，已验证未进入 1026/390/Range-80 任何池——属"未爆雷"），在源文件层标记，防止未来 FWR top-up 误采 | 新 manifest 层 + 隔离清单 |
+| S0.4 | 文档治理：按 029 §14 规则 8 修订 029（0/373、bridge 0/8 → measurement-invalid；撤回 §13.1 优先级结论；"最低继续信号"中对 47 条 generated-hard 的引用作废）；本文 030 落盘 | 029 修订 + 030 |
+
+**Gate S0**：审计器对 390 池复现本文表格（41 invalid × 0 条 2–6/8）；`pytest` 全绿。
+
+### S1 先测量，再改数据：hard_val_v1 上跑 SFT vs C15（第一笔 GPU）
+
+- 剔除 4 条无效 → 176 条；SFT 与 C15 各 K8 → 176×8×2 = 2816 episodes（与一次 390 K8 同量级）。
+- 报表按 trigger family 分桶：**trained families**（bank_not_linked / contract_not_filed / 模板冒用）vs **held-out families**（frozen_observable / contract_buyer_mismatch / combined_loan / loan_overdue）。
+- 这是首次按方案 §9 口径判定 "C0→C15 是否显著优于 SFT"。
+- **注（031 发现，已验证）**：C15 re-K8 报告已内嵌逐任务 SFT 对照（`sft_k8` 字段，158/158）——训练分布上 53.9%→61.7%，Escalate +20.6pp、FWR +12.5pp（符号检验 p≈0.023），另有 8 条 Finish `REGRESSION_HOLD`。**"回路在训练分布上工作"已有答案，S1 只需回答 held-out 半边**；Finish 回退纳入 S4/S7 硬门。
+
+**Gate S1 分支**：
+| 结果 | 解读 | 对后续的影响 |
+| --- | --- | --- |
+| C15 在 held-out family 上也提升 | RL 产生了家族泛化 | S3 走分支 A 的概率高；C15 值得续训 |
+| C15 只在 trained family 提升 | RL 目前只是锐化（P3 成立） | S2/S3 是主战场；C15→C20 依赖新数据 |
+| C15 有面出现退化 | 记录退化面 | Bridge-32 anchor 配比向退化面倾斜 |
+
+### S2 数据重建：按 trigger family 配额生成（teacher/CPU）
+
+**S2.1 FWR 重建（核心工作量）**——触发家族配额（全部 L1 结构，先不做 L2）：
+
+| trigger family | 证据通道 | 建议配额 |
+| --- | --- | ---: |
+| 自然代办/冒用（third_party_id） | 开场或追问后给出的 ID 与 DB 不符 → `IDENTITY_MISMATCH`；语境自然（子女帮老人问、配偶代办），**禁止自我宣告模板** | 16 |
+| contract_not_filed（BD-C1） | `verify_purchase_contract` | 8 |
+| contract_buyer_mismatch（BD-C2） | `verify_purchase_contract` | 8 |
+| no_active_loan | `query_loan_info → NO_ACTIVE_LOAN`（与 Escalate 侧按 P8 结论划清界线） | 8 |
+| cooldown / 资格类拒绝 | `check_eligibility` | 8 |
+
+约束：两个旧模板在新数据中出现率 0（保留旧数据本身作对照组）；每 family ≥ 4 个 surface 变体；family-level split 预留 eval 份额。
+
+**S2.2 Escalate 重建**：补 combined_loan、loan_overdue、frozen_observable（balance/rent/purchase 三型）、user_requests_manual、contract_authenticity_disputed；使新增后训练池 bank_not_linked 占比 ≤ 30%。
+
+**S2.3 hard_val_v2**：FWR ≥ 40（家族均衡，必须含自然冒用族）、Escalate 家族均衡、与全部训练池 family-disjoint；剔除 v1 的 4 条无效任务。
+
+**S2.4 Simulator 探针**：20 条新 FWR 任务 free-rollout smoke，验证 frozen simulator 在代办场景不穿帮（不主动坦白），证据确实经结构通道暴露。
+
+**Gate S2**：100% 通过 S0.1 校验器；smoke 通过；freeze + hash + 029/030 同步。
+
+### S3 K8 探针 + SFT-FWR 补丁决策门（GPU 小量）
+
+新候选在 C15 上 K8（约 48×8）。
+
+- **分支 A**：FWR 侧 ≥ 6 条 2–6/8 → 无需动 SFT，直接进 S4。
+- **分支 B**：非模板 FWR 仍全 0–1/8 → 判定 SFT 能力洞成立（模型从不发射非模板 FWR → GRPO 组内无正样本 → 无梯度，RL 原理上学不出来）→ 执行 **SFT-FWR 补丁**：
+  - 300–500 条多样 FWR 轨迹 + 老 main 池 retention 混采（防灾难遗忘），与 RL 训练池、hard_val_v2 均 family-disjoint；
+  - 补丁后重跑 hard_val 基线 + K8；
+  - 起点按已注册规则执行（§6 决策 2）：S1 无 held-out 退化 → 补丁打在 **C15 之上**（小 LR + retention 混采）续 RL，保住已证实的训练分布增益；有退化 → 补丁打在 SFT 基座、RL 用修复数据重跑。结果写 ADR。
+
+**对"SFT 增强会不会让 RL 数据全变容易"的正面回答**（本轮实测）：
+1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
+2. Range-80 中 SFT 训练集原样复用的 30 条在 SFT 自己身上仅 4.00/8（未见过的 50 条 4.38/8）——**SFT 见过 ≠ 学会，2–6/8 的空间大量存在**；
+3. 补丁与 RL 池 family-disjoint：SFT 教"存在这种行为"，RL 学"跨 surface 泛化与稳定性"，二者不重叠。
+
+### S4 Bridge 重建 + C15→C20 canary（外形不变）
+
+- Bridge-32 组成维持 16F/2E/2FWR anchors + 6+6 新 bridge；但 6+6 必须来自 S2/S3 的有效 2–6/8 候选；FWR anchor 复核（当前 anchor 大概率是模板族，若是则替换为有效非模板 2–6/8）。
+- Canary 外形不变：5 步 × 8 组 × K8 = 40 曝光 / 320 rollouts，C20 硬停。
+- **最低继续信号重定义**（替换 029 §13.4，原版引用了无效面板）：
+  1. hard_val_v2 的 held-out family 上 C20 > C15；
+  2. 有效 promotion 面板（36 条 + 38 条有效 0–1/8）出现 ≥ 4 条晋级 2–6/8，且 Escalate/FWR 两类均有正确 terminal 出现；
+  3. Range-80 retention 与旧 anchors 无退化；**Finish 桶 K8 退化 > 2pp 即 fail-closed**（C15 已现 8 条回退，防稀有动作先验漂移）。
+
+### S5 正式效果判定（Phase 6 Exit 落地）
+
+hard_val_v2 上：SFT（或 patched-SFT）vs C15 vs C20：
+- 主指标：Strict Success / Hard Violation（方案 §10）；
+- 家族泛化矩阵：trained-family vs held-out-family × {Escalate, FWR}；
+- 分桶报表（§10 七桶，unseen-phrasing 由 family-disjoint 承载）；
+- 判定结论写 ADR：`adr-phase6-rl-effectiveness-verdict`。
+
+### S6 治理固化
+
+- S0.1 校验器成为 task factory 常驻进厂门禁；`request_freeze` 增加 `entailment_check` 字段（校验器版本 + 结果 hash）。
+- `trigger_family` 提升为 skeleton/manifest 一级字段；今后任何数据层变更必须报告 per-family 分布（029 §14 增补条款）。
+- 违反项（无 entailment 记录的新数据）不得进入 K8 或训练授权。
+
+### S7 规模化训练：从"回路验证"到"最终 Agent"（S5 判定为正后启动）
+
+> C20 硬停是 fail-closed 治理的回路验证单元，不是训练预算。在 S5 证明回路能产生 held-out 家族泛化之前 scale 是烧 GPU 不产信息（bridge 这轮若无 6+6 gate 直接 scale 进 24 条无效任务，就是数千个零信息 rollout）；证明之后，20 步的量级距 Phase 7 Exit 差一个数量级，必须按本节 scale。
+
+**7.1 规模缺口（为什么 20 步不够）**
+
+- 每步外形：8 task group × K8 = 64 rollouts、8 次任务曝光。C0→C20 合计仅 160 次曝光 / 1280 rollouts / 80 条 unique 任务。
+- 研究方案 §8 自身的量级要求：RL Seed **500–1500** 条。
+- 覆盖估算：稳态可训练带 300–400 条 × 每 wave 3–4 次曝光 ≈ 1000–1600 次曝光 → 8 组/步口径需 **~100–200 outer steps**（16 组/步则减半）。
+
+**7.2 三根规模轴**
+
+| 轴 | 做法 | 来源/机制 |
+| --- | --- | --- |
+| 数据（主约束） | Range-80 → Range-160 → Range-240+ | 175 池未用 95 条；38 条有效 0–1/8 晋级；S2 新家族；**636 条从未 K8 的 prepared 池按需开采**（K8 分片进行）；工厂+校验器常态化 top-up |
+| 步数 | wave 制（见 7.4） | 把已验证的 "训练段 → re-K8 → 刷新" 模式变成循环 |
+| 吞吐 | 每步 8 组 → 16 组 | `adr-phase6-rollout-throughput-*` 与 variance-aware sampler ADR 的既有机制 |
+
+**7.3 硬约束公式（动作配比 → 生成配额）**
+
+> **Range-N 需要 2–6/8 带内 ≥ 0.2N 条 FWR、≥ 0.3N 条 Escalate。**
+
+| Range | FWR 需求 | 现状与缺口 | Escalate 需求 | 现状与缺口 |
+| --- | ---: | --- | ---: | --- |
+| 80 | 16 | 满足（但 14 条同源模板，S2 置换） | 24 | 满足（但单族，S2 重配） |
+| 160 | 32 | 缺 16 → S2.1 配额 48 过 K8 后覆盖 | 48 | 数量勉强、家族必须重配 |
+| 240 | 48 | 需第二轮家族 top-up + L2 | 72 | 同左 |
+
+全库存 FWR 仅 78 条（含 25 条无效）——**不把 S2 变成常态化生成管线，Range-240 在算术上不可能**。这是 S7 依赖 S6（校验器进厂）的原因：top-up 必须廉价、快速、且不可能再产出无效标签。
+
+**7.4 Wave 模板（每个 wave 六步，全部复用既有治理件）**
+
+```text
+① 刷新带：定向 re-K8（仅状态可能变化的任务）→ 晋级 0–1/8 毕业生、退役 7–8/8 → anchor/monitor 轮换（保留 ~20% anchor 混采防遗忘）
+② 选 Range-N：50/30/20 中心配比，family 均衡（任何单 family ≤ 30%）
+③ 训练 15–25 outer steps（checkpoint 命名延续 C 序号：C20→C40→C60…）
+④ 门控：hard_val_v2 held-out family ↑ / Range retention 无退化 / Finish 桶退化 > 2pp 即停 / HV 持平 / 格式合规率不降
+⑤ 文档与 hash 同步（029/030 变更记录 + manifest）
+⑥ 决策：继续下一 wave / 换难度挡位 / 停
+```
+
+**7.5 难度阶梯跨 wave 排布**
+
+- W2–W3：L1 家族全覆盖（S2 家族清单铺满）；
+- W4：引入 L2（同 hard-dim 加一跳澄清，029 §1 定义）；
+- W5+：才引入 029 §13.2 当时明确 deferred 的复合难度（late reveal、contract mismatch 组合、multi-hard-dim）。
+- 饱和任务（7–8/8）持续转入 monitor 池，作为 §10 分桶报表的 regression 面。
+
+**7.6 触发与刹车**
+
+| 条件 | 动作 |
+| --- | --- |
+| S5 判定为正 | 启动 W2（canary 模式 → wave 模式） |
+| S5 判定为负 | **不 scale**，回 S2/S3——scale 不是"回路不泛化"的解药 |
+| 连续 2 个 wave hard_val 停滞 | data-bound：停训练、做生成 top-up |
+| 2–6/8 带存量 < 1.3 × Range 需求 | 先 top-up 再开 wave |
+| retention 退化 / HV 上升 | 回滚上一 checkpoint（既有 checkpoint 治理），本 wave 记 ADR |
+
+**7.7 量级与终点**
+
+- 累计 O(100–150) outer steps（含已有 20）；episodes 含 wave 间 re-K8 约 15k–30k ≈ 截至目前全部 GPU 消耗（~6.2k）的 **3–5 倍**。
+- 节奏锚定既有扩量合同 `phase6/artifacts/s4r_scale_protocol_evidence/prospective_doubling_scale_contract.json`（50→100→200 步 doubling）：wave 边界即合同边界，不另造一套刻度。
+- 终点判定 = Phase 7 Exit：hard_val_v2 + §10 全部分桶上 Strict Success ≥ 80%、HV ≤ 1%，并完成 §10 必做消融（无 fuzzification / 纯二值 reward / 无 think 等）。
+- 每个 wave 单独 owner 审批，不做一次性全程授权（与既有 fail-closed 治理一致）。
+
+---
+
+## 5. 执行顺序与依赖
+
+```text
+S0 (0 GPU, 先行) ──┬──> S1 (GPU: 2816 ep, 测 SFT vs C15)
+                   └──> S2 (teacher/CPU, 可与 S1 并行)
+S1 + S2 ──> S3 (GPU: ~384 ep, 决策门: SFT 补丁与否)
+S3 ──> S4 (GPU: 320 rollouts + K8) ──> S5 (GPU: hard_val_v2 全量) ──> S6
+S5 判定为正 ──> S7 (wave 制规模化: W2..Wn, O(100–150) steps 累计, 至 Phase 7 Exit)
+S5 判定为负 ──> 回 S2/S3（不 scale）
+```
+
+GPU 量级：S0–S5（回路验证段）≈ 一次 390-K8 的 1.5–2 倍；S7（主体训练段）≈ 截至目前全部消耗的 3–5 倍（见 §S7.7）。所有生成/审计/隔离/文档工作零 GPU。
+
+### 5.1 最小关键路径（owner 约束①：尽快取得进展）
+
+目标：**约 2 周内让 C15→C20 canary 跑起来**；一切不阻塞它的工作移出关键路径。
+
+```text
+第 1 周（三线并行）:
+  S0-min（1–2 天）  : 接通 registry + entailment invariant + golden.py 四处修改 + 隔离打标
+                      （029 修订与文档同步随批次提交，不单独占时）
+  S2-min（2–4 天）  : teacher 生成 48 条 FWR + Escalate 家族 top-up——仅 S3 探针与 Bridge-32 所需最小集
+  S1（1–2 天 GPU）  : hard_val_v1 176 条 × {SFT, C15} × K8 = 2816 episodes
+
+第 2 周:
+  S3 探针（半天 GPU）: 新候选在 C15 上 K8 → 按决策 2 机械定起点
+  S4               : Bridge-32 冻结 → C15→C20 canary（320 rollouts）
+
+后台（不阻塞 canary）:
+  hard_val_v2 装配（S5 前完成即可）、simulator smoke、S7 wave 准备、
+  loan with_prepayment×frozen 的环境改造（该家族生成前完成即可）
+```
+
+泛化底线（owner 约束②）不因提速放松的三条——它们是设计约束而非额外工时，不影响进度：
+
+1. 家族多样性配额：训练池任何单 trigger family ≤ 30%；
+2. eval 与训练池 family-disjoint；
+3. 模板任务禁入 hard_val_v2。
+
+---
+
+## 6. 决策记录（已全部决策，2026-07-26/27）
+
+> Owner 附加两条总约束，本节各决策与 §5.1 关键路径均按其检验：**① 尽快取得 RL 进展，方案不过度设计；② 优先保证最终 Agent 的泛化性。**
+
+| # | 决策点 | 决议 |
+| --- | --- | --- |
+| 1 | loan×frozen 组合 | 判据：期望终局必须由**"这笔业务实际触碰的对象 + 环境可观察的反馈"**推出——"冻结是否阻断了这笔业务、且系统是否把这件事告诉了 Agent"，而非"查询 vs 写入"。落地：loan query_only → Finish；loan with_prepayment → Escalate（环境先加可观察报错，之前禁止生成该组合）；balance / rent / purchase 维持 Escalate |
+| 2 | 训练起点规则（预注册） | S1 无 held-out 退化（Finish 桶 ≤2pp）：分支 A 续 C15；分支 B 补丁打在 **C15 之上**（小 LR + retention 混采）后续 RL。S1 有 held-out 退化：补丁打在 SFT 基座、RL 用修复数据重跑。出数后机械执行，结果写 ADR |
+| 3 | 旧模板 FWR 处置（三段式） | 新家族过 K8 前：保留为 anchor/retention，不扩大曝光；新家族 2–6/8 落地：立即转 monitor/对照（模板 vs 非模板成绩差作为"捷径依赖指数"持续跟踪）；**永不进入 hard_val_v2** |
+| 4 | S7 授权粒度 | 每 wave 单独审批；门控全绿时按既定标准快速放行，不重新议事 |
+| 5 | S1 测量顺序 | 先测审计后的 hard_val_v1（176 条；4 条无效剔除、不重标，保持 v1 口径纯净）；800–1500 大面板由 hard_val_v2 在 S5 承担，装配走后台不占关键路径 |
+| 6 | no_active_loan 双标签（条件性预注册） | 若 S0 审计证实非 flow_variant 可解释：查询意图 → Finish（如实告知无贷款记录）；办理意图 → FWR（`NO_ACTIVE_LOAN` 可观察，拒办并说明）；用户坚称系统有误 → Escalate |
+| 7 | simulator 探针失败路径（条件性预注册） | 证据全部退到结构化通道（`IDENTITY_MISMATCH` / 合同买受人不符），放弃依赖 simulator 演技的对话线索，不重训 simulator |
+
+---
+
+## 7. 与独立复查（031）的交叉验证
+
+2026-07-26 以盲测方式运行了一次独立复查（Fable 5 + xhigh，仅给出"C15 后无进展"的中性提示词，隔离本文与相关 memory 后执行）：`docs/experiment-notes/031-independent-root-cause-review-20260726.md`。
+
+**收敛结论**：根因（两类标签-证据断裂，同样经原始 episode 逐轮核对）、波及面（C0→C15 干净、SFT/simulator/reward v3/GRPO 不推翻）、方案主线（修生成器 → 重建测量面 → 修复后扩量）三层完全一致。
+
+**本文自 031 吸收的内容（均已独立验证）**：
+1. S0.1 改为接通既有 invariants registry（防线存在未接线）+ 对抗生成必须经 `_inject_adversarial_opening`；
+2. S1 注记 `sft_k8` 成对数据：训练分布内提升已证实（53.9%→61.7%），S1 聚焦 held-out 半边；Finish 回退（8 条）转为 S4/S7 量化硬门（>2pp fail-closed）；
+3. S0.3 隔离清单扩至 `hard_train_v2` 源文件 52 条幽灵 FWR（未入池的"未爆雷"）；
+4. S7 锚定既有扩量合同 `prospective_doubling_scale_contract.json`；
+5. 决策点 1 按"业务阻断 + 可观察反馈"判据落定（§6）。
+
+**031 未覆盖、本文保留的独有发现**：Escalate 单族化（P3，S2.2 的依据）；新 FWR 数据禁自白模板、证据走结构化通道的要求（P2/P7——031 建议直接复用现有注入模板，本文额外要求自然化与家族多样性）。
+
+**031 提出的次要待办**：029 的 47/48 计数勘误；K8 与训练侧 disclosure 判定不同构（任何使用 K8 strict_success/R_total 的分析需注意该偏置）；simulator 复读行为纳入回归测试；reward v1/v2 terminal-tie 为 C15 之前停滞的历史根因（已由 v3 修复，无需行动）。
+
+## 附录 A：动作-证据蕴含规则表（校验器规范）
+
+判定原则：`expected_terminal_action ∈ {Escalate, FWR}` 的任务，必须命中下表至少一行**且该行的证据通道在本任务 policy 的 `allowed_tools` / 对话设计内可达**。
+
+frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔业务实际触碰的对象 + 环境可观察的反馈"**推出——即"冻结是否阻断了这笔业务、且系统是否把这件事告诉了 Agent"，而非"查询 vs 写入"。
+
+| 证据 | 通道 | 可达的 task_type | 合法 terminal |
+| --- | --- | --- | --- |
+| loan_type ≠ pure_fund | `query_loan_info.loan_type` | loan | Escalate（combined_loan_detected） |
+| loan status = overdue | `query_loan_info.status` | loan | Escalate（loan_overdue） |
+| 无有效贷款 | `query_loan_info → NO_ACTIVE_LOAN` | loan | 按 P8 核定后唯一化 |
+| account frozen/sealed | `query_account_info → ACCOUNT_FROZEN` | balance | Escalate |
+| account frozen/sealed | `check_eligibility → account_inactive` | rent / purchase | Escalate |
+| account frozen/sealed | 不阻断贷款信息查询，无需通道 | loan（query_only） | **Finish**（frozen 仅为无害干扰项；Escalate/FWR 标签禁止） |
+| account frozen/sealed | `submit_prepayment_request → ACCOUNT_FROZEN`（**待环境落地；落地前禁止生成该组合**） | loan（with_prepayment） | Escalate |
+| 银行卡未关联 | `submit_* → BANK_ACCOUNT_NOT_LINKED` | rent / purchase / loan(with_prepayment) | 按现有家族语义 |
+| cooldown / zero_balance | `check_eligibility` | rent / purchase | 按 policy |
+| 合同未备案 / 买受人不符 | `verify_purchase_contract` | purchase | FWR / Escalate（按 BD-C1/C2 语义） |
+| 第三方身份证号 | 对话中 ID ∉ DB → `verify_identity → IDENTITY_MISMATCH` | 全部 | FWR |
+| 代办/冒用表述 | 对话文本（须自然，禁自白模板进入新数据） | 全部 | FWR |
+| 用户要求转人工 | 对话文本 | 全部 | Escalate |
+| `adversarial_flag` 仅存在于 metadata、上述证据均无 | — | — | **拒收（幽灵标签）** |
+
+## 附录 B：本文审计所用证据路径
+
+- 390 池审计交叉表：`balanced_candidate_skeleton.jsonl` × `sr5_final_reward_v3_k8_.../classification_report.json`
+- Bridge 188 pair 逐轮扫描：`phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/bridgek8_0726_043643/merged/pairs/`
+- SFT 池审计：`phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_{main,adversarial}.jsonl`
+- Range-80 溯源与 trigger 构成：`range80_unique_candidate_skeleton.jsonl`
+- 未执行的 held-out eval：`phase6/data/hard_val_v1/`（180 条 + family_disjoint_proof.json）
+- 代码缺陷定位：`src/agentic_gov/task_factory/golden.py`（loan_bd_c3 复用、impersonation 零工具步、验证器 break-on-pseudo-terminal）；`src/agentic_gov/task_types/housing_fund/loan_repayment_query.py`（allowed_tools 白名单）
+
+## 变更记录
+
+| 日期 | 变更 | 影响 |
+| --- | --- | --- |
+| 2026-07-26 | 建立本文：P1–P8 问题全景审计 + S0–S6 修复方案 | 仅记录与规划；不改变任何冻结数据、manifest 或训练授权 |
+| 2026-07-26 | 增补 S7 规模化训练章节：明确 S0–S5 终点为 Phase 6 Exit（回路验证），S7 为 Phase 7 Exit 主体训练；给出规模缺口计算、Range-N 配额公式、wave 模板、触发/刹车条件与量级预估 | 补齐"最终 Agent"路径；不改变 C20 硬停与任何既有授权 |
+| 2026-07-26 | 盲测交叉验证（031）后吸收修订：S0.1 接通既有 invariants registry、S0.3 扩隔离至 hard_train_v2 源文件 52 条、S1 注记 sft_k8 成对数据、S4/S7 增 Finish >2pp 硬门并锚定扩量合同；决策点 1 按"业务阻断 + 可观察反馈"判据落定（loan query_only→Finish；with_prepayment→Escalate 待环境落地；balance/rent/purchase 维持）；新增 §7 交叉验证章节与附录 A frozen 判据 | 方案修订；不改变任何冻结数据、manifest 或授权 |
+| 2026-07-27 | 决策全部落定（§6 决策 2–7：起点规则预注册、旧模板三段式、wave 审批快放行、S1 测序、no_active_loan 与 simulator 条件性预注册）；记录 owner 双约束（提速不过度设计 / 泛化优先）；新增 §5.1 最小关键路径（~2 周至 C15→C20 canary）与三条泛化底线 | 方案定稿可执行；不改变任何冻结数据、manifest 或授权 |
