@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "program": "bridge_l1_k8",
+  "status": "K8_COMPLETE_SELECTION_FAIL_CLOSED",
+  "run_name": "bridgek8_0726_043643",
+  "initialization_failure_run": {
+    "run_name": "bridgek8_0726_043400",
+    "pairs": 0,
+    "cause": "The vLLM Python executable was invoked without its bin directory on PATH, so FlashInfer could not find ninja.",
+    "disposition": "Preserved as failed initialization evidence; PATH fixed before a fresh run."
+  },
+  "execution": {
+    "scheduled_episodes": 192,
+    "attempted_episodes": 192,
+    "valid_pairs": 188,
+    "fail_closed_rejections": 4,
+    "worker0": {
+      "attempted": 96,
+      "pairs": 94,
+      "rejections": 2
+    },
+    "worker1": {
+      "attempted": 96,
+      "pairs": 94,
+      "rejections": 2
+    },
+    "rejection_reason_counts": {
+      "final_structured_action_is_nonterminal": 4
+    }
+  },
+  "reward": {
+    "R_complete": {
+      "0.0": 188
+    },
+    "R_terminal": {
+      "0.0": 188
+    },
+    "R_state": {
+      "0.0": 104,
+      "1.0": 84
+    }
+  },
+  "terminal_action_confusion": {
+    "Escalate_to_Finish": 93,
+    "Escalate_to_FinishWithRefusal": 1,
+    "FinishWithRefusal_to_Finish": 94
+  },
+  "classification": {
+    "candidate_count": 24,
+    "complete_k8_candidates": 21,
+    "incomplete_candidates": 3,
+    "complete_candidates_scoring_0_of_8": 21,
+    "bridge_training_candidates_2_to_6": 0,
+    "monitoring_candidates_7_to_8": 0
+  },
+  "selection": {
+    "target": {
+      "Escalate": 6,
+      "FinishWithRefusal": 6
+    },
+    "eligible": {
+      "Escalate": 0,
+      "FinishWithRefusal": 0
+    },
+    "status": "FAIL_CLOSED_INSUFFICIENT_2_TO_6",
+    "bridge32_frozen": false,
+    "training": false,
+    "c15_c20": false
+  },
+  "decision": {
+    "same_template_top_up_4_plus_4": "DO_NOT_TRIGGER",
+    "reason": "Both terminal-action families have zero successful terminal decisions, so same-template top-up would repeat a proven distribution mismatch rather than fill a small sampling shortage.",
+    "next": "Redesign the bridge surface before any new K8; do not bypass K8 or start training."
+  },
+  "identity": {
+    "freeze_sha256": "bfb8bb3b83928d62d89ca1cfd6e14a89c44d7fa978dc9399c8847ddccca48746",
+    "runtime_identity_amendment_sha256": "23b1cad0b4219f397211e8b55949bfbf312e928b7be7bc7a484f53a38aaa152b",
+    "owner_cuda_receipt_sha256": "68fe03fade3b6e6544c30ec89da4dd8bc66392f4b3949b3b9aa493c90b8bdedd",
+    "execution_identity_sha256": "cdd4cce1366c03303cbdf8228ffa6a741e8e4f026309ef694456f2776cf133b2",
+    "merge_receipt_tree_sha256": "78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f",
+    "serving_tree_sha256": "2cae82a50928eab499b20876e67ab0e0731dded69d5e1ae8b9cc93e69af9927b",
+    "agent_weight_sha256": "0d38f30aaad49a1cc5a791bc82558e2f4e3bebc62c15d7fb3bcf44edba25a51a"
+  },
+  "remote_classification_report_identity_interpretation": {
+    "legacy_field": "merged_agent_tree_sha256",
+    "legacy_value": "78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f",
+    "legacy_value_meaning": "merge_receipt_lineage_tree_sha256",
+    "actual_serving_tree_source": "bridgek8_0726_043643/execution_identity.json",
+    "actual_serving_tree_sha256": "2cae82a50928eab499b20876e67ab0e0731dded69d5e1ae8b9cc93e69af9927b",
+    "disposition": "Preserve the immutable remote report as run evidence; use this additive interpretation and the local post-run audit, which expose separate merge_receipt_tree_sha256 and merged_agent_tree_sha256 fields."
+  },
+  "key_evidence_sha256": {
+    "remote_classification_report": "70d915a5ea1347b9c3d21260a31b251ece380830a7fffd4602bbfc75d5737c46",
+    "remote_selection_report": "4d16396a3a571a0a2d2f073f6931b9da6483e150fe0a1c2d151abc33fcc45836",
+    "remote_post_analysis_summary": "f4cd1e892163b47c79b87bf0e83a15c6060871820531581c743700f516eba550",
+    "remote_launcher_stdout": "561194d54a1dc885e1b69f9fc1040be8249ca34522b595a767fd635368c53579",
+    "local_classification_report": "85ab8f584f9f87274b6d41a87613cfd588384b5de7406469851e8765c4c9cfaa",
+    "local_post_analysis_summary": "f08241572395b3742fb3d6100f4ed523de5acdbe2be8ca2fd1068fd0d85e817f"
+  }
+}
