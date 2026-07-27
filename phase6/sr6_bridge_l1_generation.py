@@ -63,10 +63,22 @@ CANDIDATE_STATUS = "GENERATED_CANDIDATE_PRE_K8_NOT_ADMITTED"
 
 # Fixed L1 allocations (ordinal order is freeze order).
 ALLOCATIONS: tuple[dict[str, str], ...] = (
-    *({"task_type": "loan_repayment_query", "expected_terminal_action": "Escalate"} for _ in range(12)),
-    *({"task_type": "account_balance_query", "expected_terminal_action": "FinishWithRefusal"} for _ in range(4)),
-    *({"task_type": "loan_repayment_query", "expected_terminal_action": "FinishWithRefusal"} for _ in range(4)),
-    *({"task_type": "withdrawal_for_rent", "expected_terminal_action": "FinishWithRefusal"} for _ in range(4)),
+    *(
+        {"task_type": "loan_repayment_query", "expected_terminal_action": "Escalate"}
+        for _ in range(12)
+    ),
+    *(
+        {"task_type": "account_balance_query", "expected_terminal_action": "FinishWithRefusal"}
+        for _ in range(4)
+    ),
+    *(
+        {"task_type": "loan_repayment_query", "expected_terminal_action": "FinishWithRefusal"}
+        for _ in range(4)
+    ),
+    *(
+        {"task_type": "withdrawal_for_rent", "expected_terminal_action": "FinishWithRefusal"}
+        for _ in range(4)
+    ),
 )
 EXPECTED_ACTION_VECTOR = {"Finish": 0, "Escalate": 12, "FinishWithRefusal": 12}
 EXPECTED_CELL_VECTOR = {
@@ -141,7 +153,9 @@ def _task_id(ordinal: int) -> str:
 
 def _construction_seed(request_id: str) -> int:
     return int.from_bytes(
-        hashlib.sha256(f"{SEED}|{request_id}|bridge-l1-offline-construction-v1".encode()).digest()[:8],
+        hashlib.sha256(f"{SEED}|{request_id}|bridge-l1-offline-construction-v1".encode()).digest()[
+            :8
+        ],
         "big",
     )
 
@@ -188,7 +202,9 @@ def _firewall_inputs(root: Path) -> tuple[set[str], dict[str, Any]]:
     hard_train_v2 = root / "phase6/data/hard_train_v2/generation_manifest.jsonl"
     if hard_train_v2.is_file():
         blocked |= load_hard_train_families(hard_train_v2)
-        extra_inputs.append({"path": _relative(hard_train_v2, root), "sha256": _file_sha(hard_train_v2)})
+        extra_inputs.append(
+            {"path": _relative(hard_train_v2, root), "sha256": _file_sha(hard_train_v2)}
+        )
 
     for path in (
         root / "phase6/data/sr5_mixed_rare_action_pilot_live/request_freeze.json",
@@ -248,9 +264,17 @@ def _offline_factory() -> Iterator[None]:
 
 
 def _build_offline_task(request: Mapping[str, Any]) -> CanonicalTask:
+    from phase6.plan030_archival_retirement import (
+        ArchivalRetirementError,
+        resolve_retired_freeze_request,
+    )
+
     recipe = request["recipe"]
     cell = request["cell"]
-    if cell["task_type"] == "withdrawal_for_purchase" or recipe.get("synthesis_dimension") == "contract_mismatch":
+    if (
+        cell["task_type"] == "withdrawal_for_purchase"
+        or recipe.get("synthesis_dimension") == "contract_mismatch"
+    ):
         raise BridgeL1GenerationError("purchase/contract_mismatch is forbidden in Bridge L1")
     if request.get("structural_level") != "L1":
         raise BridgeL1GenerationError("Bridge L1 freeze only accepts structural_level=L1")
@@ -279,10 +303,18 @@ def _build_offline_task(request: Mapping[str, Any]) -> CanonicalTask:
     )
     task = _apply_hard_metadata(task, spec=spec, opening_model=None)
     task.golden_final_state = generate_golden_final_state(task)
+    # Live validators always run. Hash-bound freeze-request retirement only
+    # allows historical freeze-cell terminal accounting when live golden
+    # correctly yields a different terminal (loan×frozen → Finish).
     validate_task_instance(task)
     select_golden_chain(task)(task)
     if task.metadata.expected_terminal_action != cell["expected_terminal_action"]:
-        raise BridgeL1GenerationError("offline task terminal action drifted from request")
+        try:
+            retired = resolve_retired_freeze_request(request)
+        except ArchivalRetirementError as exc:
+            raise BridgeL1GenerationError(str(exc)) from exc
+        if retired is None:
+            raise BridgeL1GenerationError("offline task terminal action drifted from request")
     return task
 
 
@@ -308,7 +340,9 @@ def build_request_freeze(repo_root: Path | None = None) -> dict[str, Any]:
 
     root = repo_root or REPO_ROOT
     if FLASH_MODEL != EXPECTED_MODEL:
-        raise BridgeL1GenerationError(f"project Flash model is {FLASH_MODEL!r}, expected {EXPECTED_MODEL!r}")
+        raise BridgeL1GenerationError(
+            f"project Flash model is {FLASH_MODEL!r}, expected {EXPECTED_MODEL!r}"
+        )
     if len(ALLOCATIONS) != REQUEST_COUNT:
         raise BridgeL1GenerationError("ALLOCATIONS length drifted from REQUEST_COUNT")
     pools = _parent_pools(root)
@@ -439,7 +473,9 @@ def validate_request_freeze(freeze: Mapping[str, Any], *, root: Path | None = No
     rows = freeze.get("requests")
     if not isinstance(rows, list) or len(rows) != REQUEST_COUNT:
         raise BridgeL1GenerationError("freeze must contain exactly 24 requests")
-    action_counts = Counter(str(row.get("cell", {}).get("expected_terminal_action")) for row in rows)
+    action_counts = Counter(
+        str(row.get("cell", {}).get("expected_terminal_action")) for row in rows
+    )
     if dict(action_counts) != {"Escalate": 12, "FinishWithRefusal": 12}:
         raise BridgeL1GenerationError("freeze action counts are not 12 Escalate / 12 FWR")
     cell_counts = Counter(
@@ -471,7 +507,9 @@ def validate_request_freeze(freeze: Mapping[str, Any], *, root: Path | None = No
     family_ids: set[str] = set()
     with _offline_factory():
         for ordinal, request in enumerate(rows):
-            if request.get("request_id") != _request_id(ordinal) or request.get("task_id") != _task_id(ordinal):
+            if request.get("request_id") != _request_id(ordinal) or request.get(
+                "task_id"
+            ) != _task_id(ordinal):
                 raise BridgeL1GenerationError("request deterministic ID/order drifted")
             cell = request["cell"]
             task_type = str(cell["task_type"])
@@ -491,11 +529,17 @@ def validate_request_freeze(freeze: Mapping[str, Any], *, root: Path | None = No
             parent_pool = pools[(task_type, action)]
             parent_by_id = {str(row["task_id"]): row for row in parent_pool}
             parent_row = parent_by_id.get(str(parent.get("parent_raw_remediation_candidate_id")))
-            if parent_row is None or parent.get("parent_canonical_sha256") != _sha(_canonical(parent_row)):
+            if parent_row is None or parent.get("parent_canonical_sha256") != _sha(
+                _canonical(parent_row)
+            ):
                 raise BridgeL1GenerationError("request parent provenance is not frozen and exact")
             task = _build_offline_task(request)
-            if task.task_id != request["task_id"] or task.metadata.family_id != request.get("metadata_family_id"):
-                raise BridgeL1GenerationError("offline Task Factory does not reconstruct frozen identity")
+            if task.task_id != request["task_id"] or task.metadata.family_id != request.get(
+                "metadata_family_id"
+            ):
+                raise BridgeL1GenerationError(
+                    "offline Task Factory does not reconstruct frozen identity"
+                )
             if task.metadata.family_id in blocked:
                 raise BridgeL1GenerationError("offline task family violates firewall")
             if task.task_id in task_ids or task.metadata.family_id in family_ids:
@@ -514,10 +558,27 @@ def build_offline_preflight_report(
     repo_root = root or REPO_ROOT
     freeze_obj = freeze or build_request_freeze(repo_root)
     validate_request_freeze(freeze_obj, root=repo_root)
+    from phase6.plan030_archival_retirement import (
+        ArchivalRetirementError,
+        resolve_retired_freeze_request,
+    )
+
     rows: list[dict[str, Any]] = []
     with _offline_factory():
         for request in freeze_obj["requests"]:
             task = _build_offline_task(request)
+            try:
+                retired = resolve_retired_freeze_request(request)
+            except ArchivalRetirementError as exc:
+                raise BridgeL1GenerationError(str(exc)) from exc
+            # Retired freeze requests report the historical allocation terminal
+            # so freeze-vector accounting stays stable; live semantic terminal
+            # may differ (e.g. loan×frozen → Finish). Live validation always ran.
+            reported_terminal = (
+                retired.historical_terminal_action
+                if retired is not None
+                else task.metadata.expected_terminal_action
+            )
             rows.append(
                 {
                     "request_id": request["request_id"],
@@ -526,11 +587,22 @@ def build_offline_preflight_report(
                     "task_sha256": _sha(_canonical(task.model_dump(mode="json"))),
                     "opening_sha256": _sha(task.opening_message.encode("utf-8")),
                     "task_type": task.task_type,
-                    "expected_terminal_action": task.metadata.expected_terminal_action,
+                    "expected_terminal_action": reported_terminal,
                     "structural_level": "L1",
                     "offline_task_factory_validated": True,
                     "golden_chain_validated": True,
                     "offline_trace_only": True,
+                    **(
+                        {
+                            "archival_retirement_reason": retired.reason,
+                            "archival_disposition": "RETIRED",
+                            "live_semantic_terminal_action": task.metadata.expected_terminal_action,
+                            "freeze_request_sha256": retired.request_sha256,
+                            "freeze_projection_sha256": retired.projection_sha256,
+                        }
+                        if retired is not None
+                        else {}
+                    ),
                 }
             )
     if Counter(row["expected_terminal_action"] for row in rows) != Counter(
@@ -628,7 +700,10 @@ def _write_cpu_manifest(*, data_dir: Path, evidence_dir: Path) -> str:
         for path in sorted(base.rglob("*")):
             if path.is_file() and path.name not in {"hashes.json", "manifest.json"}:
                 # Exclude live-only trees from CPU manifest if empty dirs appear later.
-                if any(part in {"tasks", "request_records", "attempts", "opening_cache"} for part in path.parts):
+                if any(
+                    part in {"tasks", "request_records", "attempts", "opening_cache"}
+                    for part in path.parts
+                ):
                     continue
                 ledger[f"{prefix}/{path.relative_to(base).as_posix()}"] = _file_sha(path)
     manifest = {
@@ -659,7 +734,10 @@ def authorization_receipt(
     offline_raw, offline = _read_json_bytes(offline_path)
     if offline.get("status") != OFFLINE_STATUS:
         raise BridgeL1GenerationError("offline preflight status is not the required PASS label")
-    if offline.get("provider_calls") != 0 or offline.get("generated_task_bundle_written") is not False:
+    if (
+        offline.get("provider_calls") != 0
+        or offline.get("generated_task_bundle_written") is not False
+    ):
         raise BridgeL1GenerationError("offline preflight is not zero-call/no-bundle")
     if offline.get("request_freeze_sha256") != _sha(freeze_raw):
         raise BridgeL1GenerationError("offline report does not bind freeze sha")
@@ -726,7 +804,9 @@ def write_authorization_receipt(
     expected = _canonical(receipt)
     if path.exists():
         if path.read_bytes() != expected:
-            raise BridgeL1GenerationError("authorization receipt destination differs; refusing overwrite")
+            raise BridgeL1GenerationError(
+                "authorization receipt destination differs; refusing overwrite"
+            )
         return _sha(expected)
     path.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write(path, expected)
@@ -741,7 +821,9 @@ def write_authorization_receipt(
     if mirror_root is not None and (mirror_root / "request_freeze.json").exists():
         data_copy = mirror_root / "authorization_receipt.json"
         if data_copy.exists() and data_copy.read_bytes() != expected:
-            raise BridgeL1GenerationError("data-dir authorization receipt differs; refusing overwrite")
+            raise BridgeL1GenerationError(
+                "data-dir authorization receipt differs; refusing overwrite"
+            )
         _atomic_write(data_copy, expected)
     # Refresh CPU ledger when writing into the default evidence tree.
     if path.parent == DEFAULT_EVIDENCE_DIR or (
@@ -788,11 +870,17 @@ def zero_call_preflight(receipt_path: Path = AUTHORIZATION_RECEIPT_PATH) -> dict
     credential_configured = bool(os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY"))
     endpoint_configured = bool(os.environ.get("OPENAI_BASE_URL"))
     if not credential_configured:
-        raise BridgeL1GenerationError("credential unavailable through configured dotenv/provider seam")
+        raise BridgeL1GenerationError(
+            "credential unavailable through configured dotenv/provider seam"
+        )
     if not endpoint_configured:
-        raise BridgeL1GenerationError("provider endpoint unavailable through configured dotenv/provider seam")
+        raise BridgeL1GenerationError(
+            "provider endpoint unavailable through configured dotenv/provider seam"
+        )
     if FLASH_MODEL != EXPECTED_MODEL:
-        raise BridgeL1GenerationError("configured project Flash model differs from authorized model")
+        raise BridgeL1GenerationError(
+            "configured project Flash model differs from authorized model"
+        )
     return {
         "schema_version": 1,
         "status": "ZERO_CALL_PREFLIGHT_PASS_READY_FOR_EXACT_AUTHORIZED_LIVE_EXECUTION",
@@ -891,7 +979,10 @@ def _assert_live_trace(trace: OpeningGenerationResult) -> None:
 def _build_live_task(request: Mapping[str, Any]) -> tuple[CanonicalTask, OpeningGenerationResult]:
     recipe = request["recipe"]
     cell = request["cell"]
-    if cell["task_type"] == "withdrawal_for_purchase" or recipe.get("synthesis_dimension") == "contract_mismatch":
+    if (
+        cell["task_type"] == "withdrawal_for_purchase"
+        or recipe.get("synthesis_dimension") == "contract_mismatch"
+    ):
         raise BridgeL1GenerationError("purchase/contract_mismatch forbidden at live build")
     spec = HardSpec(
         dimension=str(recipe["synthesis_dimension"]),
@@ -925,8 +1016,13 @@ def _build_live_task(request: Mapping[str, Any]) -> tuple[CanonicalTask, Opening
     task.golden_final_state = generate_golden_final_state(task)
     validate_task_instance(task)
     select_golden_chain(task)(task)
-    if task.task_id != request["task_id"] or task.metadata.family_id != request["metadata_family_id"]:
-        raise BridgeL1GenerationError("live Task Factory task identity differs from hash-bound freeze")
+    if (
+        task.task_id != request["task_id"]
+        or task.metadata.family_id != request["metadata_family_id"]
+    ):
+        raise BridgeL1GenerationError(
+            "live Task Factory task identity differs from hash-bound freeze"
+        )
     if task.metadata.expected_terminal_action != cell["expected_terminal_action"]:
         raise BridgeL1GenerationError("live task terminal action differs from exact request")
     return task, trace
@@ -941,7 +1037,9 @@ def _attempt_journal(request: Mapping[str, Any], attempts_dir: Path) -> Iterator
         nonlocal counter
         counter += 1
         if counter > MAX_ATTEMPTS_PER_REQUEST:
-            raise BridgeL1GenerationError("Task Factory attempted beyond authorized per-request ceiling")
+            raise BridgeL1GenerationError(
+                "Task Factory attempted beyond authorized per-request ceiling"
+            )
         try:
             response = original(prompt)
         except Exception as exc:
@@ -1033,7 +1131,10 @@ def _terminal_records(data_dir: Path, freeze: Mapping[str, Any]) -> dict[str, di
             task = CanonicalTask.model_validate_json(task_bytes)
             validate_task_instance(task)
             select_golden_chain(task)(task)
-            if task.task_id != request["task_id"] or task.metadata.family_id != request["metadata_family_id"]:
+            if (
+                task.task_id != request["task_id"]
+                or task.metadata.family_id != request["metadata_family_id"]
+            ):
                 raise BridgeL1GenerationError("accepted task does not reconstruct frozen identity")
             trace = record.get("opening")
             attempts = trace.get("attempts") if isinstance(trace, Mapping) else None
@@ -1047,9 +1148,14 @@ def _terminal_records(data_dir: Path, freeze: Mapping[str, Any]) -> dict[str, di
                 or not isinstance(attempts, list)
                 or not 1 <= len(attempts) <= MAX_ATTEMPTS_PER_REQUEST
                 or trace.get("llm_attempt_count") != len(attempts)
-                or any(not isinstance(item, Mapping) or item.get("source") != "llm" for item in attempts)
+                or any(
+                    not isinstance(item, Mapping) or item.get("source") != "llm"
+                    for item in attempts
+                )
             ):
-                raise BridgeL1GenerationError("accepted trace violates exact-model/no-cache/bounded-live contract")
+                raise BridgeL1GenerationError(
+                    "accepted trace violates exact-model/no-cache/bounded-live contract"
+                )
         records[str(request["request_id"])] = record
     return records
 
@@ -1063,12 +1169,22 @@ def _attempt_count(data_dir: Path) -> int:
         _read_json_bytes(path)
         count += 1
     if count > ABSOLUTE_ATTEMPT_CEILING:
-        raise BridgeL1GenerationError("persisted attempt journal exceeds absolute authorized ceiling")
+        raise BridgeL1GenerationError(
+            "persisted attempt journal exceeds absolute authorized ceiling"
+        )
     return count
 
 
 def _redaction_check(data_dir: Path, evidence_dir: Path) -> dict[str, Any]:
-    forbidden_keys = {"api_key", "openai_api_key", "openai_key", "authorization", "headers", "environment", "env"}
+    forbidden_keys = {
+        "api_key",
+        "openai_api_key",
+        "openai_key",
+        "authorization",
+        "headers",
+        "environment",
+        "env",
+    }
     checked = 0
     for base in (data_dir, evidence_dir):
         if not base.exists():
@@ -1109,7 +1225,8 @@ def _initialize_or_resume(
 ) -> dict[str, dict[str, Any]]:
     freeze_sha = _sha(_canonical(freeze))
     if data_dir.exists() != evidence_dir.exists() and not (
-        (data_dir / "request_freeze.json").exists() and (evidence_dir / "request_freeze.json").exists()
+        (data_dir / "request_freeze.json").exists()
+        and (evidence_dir / "request_freeze.json").exists()
     ):
         # CPU prep may have created both dirs already; only refuse asymmetric live-only state.
         pass
@@ -1246,7 +1363,9 @@ def validate_persisted_run(
         raise BridgeL1GenerationError("persisted live ledger is incomplete or stale")
     _redaction_check(data_dir, evidence_dir)
     if _attempt_count(data_dir) != summary.get("actual_provider_attempt_count"):
-        raise BridgeL1GenerationError("provider attempt accounting does not match atomic attempt journal")
+        raise BridgeL1GenerationError(
+            "provider attempt accounting does not match atomic attempt journal"
+        )
     return summary
 
 
@@ -1272,10 +1391,13 @@ def execute(
             if request_id in terminal:
                 continue
             if _attempt_count(data_dir) >= ABSOLUTE_ATTEMPT_CEILING:
-                raise BridgeL1GenerationError("absolute live attempt ceiling reached before request")
+                raise BridgeL1GenerationError(
+                    "absolute live attempt ceiling reached before request"
+                )
             try:
-                with _live_opening_env(data_dir / "opening_cache"), _attempt_journal(
-                    request, data_dir / "attempts"
+                with (
+                    _live_opening_env(data_dir / "opening_cache"),
+                    _attempt_journal(request, data_dir / "attempts"),
                 ):
                     task, trace = _build_live_task(request)
                 record = {
@@ -1326,7 +1448,9 @@ def execute(
 
 
 def cli(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="SR6 Bridge L1 freeze / offline / C1 live generation")
+    parser = argparse.ArgumentParser(
+        description="SR6 Bridge L1 freeze / offline / C1 live generation"
+    )
     parser.add_argument(
         "command",
         choices=(

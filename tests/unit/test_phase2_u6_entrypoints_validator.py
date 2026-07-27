@@ -575,6 +575,11 @@ def test_build_task_concept_driven_escalation_is_stable_across_seeds(
             persona=_persona(),
             rng=random.Random(seed),
         )
+        # loan query_only × frozen: Finish (freeze does not block loan info query).
+        if task_type == "loan_repayment_query" and concept_id == "DC-19":
+            assert task.metadata.expected_terminal_action == "Finish"
+            assert task.metadata.flow_variant == "query_only"
+            continue
         assert task.metadata.expected_terminal_action == "Escalate"
         assert task.golden_final_state == task.db_init_state
 
@@ -654,7 +659,12 @@ def test_bd_c3_sealed_boundary_builds_and_preserves_db_status(
     )
     assert task.hidden_truth.user_profile["account_status"] == "sealed"
     assert task.db_init_state.tables["fund_account"][0]["status"] == "sealed"
-    assert task.metadata.expected_terminal_action == "Escalate"
+    # loan query_only × frozen/sealed: Finish (freeze does not block loan info query).
+    if task_type == "loan_repayment_query":
+        assert task.metadata.expected_terminal_action == "Finish"
+        assert task.metadata.flow_variant == "query_only"
+    else:
+        assert task.metadata.expected_terminal_action == "Escalate"
 
 
 def test_build_contrast_pair_accepts_bd_c3_sealed_crossed_side() -> None:

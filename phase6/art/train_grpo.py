@@ -428,8 +428,8 @@ async def train_grpo(
     try:
         learnability_pool: LearnabilityPool | None = None
         v2_route: V2Route | None = None
-        exact_manifest_active = train_config.exact_candidate_manifest_path is not None
-        if exact_manifest_active:
+        exact_manifest_path = train_config.exact_candidate_manifest_path
+        if exact_manifest_path is not None:
             if (
                 train_config.learnability_pool_enabled
                 or train_config.variance_aware_sampling
@@ -456,7 +456,7 @@ async def train_grpo(
                 if train_config.group_size_k != 8:
                     raise ValueError("formal_c0_c15 exact manifest requires group_size_k=8")
             loaded = load_range80_scenarios(
-                manifest_path=train_config.exact_candidate_manifest_path,
+                manifest_path=exact_manifest_path,
                 stream1_task_dir=train_config.exact_manifest_stream1_task_dir,
                 mode=mode,
                 schedule_path=train_config.exact_formal_schedule_path,
@@ -519,7 +519,7 @@ async def train_grpo(
             )
         if not scenarios:
             raise ValueError("no RL training scenarios loaded")
-        if exact_manifest_active:
+        if exact_manifest_path is not None:
             val_scenarios: list[RLTaskScenario] = []
         else:
             val_scenarios = load_rl_task_pool(

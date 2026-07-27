@@ -213,10 +213,20 @@ def test_committed_hard_tasks_v1_external_gates() -> None:
     This is an external-behavior seam test: schema validation, golden-chain
     re-execution, identity uniqueness, and optional family disjointness when a
     Stream① dataset root is available.
+
+    Exact historical loan×frozen Escalate rows are hash-bound retired (T8);
+    every non-retired row still passes live strict validators.
     """
 
     if not HARD_TASKS_V1_PATH.is_file():
         pytest.skip(f"committed hard tasks artifact missing: {HARD_TASKS_V1_PATH}")
+
+    from phase6.plan030_archival_retirement import (
+        DISPOSITION_ACTIVE,
+        DISPOSITION_RETIRED,
+        REASON_FROZEN_UNOBSERVABLE_LOAN_QUERY,
+        historical_validate_jsonl,
+    )
 
     tasks: list[CanonicalTask] = []
     with HARD_TASKS_V1_PATH.open(encoding="utf-8") as handle:
@@ -234,13 +244,35 @@ def test_committed_hard_tasks_v1_external_gates() -> None:
     assert all(task.difficulty == "hard" for task in tasks)
     assert all(task.metadata.synthesis_stage == SYNTHESIS_STAGE for task in tasks)
 
+    historical = historical_validate_jsonl(HARD_TASKS_V1_PATH, repo_root=REPO_ROOT)
+    assert historical["row_count"] == 400
+    assert historical["retired"] == 9
+    assert historical["active_strict_validated"] == 391
+    retired_reasons = {
+        row["reason"]
+        for row in historical["dispositions"]
+        if row["disposition"] == DISPOSITION_RETIRED
+    }
+    assert retired_reasons == {REASON_FROZEN_UNOBSERVABLE_LOAN_QUERY}
+    assert all(
+        row["disposition"] in {DISPOSITION_ACTIVE, DISPOSITION_RETIRED}
+        for row in historical["dispositions"]
+    )
+
+    active_ids = {
+        row["task_id"]
+        for row in historical["dispositions"]
+        if row["disposition"] == DISPOSITION_ACTIVE
+    }
     for task in tasks:
-        validate_task_instance(task)
+        if task.task_id not in active_ids:
+            continue
         bundle = TaskTypeRegistry.get(task.task_type)
         assert task.policy_id == bundle.policy_card.policy_id
         assert task.policy_version == bundle.policy_card.policy_version
 
-    revalidate_all(tasks)
+    # Revalidate only non-retired rows under live gates.
+    revalidate_all([task for task in tasks if task.task_id in active_ids])
 
     dataset_root = _dataset_root()
     if dataset_root is None:

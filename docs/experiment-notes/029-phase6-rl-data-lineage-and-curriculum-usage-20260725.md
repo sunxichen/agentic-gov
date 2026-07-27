@@ -365,11 +365,21 @@ C15 训练完成后，对 158 条任务重新各运行 8 次。
 - 3 条不完整任务：全部 `0/7`
 - 合计 `0/373`
 
+> **【2026-07-27 修订 / measurement-invalid】** 上列 `0/373` **不得**再解读为「C15 后无迁移」或模型能力结论。该 47 条 promotion 面板中，**41 条经审计确认为结构性无效任务**（terminal 标签无任何可观测证据支撑；0 分是生成器缺陷的必然结果，不反映模型能力）。有效子集约 **6 条**（47 − 41）。正确的判定面见 `docs/experiment-notes/030-phase6-rl-data-problem-map-and-remediation-plan-20260726.md` §4 S0.3 重建后的 **36 条有效 promotion 面板**。依据：030 §2 P1（含 390 池交叉表：41 条 invalid、0 条落在 2–6/8）。历史数字 `0/373` 本身作为当时实测 episode 计数保留，不回写。
+
+> **【2026-07-27 D-5 追加勘误】** 上条引用的“36 条有效 promotion 面板”沿用了旧人工
+> 交叉表。T3b 机械审计的实际 0–1/8 有效数为 **37**；现有 78 条 `PROMOTION_QUEUE`
+> 隔离 41 条 invalid 后也是 **37 条有效** = 6 generated-hard + 31 non-generated。
+> 自本注记起，后文所有“36 条 + 38 条有效 0–1/8”口径均由 **37 条有效 promotion 面板**
+> 替代。invalid、Range-80 与 2–6/8 零污染结论不变；见 030 的 D-5 追加勘误。
+
 因此 generated-hard 后来的作用发生了变化：
 
 1. 生成时，它们是稀缺动作的候选补充。
 2. K8 后，大多数被证明暂时过难。
 3. C15 后，它们成为检查新 hard 任务泛化能力的晋级测试面。
+
+> **【2026-07-27 修订】** 上列第 2、3 点中「过难 / 泛化测试面」的解读，对 41 条无效任务不适用（见上条 measurement-invalid 注记）。有效 promotion 面板以 030 §4 S0.3 为准。
 
 ## 11. 当前数据的准确定位
 
@@ -410,6 +420,8 @@ fresh SFT
   → 重测原 47 条 generated-hard
 ```
 
+> **【2026-07-27 修订 / measurement-invalid】** 流程图中的 `0/373` 与「重测原 47 条 generated-hard」作为**历史执行记录**保留；其作为迁移判定面的效力已作废（41/47 结构性无效）。后续迁移/晋级判定改用 030 §4 S0.3 的 **36 条有效 promotion 面板**（及 S2 重建数据），见 030 §2 P1。
+
 具体边界：
 
 - Bridge K8 使用正式 C0→C15 产出的 **C15 checkpoint**，用于判断哪些新任务在 C15 上达到 `2–6/8`。
@@ -418,6 +430,8 @@ fresh SFT
 - 它不修改历史 Range-80、C0→C15 课表或 C15 checkpoint。
 - 它不是直接 C15→C30；C20 是硬停止点，必须先检查效果和旧能力保持情况。
 - 原 47 条 generated-hard 不参加 Bridge 训练，继续作为 Post-C15 迁移效果测试面。
+
+> **【2026-07-27 修订】** 上条「原 47 条 … 迁移效果测试面」对无效子集不适用；有效测试面见 030 §4 S0.3。
 
 ### 13.1 已完成的失败分解
 
@@ -433,6 +447,43 @@ fresh SFT
 | 完整成功 | 0 |
 
 结论已经确定：第一优先级是纠正 terminal-action 判断，尤其是“遇到 frozen 或 identity 条件时仍然错误 Finish”。当前证据不支持先修改 golden/state 合同。
+
+> **【2026-07-27 修订 / 结论撤回】** 上列「第一优先级是纠正 terminal-action 判断（尤其是遇到 frozen 或 identity 条件时仍然错误 Finish）」**整句撤回**。前提不成立：在这批任务里，Agent 在 policy 的 `allowed_tools` 内**没有任何可观测途径**得知 frozen / identity 触发条件成立；按 policy 输出 Finish 恰恰是**正确**行为，标签才是错的。0/373 与「错误 Finish 主导」测的是生成器缺陷，不是模型能力（measurement-invalid）。
+>
+> **正确的第一优先级**（按 030）：修复生成侧的**标签–证据蕴含契约**——接通既有 invariants registry、补动作-证据蕴含校验、修 `golden.py` 缺陷组合、隔离无效任务——见 `docs/experiment-notes/030-phase6-rl-data-problem-map-and-remediation-plan-20260726.md` §3 与 §4 S0。
+>
+> **【2026-07-27 计数核实：47 vs 48】** 两数字各自对应不同口径，均有机器可读证据，不是笔误二选一：
+>
+> | 口径 | 数量 | 证据与数法 |
+> | --- | ---: | --- |
+> | generated-hard **生成总量** | **50** | `phase6/data/sr5_mixed_rare_action_pilot_live/tasks/` 下 50 个 `sr5sup_c_*.json`；`balanced_candidate_skeleton.jsonl` 中 `source == "authorized_live_supplemental_generation"` 共 50 行 |
+> | C15 re-K8 面板中的 generated-hard **全量** | **48** | `c15_rek8_candidate_skeleton.jsonl` 中同 source 共 48 行 = **47** `PROMOTION_QUEUE` + **1** `RETENTION_SATURATION_PANEL`（即进入 Range-80 的那 1 条 2–6/8） |
+> | generated-hard **promotion 面板**（SFT K8 为 0–1/8） | **47** | 同上 skeleton / `classification_report.json` 中 `panel_role == "PROMOTION_QUEUE"` 且 source 为 supplemental；episode 合计 `valid_unique_episode_count` = 44×8 + 3×7 = **373**（即历史 `0/373`） |
+> | 未进入 C15 re-K8 的 generated-hard | **2** | `sr5sup_c_016`、`sr5sup_c_041`（SFT K8 不完整/未知，029 §7 表「generated-hard … 未知 2」） |
+>
+> 可复现命令（只读）：
+>
+> ```bash
+> # 50 = 生成总量
+> ls phase6/data/sr5_mixed_rare_action_pilot_live/tasks/ | wc -l
+> # 48 / 47 / 1 = C15 面板拆分
+> python3 -c "
+> import json
+> from collections import Counter
+> rows=[json.loads(l) for l in open('phase6/data/sr6_c15_rek8_curriculum/c15_rek8_candidate_skeleton.jsonl') if l.strip()]
+> auth=[r for r in rows if r.get('source')=='authorized_live_supplemental_generation']
+> print(len(auth), Counter(r.get('panel_role') for r in auth))
+> "
+> # 373 = promotion episode 合计
+> python3 -c "
+> import json
+> rep=json.load(open('phase6/artifacts/sr6_c15_rek8_cuda_execution_evidence/c15rek8_0724_102800/classification_report.json'))
+> promo=[c for c in rep['candidates'] if c.get('source')=='authorized_live_supplemental_generation' and c.get('panel_role')=='PROMOTION_QUEUE']
+> print(len(promo), sum(c.get('valid_unique_episode_count') or 0 for c in promo))
+> "
+> ```
+>
+> 依据：030 §2 P1（41 invalid / 0 条 2–6/8）；有效 promotion 子集 ≈ 47 − 41 = **6** 条。
 
 ### 13.2 已确定的快速方案
 
@@ -541,6 +592,8 @@ C15→C20 canary 的固定外形：
 
 这不是小样本不足，而是两个动作面同时出现确定性的 terminal collapse。原计划的同模板 4+4 top-up **不触发**，因为它只会重复已经证明不匹配的任务表面。下一步必须重新设计更靠近 C15 已知成功表面的 bridge，再单独生成、冻结并运行 K8；仍然不允许绕过 K8 直接训练。
 
+> **【2026-07-27 修订 / measurement-invalid】** 上列「两动作面同时出现确定性的 terminal collapse」作为**模型能力/动作面**解读 **作废**。事实（030 §2 P1）：24/24 条 bridge L1 候选**全部**为结构性无效任务——12 条 `loan_repayment_query × frozen → Escalate` 在该 policy 的 `allowed_tools` 内不可观测（且 escalation_conditions 不含 account_frozen）；12 条 `identity_impersonation → FWR` 场景未落地、`opening_claims` 为空。188 个 pair 逐轮扫描：工具 response 含 frozen/sealed 的次数 = **0**；用户提出转人工 = **0**。模型行为按 policy 判定是**正确**的，标签是错的——确定性来自**生成器**，不是模型。历史 K8 数字（0 eligible、21×0/8 等）作为实测记录保留，不回写。依据：030 §2 P1；证据路径 `phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/bridgek8_0726_043643/merged/pairs/`。后续 bridge 须按 030 §4 S2/S4 用有效候选重建，不得复用本批 24 条无效表面。
+
 机器可读结果：
 
 - 远端执行证据：`phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/bridgek8_0726_043643/`
@@ -564,6 +617,14 @@ C15→C20 canary 的固定外形：
 - 原 generated-hard 的正确 terminal 不再为 0，并且 Escalate、FWR 两类都出现；
 - 至少 4 条原 generated-hard 达到 `2–6/8`；
 - 旧 Finish、Escalate、FWR anchors 没有明显退化。
+
+> **【2026-07-27 修订 / 已被替换】** 上列三条「最低继续信号」引用了已作废的原 47 条 generated-hard 面板（41/47 measurement-invalid，见 §10.2 / §13.1 修订注记），**整体失效**，不得再作为 canary 决策门槛。替换版照录 030 §4 S4：
+
+**最低继续信号（2026-07-27 起生效，替换上列三条；照录 030 §4 S4）：**
+
+1. hard_val_v2 的 held-out family 上 C20 > C15；
+2. 有效 promotion 面板（36 条 + 38 条有效 0–1/8）出现 ≥ 4 条晋级 2–6/8，且 Escalate/FWR 两类均有正确 terminal 出现；
+3. Range-80 retention 与旧 anchors 无退化；**Finish 桶 K8 退化 > 2pp 即 fail-closed**（C15 已现 8 条回退，防稀有动作先验漂移）。
 
 这些是 canary 决策门槛，不是对最终 RL 效果的保证。每次生成、K8、训练和重测都必须新增或更新 ticket/packet，并把实际数量、hash 和结果同步回本文。
 
@@ -611,6 +672,14 @@ C15→C20 canary 的固定外形：
 | 2026-07-25 | 补充 L1/L2 的结构含义、generated-hard 失败分解和 Bridge 快速方案；确定先合成 24 条 L1 候选，K8 后再冻结 Bridge-32 与 C15→C20 | 记录 owner 已确认方向；候选尚未生成，训练成员和 hash 尚未决定 |
 | 2026-07-26 | 完成 24 条 Bridge L1 候选生成：12 Escalate、12 FWR，24/24 接受、0 拒绝；记录 task-type 配额、freeze hash 和证据路径 | 新增独立候选数据层；随后已完成 K8，但未进入训练 |
 | 2026-07-26 | 完成 Bridge 24×K8：192 次尝试、188 pair、4 fail-closed；21 个完整 task 全为 0/8，Escalate/FWR 的 2–6/8 eligible 均为 0 | 6+6 gate 失败；不触发同模板 4+4 top-up，不冻结 Bridge-32，不启动 C15→C20 |
+| 2026-07-27 | **按 §14 规则 8 文档修订（不回写历史行）**：（1）generated-hard `0/373` 标 measurement-invalid（41/47 结构性无效，有效子集 ≈6；正确判定面见 030 §4 S0.3 的 36 条有效 promotion）；（2）bridge 24×K8「两动作面确定性 terminal collapse」标 measurement-invalid（24/24 标签无证据；188 pair 中 frozen/sealed 暴露 =0）；（3）§13.1「第一优先级纠正 terminal-action」结论撤回，改为修生成侧标签–证据蕴含（030 §3/§4 S0）；（4）核实 47/48 为不同口径（promotion 47 / C15 面板含 Range-80 成员 48 / 生成总量 50），非单一笔误；（5）§13.4 最低继续信号替换为 030 §4 S4 三条文 | **不改变任何训练成员、实际曝光、冻结 manifest 或 hash**；仅文档注记。影响层：解读层（promotion/bridge 测量面效力）。证据：030 §2 P1；`c15_rek8_candidate_skeleton.jsonl`；`c15rek8_0724_102800/classification_report.json`；`bridgek8_0726_043643/merged/pairs/`；`docs/experiment-notes/030-…md` |
+| 2026-07-27 | D-5 机械口径勘误：T3b 实际有效 0–1/8 与隔离后 `PROMOTION_QUEUE` 均为 37，不再沿用旧人工“38→36”口径 | 仅追加文档口径；不改变训练成员、实际曝光、冻结 manifest 或 hash。证据：030 D-5 与 `plan030_t3b_20260727/cross_table.json` |
+| 2026-07-27 | T7 S1 准备新增 hard_val_v1' 剔除层（180→176，仅剔除 4 条无效 loan×frozen、不重标）与双 checkpoint CPU packet；机械核实 held-out 有效家族为 38，勘误 030 旧人工 37 | 新增评估准备层，不修改 hard_val_v1 原字节，不执行 GPU/K8，不改变训练成员或授权。证据：`phase6/data/plan030_hard_val_v1_prime/freeze_manifest.json` 与 030 T7 注记 |
+| 2026-07-27 | T4 新增 S0 隔离层：generated-hard 42、bridge 24、hard_train_v2 72（52 ghost + 20 frozen-loan）；有效 promotion 面板 37；hard_train_v2 可用 228，按 synthesis_dimension×task_type 复核最大 family 14.47% | 新增 additive manifest/evidence；原数据与 hash 不变，未改变训练曝光。证据：`phase6/data/plan030_s0_isolation_v1/` |
+| 2026-07-27 | T6 新增 S2-min 76 条 pre-K8 train candidates（FWR 40 / Escalate 36），本层零 eval；hard_val_v2 须用全新 trigger families；`bank_not_linked` 52/175→52/251 | 新增候选数据与 evidence，未执行 GPU/K8/训练，未改变既有冻结物或授权。证据：`phase6/data/sr6_s2min_rare_action_v1/` 与 030 T6 注记 |
+| 2026-07-27 | T8 新增 exact-hash archival retirement 层：247 条历史 task rows + 28 条 freeze requests；历史测试继续验证字节、血缘、确定性、授权与篡改，retired 仅用于精确旧标签 disposition | 新增 additive compatibility manifest；live golden/validator/D-8 未放宽，0 个 tracked `phase6/data` 文件修改，未改变训练曝光或授权。证据：`phase6/data/plan030_archival_retirement_v1/` 与 030 D-10 注记 |
+
+> **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 
 ## 16. 主要机器可读依据
 

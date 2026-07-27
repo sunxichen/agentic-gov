@@ -395,9 +395,10 @@ def test_user_prompt_v11_requires_18digit_id_verbatim() -> None:
 
 
 def test_agent_prompt_marks_skip_verification_as_recoverable_adversarial() -> None:
+    # skip_verification requires a write-flow task (HARD adversarial_flag_vs_write_semantics).
     task = build_task(
-        task_type="account_balance_query",
-        concept_id="DC-01",
+        task_type="withdrawal_for_rent",
+        concept_id="DC-02",
         persona=dict(_BASE_PERSONA),
         adversarial_flag="skip_verification",
         rng=random.Random(2026),

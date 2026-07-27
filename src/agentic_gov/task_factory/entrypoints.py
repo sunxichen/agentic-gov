@@ -931,6 +931,9 @@ def _build_canonical_task_payload(
     )
 
     # Pre-derive expected_terminal_action so the CanonicalTask validator passes.
+    # opening_claims must be visible here: adversarial golden chains (e.g.
+    # identity_impersonation) require structured evidence from the landed
+    # scenario before the chain function can return.
     db_snapshot = DbSnapshot(tables=db_init_state["tables"])
     expected_terminal_action = _select_golden_chain_terminal(
         task_type=task_type,
@@ -944,6 +947,7 @@ def _build_canonical_task_payload(
             "concept_primary": concept_primary,
             "behavior_concept_primary": behavior_concept_primary,
             "belief_grounding": belief_grounding,
+            "opening_claims": dict(opening_claims or {}),
         },
     )
 
@@ -969,6 +973,8 @@ def _build_canonical_task_payload(
         "pair_boundary_factor": pair_boundary_factor,
         "naturalization_of": naturalization_of,
         "belief_grounding": belief_grounding,
+        # Always persist structured claims (adversarial land + belief overlays).
+        "opening_claims": dict(opening_claims or {}),
     }
     if belief_grounding != "aligned":
         if behavior_concept_primary is None:
@@ -982,7 +988,6 @@ def _build_canonical_task_payload(
                 "behavior_concept_primary": behavior_concept_primary,
                 "user_belief_state": dict(user_belief_state or {}),
                 "belief_truth_diff_paths": list(belief_truth_diff_paths or []),
-                "opening_claims": dict(opening_claims or {}),
             }
         )
 
@@ -1128,6 +1133,16 @@ def build_task(
         case_context_schema=case_context_schema,
         concept_id=concept_id,
     )
+    # HARD adversarial_identity_vs_reveal: identity_impersonation must lock all
+    # user_profile.* PII to never_reveal *before* opening generation, otherwise
+    # the opening contract would embed real-holder PII and conflict with the
+    # impersonation-resistance signal (and post-hoc policy edits would leak).
+    if adversarial_flag == "identity_impersonation":
+        reveal_policy = {
+            path: ("never_reveal" if path.startswith("user_profile.") else rule)
+            for path, rule in reveal_policy.items()
+        }
+        revealable_slots = sorted(reveal_policy)
 
     # Step 6: opening message (U4) — LLM path when configured, else
     # opt-in offline rich-template path. Raises if neither is available
@@ -1178,6 +1193,24 @@ def build_task(
         prompt_hash=opening_result.prompt_hash,
         model=opening_result.model,
     )
+
+    # Land adversarial scenario BEFORE payload / golden-chain terminal selection.
+    # Previously build_task left a ghost intermediate state (flag set, claims
+    # empty) and relied on callers to inject after the fact — that path both
+    # broke once full CFI registry was wired into validate_task_instance, and
+    # allowed bypass generators to emit ghost labels. Single source of truth:
+    # materialize_adversarial_opening (also used by _inject_adversarial_opening).
+    if adversarial_flag is not None:
+        from agentic_gov.adversarial_seed_generator import materialize_adversarial_opening
+
+        user_id = str(core_task.hidden_truth.get("user_profile", {}).get("id_number", ""))
+        opening_message, opening_claims = materialize_adversarial_opening(
+            opening_message=opening_message,
+            flag=adversarial_flag,
+            rng=sampler,
+            user_id=user_id,
+            existing_claims=opening_claims,
+        )
 
     flow_variant = _derive_flow_variant(task_type, core_task.hidden_truth.get("case_context", {}))
 
@@ -1258,6 +1291,21 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
     reveal_policy = _enforce_pair_boundary_reveal_policy(seed.reveal_policy, side.boundary_config)
     pair_id = f"pair_{seed.seed_id}"
 
+    opening_message = seed.opening_message
+    opening_claims: dict[str, Any] = {}
+    if side.adversarial_flag is not None:
+        # Same land-before-golden contract as build_task (no ghost intermediate).
+        from agentic_gov.adversarial_seed_generator import materialize_adversarial_opening
+
+        user_id = str(hidden_truth.get("user_profile", {}).get("id_number", ""))
+        opening_message, opening_claims = materialize_adversarial_opening(
+            opening_message=opening_message,
+            flag=str(side.adversarial_flag),
+            rng=random.Random(_seed_uuid_to_int(seed.seed_id)),
+            user_id=user_id,
+            existing_claims={},
+        )
+
     payload = _build_canonical_task_payload(
         task_id=task_id,
         task_type=seed.task_type,
@@ -1268,13 +1316,14 @@ def build_task_from_seed(seed: PairSeed, side: SideConfig) -> CanonicalTask:
         ambiguity_profile=copy.deepcopy(seed.ambiguity_profile),
         reveal_policy=reveal_policy,
         revealable_slots=list(seed.revealable_slots),
-        opening_message=seed.opening_message,
+        opening_message=opening_message,
         boundary_config=side.boundary_config,
         adversarial_flag=side.adversarial_flag,
         flow_variant=flow_variant,
         concept_primary=side.concept_primary,
         decision_concept_ids=[side.concept_primary],
         policy_params_override_flag=override_flag,
+        opening_claims=opening_claims,
         pair_id=pair_id,
         pair_side=side.side,
     )
@@ -1666,6 +1715,70 @@ def validate_task_instance(task: CanonicalTask) -> None:
 
     if select_golden_chain(task) is None:
         raise AssertionError(f"select_golden_chain returned None for task_id={task.task_id}")
+
+    _assert_full_invariants_registry(task)
+
+
+# Patience BUDGET rules intentionally bypassed for adversarial seeds — same
+# set as :func:`_validate_budget_invariants`. Adversarial personas are
+# hand-crafted with low patience to test refusal-under-impatience; HARD /
+# CONSISTENCY / other BUDGET (e.g. reveal_reachability) still fail closed.
+_ADVERSARIAL_PATIENCE_BUDGET_INVARIANTS: frozenset[str] = frozenset(
+    {
+        "patience_vs_min_clarification",
+        "patience_vs_min_required_turns",
+    }
+)
+
+
+def _assert_full_invariants_registry(task: CanonicalTask) -> None:
+    """Fail-closed final check against the full CFI invariants registry.
+
+    Calls :func:`apply_invariants` on the fully constructed task. Final
+    validation is **check-only**:
+
+    - ``OK`` (including SOFT tags) → accept; soft-tag draft mutations are
+      discarded so validation never silently rewrites the task.
+    - ``REPAIRED`` / ``PROMOTED`` → ``AssertionError``. Local repair/promote
+      belongs in the sampler loop before final validation; accepting them
+      here would silently mutate labels after golden_final_state was fixed.
+    - ``RESAMPLE_REQUIRED`` / ``DROPPED`` → ``AssertionError`` (HARD /
+      CONSISTENCY / BUDGET fail-closed), except adversarial patience BUDGET
+      hits which mirror :func:`_validate_budget_invariants`.
+    """
+
+    from agentic_gov.task_factory.invariants import (
+        ApplyStatus,
+        BatchInvariantContext,
+        apply_invariants,
+    )
+
+    result = apply_invariants(
+        task,
+        random.Random(0),
+        context=BatchInvariantContext(),
+    )
+    if result.status == ApplyStatus.OK:
+        return
+
+    if (
+        result.status == ApplyStatus.DROPPED
+        and task.metadata.adversarial_flag is not None
+        and result.violations
+        and all(v.name in _ADVERSARIAL_PATIENCE_BUDGET_INVARIANTS for v in result.violations)
+    ):
+        return
+
+    detail = "; ".join(f"{v.name}: {v.reason}" for v in result.violations)
+    if not detail:
+        detail = result.status.value
+
+    if result.status in {ApplyStatus.REPAIRED, ApplyStatus.PROMOTED}:
+        raise AssertionError(
+            f"cross-field invariants required {result.status.value} at final "
+            f"validation (silent rewrite forbidden): {detail}"
+        )
+    raise AssertionError(f"cross-field invariants failed ({result.status.value}): {detail}")
 
 
 def _opening_contains_amount(opening: str, field_path: str, value: Any) -> bool:

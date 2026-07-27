@@ -415,25 +415,79 @@ def verify_manifest_task_bytes(tasks_path: Path, manifest_path: Path) -> None:
 
 
 def validate_generated(
-    tasks: list[CanonicalTask], freeze: Mapping[str, Any], reserved: set[str]
+    tasks: list[CanonicalTask],
+    freeze: Mapping[str, Any],
+    reserved: set[str],
+    *,
+    historical_row_bindings: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run the real Task Factory / golden / policy checks on validated tasks."""
+    """Run the real Task Factory / golden / policy checks on validated tasks.
+
+    Live generation must omit ``historical_row_bindings`` so every row is
+    strict-validated. Historical Wave-1 replay may pass exact source/row SHA
+    bindings so retired invalid artifacts are accepted only by disposition
+    (byte/hash match), never by relaxing live validators globally.
+    """
     validate_request_freeze(freeze)
     if len(tasks) != 120:
         raise SR5GenerationError(f"accepted output is partial: {len(tasks)}/120")
     request_by_task = {row["task_id"]: row for row in freeze["requests"]}
     if len(request_by_task) != 120 or set(request_by_task) != {task.task_id for task in tasks}:
         raise SR5GenerationError("accepted tasks do not exactly match frozen request list")
-    for task in tasks:
-        validate_task_instance(task)
-        select_golden_chain(task)(task)
-        bundle = TaskTypeRegistry.get(task.task_type)
+
+    if historical_row_bindings is None:
+        for task in tasks:
+            validate_task_instance(task)
+            select_golden_chain(task)(task)
+            bundle = TaskTypeRegistry.get(task.task_type)
+            if (
+                task.policy_id != bundle.policy_card.policy_id
+                or task.policy_version != bundle.policy_card.policy_version
+            ):
+                raise SR5GenerationError("policy binding mismatch")
+    else:
+        from phase6.plan030_archival_retirement import (
+            ArchivalRetirementError,
+            historical_validate_task,
+        )
+
+        source_path = str(historical_row_bindings.get("source_path") or "")
+        source_sha256 = str(historical_row_bindings.get("source_sha256") or "")
+        row_sha256s = historical_row_bindings.get("row_sha256s")
+        task_ids = historical_row_bindings.get("task_ids")
         if (
-            task.policy_id != bundle.policy_card.policy_id
-            or task.policy_version != bundle.policy_card.policy_version
+            not source_path
+            or not source_sha256
+            or not isinstance(row_sha256s, Sequence)
+            or not isinstance(task_ids, Sequence)
+            or len(row_sha256s) != len(tasks)
+            or len(task_ids) != len(tasks)
         ):
-            raise SR5GenerationError("policy binding mismatch")
+            raise SR5GenerationError("historical_row_bindings are incomplete or misaligned")
+        for task, row_sha, task_id in zip(tasks, row_sha256s, task_ids, strict=True):
+            if task.task_id != task_id:
+                raise SR5GenerationError("historical row task_id alignment drift")
+            try:
+                historical_validate_task(
+                    task,
+                    source_path=source_path,
+                    source_sha256=source_sha256,
+                    row_sha256=str(row_sha),
+                    row_task_id=str(task_id),
+                )
+            except ArchivalRetirementError as exc:
+                raise SR5GenerationError(str(exc)) from exc
+            # Policy binding is checked for both active and retired rows.
+            bundle = TaskTypeRegistry.get(task.task_type)
+            if (
+                task.policy_id != bundle.policy_card.policy_id
+                or task.policy_version != bundle.policy_card.policy_version
+            ):
+                raise SR5GenerationError("policy binding mismatch")
+
     family = assert_family_disjoint(tasks, reserved)
+    # Keep the persisted Wave-1 validation_report schema byte-stable: do not
+    # inject retirement fields into the compared report object.
     return {
         "ok": True,
         "accepted_count": len(tasks),
@@ -902,8 +956,30 @@ def validate_persisted_bundle(
         "reserved_family_count"
     ) != len(reserved):
         raise SR5GenerationError("reserved-family inputs/hashes are not authentic")
+    ordered_pairs = [tasks[str(request["task_id"])] for request in requests]
+    tasks_path = data_dir / "tasks.jsonl"
+    tasks_sha = _sha(raw[tasks_path])
+    from phase6.plan030_archival_retirement import archival_source_path_for_file_sha
+
+    # Byte-identical copies (temp dirs for mutation tests) rebind to the
+    # canonical archival source_path via content SHA. Mutated task bytes fail
+    # closed on hash mismatch during retired-row resolution.
+    archival_source = archival_source_path_for_file_sha(tasks_sha)
+    if archival_source is None:
+        try:
+            archival_source = _relative(tasks_path, repo_root)
+        except ValueError:
+            archival_source = "phase6/data/sr5_curriculum_wave1/tasks.jsonl"
     generation_validation = validate_generated(
-        [task for _, task in tasks.values()], freeze, reserved
+        [task for _, task in ordered_pairs],
+        freeze,
+        reserved,
+        historical_row_bindings={
+            "source_path": archival_source,
+            "source_sha256": tasks_sha,
+            "row_sha256s": [_sha(line) for line, _ in ordered_pairs],
+            "task_ids": [task.task_id for _, task in ordered_pairs],
+        },
     )
     generation_validation["task_byte_manifest_verified"] = True
     if parsed_json[data_dir / "validation_report.json"] != generation_validation:

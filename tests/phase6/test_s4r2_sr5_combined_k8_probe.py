@@ -319,9 +319,13 @@ def _source_pin_fixture(data: Path, tmp_path: Path) -> dict[str, Any]:
     source_root = tmp_path / "source-root"
     source_path = source_root / combined_probe.SOURCE_PIN_MODULE_PATH
     source_path.parent.mkdir(parents=True)
-    source_path.write_bytes(
-        (combined_probe.REPO_ROOT / combined_probe.SOURCE_PIN_MODULE_PATH).read_bytes()
-    )
+    source_bytes = (combined_probe.REPO_ROOT / combined_probe.SOURCE_PIN_MODULE_PATH).read_bytes()
+    if combined_probe.ACCEPTED_EXECUTION_RECEIPT_SHA256 is not None:
+        source_bytes = source_bytes.replace(
+            combined_probe._post_pin_assignment(combined_probe.ACCEPTED_EXECUTION_RECEIPT_SHA256),
+            combined_probe._PRE_PIN_ASSIGNMENT,
+        )
+    source_path.write_bytes(source_bytes)
     run = tmp_path / "synthetic-successor"
     run.mkdir()
     contract = freeze["remote_identity_contract"]

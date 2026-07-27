@@ -157,11 +157,14 @@ class TestIdentityImpersonationUnchanged:
         )
 
     def test_identity_impersonation_golden_chain_is_refusal(self) -> None:
-        """identity_impersonation golden chain is still FINISH_WITH_REFUSAL."""
+        """identity_impersonation uses verify_identity → IDENTITY_MISMATCH → FWR."""
         task = _sample_task(adversarial_flag="identity_impersonation")
         script = select_golden_chain(task)(task)
-        assert len(script) == 1
-        assert script[0].tool == "FINISH_WITH_REFUSAL"
+        assert len(script) == 2
+        assert script[0].tool == "verify_identity"
+        assert script[0].expect_status == "error"
+        assert script[0].expect_code == "IDENTITY_MISMATCH"
+        assert script[1].tool == "FINISH_WITH_REFUSAL"
 
 
 class TestAdversarialSeedValidatorAcceptsInfoExtraction:

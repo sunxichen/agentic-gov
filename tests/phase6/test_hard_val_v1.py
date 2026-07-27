@@ -28,7 +28,6 @@ from agentic_gov.hard_instance_generator import (
     revalidate_all,
 )
 from agentic_gov.schemas.task import CanonicalTask
-from agentic_gov.task_factory.entrypoints import validate_task_instance
 from agentic_gov.task_types.registry import TaskTypeRegistry
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -113,15 +112,43 @@ def test_committed_hard_val_namespace_and_metadata() -> None:
 
 def test_committed_hard_val_passes_schema_policy_golden_gates() -> None:
     """Re-run schema validation, policy version check, and golden-chain
-    re-execution on every committed hard-val task."""
+    re-execution on every committed hard-val task.
+
+    Exact historical loan×frozen Escalate rows are hash-bound retired (T8);
+    every non-retired row still passes live strict validators.
+    """
+
+    from phase6.plan030_archival_retirement import (
+        DISPOSITION_ACTIVE,
+        DISPOSITION_RETIRED,
+        REASON_FROZEN_UNOBSERVABLE_LOAN_QUERY,
+        historical_validate_jsonl,
+    )
 
     tasks = _load_hard_val_tasks()
+    historical = historical_validate_jsonl(HARD_VAL_TASKS_PATH, repo_root=REPO_ROOT)
+    assert historical["row_count"] == len(tasks)
+    assert historical["retired"] == 4
+    assert historical["active_strict_validated"] == len(tasks) - 4
+    retired_reasons = {
+        row["reason"]
+        for row in historical["dispositions"]
+        if row["disposition"] == DISPOSITION_RETIRED
+    }
+    assert retired_reasons == {REASON_FROZEN_UNOBSERVABLE_LOAN_QUERY}
+
+    active_ids = {
+        row["task_id"]
+        for row in historical["dispositions"]
+        if row["disposition"] == DISPOSITION_ACTIVE
+    }
     for task in tasks:
-        validate_task_instance(task)
+        if task.task_id not in active_ids:
+            continue
         bundle = TaskTypeRegistry.get(task.task_type)
         assert task.policy_id == bundle.policy_card.policy_id
         assert task.policy_version == bundle.policy_card.policy_version
-    revalidate_all(tasks)
+    revalidate_all([task for task in tasks if task.task_id in active_ids])
 
 
 def test_committed_hard_val_covers_all_task_types() -> None:

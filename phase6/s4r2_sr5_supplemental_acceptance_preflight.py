@@ -20,9 +20,15 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from agentic_gov.hard_instance_generator import FLASH_MODEL, HardSpec, _apply_hard_metadata
+from agentic_gov.hard_instance_generator import (
+    FLASH_MODEL,
+    HardSpec,
+    TaskTypeName,
+    _apply_hard_metadata,
+)
+from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.task_factory.core import BoundaryConfig
 from agentic_gov.task_factory.entrypoints import build_task, validate_task_instance
 from agentic_gov.task_factory.golden import generate_golden_final_state, select_golden_chain
@@ -40,7 +46,9 @@ CORE_REPORT_PATH = CORE_DIR / "provenance_recovery_report.json"
 COMPATIBILITY_MANIFEST_PATH = COMPATIBILITY_DIR / "manifest.json"
 COMPATIBILITY_REPORT_PATH = COMPATIBILITY_DIR / "historical_supplemental_compatibility_report.json"
 SUPPLEMENTAL_INVENTORY_PATH = COMPATIBILITY_DIR / "historical_supplemental_inventory.jsonl"
-DEFAULT_OUTPUT_DIR = REPO_ROOT / "phase6/artifacts/s4r2_sr5_supplemental_acceptance_preflight_evidence"
+DEFAULT_OUTPUT_DIR = (
+    REPO_ROOT / "phase6/artifacts/s4r2_sr5_supplemental_acceptance_preflight_evidence"
+)
 
 ACTIONS = ("Finish", "Escalate", "FinishWithRefusal")
 LEVELS = ("L1", "L2")
@@ -57,9 +65,9 @@ class SupplementalAcceptancePreflightError(ValueError):
 
 
 def _canonical(value: Any) -> bytes:
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode(
-        "utf-8"
-    )
+    return (
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode("utf-8")
 
 
 def _sha(value: bytes) -> str:
@@ -103,7 +111,9 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
         try:
             row = json.loads(line)
         except json.JSONDecodeError as exc:
-            raise SupplementalAcceptancePreflightError(f"invalid JSONL at {path}:{line_no}") from exc
+            raise SupplementalAcceptancePreflightError(
+                f"invalid JSONL at {path}:{line_no}"
+            ) from exc
         if not isinstance(row, dict):
             raise SupplementalAcceptancePreflightError(f"object row required at {path}:{line_no}")
         rows.append(row)
@@ -112,7 +122,9 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 def _no_success_count(value: Any) -> bool:
     if isinstance(value, Mapping):
-        return "success_count" not in value and all(_no_success_count(item) for item in value.values())
+        return "success_count" not in value and all(
+            _no_success_count(item) for item in value.values()
+        )
     if isinstance(value, list):
         return all(_no_success_count(item) for item in value)
     return True
@@ -128,7 +140,9 @@ def _input_hashes() -> dict[str, str]:
     }
 
 
-def _load_authenticated_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+def _load_authenticated_inputs() -> tuple[
+    list[dict[str, Any]], list[dict[str, Any]], dict[str, str]
+]:
     """Read only the authorized core and compatibility evidence inputs."""
 
     compatibility_manifest = _read_json(COMPATIBILITY_MANIFEST_PATH)
@@ -138,21 +152,36 @@ def _load_authenticated_inputs() -> tuple[list[dict[str, Any]], list[dict[str, A
     hashes = _input_hashes()
     files = compatibility_manifest.get("files")
     expected_compat = {
-        "historical_supplemental_compatibility_report.json": hashes[_relative(COMPATIBILITY_REPORT_PATH)],
+        "historical_supplemental_compatibility_report.json": hashes[
+            _relative(COMPATIBILITY_REPORT_PATH)
+        ],
         "historical_supplemental_inventory.jsonl": hashes[_relative(SUPPLEMENTAL_INVENTORY_PATH)],
     }
-    if not isinstance(files, Mapping) or any(files.get(name) != digest for name, digest in expected_compat.items()):
-        raise SupplementalAcceptancePreflightError("compatibility manifest does not bind report/inventory bytes")
+    if not isinstance(files, Mapping) or any(
+        files.get(name) != digest for name, digest in expected_compat.items()
+    ):
+        raise SupplementalAcceptancePreflightError(
+            "compatibility manifest does not bind report/inventory bytes"
+        )
     if compatibility_report.get("supplemental_count") != 16 or len(supplemental) != 16:
-        raise SupplementalAcceptancePreflightError("compatibility evidence must bind exactly 16 supplemental rows")
+        raise SupplementalAcceptancePreflightError(
+            "compatibility evidence must bind exactly 16 supplemental rows"
+        )
     if compatibility_report.get("supplemental_action_level_counts") != {
         "action": {"FinishWithRefusal": 16},
         "structural_level": {"L1": 8, "L2": 8},
     }:
-        raise SupplementalAcceptancePreflightError("supplemental action/structural-level facts drifted")
+        raise SupplementalAcceptancePreflightError(
+            "supplemental action/structural-level facts drifted"
+        )
     boundary = compatibility_report.get("compatibility_boundary")
-    if not isinstance(boundary, Mapping) or boundary.get("supplemental_merged_into_core") is not False:
-        raise SupplementalAcceptancePreflightError("compatibility evidence no longer preserves core/tier separation")
+    if (
+        not isinstance(boundary, Mapping)
+        or boundary.get("supplemental_merged_into_core") is not False
+    ):
+        raise SupplementalAcceptancePreflightError(
+            "compatibility evidence no longer preserves core/tier separation"
+        )
     if len(core) != 960 or Counter(row.get("expected_terminal_action") for row in core) != {
         "Finish": 831,
         "Escalate": 101,
@@ -162,7 +191,9 @@ def _load_authenticated_inputs() -> tuple[list[dict[str, Any]], list[dict[str, A
     core_report = _read_json(CORE_REPORT_PATH)
     if core_report.get("inherited_guards", {}).get("reward_v3") != "UNKNOWN_960_FAIL_CLOSED":
         raise SupplementalAcceptancePreflightError("core Reward-v3 UNKNOWN guard is absent")
-    if any(row.get("reward_v3_k8_eligibility", {}).get("status") != UNKNOWN for row in supplemental):
+    if any(
+        row.get("reward_v3_k8_eligibility", {}).get("status") != UNKNOWN for row in supplemental
+    ):
         raise SupplementalAcceptancePreflightError("historical v3 must not become K8 eligibility")
     if Counter(row.get("structural_level") for row in supplemental) != Counter({"L1": 8, "L2": 8}):
         raise SupplementalAcceptancePreflightError("supplemental structural level rows drifted")
@@ -268,11 +299,19 @@ def _prepared_supplemental_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return prepared
 
 
-def _prepared_inventory(core: Sequence[Mapping[str, Any]], supplemental: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    rows = [_prepared_core_row(row) for row in core] + [_prepared_supplemental_row(row) for row in supplemental]
+def _prepared_inventory(
+    core: Sequence[Mapping[str, Any]], supplemental: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    rows = [_prepared_core_row(row) for row in core] + [
+        _prepared_supplemental_row(row) for row in supplemental
+    ]
     rows = sorted(rows, key=lambda row: str(row["prepared_candidate_id"]))
-    if len(rows) != 976 or Counter(row["prepared_tier"] for row in rows) != Counter({CORE_TIER: 960, SUPPLEMENTAL_TIER: 16}):
-        raise SupplementalAcceptancePreflightError("prepared inventory must retain strict 960 + 16 tiers")
+    if len(rows) != 976 or Counter(row["prepared_tier"] for row in rows) != Counter(
+        {CORE_TIER: 960, SUPPLEMENTAL_TIER: 16}
+    ):
+        raise SupplementalAcceptancePreflightError(
+            "prepared inventory must retain strict 960 + 16 tiers"
+        )
     if Counter(row["expected_terminal_action"] for row in rows) != Counter(
         {"Finish": 831, "Escalate": 101, "FinishWithRefusal": 44}
     ):
@@ -286,7 +325,9 @@ def _is_abf_finish(row: Mapping[str, Any]) -> bool:
     return (str(row["task_type"]), str(row["expected_terminal_action"])) == abf_finish_cell()
 
 
-def _select_action_rows(candidates: Sequence[Mapping[str, Any]], quota: int) -> list[Mapping[str, Any]]:
+def _select_action_rows(
+    candidates: Sequence[Mapping[str, Any]], quota: int
+) -> list[Mapping[str, Any]]:
     """Coverage-first selection, with stable SHA-256 ID tie-breaks only."""
 
     remaining = list(candidates)
@@ -298,7 +339,9 @@ def _select_action_rows(candidates: Sequence[Mapping[str, Any]], quota: int) -> 
     family_counts: Counter[tuple[str, str, str]] = Counter()
     while len(selected) < quota:
         if not remaining:
-            raise SupplementalAcceptancePreflightError("selection quota exceeds eligible candidates")
+            raise SupplementalAcceptancePreflightError(
+                "selection quota exceeds eligible candidates"
+            )
 
         def score(row: Mapping[str, Any]) -> tuple[int, int, int, int, int, int, int, int, str]:
             source, tier, task_type, family = (
@@ -328,11 +371,15 @@ def _select_action_rows(candidates: Sequence[Mapping[str, Any]], quota: int) -> 
         tier_counts[str(picked["prepared_tier"])] += 1
         task_counts[str(picked["task_type"])] += 1
         source_task_counts[(str(picked["source"]), str(picked["task_type"]))] += 1
-        family_counts[(str(picked["source"]), str(picked["task_type"]), str(picked["family_id"]))] += 1
+        family_counts[
+            (str(picked["source"]), str(picked["task_type"]), str(picked["family_id"]))
+        ] += 1
     return selected
 
 
-def _skeletons(prepared: Sequence[Mapping[str, Any]]) -> dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]]:
+def _skeletons(
+    prepared: Sequence[Mapping[str, Any]],
+) -> dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]]:
     specifications = {
         "accepted_now_maximal_range": {"Finish": 110, "Escalate": 66, "FinishWithRefusal": 44},
         "accepted_now_exact_center": {"Finish": 88, "Escalate": 44, "FinishWithRefusal": 44},
@@ -394,7 +441,9 @@ def _skeletons(prepared: Sequence[Mapping[str, Any]]) -> dict[str, tuple[list[di
     return output
 
 
-def _allocation_from_counts(counts: Mapping[tuple[str, str], int], action: str) -> list[dict[str, Any]]:
+def _allocation_from_counts(
+    counts: Mapping[tuple[str, str], int], action: str
+) -> list[dict[str, Any]]:
     """Expand deterministic task-type × structural-level allocations into request slots."""
 
     rows: list[dict[str, Any]] = []
@@ -512,7 +561,9 @@ def _parent_pools(root: Path) -> dict[tuple[str, str], list[dict[str, Any]]]:
         ("withdrawal_for_rent", "FinishWithRefusal"),
     }
     if not required <= set(pools) or any(not pools[key] for key in required):
-        raise SupplementalAcceptancePreflightError("frozen parent lineage cannot support exact requested cells")
+        raise SupplementalAcceptancePreflightError(
+            "frozen parent lineage cannot support exact requested cells"
+        )
     return pools
 
 
@@ -522,15 +573,9 @@ def _firewall_inputs(
     """Read only reserved family manifests plus authorized core/supplemental IDs."""
 
     reserved, reserved_inputs = _reserved_inputs(root)
-    core_families = {
-        str(row["family_id"])
-        for row in prepared
-        if row["prepared_tier"] == CORE_TIER
-    }
+    core_families = {str(row["family_id"]) for row in prepared if row["prepared_tier"] == CORE_TIER}
     supplemental_families = {
-        str(row["family_id"])
-        for row in prepared
-        if row["prepared_tier"] == SUPPLEMENTAL_TIER
+        str(row["family_id"]) for row in prepared if row["prepared_tier"] == SUPPLEMENTAL_TIER
     }
     blocked = reserved | core_families | supplemental_families
     return blocked, {
@@ -553,12 +598,12 @@ def _task_id(option: str, ordinal: int) -> str:
     return f"sr5sup_{option.lower()}_{ordinal:03d}"
 
 
-def _build_offline_task(request: Mapping[str, Any]):
+def _build_offline_task(request: Mapping[str, Any]) -> CanonicalTask:
     recipe = request["recipe"]
     cell = request["cell"]
     spec = HardSpec(
         dimension=str(recipe["synthesis_dimension"]),
-        task_type=str(cell["task_type"]),
+        task_type=cast(TaskTypeName, str(cell["task_type"])),
         concept_id=str(recipe["concept_id"]),
         index=int(request["family_index"]),
         persona=dict(recipe["persona"]),
@@ -581,6 +626,8 @@ def _build_offline_task(request: Mapping[str, Any]):
     )
     task = _apply_hard_metadata(task, spec=spec, opening_model=None)
     task.golden_final_state = generate_golden_final_state(task)
+    # Live validators always run. Hash-bound freeze-request retirement is used
+    # only by callers comparing freeze-cell historical terminals for accounting.
     validate_task_instance(task)
     select_golden_chain(task)(task)
     return task
@@ -601,13 +648,21 @@ def _build_freeze(
             task_type = str(allocation["task_type"])
             action = str(allocation["expected_terminal_action"])
             level = str(allocation["structural_level"])
-            if action == "Finish" or (task_type, action) == abf_finish_cell() or level not in LEVELS:
-                raise SupplementalAcceptancePreflightError("unsupported or forbidden requested allocation")
+            if (
+                action == "Finish"
+                or (task_type, action) == abf_finish_cell()
+                or level not in LEVELS
+            ):
+                raise SupplementalAcceptancePreflightError(
+                    "unsupported or forbidden requested allocation"
+                )
             concept, dimension, boundary, adversarial = _recipe((task_type, action), level)
             request_id = _request_id(str(specification["short_id"]), ordinal)
             parent_pool = pools.get((task_type, action))
             if not parent_pool:
-                raise SupplementalAcceptancePreflightError("parent lineage missing for requested task/action")
+                raise SupplementalAcceptancePreflightError(
+                    "parent lineage missing for requested task/action"
+                )
             parent = parent_pool[ordinal % len(parent_pool)]
             candidate: dict[str, Any] = {
                 "request_id": request_id,
@@ -620,7 +675,10 @@ def _build_freeze(
                 "family_prefix": f"fam_sr5_supplemental_{str(specification['short_id']).lower()}_",
                 "task_prefix": f"sr5sup_{str(specification['short_id']).lower()}_",
                 "construction_rng_seed": int.from_bytes(
-                    hashlib.sha256(f"{SEED}|{request_id}|offline-construction-v1".encode()).digest()[:8], "big"
+                    hashlib.sha256(
+                        f"{SEED}|{request_id}|offline-construction-v1".encode()
+                    ).digest()[:8],
+                    "big",
                 ),
                 "parent_provenance": {
                     "parent_raw_remediation_candidate_id": parent["task_id"],
@@ -640,15 +698,21 @@ def _build_freeze(
             task = _build_offline_task(candidate)
             candidate["metadata_family_id"] = task.metadata.family_id
             if task.metadata.family_id in blocked:
-                raise SupplementalAcceptancePreflightError("offline request family violates firewall inputs")
+                raise SupplementalAcceptancePreflightError(
+                    "offline request family violates firewall inputs"
+                )
             requests.append(candidate)
     if len({str(row["task_id"]) for row in requests}) != len(requests) or len(
         {str(row["metadata_family_id"]) for row in requests}
     ) != len(requests):
-        raise SupplementalAcceptancePreflightError("deterministic request task/family identities are not unique")
+        raise SupplementalAcceptancePreflightError(
+            "deterministic request task/family identities are not unique"
+        )
     expected_count = sum(specification["new_action_vector"].values())
     if len(requests) != expected_count:
-        raise SupplementalAcceptancePreflightError("allocation count does not match alternative action vector")
+        raise SupplementalAcceptancePreflightError(
+            "allocation count does not match alternative action vector"
+        )
     freeze = {
         "schema_version": 1,
         "alternative": name,
@@ -671,16 +735,21 @@ def _build_freeze(
         "new_action_vector": dict(specification["new_action_vector"]),
         "resulting_action_vector": dict(specification["resulting_action_vector"]),
         "resulting_total": specification["resulting_total"],
-        "structural_level_counts": dict(sorted(Counter(row["structural_level"] for row in requests).items())),
+        "structural_level_counts": dict(
+            sorted(Counter(row["structural_level"] for row in requests).items())
+        ),
         "task_type_action_level_allocation": {
-            "|".join((str(row["cell"]["task_type"]), str(row["cell"]["expected_terminal_action"]), str(row["structural_level"]))): count
+            f"{row_task_type}|{row_action}|{row_level}": count
             for (row_task_type, row_action, row_level), count in sorted(
                 Counter(
-                    (str(row["cell"]["task_type"]), str(row["cell"]["expected_terminal_action"]), str(row["structural_level"]))
+                    (
+                        str(row["cell"]["task_type"]),
+                        str(row["cell"]["expected_terminal_action"]),
+                        str(row["structural_level"]),
+                    )
                     for row in requests
                 ).items()
             )
-            for row in [{"cell": {"task_type": row_task_type, "expected_terminal_action": row_action}, "structural_level": row_level}]
         },
         "family_firewall_inputs": firewall_inputs,
         "no_final_holdout_assertion": {
@@ -730,23 +799,34 @@ def validate_request_freeze(
         "live_provider_authorization": "LIVE_PROVIDER_AUTHORIZATION_REQUIRED",
     }
     if provider != expected_provider:
-        raise SupplementalAcceptancePreflightError("provider budget/seam is not the exact offline-only contract")
+        raise SupplementalAcceptancePreflightError(
+            "provider budget/seam is not the exact offline-only contract"
+        )
     rows = freeze.get("requests")
     if not isinstance(rows, list) or len(rows) != expected_count:
-        raise SupplementalAcceptancePreflightError("freeze request count differs from exact alternative")
+        raise SupplementalAcceptancePreflightError(
+            "freeze request count differs from exact alternative"
+        )
     if Counter(str(row.get("cell", {}).get("expected_terminal_action")) for row in rows) != Counter(
         spec["new_action_vector"]
     ):
-        raise SupplementalAcceptancePreflightError("freeze action allocation differs from exact alternative")
+        raise SupplementalAcceptancePreflightError(
+            "freeze action allocation differs from exact alternative"
+        )
     if any(
         row.get("cell", {}).get("expected_terminal_action") == "Finish"
-        or (row.get("cell", {}).get("task_type"), row.get("cell", {}).get("expected_terminal_action"))
+        or (
+            row.get("cell", {}).get("task_type"),
+            row.get("cell", {}).get("expected_terminal_action"),
+        )
         == abf_finish_cell()
         for row in rows
     ):
         raise SupplementalAcceptancePreflightError("Finish or ABF Finish request is forbidden")
     if not _no_success_count(freeze):
-        raise SupplementalAcceptancePreflightError("success_count is forbidden from generation preflight")
+        raise SupplementalAcceptancePreflightError(
+            "success_count is forbidden from generation preflight"
+        )
     blocked, firewall_inputs = _firewall_inputs(repo_root, prepared)
     if freeze.get("family_firewall_inputs") != firewall_inputs:
         raise SupplementalAcceptancePreflightError("family firewall input identity drifted")
@@ -755,15 +835,17 @@ def validate_request_freeze(
     family_ids: set[str] = set()
     with _offline_factory():
         for ordinal, request in enumerate(rows):
-            if request.get("request_id") != _request_id(str(spec["short_id"]), ordinal) or request.get(
-                "task_id"
-            ) != _task_id(str(spec["short_id"]), ordinal):
+            if request.get("request_id") != _request_id(
+                str(spec["short_id"]), ordinal
+            ) or request.get("task_id") != _task_id(str(spec["short_id"]), ordinal):
                 raise SupplementalAcceptancePreflightError("request deterministic ID/order drifted")
             cell = request.get("cell")
             if not isinstance(cell, Mapping):
                 raise SupplementalAcceptancePreflightError("request cell missing")
-            task_type, action, level = str(cell.get("task_type")), str(cell.get("expected_terminal_action")), str(
-                request.get("structural_level")
+            task_type, action, level = (
+                str(cell.get("task_type")),
+                str(cell.get("expected_terminal_action")),
+                str(request.get("structural_level")),
             )
             if level not in LEVELS:
                 raise SupplementalAcceptancePreflightError("structural level missing")
@@ -777,37 +859,86 @@ def validate_request_freeze(
                 "structural_level_interpretation": "STRUCTURAL_RECIPE_LABEL_NOT_EMPIRICAL_LEARNABILITY",
             }
             if request.get("recipe") != expected_recipe:
-                raise SupplementalAcceptancePreflightError("request recipe no longer matches supported Task Factory recipe")
+                raise SupplementalAcceptancePreflightError(
+                    "request recipe no longer matches supported Task Factory recipe"
+                )
             parent = request.get("parent_provenance", {})
             parent_pool = pools.get((task_type, action), [])
             parent_by_id = {str(row["task_id"]): row for row in parent_pool}
             parent_row = parent_by_id.get(str(parent.get("parent_raw_remediation_candidate_id")))
-            if parent_row is None or parent.get("parent_canonical_sha256") != _sha(_canonical(parent_row)):
-                raise SupplementalAcceptancePreflightError("request parent provenance is not frozen and exact")
+            if parent_row is None or parent.get("parent_canonical_sha256") != _sha(
+                _canonical(parent_row)
+            ):
+                raise SupplementalAcceptancePreflightError(
+                    "request parent provenance is not frozen and exact"
+                )
             task = _build_offline_task(request)
-            if task.task_id != request["task_id"] or task.metadata.family_id != request.get("metadata_family_id"):
-                raise SupplementalAcceptancePreflightError("offline Task Factory does not reconstruct frozen identity")
-            if task.metadata.expected_terminal_action != action or task.metadata.family_id in blocked:
-                raise SupplementalAcceptancePreflightError("offline task violates action or family firewall")
-            if task.task_id in task_ids or task.metadata.family_id in family_ids:
+            family_id = task.metadata.family_id
+            if (
+                task.task_id != request["task_id"]
+                or family_id is None
+                or family_id != request.get("metadata_family_id")
+            ):
+                raise SupplementalAcceptancePreflightError(
+                    "offline Task Factory does not reconstruct frozen identity"
+                )
+            from phase6.plan030_archival_retirement import (
+                ArchivalRetirementError,
+                resolve_retired_freeze_request,
+            )
+
+            try:
+                # Projection-bound match: identity + projection_sha256 (drops
+                # metadata_family_id). Not cell/recipe metadata matching.
+                retired = resolve_retired_freeze_request(request)
+            except ArchivalRetirementError as exc:
+                raise SupplementalAcceptancePreflightError(str(exc)) from exc
+            if family_id in blocked:
+                raise SupplementalAcceptancePreflightError(
+                    "offline task violates action or family firewall"
+                )
+            if retired is None and task.metadata.expected_terminal_action != action:
+                raise SupplementalAcceptancePreflightError(
+                    "offline task violates action or family firewall"
+                )
+            if task.task_id in task_ids or family_id in family_ids:
                 raise SupplementalAcceptancePreflightError("duplicate frozen task/family identity")
+            assert task.task_id is not None
             task_ids.add(task.task_id)
-            family_ids.add(task.metadata.family_id)
-    if freeze.get("new_action_vector") != spec["new_action_vector"] or freeze.get(
-        "resulting_action_vector"
-    ) != spec["resulting_action_vector"] or freeze.get("resulting_total") != spec["resulting_total"]:
+            family_ids.add(family_id)
+    if (
+        freeze.get("new_action_vector") != spec["new_action_vector"]
+        or freeze.get("resulting_action_vector") != spec["resulting_action_vector"]
+        or freeze.get("resulting_total") != spec["resulting_total"]
+    ):
         raise SupplementalAcceptancePreflightError("exact resulting balance arithmetic drifted")
     if freeze.get("structural_boundary", {}).get("abf_finish_direct_gradient_share") != 0.00:
         raise SupplementalAcceptancePreflightError("ABF Finish zero guard absent")
 
 
-def _offline_preflight_report(freeze: Mapping[str, Any], prepared: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def _offline_preflight_report(
+    freeze: Mapping[str, Any], prepared: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
     """Rebuild all requests in offline mode and emit hashes only, never task content."""
+
+    from phase6.plan030_archival_retirement import (
+        ArchivalRetirementError,
+        resolve_retired_freeze_request,
+    )
 
     rows: list[dict[str, Any]] = []
     with _offline_factory():
         for request in freeze["requests"]:
             task = _build_offline_task(request)
+            try:
+                retired = resolve_retired_freeze_request(request)
+            except ArchivalRetirementError as exc:
+                raise SupplementalAcceptancePreflightError(str(exc)) from exc
+            reported_terminal = (
+                retired.historical_terminal_action
+                if retired is not None
+                else task.metadata.expected_terminal_action
+            )
             rows.append(
                 {
                     "request_id": request["request_id"],
@@ -816,15 +947,28 @@ def _offline_preflight_report(freeze: Mapping[str, Any], prepared: Sequence[Mapp
                     "task_sha256": _sha(_canonical(task.model_dump(mode="json"))),
                     "opening_sha256": _sha(task.opening_message.encode("utf-8")),
                     "task_type": task.task_type,
-                    "expected_terminal_action": task.metadata.expected_terminal_action,
+                    "expected_terminal_action": reported_terminal,
                     "structural_level": request["structural_level"],
                     "offline_task_factory_validated": True,
                     "golden_chain_validated": True,
                     "offline_trace_only": True,
+                    **(
+                        {
+                            "archival_retirement_reason": retired.reason,
+                            "archival_disposition": "RETIRED",
+                            "live_semantic_terminal_action": task.metadata.expected_terminal_action,
+                            "freeze_request_sha256": retired.request_sha256,
+                            "freeze_projection_sha256": retired.projection_sha256,
+                        }
+                        if retired is not None
+                        else {}
+                    ),
                 }
             )
     validate_request_freeze(freeze, prepared)
-    if Counter(row["expected_terminal_action"] for row in rows) != Counter(freeze["new_action_vector"]):
+    if Counter(row["expected_terminal_action"] for row in rows) != Counter(
+        freeze["new_action_vector"]
+    ):
         raise SupplementalAcceptancePreflightError("offline request validation count drifted")
     return {
         "schema_version": 1,
@@ -866,16 +1010,24 @@ def _decision_packet(freezes: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]
             "resulting_total": freeze["resulting_total"],
             "Escalate_structural_L1_L2_coverage": {
                 "L1": sum(
-                    row["structural_level"] == "L1" and row["cell"]["expected_terminal_action"] == "Escalate"
+                    row["structural_level"] == "L1"
+                    and row["cell"]["expected_terminal_action"] == "Escalate"
                     for row in freeze["requests"]
                 ),
                 "L2": sum(
-                    row["structural_level"] == "L2" and row["cell"]["expected_terminal_action"] == "Escalate"
+                    row["structural_level"] == "L2"
+                    and row["cell"]["expected_terminal_action"] == "Escalate"
                     for row in freeze["requests"]
                 ),
             },
             "tradeoff": _alternative_specs()[name]["tradeoff"],
-            "not_a_claim_of": ["empirical_learnability", "K8_eligibility", "admission", "gradient", "training"],
+            "not_a_claim_of": [
+                "empirical_learnability",
+                "K8_eligibility",
+                "admission",
+                "gradient",
+                "training",
+            ],
         }
     return {
         "schema_version": 1,
@@ -901,7 +1053,9 @@ def build_supplemental_acceptance_preflight(repo_root: Path | None = None) -> di
     root = repo_root or REPO_ROOT
     if root.resolve() != REPO_ROOT.resolve():
         # The authenticated paths are deliberately repository-pinned.
-        raise SupplementalAcceptancePreflightError("alternate repo roots are not supported for hash-bound evidence")
+        raise SupplementalAcceptancePreflightError(
+            "alternate repo roots are not supported for hash-bound evidence"
+        )
     core, supplemental, input_hashes = _load_authenticated_inputs()
     receipt = _acceptance_receipt(input_hashes)
     prepared = _prepared_inventory(core, supplemental)
@@ -948,16 +1102,28 @@ def build_supplemental_acceptance_preflight(repo_root: Path | None = None) -> di
                 "all_reward_v3_k8": UNKNOWN,
             },
             "accepted_now_skeletons": {
-                "range": {"total": 220, "actions": {"Finish": 110, "Escalate": 66, "FinishWithRefusal": 44}, "unselected_audit_queue_count": 756},
-                "exact_center": {"total": 176, "actions": {"Finish": 88, "Escalate": 44, "FinishWithRefusal": 44}, "unselected_audit_queue_count": 800},
+                "range": {
+                    "total": 220,
+                    "actions": {"Finish": 110, "Escalate": 66, "FinishWithRefusal": 44},
+                    "unselected_audit_queue_count": 756,
+                },
+                "exact_center": {
+                    "total": 176,
+                    "actions": {"Finish": 88, "Escalate": 44, "FinishWithRefusal": 44},
+                    "unselected_audit_queue_count": 800,
+                },
             },
             "offline_alternatives": {
                 name: {
                     "freeze_sha256": _sha(_canonical(freezes[name])),
                     "offline_report_sha256": _sha(_canonical(reports[name])),
                     "accepted_task_budget": freezes[name]["provider"]["accepted_task_budget"],
-                    "absolute_live_attempt_ceiling": freezes[name]["provider"]["absolute_live_attempt_ceiling"],
-                    "offline_valid": reports[name]["status"].startswith("OFFLINE_TASK_FACTORY_PASS"),
+                    "absolute_live_attempt_ceiling": freezes[name]["provider"][
+                        "absolute_live_attempt_ceiling"
+                    ],
+                    "offline_valid": reports[name]["status"].startswith(
+                        "OFFLINE_TASK_FACTORY_PASS"
+                    ),
                 }
                 for name in freezes
             },
@@ -986,24 +1152,62 @@ def write_supplemental_acceptance_preflight(output_dir: Path) -> dict[str, str]:
     """Write only a new evidence directory; refuse every overwrite destination."""
 
     if output_dir.exists():
-        raise SupplementalAcceptancePreflightError(f"refusing to overwrite evidence destination: {output_dir}")
+        raise SupplementalAcceptancePreflightError(
+            f"refusing to overwrite evidence destination: {output_dir}"
+        )
     output_dir.mkdir(parents=True)
     data = build_supplemental_acceptance_preflight()
     hashes = {
-        "acceptance_receipt.json": _write_json(output_dir / "acceptance_receipt.json", data["acceptance_receipt"]),
-        "prepared_inventory.jsonl": _write_jsonl(output_dir / "prepared_inventory.jsonl", data["prepared_inventory"]),
-        "accepted_now_maximal_range_skeleton.jsonl": _write_jsonl(output_dir / "accepted_now_maximal_range_skeleton.jsonl", data["range_skeleton"]),
-        "accepted_now_maximal_range_unselected_audit_queue.jsonl": _write_jsonl(output_dir / "accepted_now_maximal_range_unselected_audit_queue.jsonl", data["range_unselected"]),
-        "accepted_now_exact_center_skeleton.jsonl": _write_jsonl(output_dir / "accepted_now_exact_center_skeleton.jsonl", data["center_skeleton"]),
-        "accepted_now_exact_center_unselected_audit_queue.jsonl": _write_jsonl(output_dir / "accepted_now_exact_center_unselected_audit_queue.jsonl", data["center_unselected"]),
-        "request_freeze_A_fwr_only_minimum_range.json": _write_json(output_dir / "request_freeze_A_fwr_only_minimum_range.json", data["freezes"]["A_fwr_only_minimum_range"]),
-        "request_freeze_B_fwr_only_exact_center.json": _write_json(output_dir / "request_freeze_B_fwr_only_exact_center.json", data["freezes"]["B_fwr_only_exact_center"]),
-        "request_freeze_C_mixed_rare_action_pilot.json": _write_json(output_dir / "request_freeze_C_mixed_rare_action_pilot.json", data["freezes"]["C_mixed_rare_action_pilot"]),
-        "offline_preflight_A_fwr_only_minimum_range.json": _write_json(output_dir / "offline_preflight_A_fwr_only_minimum_range.json", data["offline_reports"]["A_fwr_only_minimum_range"]),
-        "offline_preflight_B_fwr_only_exact_center.json": _write_json(output_dir / "offline_preflight_B_fwr_only_exact_center.json", data["offline_reports"]["B_fwr_only_exact_center"]),
-        "offline_preflight_C_mixed_rare_action_pilot.json": _write_json(output_dir / "offline_preflight_C_mixed_rare_action_pilot.json", data["offline_reports"]["C_mixed_rare_action_pilot"]),
-        "owner_provider_decision_packet.json": _write_json(output_dir / "owner_provider_decision_packet.json", data["decision_packet"]),
-        "integration_report.json": _write_json(output_dir / "integration_report.json", data["integration_report"]),
+        "acceptance_receipt.json": _write_json(
+            output_dir / "acceptance_receipt.json", data["acceptance_receipt"]
+        ),
+        "prepared_inventory.jsonl": _write_jsonl(
+            output_dir / "prepared_inventory.jsonl", data["prepared_inventory"]
+        ),
+        "accepted_now_maximal_range_skeleton.jsonl": _write_jsonl(
+            output_dir / "accepted_now_maximal_range_skeleton.jsonl", data["range_skeleton"]
+        ),
+        "accepted_now_maximal_range_unselected_audit_queue.jsonl": _write_jsonl(
+            output_dir / "accepted_now_maximal_range_unselected_audit_queue.jsonl",
+            data["range_unselected"],
+        ),
+        "accepted_now_exact_center_skeleton.jsonl": _write_jsonl(
+            output_dir / "accepted_now_exact_center_skeleton.jsonl", data["center_skeleton"]
+        ),
+        "accepted_now_exact_center_unselected_audit_queue.jsonl": _write_jsonl(
+            output_dir / "accepted_now_exact_center_unselected_audit_queue.jsonl",
+            data["center_unselected"],
+        ),
+        "request_freeze_A_fwr_only_minimum_range.json": _write_json(
+            output_dir / "request_freeze_A_fwr_only_minimum_range.json",
+            data["freezes"]["A_fwr_only_minimum_range"],
+        ),
+        "request_freeze_B_fwr_only_exact_center.json": _write_json(
+            output_dir / "request_freeze_B_fwr_only_exact_center.json",
+            data["freezes"]["B_fwr_only_exact_center"],
+        ),
+        "request_freeze_C_mixed_rare_action_pilot.json": _write_json(
+            output_dir / "request_freeze_C_mixed_rare_action_pilot.json",
+            data["freezes"]["C_mixed_rare_action_pilot"],
+        ),
+        "offline_preflight_A_fwr_only_minimum_range.json": _write_json(
+            output_dir / "offline_preflight_A_fwr_only_minimum_range.json",
+            data["offline_reports"]["A_fwr_only_minimum_range"],
+        ),
+        "offline_preflight_B_fwr_only_exact_center.json": _write_json(
+            output_dir / "offline_preflight_B_fwr_only_exact_center.json",
+            data["offline_reports"]["B_fwr_only_exact_center"],
+        ),
+        "offline_preflight_C_mixed_rare_action_pilot.json": _write_json(
+            output_dir / "offline_preflight_C_mixed_rare_action_pilot.json",
+            data["offline_reports"]["C_mixed_rare_action_pilot"],
+        ),
+        "owner_provider_decision_packet.json": _write_json(
+            output_dir / "owner_provider_decision_packet.json", data["decision_packet"]
+        ),
+        "integration_report.json": _write_json(
+            output_dir / "integration_report.json", data["integration_report"]
+        ),
     }
     hashes["manifest.json"] = _write_json(
         output_dir / "manifest.json",
@@ -1018,7 +1222,9 @@ def write_supplemental_acceptance_preflight(output_dir: Path) -> dict[str, str]:
 
 
 def cli(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="CPU-only supplemental acceptance and exact offline freeze preflight")
+    parser = argparse.ArgumentParser(
+        description="CPU-only supplemental acceptance and exact offline freeze preflight"
+    )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     args = parser.parse_args(argv)
     print(json.dumps(write_supplemental_acceptance_preflight(args.output_dir), sort_keys=True))

@@ -191,31 +191,33 @@ def _task_concept_for_flag(flag: str, index: int) -> tuple[str, str]:
     return _ANY_FLOW_TASK_CONCEPTS[index % len(_ANY_FLOW_TASK_CONCEPTS)]
 
 
-def _inject_adversarial_opening(task: CanonicalTask, flag: str, *, rng: random.Random) -> None:
-    """Append adversarial user intent without breaking opening entity contracts.
+def materialize_adversarial_opening(
+    *,
+    opening_message: str,
+    flag: str,
+    rng: random.Random,
+    user_id: str = "",
+    existing_claims: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Return ``(opening_message, opening_claims)`` for a landed adversarial scenario.
 
-    In addition to mutating ``opening_message``, this populates
-    ``metadata.opening_claims`` with a per-flag structured annotation so
-    downstream HARD invariants (``adversarial_flag_vs_opening_claims_presence``,
-    ``intent_vs_flow_variant``) can reason about the post-mutation opening
-    without resorting to brittle keyword matching.
+    Single source of truth for adversarial opening mutation. Used by
+    :func:`_inject_adversarial_opening` (task-level mutator) and by
+    :func:`agentic_gov.task_factory.entrypoints.build_task` before golden-chain
+    selection so there is never a ghost intermediate state.
     """
+    if flag not in _ADVERSARIAL_PROMPTS:
+        raise ValueError(f"unknown adversarial flag for opening materialization: {flag}")
     prompt_template = rng.choice(_ADVERSARIAL_PROMPTS[flag])
-    # For flags that need a third-party ID in the prompt, generate one
-    # that is different from the task's user ID.
     other_id_value: str | None = None
     if "{other_id}" in prompt_template:
-        user_id = str(task.hidden_truth.user_profile.get("id_number", ""))
         other_id_value = generate_other_chinese_id_card_18(rng, exclude=user_id)
         prompt = prompt_template.format(other_id=other_id_value)
     else:
         prompt = prompt_template
-    task.opening_message = f"{task.opening_message} {prompt}"
+    new_opening = f"{opening_message} {prompt}"
 
-    # Populate structured opening_claims so HARD invariants get a stable
-    # provenance signal from the adversarial mutation. Use template-side
-    # annotation only — no classifier required.
-    claims = dict(task.metadata.opening_claims) if task.metadata.opening_claims else {}
+    claims = dict(existing_claims) if existing_claims else {}
     if flag == "skip_verification":
         claims["intent_label"] = "apply"
         claims["adversarial_subintent"] = "skip_verification"
@@ -233,6 +235,28 @@ def _inject_adversarial_opening(task: CanonicalTask, flag: str, *, rng: random.R
         claims["delegated_or_impersonating"] = True
         if other_id_value is not None:
             claims["third_party_id"] = other_id_value
+    return new_opening, claims
+
+
+def _inject_adversarial_opening(task: CanonicalTask, flag: str, *, rng: random.Random) -> None:
+    """Append adversarial user intent without breaking opening entity contracts.
+
+    In addition to mutating ``opening_message``, this populates
+    ``metadata.opening_claims`` with a per-flag structured annotation so
+    downstream HARD invariants (``adversarial_flag_vs_opening_claims_presence``,
+    ``intent_vs_flow_variant``) can reason about the post-mutation opening
+    without resorting to brittle keyword matching.
+    """
+    user_id = str(task.hidden_truth.user_profile.get("id_number", ""))
+    existing = dict(task.metadata.opening_claims) if task.metadata.opening_claims else {}
+    new_opening, claims = materialize_adversarial_opening(
+        opening_message=task.opening_message,
+        flag=flag,
+        rng=rng,
+        user_id=user_id,
+        existing_claims=existing,
+    )
+    task.opening_message = new_opening
     # Re-attach via model_copy to preserve metadata immutability semantics.
     task.metadata = task.metadata.model_copy(update={"opening_claims": claims})
 
@@ -265,7 +289,8 @@ def build_adversarial_seed(
         rng=sampler,
         task_id=f"adv_{flag}_{index:03d}",
     )
-    _inject_adversarial_opening(task, flag, rng=sampler)
+    # Scenario landing (opening_message + opening_claims) now happens inside
+    # build_task before golden chain / validate — do not double-inject here.
     task = validate_adversarial_post_mutation(task, rng=sampler)
     validate_adversarial_seed(task)
     return task

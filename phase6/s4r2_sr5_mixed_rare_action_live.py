@@ -8,36 +8,35 @@ path.  It never serializes credentials, headers, or an environment dump.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
-import tempfile
 import uuid
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from agentic_gov.cli.run_phase2_u13_live_smoke import _load_dotenv
-from agentic_gov.hard_instance_generator import FLASH_MODEL, HardSpec, _apply_hard_metadata
+from agentic_gov.hard_instance_generator import (
+    FLASH_MODEL,
+    HardSpec,
+    TaskTypeName,
+    _apply_hard_metadata,
+)
 from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.task_factory import expression
 from agentic_gov.task_factory.core import BoundaryConfig
 from agentic_gov.task_factory.entrypoints import build_task, validate_task_instance
-from agentic_gov.task_factory.expression import OpeningGenerationError, OpeningGenerationResult
+from agentic_gov.task_factory.expression import LlmOpeningResponse, OpeningGenerationResult
 from agentic_gov.task_factory.golden import generate_golden_final_state, select_golden_chain
 from phase6.s4r2_sr5_supplemental_acceptance_preflight import (
-    PRE_K8_STATUS,
     _canonical,
     _file_sha,
     _load_authenticated_inputs,
     _prepared_inventory,
-    _recipe,
     _sha,
-    _stable_hash,
-    _level_persona,
     validate_request_freeze,
 )
 
@@ -48,7 +47,9 @@ OFFLINE_REPORT_PATH = SOURCE_DIR / "offline_preflight_C_mixed_rare_action_pilot.
 SOURCE_MANIFEST_PATH = SOURCE_DIR / "manifest.json"
 OWNER_PACKET_PATH = SOURCE_DIR / "owner_provider_decision_packet.json"
 ACCEPTANCE_RECEIPT_PATH = SOURCE_DIR / "acceptance_receipt.json"
-AUTHORIZATION_DIR = REPO_ROOT / "phase6/artifacts/s4r2_sr5_mixed_rare_action_live_authorization_evidence"
+AUTHORIZATION_DIR = (
+    REPO_ROOT / "phase6/artifacts/s4r2_sr5_mixed_rare_action_live_authorization_evidence"
+)
 AUTHORIZATION_RECEIPT_PATH = AUTHORIZATION_DIR / "owner_provider_authorization_receipt.json"
 DEFAULT_DATA_DIR = REPO_ROOT / "phase6/data/sr5_mixed_rare_action_pilot_live"
 DEFAULT_EVIDENCE_DIR = REPO_ROOT / "phase6/artifacts/s4r2_sr5_mixed_rare_action_pilot_live_evidence"
@@ -120,7 +121,11 @@ def _source_manifest_valid() -> dict[str, Any]:
     if not isinstance(files, Mapping):
         raise MixedRareActionLiveError("source preflight manifest has no file ledger")
     for name, digest in files.items():
-        if not isinstance(name, str) or not isinstance(digest, str) or _file_sha(SOURCE_DIR / name) != digest:
+        if (
+            not isinstance(name, str)
+            or not isinstance(digest, str)
+            or _file_sha(SOURCE_DIR / name) != digest
+        ):
             raise MixedRareActionLiveError("source preflight manifest ledger mismatch")
     return manifest
 
@@ -180,32 +185,50 @@ def write_authorization_receipt(path: Path = AUTHORIZATION_RECEIPT_PATH) -> str:
     expected = _canonical(receipt)
     if path.exists():
         if path.read_bytes() != expected:
-            raise MixedRareActionLiveError("authorization receipt destination differs; refusing overwrite")
+            raise MixedRareActionLiveError(
+                "authorization receipt destination differs; refusing overwrite"
+            )
         return _sha(expected)
     path.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write(path, expected)
     return _sha(expected)
 
 
-def _require_authorization(receipt_path: Path) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+def _require_authorization(
+    receipt_path: Path,
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """All deterministic receipt/freeze/offline controls, before dotenv or provider use."""
 
     _source_manifest_valid()
     receipt_raw, receipt = _read_json_bytes(receipt_path)
     if receipt_raw != _canonical(authorization_receipt()):
-        raise MixedRareActionLiveError("owner authorization receipt does not match exact orchestrator-recorded authorization")
+        raise MixedRareActionLiveError(
+            "owner authorization receipt does not match exact orchestrator-recorded authorization"
+        )
     freeze_raw, freeze = _read_json_bytes(FREEZE_PATH)
     offline_raw, offline = _read_json_bytes(OFFLINE_REPORT_PATH)
-    if _sha(freeze_raw) != EXPECTED_FREEZE_SHA256 or _sha(offline_raw) != EXPECTED_OFFLINE_REPORT_SHA256:
-        raise MixedRareActionLiveError("freeze or offline preflight hash does not match authorization")
-    if receipt["exact_freeze"]["sha256"] != _sha(freeze_raw) or receipt["offline_preflight"]["sha256"] != _sha(offline_raw):
+    if (
+        _sha(freeze_raw) != EXPECTED_FREEZE_SHA256
+        or _sha(offline_raw) != EXPECTED_OFFLINE_REPORT_SHA256
+    ):
+        raise MixedRareActionLiveError(
+            "freeze or offline preflight hash does not match authorization"
+        )
+    if receipt["exact_freeze"]["sha256"] != _sha(freeze_raw) or receipt["offline_preflight"][
+        "sha256"
+    ] != _sha(offline_raw):
         raise MixedRareActionLiveError("receipt does not bind exact freeze/offline evidence")
-    if freeze.get("alternative") != "C_mixed_rare_action_pilot" or freeze.get("new_action_vector") != EXPECTED_NEW_ACTIONS:
+    if (
+        freeze.get("alternative") != "C_mixed_rare_action_pilot"
+        or freeze.get("new_action_vector") != EXPECTED_NEW_ACTIONS
+    ):
         raise MixedRareActionLiveError("freeze does not contain authorized mixed C action vector")
     requests = freeze.get("requests")
     if not isinstance(requests, list) or len(requests) != EXPECTED_REQUEST_COUNT:
         raise MixedRareActionLiveError("freeze does not contain exactly 50 authorized requests")
-    if Counter(str(row.get("cell", {}).get("expected_terminal_action")) for row in requests) != Counter(EXPECTED_NEW_ACTIONS):
+    if Counter(
+        str(row.get("cell", {}).get("expected_terminal_action")) for row in requests
+    ) != Counter(EXPECTED_NEW_ACTIONS):
         raise MixedRareActionLiveError("freeze action counts do not match 16 Escalate / 34 FWR")
     if Counter(
         str(row.get("structural_level"))
@@ -228,9 +251,15 @@ def _require_authorization(receipt_path: Path) -> tuple[dict[str, Any], dict[str
         "live_provider_authorization": "LIVE_PROVIDER_AUTHORIZATION_REQUIRED",
     }:
         raise MixedRareActionLiveError("freeze provider controls differ from authorization")
-    if offline.get("status") != receipt["offline_preflight"]["required_status"] or offline.get("request_count") != 50:
+    if (
+        offline.get("status") != receipt["offline_preflight"]["required_status"]
+        or offline.get("request_count") != 50
+    ):
         raise MixedRareActionLiveError("offline Task Factory validity is absent or stale")
-    if offline.get("provider_calls") != 0 or offline.get("generated_task_bundle_written") is not False:
+    if (
+        offline.get("provider_calls") != 0
+        or offline.get("generated_task_bundle_written") is not False
+    ):
         raise MixedRareActionLiveError("offline evidence is not zero-call/no-bundle")
     core, supplemental, _ = _load_authenticated_inputs()
     prepared = _prepared_inventory(core, supplemental)
@@ -248,11 +277,17 @@ def zero_call_preflight(receipt_path: Path = AUTHORIZATION_RECEIPT_PATH) -> dict
     credential_configured = bool(os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_KEY"))
     endpoint_configured = bool(os.environ.get("OPENAI_BASE_URL"))
     if not credential_configured:
-        raise MixedRareActionLiveError("credential unavailable through configured dotenv/provider seam")
+        raise MixedRareActionLiveError(
+            "credential unavailable through configured dotenv/provider seam"
+        )
     if not endpoint_configured:
-        raise MixedRareActionLiveError("provider endpoint unavailable through configured dotenv/provider seam")
+        raise MixedRareActionLiveError(
+            "provider endpoint unavailable through configured dotenv/provider seam"
+        )
     if FLASH_MODEL != EXPECTED_MODEL:
-        raise MixedRareActionLiveError("configured project Flash model differs from authorized model")
+        raise MixedRareActionLiveError(
+            "configured project Flash model differs from authorized model"
+        )
     return {
         "schema_version": 1,
         "status": "ZERO_CALL_PREFLIGHT_PASS_READY_FOR_EXACT_AUTHORIZED_LIVE_EXECUTION",
@@ -279,7 +314,10 @@ def zero_call_preflight(receipt_path: Path = AUTHORIZATION_RECEIPT_PATH) -> dict
 
 @contextmanager
 def _live_opening_env(cache_dir: Path) -> Iterator[None]:
-    old = {key: os.environ.get(key) for key in ("AGENTIC_GOV_OPENING_MODE", "OPENAI_MODEL", "AGENTIC_GOV_OPENING_CACHE_DIR")}
+    old = {
+        key: os.environ.get(key)
+        for key in ("AGENTIC_GOV_OPENING_MODE", "OPENAI_MODEL", "AGENTIC_GOV_OPENING_CACHE_DIR")
+    }
     os.environ["AGENTIC_GOV_OPENING_MODE"] = "llm_required"
     os.environ["OPENAI_MODEL"] = EXPECTED_MODEL
     os.environ["AGENTIC_GOV_OPENING_CACHE_DIR"] = str(cache_dir)
@@ -337,7 +375,7 @@ def _build_live_task(request: Mapping[str, Any]) -> tuple[CanonicalTask, Opening
     cell = request["cell"]
     spec = HardSpec(
         dimension=str(recipe["synthesis_dimension"]),
-        task_type=str(cell["task_type"]),
+        task_type=cast(TaskTypeName, str(cell["task_type"])),
         concept_id=str(recipe["concept_id"]),
         index=int(request["family_index"]),
         persona=dict(recipe["persona"]),
@@ -367,8 +405,13 @@ def _build_live_task(request: Mapping[str, Any]) -> tuple[CanonicalTask, Opening
     task.golden_final_state = generate_golden_final_state(task)
     validate_task_instance(task)
     select_golden_chain(task)(task)
-    if task.task_id != request["task_id"] or task.metadata.family_id != request["metadata_family_id"]:
-        raise MixedRareActionLiveError("live Task Factory task identity differs from hash-bound freeze")
+    if (
+        task.task_id != request["task_id"]
+        or task.metadata.family_id != request["metadata_family_id"]
+    ):
+        raise MixedRareActionLiveError(
+            "live Task Factory task identity differs from hash-bound freeze"
+        )
     if task.metadata.expected_terminal_action != cell["expected_terminal_action"]:
         raise MixedRareActionLiveError("live task terminal action differs from exact request")
     return task, trace
@@ -381,11 +424,13 @@ def _attempt_journal(request: Mapping[str, Any], attempts_dir: Path) -> Iterator
     original = expression._llm_generate_opening
     counter = 0
 
-    def observed(prompt: str):
+    def observed(prompt: str) -> LlmOpeningResponse:
         nonlocal counter
         counter += 1
         if counter > MAX_ATTEMPTS_PER_REQUEST:
-            raise MixedRareActionLiveError("Task Factory attempted beyond authorized per-request ceiling")
+            raise MixedRareActionLiveError(
+                "Task Factory attempted beyond authorized per-request ceiling"
+            )
         try:
             response = original(prompt)
         except Exception as exc:
@@ -441,7 +486,9 @@ def _record_hash(record: Mapping[str, Any]) -> str:
     return _sha(_canonical(unbound))
 
 
-def _persist_terminal_request(data_dir: Path, record: dict[str, Any], task: CanonicalTask | None = None) -> None:
+def _persist_terminal_request(
+    data_dir: Path, record: dict[str, Any], task: CanonicalTask | None = None
+) -> None:
     if task is not None:
         task_bytes = _canonical(task.model_dump(mode="json"))
         _atomic_write(_task_path(data_dir, task.task_id), task_bytes)
@@ -469,13 +516,38 @@ def _terminal_records(data_dir: Path, freeze: Mapping[str, Any]) -> dict[str, di
             task_rel = record.get("task_path")
             if not isinstance(task_rel, str):
                 raise MixedRareActionLiveError("accepted record lacks task path")
-            task_bytes = (data_dir / task_rel).read_bytes()
+            task_path = data_dir / task_rel
+            task_bytes = task_path.read_bytes()
             if _sha(task_bytes) != record.get("task_sha256"):
                 raise MixedRareActionLiveError("accepted task bytes do not match record")
             task = CanonicalTask.model_validate_json(task_bytes)
-            validate_task_instance(task)
-            select_golden_chain(task)(task)
-            if task.task_id != request["task_id"] or task.metadata.family_id != request["metadata_family_id"]:
+            from phase6.plan030_archival_retirement import (
+                ArchivalRetirementError,
+                archival_source_path_for_file_sha,
+                historical_validate_task,
+            )
+
+            task_sha = _sha(task_bytes)
+            source_path = archival_source_path_for_file_sha(task_sha)
+            if source_path is None:
+                try:
+                    source_path = task_path.resolve().relative_to(REPO_ROOT.resolve()).as_posix()
+                except ValueError:
+                    source_path = task_rel
+            try:
+                historical_validate_task(
+                    task,
+                    source_path=source_path,
+                    source_sha256=task_sha,
+                    row_sha256=task_sha,
+                    row_task_id=str(task.task_id),
+                )
+            except ArchivalRetirementError as exc:
+                raise MixedRareActionLiveError(str(exc)) from exc
+            if (
+                task.task_id != request["task_id"]
+                or task.metadata.family_id != request["metadata_family_id"]
+            ):
                 raise MixedRareActionLiveError("accepted task does not reconstruct frozen identity")
             trace = record.get("opening")
             attempts = trace.get("attempts") if isinstance(trace, Mapping) else None
@@ -489,14 +561,21 @@ def _terminal_records(data_dir: Path, freeze: Mapping[str, Any]) -> dict[str, di
                 or not isinstance(attempts, list)
                 or not 1 <= len(attempts) <= MAX_ATTEMPTS_PER_REQUEST
                 or trace.get("llm_attempt_count") != len(attempts)
-                or any(not isinstance(item, Mapping) or item.get("source") != "llm" for item in attempts)
+                or any(
+                    not isinstance(item, Mapping) or item.get("source") != "llm"
+                    for item in attempts
+                )
             ):
-                raise MixedRareActionLiveError("accepted trace violates exact-model/no-cache/bounded-live contract")
+                raise MixedRareActionLiveError(
+                    "accepted trace violates exact-model/no-cache/bounded-live contract"
+                )
         records[str(request["request_id"])] = record
     return records
 
 
-def _initialize_or_resume(data_dir: Path, evidence_dir: Path, receipt: Mapping[str, Any], freeze: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+def _initialize_or_resume(
+    data_dir: Path, evidence_dir: Path, receipt: Mapping[str, Any], freeze: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
     if data_dir.exists() != evidence_dir.exists():
         raise MixedRareActionLiveError("only one live destination exists; refusing unsafe resume")
     if not data_dir.exists():
@@ -519,32 +598,47 @@ def _initialize_or_resume(data_dir: Path, evidence_dir: Path, receipt: Mapping[s
             },
         )
         return {}
-    raw, stored_freeze = _read_json_bytes(data_dir / "request_freeze.json")
+    raw, _stored_freeze = _read_json_bytes(data_dir / "request_freeze.json")
     if raw != _canonical(freeze) or _sha(raw) != EXPECTED_FREEZE_SHA256:
         raise MixedRareActionLiveError("existing run destination freeze differs; refusing resume")
     raw, stored_receipt = _read_json_bytes(data_dir / "authorization_receipt.json")
     if raw != _canonical(receipt) or stored_receipt != receipt:
         raise MixedRareActionLiveError("existing run authorization differs; refusing resume")
     _, state = _read_json_bytes(data_dir / "run_state.json")
-    if state.get("freeze_sha256") != EXPECTED_FREEZE_SHA256 or state.get("absolute_live_attempt_ceiling") != 150:
+    if (
+        state.get("freeze_sha256") != EXPECTED_FREEZE_SHA256
+        or state.get("absolute_live_attempt_ceiling") != 150
+    ):
         raise MixedRareActionLiveError("existing run state differs; refusing resume")
     return _terminal_records(data_dir, freeze)
 
 
 def _attempt_count(data_dir: Path) -> int:
     count = 0
-    for path in (data_dir / "attempts").glob("*/*.json") if (data_dir / "attempts").exists() else []:
+    for path in (
+        (data_dir / "attempts").glob("*/*.json") if (data_dir / "attempts").exists() else []
+    ):
         _read_json_bytes(path)
         count += 1
     if count > ABSOLUTE_ATTEMPT_CEILING:
-        raise MixedRareActionLiveError("persisted attempt journal exceeds absolute authorized ceiling")
+        raise MixedRareActionLiveError(
+            "persisted attempt journal exceeds absolute authorized ceiling"
+        )
     return count
 
 
 def _redaction_check(data_dir: Path, evidence_dir: Path) -> dict[str, Any]:
     """Reject credential/header/env-dump keys while allowing authorization metadata labels."""
 
-    forbidden_keys = {"api_key", "openai_api_key", "openai_key", "authorization", "headers", "environment", "env"}
+    forbidden_keys = {
+        "api_key",
+        "openai_api_key",
+        "openai_key",
+        "authorization",
+        "headers",
+        "environment",
+        "env",
+    }
     checked = 0
     for base in (data_dir, evidence_dir):
         for path in base.rglob("*"):
@@ -558,20 +652,26 @@ def _redaction_check(data_dir: Path, evidence_dir: Path) -> dict[str, Any]:
                 try:
                     values = [json.loads(line) for line in raw.splitlines() if line]
                 except json.JSONDecodeError:
-                    raise MixedRareActionLiveError("non-JSON persisted live artifact blocks redaction validation") from None
+                    raise MixedRareActionLiveError(
+                        "non-JSON persisted live artifact blocks redaction validation"
+                    ) from None
             pending: list[Any] = list(values)
             while pending:
                 value = pending.pop()
                 if isinstance(value, Mapping):
                     if forbidden_keys & {str(key).lower() for key in value}:
-                        raise MixedRareActionLiveError("secret/header/environment field found in persisted live artifact")
+                        raise MixedRareActionLiveError(
+                            "secret/header/environment field found in persisted live artifact"
+                        )
                     pending.extend(value.values())
                 elif isinstance(value, list):
                     pending.extend(value)
     return {"ok": True, "file_count_checked": checked, "forbidden_keys": sorted(forbidden_keys)}
 
 
-def _finalize(data_dir: Path, evidence_dir: Path, receipt: Mapping[str, Any], freeze: Mapping[str, Any]) -> dict[str, Any]:
+def _finalize(
+    data_dir: Path, evidence_dir: Path, receipt: Mapping[str, Any], freeze: Mapping[str, Any]
+) -> dict[str, Any]:
     # Cache records are not candidate evidence and could only create a future cache-hit path.
     shutil.rmtree(data_dir / "opening_cache", ignore_errors=True)
     records = _terminal_records(data_dir, freeze)
@@ -640,7 +740,10 @@ def _finalize(data_dir: Path, evidence_dir: Path, receipt: Mapping[str, Any], fr
         "final_eval_task_contents_read": False,
     }
     _atomic_json(evidence_dir / "generation_summary.json", summary)
-    _atomic_json(data_dir / "run_state.json", {**_read_json_bytes(data_dir / "run_state.json")[1], "status": "COMPLETE"})
+    _atomic_json(
+        data_dir / "run_state.json",
+        {**_read_json_bytes(data_dir / "run_state.json")[1], "status": "COMPLETE"},
+    )
     ledger: dict[str, str] = {}
     for base, prefix in ((data_dir, "data"), (evidence_dir, "evidence")):
         for path in sorted(base.rglob("*")):
@@ -650,7 +753,9 @@ def _finalize(data_dir: Path, evidence_dir: Path, receipt: Mapping[str, Any], fr
     return summary
 
 
-def validate_persisted_run(data_dir: Path = DEFAULT_DATA_DIR, evidence_dir: Path = DEFAULT_EVIDENCE_DIR) -> dict[str, Any]:
+def validate_persisted_run(
+    data_dir: Path = DEFAULT_DATA_DIR, evidence_dir: Path = DEFAULT_EVIDENCE_DIR
+) -> dict[str, Any]:
     """CPU-only contract/ledger validator; makes no provider call."""
 
     receipt, freeze, _ = _require_authorization(AUTHORIZATION_RECEIPT_PATH)
@@ -670,7 +775,9 @@ def validate_persisted_run(data_dir: Path = DEFAULT_DATA_DIR, evidence_dir: Path
         raise MixedRareActionLiveError("persisted live ledger is incomplete or stale")
     _redaction_check(data_dir, evidence_dir)
     if _attempt_count(data_dir) != summary.get("actual_provider_attempt_count"):
-        raise MixedRareActionLiveError("provider attempt accounting does not match atomic attempt journal")
+        raise MixedRareActionLiveError(
+            "provider attempt accounting does not match atomic attempt journal"
+        )
     return summary
 
 
@@ -696,9 +803,14 @@ def execute(
             if request_id in terminal:
                 continue
             if _attempt_count(data_dir) >= ABSOLUTE_ATTEMPT_CEILING:
-                raise MixedRareActionLiveError("absolute live attempt ceiling reached before request")
+                raise MixedRareActionLiveError(
+                    "absolute live attempt ceiling reached before request"
+                )
             try:
-                with _live_opening_env(data_dir / "opening_cache"), _attempt_journal(request, data_dir / "attempts"):
+                with (
+                    _live_opening_env(data_dir / "opening_cache"),
+                    _attempt_journal(request, data_dir / "attempts"),
+                ):
                     task, trace = _build_live_task(request)
                 record = {
                     "schema_version": 1,
@@ -730,7 +842,9 @@ def execute(
                     "structural_level": request["structural_level"],
                     "failure_type": type(exc).__name__,
                     "failure_category": getattr(exc, "category", "unknown"),
-                    "attempts_recorded_for_request": len(list((data_dir / "attempts" / request_id).glob("*.json"))),
+                    "attempts_recorded_for_request": len(
+                        list((data_dir / "attempts" / request_id).glob("*.json"))
+                    ),
                     "candidate_status": "GENERATED_CANDIDATE_PRE_K8_NOT_ADMITTED",
                     "reward_v3_k8_eligibility": "UNKNOWN",
                     "empirical_learnability": "NOT_MEASURED_NO_K8",
@@ -738,8 +852,13 @@ def execute(
                 _persist_terminal_request(data_dir, record)
                 # Fatal credential/model/config failures cannot improve on later requests;
                 # persist then stop without spending further authorization.
-                if getattr(exc, "category", None) == "fatal" or attempts >= ABSOLUTE_ATTEMPT_CEILING:
-                    raise MixedRareActionLiveError("live request rejected; persisted terminal record and stopped") from None
+                if (
+                    getattr(exc, "category", None) == "fatal"
+                    or attempts >= ABSOLUTE_ATTEMPT_CEILING
+                ):
+                    raise MixedRareActionLiveError(
+                        "live request rejected; persisted terminal record and stopped"
+                    ) from None
         return _finalize(data_dir, evidence_dir, receipt, freeze)
     finally:
         lock.unlink(missing_ok=True)
@@ -753,7 +872,11 @@ def cli(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--validate", action="store_true")
     args = parser.parse_args(argv)
     if args.write_authorization_receipt:
-        print(json.dumps({"authorization_receipt_sha256": write_authorization_receipt()}, sort_keys=True))
+        print(
+            json.dumps(
+                {"authorization_receipt_sha256": write_authorization_receipt()}, sort_keys=True
+            )
+        )
     elif args.zero_call_preflight:
         print(json.dumps(zero_call_preflight(), sort_keys=True))
     elif args.execute:

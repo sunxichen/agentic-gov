@@ -67,9 +67,21 @@
 | **无效（无证据支撑）** | **40** | **0** | **0** | **1** | **41** |
 | 规则未识别（K8≥2 证明可解） | 0 | 10 | 7 | 0 | 17 |
 
+> **【T3b 勘误注记 · D-1 · 2026-07-27 · 追加，不改上表原文】** owner 裁决：上表以 **390 池全量**口径为准。规则集 v1 机械复算（证据：`phase6/artifacts/plan030_entailment_audit_evidence/plan030_t3b_20260727/cross_table.json`）为 **valid 348 / invalid 42 / check 0**（0–1 桶 invalid 41 + incomplete 1；相对上表 invalid +1、check 17→0——后者为 SFT 轨迹判据覆盖面差异，orchestrator 已接受，无 invalid 混入 valid）。上表 invalid=41 混入了 **C15 re-K8 面板**口径（见下三口径对照），属 off-by-one。硬不变量不变：invalid 全在 0–1/incomplete，2–6/8 与 Range-80 零 invalid。
+>
+> | 口径 | 总数 | invalid | 有效 | 说明 |
+> | --- | ---: | ---: | ---: | --- |
+> | 生成总量 / **390 池** generated-hard | 50 | **42** | 8 | 权威口径（交叉表应对齐此） |
+> | C15 re-K8 面板 | 48 | **41** | 7 | 排除从未入面板的 `sr5sup_c_016`、`sr5sup_c_041` |
+> | promotion queue | 47 | **41** | 6 | 再排除 `sr5sup_c_040`（RETENTION_SATURATION） |
+>
+> 证据字段：`generated_hard_three_calibers.json` → `calibers.*`。
+
 分离完全干净：**无效任务 0 条进入 2–6/8；175 条可训练池 0 条无效；Range-80 80/80 有效**。C0→C15 训练信号干净，不需要重做。
 
 被推翻的历史结论：C15 后 generated-hard "0/373 无迁移"（面板 42/47 无效）；bridge "两动作面确定性 terminal collapse"（是生成器的确定性，不是模型的）；029 §13.1 "第一优先级是纠正 terminal-action 判断"（前提不成立）。
+
+> **【T3b 勘误注记 · D-1 续 · 2026-07-27 · 追加】** 上行括号内"面板 42/47 无效"为笔误，**更正为面板 41/47 无效**（promotion queue 同为 41/47）。390 池 generated-hard 子集 invalid 仍为 **42/50**。
 
 ### P2 FWR：信号饥饿 + 模板单一 + RL/SFT 同源（真正的能力瓶颈）
 
@@ -84,6 +96,24 @@
 - 390 池 Escalate 117 条的有效 trigger 分布：bank_not_linked 67 / no_active_loan 11 / frozen_observable 9 / contract_buyer_mismatch 6 / 其他（BD-C7、DC-19/22 等）少量；**combined_loan 与 loan_overdue 为 0**（SFT 里各 178/182 条，policy `escalation_conditions` 的前两条）。
 - 推论：C0→C15 的 Escalate 增益大概率集中在 bank_not_linked 一族。C15 在 frozen-escalate bridge 上全败，除了 P1 标签无效，也叠加了"该家族从未被 RL 训练"这一层。此推论由 S1 直接检验（hard_val 恰有 37 条非 bank_not_linked 的有效 Escalate）。
 
+> **【T3b 勘误注记 · 家族归因 · 2026-07-27 · 追加，不改上行原文】** 规则集 v1 机械归因（`family_attribution_reconciliation.json`）对 390 池 Escalate 117 条的分布为：
+>
+> | family | 030 §2 原文（人工） | 机械 v1 | Δ |
+> | --- | ---: | ---: | ---: |
+> | bank_not_linked | 67 | 71 | +4 |
+> | no_active_loan | 11 | **0** | −11 |
+> | frozen_observable | 9 | 11 | +2 |
+> | contract_buyer_mismatch | 6 | 8 | +2 |
+> | combined_loan | 0 | **4** | +4 |
+> | loan_overdue | 0 | **7** | +7 |
+> | frozen_unobservable | （计入"其他"） | 16 | — |
+> | 其他 / other | ~24 | 0 | — |
+>
+> **§3.2 假设成立**：人工记为 `no_active_loan` Escalate 的 11 条 = 机械 `combined_loan` 4 + `loan_overdue` 7（task_id：`BD-C4-001_B/002_B/003_B/005_B` + `BD-C5-000_B/000_B__nat/001_B/001_B__nat/002_B/003_B/004_B`；全部为 SFT 轨迹行，`traj_loan_types=combined` 或 `traj_loan_statuses=overdue`）。因此：
+> 1. **P8「no_active_loan 双标签」问题不存在**：`no_active_loan` 在 390 池仅出现在 FWR 侧 6 条 → 单一 terminal → **§6 决策 6 条件不触发**（见 T3b `p8_consistency_report.json` → `decision_6.triggered=false`）。
+> 2. **"combined_loan 与 loan_overdue 为 0（policy escalation_conditions 前两条从未被训练）"论断被推翻**。但该 4+7 条**全部落在 7–8/8 饱和桶**，0 条进入 175 条可训练 2–6 桶——对 §4 S2.2 Escalate top-up 家族清单与 hard_val_v2 held-out 设计的影响需 **owner 裁决配额**（本注记只陈述，不改配额）。
+> 3. Escalate 侧 117/117 均被归入具名家族（`coverage_summary.escalate_fully_attributed=true`）；Finish 侧 195 条 `other` 为设计如此。
+
 ### P4 动作分布失衡（贯穿全库存）
 
 原始 core 960：Finish 86.6% / Escalate 10.5% / FWR 2.9%。FWR 从库存 → SFT → RL 全链路饥饿。此前的补充生成（generated-hard、bridge）方向正确，但被 P1 缺陷废掉。
@@ -94,6 +124,13 @@
 - 现有全部"效果"证据 = 训练池自身 re-K8（Range-80 retention + 无效 promotion 面板）。方案 §9 Phase 6 Exit（显著优于 SFT 基线）与 §10 分桶从未落地。
 - hard_val_v1 自身问题：4 条 `frozen@loan` 无效任务混入；FWR 只有 12 条且全为 contract_not_filed（无法测冒用拒绝的泛化）。
 - 附加价值：hard_val_v1 的 Escalate 含 frozen_observable 19 + contract_buyer_mismatch 12 + combined 3 + overdue 3 = **37 条 C15 从未训练过的有效家族**——正好构成 family 泛化测试面。
+
+> **【T7 勘误注记 · 2026-07-27 · 追加】** 对 `hard_val_v1` 180 条源文件机械生成
+> v1' 剔除层后，4 条无效 `loan_repayment_query × frozen_sealed_account` 被剔除，剩余
+> 176 条中 held-out 有效家族实际为 **38**：
+> `frozen_observable 20 + contract_buyer_mismatch 12 + combined_loan 3 + loan_overdue 3`。
+> 上行旧人工口径少算 1 条 frozen_observable；S1 packet 与后续报表以 38 为准。
+> 证据：`phase6/data/plan030_hard_val_v1_prime/freeze_manifest.json`。
 
 ### P6 难度语义混淆
 
@@ -106,6 +143,12 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 ### P8 同证据不同标签（待核清单）
 
 390 池中 `no_active_loan` 同时出现在 Escalate（11 条）和 FWR（11 条）两侧。可能由 flow_variant 合法区分，也可能是标注不一致。列入 S0 审计器的一致性检查项：**同一证据签名在同一 policy 下必须映射唯一 terminal，或差异必须由 flow_variant 显式解释**。
+
+> **【T3b 勘误注记 · P8 重做 · 2026-07-27 · 追加】** T3 v1 的 `p8_consistency_report.json` 将单一 terminal 误标为 `EXPLAINED_BY_FLOW_VARIANT`（词汇误用，非数据错误）。T3b 重做后（`plan030_t3b_20260727/p8_consistency_report.json`）：
+> - 归因口径同时覆盖 CanonicalTask 与 39 条 SFT 渲染 rare-action 行（`attribution_scope`）。
+> - 全部 rare-action 家族扫描：**无多 terminal 家族**；`no_active_loan` → `SINGLE_TERMINAL`（仅 `FinishWithRefusal`×6）。
+> - **§6 决策 6：不触发**（`decision_6.triggered=false`；依据：`no_active_loan` Escalate 侧机械计数为 0，不存在双标签）。
+> - 结论词汇：`SINGLE_TERMINAL` / `EXPLAINED_BY_FLOW_VARIANT` / `INCONSISTENT_LABELING`，与证据自洽。
 
 ---
 
@@ -128,7 +171,34 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 | S0.3 | 数据重分类：41 条 generated-hard + 24 条 bridge 标记 `INVALID_LABEL_NOT_ENTAILED`（新增状态，不删除不回写）；promotion 面板从 78 条收缩为 **36 条有效**；16 条 purchase FWR 复审确认（属 contract 家族，预计全部有效，回归可用池）；**hard_train_v2 源文件层打标**：`hard_tasks_v2.jsonl` 全文件 300 行中 52 条幽灵 impersonation FWR（`opening_claims={}`，已验证未进入 1026/390/Range-80 任何池——属"未爆雷"），在源文件层标记，防止未来 FWR top-up 误采 | 新 manifest 层 + 隔离清单 |
 | S0.4 | 文档治理：按 029 §14 规则 8 修订 029（0/373、bridge 0/8 → measurement-invalid；撤回 §13.1 优先级结论；"最低继续信号"中对 47 条 generated-hard 的引用作废）；本文 030 落盘 | 029 修订 + 030 |
 
+> **【T3b 勘误注记 · D-3 · 2026-07-27 · 追加，不改 S0.3 原文行】** owner 裁决：`hard_tasks_v2.jsonl` 隔离范围由原文"52 条"更新为 **72 条** = 52 条幽灵 impersonation FWR + 20 条 `loan × frozen` 不可观测（`frozen_unobservable`）。该项使 hard_train_v2 可用行 **248 → 228**（T3 审计：`verdict_counts.valid=228` / `invalid=72`）；family 占比须由 **T4 重算**。390 池 generated-hard 侧对应 16 条 loan×frozen + 26 幽灵 = 42 invalid（与 D-1 一致）。
+
+> **【T4 前置勘误 · D-5 · 2026-07-27 · 追加，不改 S0.3 原文行】** T3b 机械
+> `cross_table.json` 的实际 0–1/8 有效数为 **37**（不是旧人工目标表的 38）；现有 78 条
+> `PROMOTION_QUEUE` 隔离 41 条 invalid 后也机械得到 **37 条有效** = 6 条有效
+> generated-hard + 31 条有效 non-generated。故 S0.3 原文“36 条有效”同步勘误为 **37 条**。
+> 该修订不改变 D-1 的 invalid=42、2–6/8 零 invalid 或 Range-80 80/80 valid 等载重结论。
+> 证据：`phase6/artifacts/plan030_entailment_audit_evidence/plan030_t3b_20260727/cross_table.json`
+> 与 T4 新增隔离层。
+
+> **【T8 历史兼容隔离 · D-10 · 2026-07-27 · 追加】** aggregate Gate S0 发现，当前严格
+> golden/validator 会正确拒绝旧 Wave-1 ghost identity 与旧 `loan(query_only)×frozen→Escalate`
+> 冻结行，但历史测试同时承担字节完整性、确定性、授权门禁和篡改检测，故不得整批删除。
+> 新增 `plan030_archival_retirement_v1` exact-hash 层：247 条 task rows
+>（`IMPERSONATION_GHOST` 162 + `FROZEN_UNOBSERVABLE_LOAN_QUERY` 85）与 28 条历史
+> freeze requests（Bridge 12 + supplemental C 16）均绑定 source/task/request/row hash；
+> hash 漂移或 source SHA 歧义 fail-closed。retired freeze request 仍执行 live
+> `validate_task_instance` 与 golden，仅在旧 freeze terminal allocation 记账处使用 retired
+> disposition；live generation、D-8 与当前 golden 均未放宽。全部 pinned source hash
+> 与 deterministic rebuild 已复核，0 个 tracked `phase6/data` 文件修改；最终 full pytest
+> **2331 passed**。
+
 **Gate S0**：审计器对 390 池复现本文表格（41 invalid × 0 条 2–6/8）；`pytest` 全绿。
+
+> **【Gate S0 最终勘误与关闭 · 2026-07-27 · 追加】** 按 D-1，上一行旧口径的 41 应为
+> **390 池 invalid=42、2–6/8 invalid=0**；C15/promotion 面板口径仍为 41/47。
+> T3b/T4/T5/T6/T7/T8 均已验收；changed-scope ruff、scoped mypy、`mypy src tests/unit`
+> 与 full pytest（2331 passed）全绿。Gate S0 **CLOSED**，未执行 GPU/K8/训练。
 
 ### S1 先测量，再改数据：hard_val_v1 上跑 SFT vs C15（第一笔 GPU）
 
@@ -159,6 +229,20 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 约束：两个旧模板在新数据中出现率 0（保留旧数据本身作对照组）；每 family ≥ 4 个 surface 变体；family-level split 预留 eval 份额。
 
 **S2.2 Escalate 重建**：补 combined_loan、loan_overdue、frozen_observable（balance/rent/purchase 三型）、user_requests_manual、contract_authenticity_disputed；使新增后训练池 bank_not_linked 占比 ≤ 30%。
+
+> **【T6 S2-min 落地注记 · D-8/D-9 · 2026-07-27 · 追加】** CPU 确定性生成层
+> `sr6_s2min_rare_action_v1` 已冻结 **76 条 train candidates**（本层不预留 eval）：
+> FWR 40 = third_party 16 + contract_not_filed 8 + no_active_loan 8 + cooldown 8；
+> Escalate 36 = contract_buyer_mismatch 8 + combined_loan 4 + loan_overdue 4 +
+> frozen_observable 三型各 4 + user_requests_manual 8。`contract_authenticity_disputed`
+> 因无 simulator error code / golden / recipe 而 fail-closed，由额外 4 条
+> user_requests_manual 替代。third-party 16/16 使用
+> `verify_identity → IDENTITY_MISMATCH → FWR`；D-8 仅修正该 opening third-party ID 的
+> reveal reachability，不放宽其它路径。D-9 规定 hard_val_v2 后续必须使用**全新 trigger
+> families**，与本 76 条训练候选 family-disjoint。`bank_not_linked` 占比由 52/175=29.71%
+> 降至 52/251=20.72%。该层仅 pre-K8 train candidate，未执行 GPU/K8/训练。
+> 证据：`phase6/data/sr6_s2min_rare_action_v1/` 与
+> `phase6/artifacts/plan030_s2min_generation_evidence/plan030_t6_20260727/`。
 
 **S2.3 hard_val_v2**：FWR ≥ 40（家族均衡，必须含自然冒用族）、Escalate 家族均衡、与全部训练池 family-disjoint；剔除 v1 的 4 条无效任务。
 
@@ -385,3 +469,9 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-26 | 增补 S7 规模化训练章节：明确 S0–S5 终点为 Phase 6 Exit（回路验证），S7 为 Phase 7 Exit 主体训练；给出规模缺口计算、Range-N 配额公式、wave 模板、触发/刹车条件与量级预估 | 补齐"最终 Agent"路径；不改变 C20 硬停与任何既有授权 |
 | 2026-07-26 | 盲测交叉验证（031）后吸收修订：S0.1 接通既有 invariants registry、S0.3 扩隔离至 hard_train_v2 源文件 52 条、S1 注记 sft_k8 成对数据、S4/S7 增 Finish >2pp 硬门并锚定扩量合同；决策点 1 按"业务阻断 + 可观察反馈"判据落定（loan query_only→Finish；with_prepayment→Escalate 待环境落地；balance/rent/purchase 维持）；新增 §7 交叉验证章节与附录 A frozen 判据 | 方案修订；不改变任何冻结数据、manifest 或授权 |
 | 2026-07-27 | 决策全部落定（§6 决策 2–7：起点规则预注册、旧模板三段式、wave 审批快放行、S1 测序、no_active_loan 与 simulator 条件性预注册）；记录 owner 双约束（提速不过度设计 / 泛化优先）；新增 §5.1 最小关键路径（~2 周至 C15→C20 canary）与三条泛化底线 | 方案定稿可执行；不改变任何冻结数据、manifest 或授权 |
+| 2026-07-27 | 029 按 §14 规则 8 完成修订（0/373 与 bridge 0/8 标 measurement-invalid、§13.1 优先级结论撤回、47/48 计数核实、§13.4 最低继续信号替换为 030 §S4 版本） | 仅文档；不改变任何冻结数据、manifest 或授权 |
+| 2026-07-27 | T3b 收口：P1 交叉表 D-1 勘误（390 池 invalid=42；面板 41/47）；P3 家族归因对账（§3.2 假设成立，combined_loan/loan_overdue 为 0 论断推翻；饱和桶注记）；P8 重做（SINGLE_TERMINAL，§6 决策 6 不触发）；S0.3 D-3 隔离 52→72 / 可用 248→228；证据 `plan030_t3b_20260727/` | 仅文档 + 只读审计证据；不改变任何冻结数据、manifest、hash 或授权 |
+| 2026-07-27 | T4 前置机械复核：T3b 实际有效 0–1/8 为 37，78 条 PROMOTION_QUEUE 隔离 41 条 invalid 后有效面板为 37（6 generated-hard + 31 non-generated）；追加 D-5 勘误，替代旧人工“38→36”口径 | 仅文档口径；不改变冻结数据、manifest、hash、训练成员或授权 |
+| 2026-07-27 | T7 S1 准备机械复核：hard_val_v1' 176 条中 held-out 有效家族为 38（frozen_observable 20 + mismatch 12 + combined 3 + overdue 3），勘误旧人工 37 | 新增只读剔除层与 CPU eval packet；未执行 GPU/K8，未修改 hard_val_v1 或授权 |
+| 2026-07-27 | T6 S2-min 冻结 76 条 train candidates；D-8 补 third-party 工具证据 reachability 窄修，D-9 明确本层零 eval、hard_val_v2 使用全新 trigger families；`bank_not_linked` 29.71%→20.72% | 新增 pre-K8 数据层与 evidence；未执行 GPU/K8/训练，未改变既有冻结物或授权 |
+| 2026-07-27 | D-10/T8 新增 exact-hash 历史 retired 层（247 task rows + 28 freeze requests），保留历史治理测试且不放宽 live validator；修复 clean-environment prerequisite/source-pin replay 与既有 mypy narrowing；Gate S0 full pytest 2331 passed | additive compatibility/evidence；0 个 tracked `phase6/data` 文件修改，零 GPU/K8/训练，Gate S0 CLOSED |

@@ -49,7 +49,9 @@ STREAM1_DIR = "/root/autodl-tmp/data/stream1_v1.0/stream1_final"
 # review must change this source constant to the SHA-256 of one specific owner
 # execution receipt; no CLI option, environment variable, or run metadata may
 # override it.
-ACCEPTED_EXECUTION_RECEIPT_SHA256: str | None = "e779b673330bf99c63a32a71a6cea36e38c75c0b04bb42a9504d73680d5a2b38"
+ACCEPTED_EXECUTION_RECEIPT_SHA256: str | None = (
+    "e779b673330bf99c63a32a71a6cea36e38c75c0b04bb42a9504d73680d5a2b38"
+)
 
 PREREQUISITE_DIR = "prerequisites"
 PREREQUISITE_FILES = {
@@ -146,19 +148,30 @@ def _single_file_tree_sha256(path: str, file_sha256: str) -> str:
 
 
 def _source_pin_transition_contract(root: Path) -> dict[str, Any]:
-    """The frozen, pre-receipt exception; its source digest is deliberately exact."""
+    """Return the exact pre-pin source contract from either pin state."""
 
     source = root / SOURCE_PIN_MODULE_PATH
     try:
         source_bytes = source.read_bytes()
     except OSError as exc:
         raise CombinedK8ProbeError(f"missing source-pin module: {source}") from exc
-    if source_bytes.count(_PRE_PIN_ASSIGNMENT) != 1:
-        raise CombinedK8ProbeError("source-pin module lacks one canonical unpinned assignment")
+    if source_bytes.count(_PRE_PIN_ASSIGNMENT) == 1:
+        pre_pin_source = source_bytes
+    elif ACCEPTED_EXECUTION_RECEIPT_SHA256 is not None:
+        post_pin_assignment = _post_pin_assignment(ACCEPTED_EXECUTION_RECEIPT_SHA256)
+        if source_bytes.count(post_pin_assignment) != 1:
+            raise CombinedK8ProbeError(
+                "source-pin module lacks one canonical pinned or unpinned assignment"
+            )
+        pre_pin_source = source_bytes.replace(post_pin_assignment, _PRE_PIN_ASSIGNMENT)
+    else:
+        raise CombinedK8ProbeError(
+            "source-pin module lacks one canonical pinned or unpinned assignment"
+        )
     return {
         "version": SOURCE_PIN_TRANSITION_CONTRACT_VERSION,
         "probe_module_path": SOURCE_PIN_MODULE_PATH.as_posix(),
-        "pre_pin_module_sha256": _sha(source_bytes),
+        "pre_pin_module_sha256": _sha(pre_pin_source),
         "pre_pin_assignment": _PRE_PIN_ASSIGNMENT.decode("ascii"),
         "post_pin_assignment_format": (
             _POST_PIN_ASSIGNMENT_PREFIX + b"{receipt_sha256}" + _POST_PIN_ASSIGNMENT_SUFFIX
@@ -630,12 +643,16 @@ def _copy_prerequisite_evidence(evidence_dir: Path) -> None:
     destination = evidence_dir / PREREQUISITE_DIR
     destination.mkdir(parents=True)
     for name, (source, expected) in PREREQUISITE_FILES.items():
+        portable_source = EVIDENCE_DIR / PREREQUISITE_DIR / name
+        source_path = source if source.is_file() else portable_source
         try:
-            payload = source.read_bytes()
+            payload = source_path.read_bytes()
         except OSError as exc:
-            raise CombinedK8ProbeError(f"missing supplied prerequisite review: {source}") from exc
+            raise CombinedK8ProbeError(
+                f"missing supplied and portable prerequisite review: {source}, {portable_source}"
+            ) from exc
         if _sha(payload) != expected:
-            raise CombinedK8ProbeError(f"supplied prerequisite review digest drifted: {source}")
+            raise CombinedK8ProbeError(f"prerequisite review digest drifted: {source_path}")
         (destination / name).write_bytes(payload)
 
 
@@ -737,18 +754,23 @@ def _freeze(root: Path, panel: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         Path("src/agentic_gov/reward/terminal.py"),
         Path("src/agentic_gov/reward/v3_config_binding.py"),
     )
+    source_pin_contract = _source_pin_transition_contract(root)
+    code_hashes = [_file_identity(root, path) for path in code_paths]
+    for identity in code_hashes:
+        if identity["path"] == SOURCE_PIN_MODULE_PATH.as_posix():
+            identity["sha256"] = source_pin_contract["pre_pin_module_sha256"]
     return {
         "schema_version": 3,
         "status": "CUDA_NOT_AUTHORIZED_PREP_ONLY",
         "probe_id": BINDING_ID,
-        "source_pin_transition_contract": _source_pin_transition_contract(root),
+        "source_pin_transition_contract": source_pin_contract,
         "panel_task_count": len(panel),
         "panel_sha256": _sha(b"".join(_canonical(row) for row in _public_panel(panel))),
         "runtime": _runtime_contract(),
         "remote_identity_contract": _remote_identity_contract(),
         "portable_prerequisite_attestation": _prerequisite_attestation_identity(),
         "input_hashes": [_file_identity(root, path) for path in source_paths],
-        "code_hashes": [_file_identity(root, path) for path in code_paths],
+        "code_hashes": code_hashes,
         "authorization_boundary": {
             "cuda_initialized": False,
             "art_or_vllm_initialized": False,
@@ -1294,7 +1316,10 @@ def _validate_baseline_stage0_identity(
     """Bind copied baseline bytes to their root ledger and frozen pre-pin identity."""
 
     if baseline_dir is not None:
-        if manifest_path != baseline_dir / "remote_identity_manifest.json" or ledger_path != baseline_dir / LEDGER_FILE:
+        if (
+            manifest_path != baseline_dir / "remote_identity_manifest.json"
+            or ledger_path != baseline_dir / LEDGER_FILE
+        ):
             raise CombinedK8ProbeError("baseline Stage0 paths do not name the copied bundle")
         try:
             validate_stage0_bundle(baseline_dir)
