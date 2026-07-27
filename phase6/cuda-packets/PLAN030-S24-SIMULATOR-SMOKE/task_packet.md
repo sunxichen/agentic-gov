@@ -95,10 +95,15 @@ If the simulator leaks hidden truth, follow Plan 030 decision 7: return the
 failure through the structured evidence channel with transcript and leakage
 evidence. **Do not retrain the simulator.** Stop after the CPU report.
 
-## Scope discrepancy for owner adjudication
+## Owner-adjudicated scope
 
 The Stage P1 board describes a natural-impersonation design question for S2.3
 and separately requires S2.4 to select all four FWR families. If other Plan 030
 prose is read as “natural-assistance-only,” that conflicts with this explicit
-four-family S2.4 task. This packet preserves both readings; it freezes the
-requested four-family schedule but does not run it pending owner adjudication.
+four-family S2.4 task.
+
+On 2026-07-27 the owner confirmed this packet's existing four-family scope:
+`third_party`, `contract_not_filed`, `cooldown`, and `no_active_loan`, five
+tasks each. Natural-assistance-only is not the scope of this packet. This
+decision does not authorize smoke execution. Canonical evidence:
+`phase6/artifacts/plan030_stage_p1_owner_decisions/owner_decisions.json`.

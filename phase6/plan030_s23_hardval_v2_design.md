@@ -1,8 +1,10 @@
 # Plan 030 S2.3 — `hard_val_v2` semantic-family design
 
-**State:** **NO-GO** — design only.  This package does not create rows, a data
-folder, a manifest, a freeze, or evidence artifacts.  It does not authorize GPU,
-K8, rollout, training, a commit, or a push.
+**State:** **OWNER DIRECTION APPROVED / IMPLEMENTATION NO-GO** — design only.
+The owner selected the minimal `hv2_delegate_authorization_absent` direction on
+2026-07-27.  This package still does not create rows, a data folder, a manifest,
+a freeze, or evidence artifacts, and does not authorize environment
+implementation, GPU, K8, rollout, training, or hard_val_v2 generation.
 
 **Baseline:** `sunxichen/phase6-rl-exp` at
 `1b5e5989b41905283321bd9bf8c9a19efe7dd572`; Gate S0 is closed.  The binding
@@ -172,6 +174,12 @@ contract: (1) a deterministic actor–principal–operation authorization fixtur
 selector plus S0 entailment invariant.  This is the smallest extension that
 creates a real new natural-assistance family.  Until then, the correct result
 is NO-GO; no `hard_val_v2` rows may be generated.
+
+**Owner decision, 2026-07-27:** approve the **Absent delegation** direction as
+the future minimal environment contract.  This resolves the P1 semantic choice
+only.  Implementation and hard_val_v2 generation/freeze remain separately
+gated.  Canonical evidence:
+`phase6/artifacts/plan030_stage_p1_owner_decisions/owner_decisions.json`.
 
 `contract_authenticity_disputed` is separately unavailable.  It requires an
 owner-approved simulator, policy-card, error-code, golden, invariant, and

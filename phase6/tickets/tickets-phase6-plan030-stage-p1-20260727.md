@@ -33,8 +33,8 @@ Stage P1 closes the CPU Gate S1-ready package, prepares owner-gated S1 SFT-vs-C1
 | --- | --- | --- | --- | --- | --- |
 | P1-T1 | none | This board and baseline evidence | this file only | none | ACCEPTED |
 | P1-T2 | T1 baseline | S1 dual-checkpoint executor and CPU mocks/tests | `phase6/plan030_s1_hardval_eval_executor.py`, `tests/phase6/test_plan030_s1_hardval_eval_executor.py` | no GPU | ACCEPTED CPU EXECUTOR / OWNER-GATED |
-| P1-T5 | T1 baseline | hard_val_v2 semantic family inventory and deterministic design only | additive S2.3 design/schema/plan files, no dataset freeze | owner must decide natural-impersonation family semantics | ACCEPTED DESIGN / NO-GO PENDING OWNER EXTENSION |
-| P1-T6 | T1 baseline | 20-task S2.4 CPU freeze, executor interface, packet, report schema, tests | additive S2.4 files and packet only | no free-rollout | ACCEPTED CPU PACKET / OWNER-GATED NOT EXECUTED |
+| P1-T5 | T1 baseline | hard_val_v2 semantic family inventory and deterministic design only | additive S2.3 design/schema/plan files, no dataset freeze | owner must decide natural-impersonation family semantics | ACCEPTED DESIGN / ABSENT-DELEGATION DIRECTION APPROVED / IMPLEMENTATION NO-GO |
+| P1-T6 | T1 baseline | 20-task S2.4 CPU freeze, executor interface, packet, report schema, tests | additive S2.4 files and packet only | no free-rollout | ACCEPTED CPU PACKET / FOUR-FAMILY SCOPE CONFIRMED / OWNER-GATED NOT EXECUTED |
 | P1-T3 | stable T2 interface | launcher/sync/report governance closure and tests | existing S1 packet scripts/docs/report plus additive governance tests | written S1 receipt required | ACCEPTED CPU GOVERNANCE / OWNER-GATED |
 | P1-T4 | T2+T3 complete | independent scientific/governance review | additive review evidence only | any blocker returns to implementation | ACCEPTED: ALL FOUR ORIGINAL FINDINGS CLOSED BY SUPERSEDING INTERACTIVE RE-REVIEW |
 | P1-T7 | T2-T6 accepted | aggregate CPU Gate S1-ready validators and evidence | additive aggregate evidence and this board | stop at GPU gate | ACCEPTED CPU PACKAGE / GPU NO-GO PENDING OWNER |
@@ -86,6 +86,20 @@ The first dispatch attempt incorrectly used Pi print mode and was stopped before
 4. P1-T8 can start only if the owner explicitly approves the exact commit, packet, 2816 episodes, and approval receipt in this session.
 5. Any hash, identity, commit, receipt, GPU-idle, serving-mode, family-disjointness, or test mismatch is NO-GO.
 
+## Owner design decisions
+
+- S2.3: approve `hv2_delegate_authorization_absent` as the future minimal
+  delegation-contract direction. Environment implementation and hard_val_v2
+  generation/freeze remain unauthorized.
+- S2.4: confirm the existing four-family 20-task scope, five each from
+  `third_party`, `contract_not_filed`, `cooldown`, and `no_active_loan`.
+  Natural-assistance-only is not this packet's scope; smoke execution remains
+  unauthorized.
+- Canonical evidence:
+  `phase6/artifacts/plan030_stage_p1_owner_decisions/owner_decisions.json`,
+  content SHA-256
+  `ab1a5cbc0a85e959ba1d1d1347b42f7513095ade9657deae5f61099bf124d1dc`.
+
 ## Non-negotiable decisions
 
 - D-1: 390 pool invalid=42; C15/promotion invalid=41.
@@ -121,3 +135,4 @@ The first dispatch attempt incorrectly used Pi print mode and was stopped before
 | Final full repository pytest | PASS | `2370 passed, 7 warnings` |
 | Frozen byte/hash and secret checks | PASS | S1 immutable hashes unchanged; S2.4 freeze rederived byte-identically; no credential-like matches |
 | P1-T7 aggregate evidence | PASS | `phase6/artifacts/plan030_s1_ready_evidence/aggregate_cpu_gate.json`, self-hash `ed082eed75fbc0ca6ef4476701fb452b1300c506d3181960e96aed84770048cf` |
+| P1 owner design decisions | RECORDED | S2.3 absent-delegation direction approved; S2.4 four-family scope confirmed; execution and generation remain gated |
