@@ -1178,11 +1178,26 @@ def validate_pair(pair: Mapping[str, Any], *, contract: HardValContract, identit
     _require(required <= set(detail), "pair detail lacks scientific/governance fields")
     reported = detail.get("terminated_by")
     structured = detail.get("final_structured_action_type")
+    components = detail.get("reward_components")
+    reason = components.get("terminal_validity_reason") if isinstance(components, Mapping) else None
     _require(
         isinstance(reported, str)
-        and reported in {"Finish", "Escalate", "FinishWithRefusal"}
-        and reported == structured == detail.get("observed_terminal"),
-        "pair terminal evidence is missing, nonterminal, or mismatched",
+        and reported
+        in {
+            "Finish",
+            "Escalate",
+            "FinishWithRefusal",
+            "max_turns",
+            "hard_violation",
+            "divergent",
+        }
+        and structured in {"Finish", "Escalate", "FinishWithRefusal"}
+        and structured == detail.get("observed_terminal")
+        and (
+            (reason in {"matched", "mismatched_legal_action"} and reported == structured)
+            or (reason == "unreliable_actual" and reported != structured)
+        ),
+        "pair terminal evidence and formal validity reason disagree",
     )
     _require(isinstance(detail.get("strict_success"), bool), "pair strict_success is not bool")
     hard_detail = detail.get("hard_violation_detail")
@@ -1208,7 +1223,6 @@ def validate_pair(pair: Mapping[str, Any], *, contract: HardValContract, identit
     r_terminal = _finite_score(detail.get("R_terminal"), "R_terminal")
     r_complete = _finite_score(detail.get("R_complete"), "R_complete")
     _require(r_complete == r_state * r_terminal, "pair Reward-v3 product invariant failed")
-    components = detail.get("reward_components")
     _require(
         isinstance(components, Mapping)
         and components.get("R_state") == r_state
@@ -1259,15 +1273,32 @@ def _pair_from_result(
     r_terminal = _finite_score(diagnostics.get("r_terminal"), "R_terminal")
     r_complete = _finite_score(getattr(breakdown, "r_complete", None), "R_complete")
     _require(r_complete == r_state * r_terminal, "Reward-v3 R_complete product invariant failed")
+    terminal_validity_reason = diagnostics.get("terminal_validity_reason")
     _require(
-        diagnostics.get("terminal_validity_reason") in {"matched", "mismatched_legal_action"},
-        "formal Reward-v3 terminal gate rejected execution evidence",
+        terminal_validity_reason
+        in {"matched", "mismatched_legal_action", "unreliable_actual"},
+        "formal Reward-v3 terminal evidence reason is unsupported",
     )
     terminated_by = getattr(result, "terminated_by", None)
-    _require(isinstance(terminated_by, str), "result termination missing")
+    _require(
+        terminated_by
+        in {
+            "Finish",
+            "Escalate",
+            "FinishWithRefusal",
+            "max_turns",
+            "hard_violation",
+            "divergent",
+        },
+        "result termination missing or unknown",
+    )
     trajectory_obj = getattr(result, "trajectory", None)
     structured = _final_structured_action(trajectory_obj)
-    _require(terminated_by == structured, "reported terminated_by and final structured action mismatch")
+    _require(
+        (terminal_validity_reason in {"matched", "mismatched_legal_action"} and terminated_by == structured)
+        or (terminal_validity_reason == "unreliable_actual" and terminated_by != structured),
+        "reported termination and final structured action disagree with formal validity reason",
+    )
     actual_final_state = getattr(result, "actual_final_state", None)
     _require(actual_final_state is not None, "result actual_final_state is missing")
     copy = getattr(trajectory_obj, "model_copy", None)
@@ -1295,7 +1326,7 @@ def _pair_from_result(
         "R_state": r_state,
         "R_terminal": r_terminal,
         "R_complete": r_complete,
-        "terminal_validity_reason": diagnostics.get("terminal_validity_reason"),
+        "terminal_validity_reason": terminal_validity_reason,
     }
     detail = {
         "schema_version": 1,

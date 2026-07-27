@@ -567,9 +567,10 @@ def validate_live_detail_inputs(
                     )
                 )
                 and components.get("terminal_validity_reason")
-                in {"matched", "mismatched_legal_action"},
+                in {"matched", "mismatched_legal_action", "unreliable_actual"},
                 "Reward-v3 component evidence drift",
             )
+            assert isinstance(components, Mapping)
             _fail(
                 isinstance(row.get("strict_success"), bool)
                 and isinstance(row.get("hard_violation"), bool),
@@ -585,10 +586,29 @@ def validate_live_detail_inputs(
                 "detail hard-violation evidence drift",
             )
             _fail(
-                row.get("terminated_by")
-                == row.get("observed_terminal")
-                == row.get("final_structured_action_type")
-                and row.get("terminated_by") in {"Finish", "Escalate", "FinishWithRefusal"},
+                row.get("final_structured_action_type") == row.get("observed_terminal")
+                and row.get("final_structured_action_type")
+                in {"Finish", "Escalate", "FinishWithRefusal"}
+                and row.get("terminated_by")
+                in {
+                    "Finish",
+                    "Escalate",
+                    "FinishWithRefusal",
+                    "max_turns",
+                    "hard_violation",
+                    "divergent",
+                }
+                and (
+                    (
+                        components.get("terminal_validity_reason")
+                        in {"matched", "mismatched_legal_action"}
+                        and row.get("terminated_by") == row.get("final_structured_action_type")
+                    )
+                    or (
+                        components.get("terminal_validity_reason") == "unreliable_actual"
+                        and row.get("terminated_by") != row.get("final_structured_action_type")
+                    )
+                ),
                 "detail terminal evidence drift",
             )
             loaded[episode_id] = row

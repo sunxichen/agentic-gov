@@ -241,6 +241,59 @@ def test_c15_merge_receipt_and_normalized_serving_tree_are_distinct() -> None:
     assert identities["c15"]["tree_sha256"] == executor.C15_TREE_SHA256
 
 
+def test_unreliable_terminal_evidence_is_retained_as_failed_eval() -> None:
+    contract = executor.load_contract()
+    receipt = _receipt(contract, "b" * 64)
+    identity = _identity(contract, Path("/run"), receipt)
+    row = next(row for row in contract.schedule if row["checkpoint_arm"] == "sft")
+    trajectory_module = importlib.import_module("agentic_gov.schemas.trajectory")
+    sandbox_module = importlib.import_module("agentic_gov.schemas.sandbox")
+    trajectory = trajectory_module.Trajectory(
+        trajectory_id="cpu",
+        task_id=row["task_id"],
+        source="rl_rollout",
+        turns=[
+            trajectory_module.AssistantTurn(
+                turn_index=0,
+                content="done",
+                action=trajectory_module.AssistantAction(action_type="Finish"),
+            )
+        ],
+    )
+    result = SimpleNamespace(
+        reward_breakdown=SimpleNamespace(
+            diagnostics={
+                "r_state": 1.0,
+                "r_terminal": 0.0,
+                "terminal_validity_reason": "unreliable_actual",
+            },
+            r_complete=0.0,
+            success_strict=False,
+            hard_violation=False,
+            hard_violation_detail=SimpleNamespace(
+                hard_violation=False,
+                model_dump=lambda *, mode: {"hard_violation": False},
+            ),
+        ),
+        terminated_by="max_turns",
+        trajectory=trajectory,
+        actual_final_state=sandbox_module.DbSnapshot(tables={}),
+    )
+    pair = executor._pair_from_result(
+        row=row,
+        source_task=contract.source_rows[str(row["task_id"])]["row"],
+        identity=identity,
+        arm="sft",
+        worker_gate=_gate(identity),
+        result=result,
+    )
+    detail = executor.validate_pair(pair, contract=contract, identity=identity, arm="sft")
+    assert detail["strict_success"] is False
+    assert detail["terminated_by"] == "max_turns"
+    assert detail["final_structured_action_type"] == "Finish"
+    assert detail["reward_components"]["terminal_validity_reason"] == "unreliable_actual"
+
+
 def _detail_for_row(
     contract: executor.HardValContract,
     identity: dict[str, Any],
