@@ -1133,7 +1133,10 @@ def _final_structured_action(trajectory: Any) -> str:
     action = getattr(final, "action", None)
     _require(isinstance(action, assistant_action), "missing or malformed final structured action")
     action_type = getattr(action, "action_type", None)
-    _require(action_type in {"Finish", "Escalate", "FinishWithRefusal"}, "final structured action is nonterminal")
+    _require(
+        action_type in {"Ask_User", "Call_API", "Finish", "Escalate", "FinishWithRefusal"},
+        "final structured action is unknown",
+    )
     return str(action_type)
 
 
@@ -1191,11 +1194,22 @@ def validate_pair(pair: Mapping[str, Any], *, contract: HardValContract, identit
             "hard_violation",
             "divergent",
         }
-        and structured in {"Finish", "Escalate", "FinishWithRefusal"}
-        and structured == detail.get("observed_terminal")
         and (
-            (reason in {"matched", "mismatched_legal_action"} and reported == structured)
-            or (reason == "unreliable_actual" and reported != structured)
+            (
+                reason in {"matched", "mismatched_legal_action"}
+                and structured in {"Finish", "Escalate", "FinishWithRefusal"}
+                and reported == structured == detail.get("observed_terminal")
+            )
+            or (
+                reason == "unreliable_actual"
+                and reported != structured
+                and detail.get("observed_terminal")
+                == (
+                    structured
+                    if structured in {"Finish", "Escalate", "FinishWithRefusal"}
+                    else None
+                )
+            )
         ),
         "pair terminal evidence and formal validity reason disagree",
     )
@@ -1223,6 +1237,11 @@ def validate_pair(pair: Mapping[str, Any], *, contract: HardValContract, identit
     r_terminal = _finite_score(detail.get("R_terminal"), "R_terminal")
     r_complete = _finite_score(detail.get("R_complete"), "R_complete")
     _require(r_complete == r_state * r_terminal, "pair Reward-v3 product invariant failed")
+    if reason == "unreliable_actual":
+        _require(
+            r_terminal == 0.0 and detail.get("strict_success") is False,
+            "unreliable terminal evidence must remain a failed evaluation",
+        )
     _require(
         isinstance(components, Mapping)
         and components.get("R_state") == r_state
@@ -1311,6 +1330,11 @@ def _pair_from_result(
     trajectory_payload = dump(mode="json")
     strict_success = getattr(breakdown, "success_strict", None)
     _require(isinstance(strict_success, bool), "official strict_success is not bool")
+    if terminal_validity_reason == "unreliable_actual":
+        _require(
+            r_terminal == 0.0 and strict_success is False,
+            "unreliable terminal evidence must be scored as failed",
+        )
     hard_detail_obj = getattr(breakdown, "hard_violation_detail", None)
     hard_dump = getattr(hard_detail_obj, "model_dump", None)
     _require(callable(hard_dump), "official hard_violation_detail is missing")
@@ -1338,7 +1362,9 @@ def _pair_from_result(
         "checkpoint_arm": arm,
         "task_type": source_task.get("task_type"),
         "expected_terminal_action": row["expected_terminal_action"],
-        "observed_terminal": structured,
+        "observed_terminal": (
+            structured if structured in {"Finish", "Escalate", "FinishWithRefusal"} else None
+        ),
         "terminated_by": terminated_by,
         "final_structured_action_type": structured,
         "trigger_family": row["trigger_family"],

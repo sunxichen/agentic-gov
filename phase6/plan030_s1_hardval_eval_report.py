@@ -586,9 +586,8 @@ def validate_live_detail_inputs(
                 "detail hard-violation evidence drift",
             )
             _fail(
-                row.get("final_structured_action_type") == row.get("observed_terminal")
-                and row.get("final_structured_action_type")
-                in {"Finish", "Escalate", "FinishWithRefusal"}
+                row.get("final_structured_action_type")
+                in {"Ask_User", "Call_API", "Finish", "Escalate", "FinishWithRefusal"}
                 and row.get("terminated_by")
                 in {
                     "Finish",
@@ -602,11 +601,23 @@ def validate_live_detail_inputs(
                     (
                         components.get("terminal_validity_reason")
                         in {"matched", "mismatched_legal_action"}
+                        and row.get("final_structured_action_type")
+                        in {"Finish", "Escalate", "FinishWithRefusal"}
                         and row.get("terminated_by") == row.get("final_structured_action_type")
+                        == row.get("observed_terminal")
                     )
                     or (
                         components.get("terminal_validity_reason") == "unreliable_actual"
                         and row.get("terminated_by") != row.get("final_structured_action_type")
+                        and row.get("observed_terminal")
+                        == (
+                            row.get("final_structured_action_type")
+                            if row.get("final_structured_action_type")
+                            in {"Finish", "Escalate", "FinishWithRefusal"}
+                            else None
+                        )
+                        and r_terminal == 0.0
+                        and row.get("strict_success") is False
                     )
                 ),
                 "detail terminal evidence drift",

@@ -256,7 +256,11 @@ def test_unreliable_terminal_evidence_is_retained_as_failed_eval() -> None:
             trajectory_module.AssistantTurn(
                 turn_index=0,
                 content="done",
-                action=trajectory_module.AssistantAction(action_type="Finish"),
+                action=trajectory_module.AssistantAction(
+                    action_type="Call_API",
+                    tool_name="verify_identity",
+                    tool_args={"id_number": "ID_001"},
+                ),
             )
         ],
     )
@@ -290,7 +294,8 @@ def test_unreliable_terminal_evidence_is_retained_as_failed_eval() -> None:
     detail = executor.validate_pair(pair, contract=contract, identity=identity, arm="sft")
     assert detail["strict_success"] is False
     assert detail["terminated_by"] == "max_turns"
-    assert detail["final_structured_action_type"] == "Finish"
+    assert detail["final_structured_action_type"] == "Call_API"
+    assert detail["observed_terminal"] is None
     assert detail["reward_components"]["terminal_validity_reason"] == "unreliable_actual"
 
 
