@@ -560,14 +560,17 @@ def test_worker_gate_remeasures_adapter_simulator_tokenizer_and_assigned_gpu(tmp
         )
     # GPU-1 activity is allowed for concurrent sibling shard; GPU-0 is not.
     sibling = "GPU-1, 9, sibling, 1 MiB\n"
-    assert executor.build_worker_pre_import_gate(
+    gate = executor.build_worker_pre_import_gate(
         contract=contract, identity=identity, arm="sft", shard="0", assigned_gpu="0",
         implementation_commit=COMMIT, owner_receipt_path=receipt_path,
         owner_receipt_sha256=executor._sha_file(receipt_path), packet_path=packet,
                 packet_sha256=executor._sha_file(packet),
         git_runner=_clean_git, gpu_runner=_gpu_runner(sibling), measure=_measure,
         tokenizer_measure=_tokenizer_measure,
-    )["assigned_gpu"]["assigned_active_compute_applications"] == []
+    )
+    assert gate["assigned_gpu"]["assigned_active_compute_applications"] == []
+    assert set(gate["checkpoint_identities"]) == set(executor.ARMS)
+    executor.validate_worker_pre_import_gate(gate, identity=identity, arm="sft")
     with pytest.raises(executor.HardValExecutorError, match="assigned GPU is not idle"):
         executor.build_worker_pre_import_gate(
             contract=contract, identity=identity, arm="sft", shard="0", assigned_gpu="0",

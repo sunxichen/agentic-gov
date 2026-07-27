@@ -1020,7 +1020,7 @@ def build_worker_pre_import_gate(
         "arm": arm,
         "shard": shard,
         "assigned_gpu": gpu,
-        "checkpoint_identities": checkpoints,
+        "checkpoint_identities": {arm_name: checkpoints[arm_name] for arm_name in ARMS},
         "c15_adapter_lineage": checkpoints["c15_adapter_lineage"],
         "simulator_identities": simulator,
         "tokenizer_identities": tokenizers,
