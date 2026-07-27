@@ -51,6 +51,7 @@ class VllmAgentBackend:
         tensor_parallel_size: int = 1,
         dtype: str = "bfloat16",
         trust_remote_code: bool = True,
+        normalize_tokenizer_metadata: bool = True,
         generation_config: VllmGenerationConfig | None = None,
         llm_kwargs: dict[str, Any] | None = None,
     ) -> None:
@@ -69,7 +70,8 @@ class VllmAgentBackend:
         self.generation_config = generation_config or VllmGenerationConfig()
         self.lora_request = LoRARequest(lora_name, 1, lora_path) if lora_path is not None else None
         tokenizer_path = tokenizer_name_or_path or model_name_or_path
-        normalize_tokenizer_dir(tokenizer_path)
+        if normalize_tokenizer_metadata:
+            normalize_tokenizer_dir(tokenizer_path)
         self.tokenizer = AutoTokenizer.from_pretrained(
             tokenizer_path,
             trust_remote_code=trust_remote_code,

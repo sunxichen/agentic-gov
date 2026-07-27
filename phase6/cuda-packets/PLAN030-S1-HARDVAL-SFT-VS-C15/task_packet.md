@@ -1,176 +1,179 @@
-# PLAN030-S1 HardVal SFT vs C15 Dual-Checkpoint Eval Packet
+# PLAN030-S1 HardVal: SFT vs C15 launch packet
 
 > **需 owner 批准后方可执行。**
 >
-> **GPU / CUDA / K8 rollout is NOT authorized by the existence of this packet.**
->
-> CPU freeze + preflight only until owner issues an explicit written approval receipt.
+> **This packet, an environment variable, and a CLI flag are not authorization.**
+> No CUDA/model process may start until a human supplies the canonical approval
+> receipt and all hash-bound inputs below pass the final executor preflight.
 
-## Goal
+## Frozen scientific scope
 
-Answer whether **C15** generalizes beyond the training distribution relative to the
-**SFT** merged base on the held-out panel:
+- Read-only source: `phase6/data/hard_val_v1/hard_val_tasks_v1.jsonl`
+  - SHA-256: `edd915104b81f59be1a69b96d8f890314ad8c40d851338adb9ae7704929bf929`
+- Panel: **176** valid tasks, `K=8`, arms `sft` then `c15`: **2816** episodes.
+- Schedule SHA-256:
+  `cc2d682115e28cb1e1b05b7c40efa01ff8a115a84c0032022e73e1033b49ab45`
+- Each arm is exactly 1408 episodes; each GPU shard is exactly 704.
+- Primary report strata preserve **trained**, **held_out**, **other**, action,
+  trigger family, and validity. Invalid rows are never in the primary pool.
+- Reward-v3 binding: `sr5-final-prepared-pool-k8-v3-r1` /
+  `5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9`.
 
-- Source: `phase6/data/hard_val_v1/hard_val_tasks_v1.jsonl` (180 rows, **read-only**)
-- Prime panel: exclude 4 invalid `loan_repayment_query × frozen_sealed_account` tasks
-- Eval shape: **176 tasks × K=8 × 2 arms = 2816 episodes**
-- Primary scientific split: **trained families** vs **held-out families**
+Not authorized: free rollout, provider fallback/external provider calls, training,
+admission, C20/C30, `hard_val_v2` generation, or changes to frozen source/data.
 
-This packet does **not** authorize training, admission, C20/C30, or any mutation of
-`hard_val_v1`.
+## Final executor
 
-## Owner gate (hard)
+The real executor is `phase6.plan030_s1_hardval_eval_executor` (not a future
+TODO). Its only commands are:
 
-Before any GPU process:
+```text
+host-preflight --output-dir --data-dir --sft-agent-path --c15-agent-path \
+  --implementation-commit --owner-receipt --owner-receipt-sha256 \
+  --packet-path --packet-sha256 --interpreter-sha256
+worker --arm {sft,c15} --agent-path --output-dir --identity --shard {0,1} \
+  --assigned-gpu {0,1} --implementation-commit --owner-receipt \
+  --owner-receipt-sha256 --packet-path --packet-sha256 --data-dir --episode-concurrency
+merge-pairs --arm {sft,c15} --shard0 --shard1 --merged-dir --identity --data-dir
+```
 
-1. Written owner approval (ticket / chat / receipt path + sha256).
-2. Launch scripts require **`--i-have-owner-approval`** **and**
-   `PLAN030_S1_HARDVAL_OWNER_APPROVAL=1`.
-3. Re-validate checkpoint identity hashes (see TODO list below).
-4. Confirm CPU freeze hashes match the receipt in
-   `phase6/artifacts/plan030_s1_hardval_eval_freeze_evidence/`.
+`host-preflight` runs before the model-import seam. It independently requires:
+exact clean commit (including no untracked files), exact receipt and packet bytes,
+frozen 176×8×2 schedule, SFT digest algorithm/content/tree, C15 original adapter
+and merge lineage, frozen simulator identity, idle physical RTX 4090 GPUs 0/1,
+and Reward-v3 evidence. It writes `execution_identity.json`,
+`partition_manifest.json`, and `preflight_report.json` into the supplied run root.
 
-If any check fails → **exit non-zero, do not start vLLM**.
+## Owner receipt schema and required inputs
 
-## Inputs (read-only)
+The receipt is one canonical JSON object, SHA-256 supplied by the owner. Its
+schema is validated exactly by the executor; relevant required values are:
 
-| Artifact | Path | Notes |
-| --- | --- | --- |
-| hard_val_v1 tasks | `phase6/data/hard_val_v1/hard_val_tasks_v1.jsonl` | fail-closed; never rewrite |
-| Prime exclusion | `phase6/data/plan030_hard_val_v1_prime/` | 4 excluded + 176 skeleton |
-| Eval freeze | `phase6/data/plan030_s1_hardval_eval/hardval_eval_execution_freeze.json` | schedule 2816 |
-| Reward-v3 | binding `sr5-final-prepared-pool-k8-v3-r1` / config sha from runtime module | same as C15 re-K8 |
+```text
+schema_version: 1
+document_type/status: OWNER_AUTHORIZED_PLAN030_S1_HARDVAL_DUAL_CHECKPOINT_CUDA_EXECUTION
+program: plan030_s1_hardval_eval
+implementation_commit: exact 40-char commit SHA
+fixed_interpreter_path: /root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python
+fixed_interpreter_sha256: caller-supplied exact SHA-256 of that fixed executable
+packet_sha256, freeze_sha256, schedule_sha256, skeleton_sha256,
+prime_panel_sha256, source_sha256
+arms: [sft, c15]; episode_count: 2816; episodes_per_arm: 1408; worker_episodes: 704
+external_provider_call_budget: 0; provider_fallback: 0
+authorization_scope: PLAN030_S1_HARDVAL_SFT_VS_C15_176X8X2_ONLY
+checkpoint_identities.sft:
+  expected_tree_sha256: 259e038adfd4cf0044e0285813421f84e0589370fe2c3ee7e435daf5cb09da14
+  content_digest_algorithm: sha256_content_bag_v1_sorted_file_sha256_lf
+  content_digest_sha256: owner-measured, non-TODO 64-char SHA-256
+checkpoint_identities.c15:
+  served_merged_tree_sha256: 78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f
+  formal_adapter_receipt_sha256: b8de4fa4606bc439fd7d3300bb6b90e20bf216c148140a9b989818ea142fb390
+  adapter_tree_v1_sha256, adapter_model_safetensors_sha256, merge_receipt_file_sha256
+serving_modes: merged SFT/no agent LoRA and offline merged C15/no enable_lora
+tokenizer_identities: exact measured {sft,c15,simulator} objects, each binding path,
+  `sha256_tokenizer_files_v1_path_nul_file_sha256_lf`, file ledger/count, and digest
+```
 
-Record actual sha256 values from the CPU freeze receipt after `--write`.
+The executor never normalizes a served tokenizer/checkpoint directory. It rejects a
+list-valued `extra_special_tokens`, a `chat_template.jinja` that differs byte-for-text
+from `tokenizer_config.json`, and any tokenizer symlink. Stage an immutable already
+normalized copy separately, then obtain a receipt binding its exact identity.
 
-### Exclusion rule (frozen)
+The C15 `b8de…` pin is a formal source-adapter receipt, **not** a served merged
+folder digest. The currently unknown SFT content digest remains an owner TODO;
+the scripts deliberately refuse its TODO marker or any absent/malformed value.
 
-- `task_type == loan_repayment_query`
-- `metadata.synthesis_hints` contains `synthesis_dimension:frozen_sealed_account`
-- Cross-check: `expected_terminal_action == Escalate`
-- Action: **exclude only, do not relabel** (owner decision; v1 purity)
-- Fail-closed counts: excluded **4**, panel **176**
+The launch command requires all of these owner-supplied bindings:
 
-## Checkpoint identity
+```bash
+PLAN030_S1_HARDVAL_OWNER_APPROVAL=1 bash launch_hardval_eval.sh \
+  --i-have-owner-approval \
+  --implementation-commit <EXACT_COMMIT> \
+  --owner-receipt /secure/OWNER_RECEIPT.json \
+  --owner-receipt-sha256 <RECEIPT_SHA256> \
+  --packet-sha256 <THIS_PACKET_SHA256> \
+  --interpreter-sha256 <OWNER_MEASURED_FIXED_INTERPRETER_SHA256> \
+  --sft-content-digest-algorithm sha256_content_bag_v1_sorted_file_sha256_lf \
+  --sft-content-digest-sha256 <OWNER_MEASURED_SFT_CONTENT_SHA256> \
+  --run-root /root/autodl-tmp/agentic-gov-runs/plan030-s1-owner-chosen-root
+```
 
-### Arm `sft`
+`--run-root` is mandatory and deterministic. A non-empty root without an identity,
+or with a different commit/receipt/packet/root binding, is refused. An existing
+same-identity root may safely resume exactly under the executor’s pair-ledger
+contract; no timestamped substitute root is created.
 
-| Field | Value | Status |
-| --- | --- | --- |
-| Path | `/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720` | known path |
-| Merged tree sha256 | `259e038adfd4cf0044e0285813421f84e0589370fe2c3ee7e435daf5cb09da14` | pinned (merge base) |
-| Content sha256 | `TODO_OWNER_MUST_SUPPLY_SFT_MERGED_CONTENT_SHA256` | **owner must fill** |
-| Serving | merged SFT base, **no** agent LoRA | required |
+## One checkout and sync procedure
 
-### Arm `c15`
+`sync_and_launch_local.sh` defaults to receipt transfer only. It verifies local
+receipt and packet hashes before transfer, transfers the receipt without printing
+its contents, and **does not rsync source code for authorization**. A launch needs
+both human gates plus `--sft-content-digest-sha256` and the receipt-bound
+`--interpreter-sha256`. The only permitted interpreter is
+`/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python`; both the sync route and
+launcher hash it before its first invocation, and module/interpreter overrides fail.
 
-| Field | Value | Status |
-| --- | --- | --- |
-| Path | `/root/autodl-tmp/checkpoints/agent_c15_merged/c0c15_0724_084538_ckpt0015_merged_bf16` | known path |
-| Checkpoint content sha256 | `b8de4fa4606bc439fd7d3300bb6b90e20bf216c148140a9b989818ea142fb390` | pinned |
-| Merged tree sha256 | `78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f` | pinned |
-| Run | `c0c15_0724_084538` / `0015` | pinned |
-| Serving | offline merged full BF16, **no** `enable_lora` | required |
+For an authorized launch, the remote side verifies the transferred receipt and the
+packet again, then uses one dedicated checkout path:
 
-Any identity mismatch at execute time → refuse.
+```text
+<REMOTE_REPO>-plan030-s1-<EXACT_COMMIT>
+```
 
-## Family bucketing (report required)
+It must be an exact clean detached `git worktree` at `<EXACT_COMMIT>`. Existing
+remote work is not overwritten; dirty/mismatched worktrees fail. The launcher is
+called only from that checkout, never from rsynced dirty code.
 
-**Trained families** (C15 training distribution):
+## Sequential resource rule and evidence layout
 
-- `bank_not_linked`
-- `contract_not_filed`
-- `impersonation_template` (if present; hard_val_v1 may be empty)
+Arms are non-concurrent and use the same two GPUs:
 
-**Held-out families** (generalization face):
+1. SFT shard 0 on GPU 0 and shard 1 on GPU 1; wait for both.
+2. Merge the two exact 704-row ledgers.
+3. Prove both recorded worker PIDs exited and no process still advertises that arm
+   output root or model path. A failure or lingering process stops the run.
+4. Only then repeat for C15.
 
-- `frozen_observable`
-- `contract_buyer_mismatch`
-- `combined_loan`
-- `loan_overdue`
+Layout under the owner root:
 
-Report must also keep **other** (mostly Finish) separate.
+```text
+execution_identity.json                 # exact T2 runtime identity
+partition_manifest.json, preflight_report.json
+sft/{shard0,shard1,merged/{pairs,detail.jsonl}}
+c15/{shard0,shard1,merged/{pairs,detail.jsonl}}
+logs/{arm}_shard{0,1}.{log,pid}, {arm}_release_proof.txt
+evidence/hardval_sft_vs_c15_report.json
+evidence/completion_manifest.json
+```
 
-### Actual held-out counts on 176 panel (verified from data)
+Each fresh worker invocation rereads the exact receipt/packet, requires the clean
+commit, remeasures both served agents, C15 adapter/merge receipt, simulator and all
+three tokenizer ledgers, and proves only its assigned physical GPU is idle (activity
+on the concurrently running sibling shard GPU is permitted). It hash-binds this
+canonical pre-import gate to every newly written pair; resume/merge reject missing or
+tampered gate evidence. A worker failure stops before the next arm. `merge-pairs`
+itself requires all 1408 schedule rows for that arm, so partial output cannot be
+reported.
 
-Documented 030 note said 19+12+3+3=37; **live hard_val_v1 yields**:
+## Finish and hard stop
 
-| Family | Count (after exclude-4) |
-| --- | ---: |
-| `frozen_observable` | **20** |
-| `contract_buyer_mismatch` | **12** |
-| `combined_loan` | **3** |
-| `loan_overdue` | **3** |
-| **Total held-out** | **38** |
+The launcher invokes the identity-bound CPU report exactly as:
 
-Use the live counts in all S1 reports (do not force 37).
+```bash
+python -m phase6.plan030_s1_hardval_eval_report \
+  --sft-detail "$RUN_ROOT/sft/merged/detail.jsonl" \
+  --c15-detail "$RUN_ROOT/c15/merged/detail.jsonl" \
+  --identity "$RUN_ROOT/execution_identity.json" \
+  --data-dir "$REPO_ROOT/phase6/data/plan030_s1_hardval_eval" --k 8 \
+  --output "$RUN_ROOT/evidence/hardval_sft_vs_c15_report.json"
+```
 
-## Execution shape (2816 episodes)
+The report independently rejects missing/duplicate/extra/cross-arm or
+metadata-drifted schedule rows; wrong identity, receipt, freeze, schedule, or
+checkpoint binding; non-finite Reward-v3 evidence; provider calls/fallback; and
+invalid primary-pool rows. It requires exactly 1408 valid rows per arm.
 
-Recommended (mirrors C15 re-K8 dual-GPU pattern, arms sequential):
-
-1. **Arm SFT**: 176 × 8 = 1408 episodes
-   - GPU0 shard: 88 candidates × 8 = 704
-   - GPU1 shard: 88 candidates × 8 = 704
-2. **Arm C15**: same panel / K / contract, 1408 episodes, same partition
-3. Merge pairs per arm → detail JSONL with `checkpoint_arm`, `strict_success`,
-   `trigger_family`, `family_bucket`, `validity=valid`
-4. CPU report: `python -m phase6.plan030_s1_hardval_eval_report`
-
-**Pairing meaning:** same tasks, K, reward, simulator, and rollout contract across arms.
-Not free_rollout RNG-seed identity.
-
-**Do not** pool valid/invalid into one 0/N. Invalid tasks are already excluded from
-the 176 panel; if any invalid rows reappear in detail inputs, the report fail-closes.
-
-## Success / failure criteria
-
-### Success (scientific)
-
-- Full 2816 episodes complete with identity receipts
-- Report produced with trained vs held-out buckets
-- Per-stratum tables: action × family × validity
-- Bootstrap CI via `paired_checkpoint_eval.family_clustered_bootstrap_ci` (k=8)
-
-### Fail-closed (operational)
-
-- Missing owner approval flag/env
-- hard_val_v1 bytes drifted from freeze input sha
-- Schedule length ≠ 2816 or arm counts ≠ 1408+1408
-- Checkpoint tree/content sha mismatch
-- Report attempts to mix invalid into primary pool
-
-### Not in scope
-
-- Relabeling the 4 excluded tasks
-- hard_val_v2 generation
-- Training / C20 / admission
-
-## Scripts
-
-| Script | Role |
-| --- | --- |
-| `phase6/plan030_s1_hardval_eval_freeze.py` | CPU prime + freeze |
-| `phase6/plan030_s1_hardval_eval_report.py` | CPU stratified report |
-| `launch_hardval_eval.sh` | remote GPU launcher (**owner gate**) |
-| `sync_and_launch_local.sh` | laptop sync; launch only with approval |
-
-## Owner TODO checklist (must complete before GPU)
-
-- [ ] Written approval path + sha256
-- [ ] Fill `SFT checkpoint_content_sha256` and re-verify tree sha
-- [ ] Re-verify C15 content + merged tree sha on the CUDA host
-- [ ] Confirm dual-GPU free and no concurrent training job
-- [ ] Confirm freeze receipt hashes match repo
-- [ ] Decide sequential arms vs two hosts (weights must never mix mid-process)
-
-## Zero-GPU preparation status
-
-This packet and the freeze/report modules are prepared under a **zero GPU** rule.
-Preparation scripts import only stdlib + phase6 CPU helpers (canonical JSON / sha /
-paired metric builders). They do **not** import torch, vLLM, or ART on the execute path
-of freeze/report.
-
-## Stop
-
-After dual-arm K8 + CPU report: **stop**. Do not start C20/C30/training.
+Finally the launcher writes `evidence/completion_manifest.json` with identity and
+input/output hashes, report SHA, exact episode counts, and
+`training_started=false`. It then **stops**: do not start training, admission,
+C20/C30, or `hard_val_v2` generation.

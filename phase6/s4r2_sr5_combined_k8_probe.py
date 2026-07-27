@@ -49,9 +49,7 @@ STREAM1_DIR = "/root/autodl-tmp/data/stream1_v1.0/stream1_final"
 # review must change this source constant to the SHA-256 of one specific owner
 # execution receipt; no CLI option, environment variable, or run metadata may
 # override it.
-ACCEPTED_EXECUTION_RECEIPT_SHA256: str | None = (
-    "e779b673330bf99c63a32a71a6cea36e38c75c0b04bb42a9504d73680d5a2b38"
-)
+ACCEPTED_EXECUTION_RECEIPT_SHA256: str | None = "e779b673330bf99c63a32a71a6cea36e38c75c0b04bb42a9504d73680d5a2b38"
 
 PREREQUISITE_DIR = "prerequisites"
 PREREQUISITE_FILES = {
