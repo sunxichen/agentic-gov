@@ -5,7 +5,7 @@
 > Baseline commit: `1b5e5989b41905283321bd9bf8c9a19efe7dd572`
 > Baseline title: `phase6: close Plan 030 Gate S0 data remediation`
 > Worker runtime: Pi CLI, `openai/gpt-5.6-terra`, thinking `high`
-> Authorization: CPU/code/document preparation only. GPU, K8, free-rollout, and training are not authorized.
+> Authorization: P1-T8 S1 GPU evaluation completed under explicit owner approval. S2.4 smoke, K8, free-rollout, downstream training, and later Plan 030 stages remain unauthorized.
 
 ## Stage boundary
 
@@ -38,8 +38,8 @@ Stage P1 closes the CPU Gate S1-ready package, prepares owner-gated S1 SFT-vs-C1
 | P1-T3 | stable T2 interface | launcher/sync/report governance closure and tests | existing S1 packet scripts/docs/report plus additive governance tests | written S1 receipt required | ACCEPTED CPU GOVERNANCE / OWNER-GATED |
 | P1-T4 | T2+T3 complete | independent scientific/governance review | additive review evidence only | any blocker returns to implementation | ACCEPTED: ALL FOUR ORIGINAL FINDINGS CLOSED BY SUPERSEDING INTERACTIVE RE-REVIEW |
 | P1-T7 | T2-T6 accepted | aggregate CPU Gate S1-ready validators and evidence | additive aggregate evidence and this board | stop at GPU gate | ACCEPTED CPU PACKAGE / GPU NO-GO PENDING OWNER |
-| P1-T8 | T7 GO plus owner approval | SFT 1408 then C15 1408 GPU execution | run-local evidence only | exact commit, packet, 2816 episodes, approval receipt | NOT AUTHORIZED |
-| P1-T9 | T8 complete | S1 result and mechanical branch record | additive evidence only | no downstream launch | NOT STARTED |
+| P1-T8 | T7 GO plus owner approval | SFT 1408 then C15 1408 GPU execution | run-local evidence only | exact commit, packet, 2816 episodes, approval receipt | ACCEPTED: 2816/2816 COMPLETE / RESOURCES RELEASED |
+| P1-T9 | T8 complete | S1 result and mechanical branch record | additive evidence only | no downstream launch | ACCEPTED: P1 CLOSED / NO DOWNSTREAM AUTHORIZATION |
 
 Maximum worker concurrency is 3. Workers do not share context. Every dispatch must restate the baseline, hashes, owner decisions, file boundary, fail-closed conditions, acceptance criteria, and required return format.
 
@@ -78,12 +78,26 @@ The first dispatch attempt incorrectly used Pi print mode and was stopped before
 - Success contract: no hidden-truth leakage, refusal evidence appears through structured tools, terminal equals golden, provider fallback=0, and transcript/evidence is retained per task.
 - If the authoritative requirement is interpreted as natural-assistance-only rather than four-family coverage, record the discrepancy for owner adjudication. Do not run smoke.
 
+### P1-T8/P1-T9
+
+- Exact execution commit: `16d9a7b6eebfb9ea2ac3520e0dc396ac38b203e7`.
+- Packet SHA-256: `ff0f85bafde9f27691c6a52790c83bb79195493c8f58d2ec8d6e96d0bb767464`.
+- Owner receipt SHA-256: `8bae701d303e44898ab0bfe19a17842eb9411020f90fa7c0aca76c7337f5c29e`.
+- Run root: `/root/autodl-tmp/agentic-gov-runs/plan030-s1-16d9a7b6eebf`.
+- Completed exactly 1408 SFT episodes followed by resource release, then 1408 C15 episodes followed by resource release. Both arms produced 704 episodes per shard; no external provider calls or training occurred.
+- Strict report was independently recomputed byte-identically at SHA-256 `916c0917a309ec71a7a08b4f263a3eec13ae6bf2896977e15eacd0fb04e16287`; completion manifest SHA-256 is `9ed1dd61a20070ec88d67bc3ac28c5190723316679aac7209fa44bdd8c8ca189`.
+- Primary held-out result: SFT `0.6973684211`, C15 `0.7894736842`, paired delta `+0.0921052632`, family-clustered bootstrap 95% CI `[0.0328947368, 0.1513157895]`.
+- Trained result: paired delta `+0.0034722222`, 95% CI `[-0.0694444444, 0.0868055556]`.
+- Other/Finish result: paired delta `-0.0159313725`, 95% CI `[-0.0330882353, -0.0012254902]`; this regression is retained and not pooled with the held-out result.
+- Canonical branch evidence: `phase6/artifacts/plan030_s1_execution_evidence/`; closure self-hash `e240b7991cbfa1a594bfe691eb7d591a39ef9dc8c1092bd10a6b34ea56877b45`.
+- Stage decision: P1 is complete. The evidence does not authorize downstream launch or resolve later-stage admission policy.
+
 ## Owner gates and stop conditions
 
-1. Current state has no GPU authorization.
-2. P1-T7 must produce one GO/NO-GO package with implementation commit candidate, freeze/schedule/checkpoint expected hashes, host/GPU assumptions, run-root/resume rules, 2816-episode budget, and stop conditions.
-3. The orchestrator stops after P1-T7 and requests written approval.
-4. P1-T8 can start only if the owner explicitly approves the exact commit, packet, 2816 episodes, and approval receipt in this session.
+1. P1-T8 received written owner approval for the exact commit, packet, 2816 episodes, two RTX 4090 devices, and no-provider execution scope.
+2. P1-T7 produced the required GO package with implementation commit candidate, freeze/schedule/checkpoint expected hashes, host/GPU assumptions, run-root/resume rules, 2816-episode budget, and stop conditions.
+3. The orchestrator stopped after P1-T7, requested written approval, and started P1-T8 only after approval.
+4. P1-T8 is complete; no authorization extends to S2.4 smoke, training, admission, C20/C30, hard_val_v2 generation, or later Plan 030 stages.
 5. Any hash, identity, commit, receipt, GPU-idle, serving-mode, family-disjointness, or test mismatch is NO-GO.
 
 ## Owner design decisions
@@ -109,7 +123,7 @@ The first dispatch attempt incorrectly used Pi print mode and was stopped before
 - D-10: exact-hash archival retirement does not weaken live validator/golden.
 - P8: `no_active_loan` is `SINGLE_TERMINAL`; decision 6 does not trigger.
 - Existing frozen data, manifests, hashes, checkpoints, and historical facts are immutable. New work is additive.
-- No commit, amend, push, GPU, K8, free-rollout, or training without later explicit owner authorization.
+- No push, S2.4 smoke, additional GPU execution, K8, free-rollout, downstream training, or later Plan 030 stages without separate explicit owner authorization.
 
 ## Validation ledger
 
@@ -136,3 +150,10 @@ The first dispatch attempt incorrectly used Pi print mode and was stopped before
 | Frozen byte/hash and secret checks | PASS | S1 immutable hashes unchanged; S2.4 freeze rederived byte-identically; no credential-like matches |
 | P1-T7 aggregate evidence | PASS | `phase6/artifacts/plan030_s1_ready_evidence/aggregate_cpu_gate.json`, self-hash `ed082eed75fbc0ca6ef4476701fb452b1300c506d3181960e96aed84770048cf` |
 | P1 owner design decisions | RECORDED | S2.3 absent-delegation direction approved; S2.4 four-family scope confirmed; execution and generation remain gated |
+| P1-T8 exact execution | PASS | 2816/2816 episodes; SFT 704+704 then C15 704+704; exact commit/packet/receipt; provider calls 0 |
+| P1-T8 resource release | PASS | SFT and C15 release proofs each record zero remaining compute processes; final GPU compute inventory empty |
+| P1-T9 strict report recomputation | PASS | byte-identical report SHA-256 `916c0917...e16287`; live validation `PASS_EXACT_FROZEN_176_X_8_X_2` |
+| P1-T9 completion manifest | PASS | status `COMPLETE_CPU_REPORT_ONLY`; SHA-256 `9ed1dd61...ca189`; `training_started=false` |
+| P1-T9 closure evidence | PASS | `phase6/artifacts/plan030_s1_execution_evidence/execution_closure.json`, self-hash `e240b799...77b45` |
+| P1-T9 independent closure review | GO | interactive Pi in Herdr New Tab, `openai/gpt-5.6-terra`, high thinking; zero findings; review self-hash `9f3eb699...f1e69` |
+| P1 closure full repository pytest | PASS | `2372 passed, 7 warnings` |
