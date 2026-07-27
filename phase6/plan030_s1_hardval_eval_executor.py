@@ -50,7 +50,8 @@ SFT_TREE_SHA256 = "259e038adfd4cf0044e0285813421f84e0589370fe2c3ee7e435daf5cb09d
 SFT_CONTENT_DIGEST_ALGORITHM = "sha256_content_bag_v1_sorted_file_sha256_lf"
 SFT_TODO = "TODO_OWNER_MUST_SUPPLY_SFT_MERGED_CONTENT_SHA256"
 C15_PATH = "/root/autodl-tmp/checkpoints/agent_c15_merged/c0c15_0724_084538_ckpt0015_merged_bf16"
-C15_TREE_SHA256 = "78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f"
+C15_MERGE_TREE_SHA256 = "78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f"
+C15_TREE_SHA256 = "2cae82a50928eab499b20876e67ab0e0731dded69d5e1ae8b9cc93e69af9927b"
 C15_ADAPTER_PATH = Path(
     "/root/autodl-tmp/agentic-gov-runs/c0c15_0724_084538/.art/"
     "agentic-gov-phase6-grpo/models/agent-grpo-c0c15_0724_084538/checkpoints/0015"
@@ -289,7 +290,11 @@ def load_contract(
     _require(freeze.get("reward_v3_k8_contract", {}).get("authoritative_reward", {}).get("config_sha256") == CONFIG_SHA256, "freeze reward config drift")
     _require(freeze.get("checkpoint_identity", {}).get("sft", {}).get("merged_tree_sha256") == SFT_TREE_SHA256, "freeze SFT tree pin drift")
     _require(freeze.get("checkpoint_identity", {}).get("sft", {}).get("checkpoint_content_sha256") == SFT_TODO, "freeze SFT TODO marker drift")
-    _require(freeze.get("checkpoint_identity", {}).get("c15", {}).get("merged_tree_sha256") == C15_TREE_SHA256, "freeze C15 tree pin drift")
+    _require(
+        freeze.get("checkpoint_identity", {}).get("c15", {}).get("merged_tree_sha256")
+        == C15_MERGE_TREE_SHA256,
+        "freeze C15 merge tree pin drift",
+    )
     _require(
         freeze.get("checkpoint_identity", {}).get("c15", {}).get("checkpoint_content_sha256")
         == C15_FORMAL_ADAPTER_RECEIPT_SHA256,
@@ -474,7 +479,11 @@ def _validate_c15_merge_receipt() -> dict[str, Any]:
     _require(adapter.get("tree_sha256_v1") == C15_ADAPTER_TREE_V1_SHA256, "C15 merge receipt adapter tree drift")
     _require(adapter.get("adapter_model_safetensors_sha256") == C15_ADAPTER_MODEL_SHA256, "C15 merge receipt adapter model drift")
     _require(adapter.get("formal_receipt_checkpoint_content_sha256") == C15_FORMAL_ADAPTER_RECEIPT_SHA256, "C15 merge receipt formal pin drift")
-    _require(output.get("path") == C15_PATH and output.get("tree_sha256") == C15_TREE_SHA256, "C15 merge receipt served merge drift")
+    _require(
+        output.get("path") == C15_PATH
+        and output.get("tree_sha256") == C15_MERGE_TREE_SHA256,
+        "C15 merge receipt output drift",
+    )
     return dict(payload)
 
 

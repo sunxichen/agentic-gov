@@ -66,7 +66,7 @@ checkpoint_identities.sft:
   content_digest_algorithm: sha256_content_bag_v1_sorted_file_sha256_lf
   content_digest_sha256: owner-measured, non-TODO 64-char SHA-256
 checkpoint_identities.c15:
-  served_merged_tree_sha256: 78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f
+  served_merged_tree_sha256: 2cae82a50928eab499b20876e67ab0e0731dded69d5e1ae8b9cc93e69af9927b
   formal_adapter_receipt_sha256: b8de4fa4606bc439fd7d3300bb6b90e20bf216c148140a9b989818ea142fb390
   adapter_tree_v1_sha256, adapter_model_safetensors_sha256, merge_receipt_file_sha256
 serving_modes: merged SFT/no agent LoRA and offline merged C15/no enable_lora
@@ -79,9 +79,12 @@ list-valued `extra_special_tokens`, a `chat_template.jinja` that differs byte-fo
 from `tokenizer_config.json`, and any tokenizer symlink. Stage an immutable already
 normalized copy separately, then obtain a receipt binding its exact identity.
 
-The C15 `b8de…` pin is a formal source-adapter receipt, **not** a served merged
-folder digest. The currently unknown SFT content digest remains an owner TODO;
-the scripts deliberately refuse its TODO marker or any absent/malformed value.
+The C15 merge receipt binds the pre-normalization tree `78945fab…cab0f`; the
+immutable serving tree is `2cae82a5…9927b`, where only
+`tokenizer_config.json` follows the already-recorded normalization transition.
+The `b8de…` pin is the formal source-adapter receipt, not either folder digest.
+The currently unknown SFT content digest remains an owner TODO; the scripts
+deliberately refuse its TODO marker or any absent/malformed value.
 
 The launch command requires all of these owner-supplied bindings:
 

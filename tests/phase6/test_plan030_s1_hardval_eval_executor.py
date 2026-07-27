@@ -225,6 +225,22 @@ def _rehash(pair: dict[str, Any]) -> None:
     pair["pair_sha256"] = executor._sha(executor._canonical(unsigned))
 
 
+def test_c15_merge_receipt_and_normalized_serving_tree_are_distinct() -> None:
+    merge_receipt = executor._validate_c15_merge_receipt()
+    assert merge_receipt["output"]["tree_sha256"] == executor.C15_MERGE_TREE_SHA256
+    assert executor.C15_MERGE_TREE_SHA256 != executor.C15_TREE_SHA256
+
+    contract = executor.load_contract()
+    receipt = _receipt(contract, "b" * 64)
+    identities = executor.validate_checkpoint_identities(
+        sft_path=Path(executor.SFT_PATH),
+        c15_path=Path(executor.C15_PATH),
+        receipt=receipt,
+        measure=_measure,
+    )
+    assert identities["c15"]["tree_sha256"] == executor.C15_TREE_SHA256
+
+
 def _detail_for_row(
     contract: executor.HardValContract,
     identity: dict[str, Any],
