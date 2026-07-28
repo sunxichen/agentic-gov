@@ -111,8 +111,9 @@ Lane C never blocks the Lane A path.
 | P2-T1 | Orchestrator | Create this board, pin baseline and decisions | none | none | ACCEPTED: BOARD INITIALIZED |
 | P2-T2 | B | Additive S2-min admission manifest, validator, evidence, tests | T1 | CPU only | ACCEPTED; worker tab reclaimed |
 | P2-T3 | A/B | S3 48×K8 schedule, combined GPU-1 packet, separated reports, CPU dry-run | T1; final freeze consumes T2 | no execution | ACCEPTED; worker tab reclaimed |
+| P2-T3R | A/B | GPU-1 runtime adapter, child/combined receipt composition, exact-commit bundle transfer, remote launch, S3 resume | T3 | no execution | ACCEPTED CPU REPAIR; final commit/renewed approval pending |
 | P2-T4 | C | Minimal absent-delegation environment contract, semantic extractor, disjointness evidence | T1 | no hard_val_v2 generation/freeze | ACCEPTED; worker tab reclaimed |
-| P2-T5 | A | CUDA-server execution of S2.4 20 plus S3 384 | T2, T3 | explicit GPU-1 approval | BLOCKED BY OWNER GATE |
+| P2-T5 | A | CUDA-server execution of S2.4 20 plus S3 384 | T2, T3, T3R | explicit GPU-1 approval | BLOCKED: REPAIRED CLEAN COMMIT + RENEWED OWNER GATE |
 | P2-T6 | A | Mechanical D-P2-4 branch decision | T5 | branch B requires immediate owner escalation | BLOCKED |
 | P2-T7 | A/B | Bridge-32 rebuild/freeze and review node 1 | T6 branch A | no training yet | BLOCKED |
 | P2-T8 | A | C15→C20 canary, 320 rollouts, fail-closed gates | T7 | explicit GPU-2 approval | BLOCKED |
@@ -137,6 +138,7 @@ Maximum worker concurrency is 3. All workers use Herdr interactive New Tabs. Fil
 | P2-T1 | PASS | n/a | n/a | n/a | integration node | baseline pinned | ACCEPTED |
 | P2-T2 | PASS | PASS | PASS | 7 passed | 2408 passed | PASS | ACCEPTED |
 | P2-T3 | PASS; repair review closed equivalent-GPU and resource-release findings | PASS | PASS | 10 passed | 2408 passed | PASS: 48×K8, frozen hashes, S2.4 pins | ACCEPTED |
+| P2-T3R | PASS; three review rounds closed adapter, receipt, bundle, launch, resume, asset, and interpreter findings | PASS | PASS | 23 passed | 2421 passed | PASS: exact child receipt, fixed assets/interpreter, verified bundle, no-overwrite resume | ACCEPTED CPU REPAIR |
 | P2-T4 | PASS | PASS | PASS | 19 dedicated; 55 with regressions | 2408 passed | PASS: byte-identical proof, collision=0, ambiguous=0, no hard_val_v2 directory | ACCEPTED |
 
 Integrated validation on 2026-07-28:
@@ -154,6 +156,24 @@ Integrated validation on 2026-07-28:
 - no CUDA, model load, K8, free-rollout, training, Bridge-32, C20, external-provider
   call, hard_val_v2 generation, commit, or push occurred.
 
+GPU-1 execution-readiness repair validation on 2026-07-28:
+
+- bundled S2.4/S3 deployment adapter uses the existing S2.4 executor and P1-proven
+  lazy C15/simulator/Reward-v3 runtime only after all CPU gates;
+- separate legacy S2.4 child receipt is bound by SHA-256 into the combined receipt;
+- C15 served tree, simulator base/LoRA trees, fixed interpreter symlink path,
+  resolved target, and target SHA-256 are mechanically checked before model import;
+- exact unpushed commit transfer uses a verified `HEAD` Git bundle and a dedicated
+  clean checkout; both receipts use content-addressed mode-0600 remote paths;
+- explicit remote launch and separately owner-gated S3-only resume paths are
+  fail-closed; partial S2.4 is never resumed;
+- changed-scope Ruff and mypy passed; shell syntax and `git diff --check` passed;
+  focused pytest `23 passed`; full pytest `2421 passed, 7 warnings`;
+- repaired packet SHA-256
+  `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`;
+- no CUDA, model load, S2.4, S3, K8, free-rollout, training, provider call, commit,
+  or push occurred during the repair.
+
 ## Gate criteria
 
 ### GPU-1 request gate
@@ -170,8 +190,12 @@ Integrated validation on 2026-07-28:
 
 CPU preparation satisfies the gate. GPU-1 remains blocked until the owner approves the final clean
 implementation commit and a canonical receipt bound to that commit, packet SHA-256
-`8c9cd017e8abadbc8a0c701dea9d29ac120da693e23b67f682b98692c7726953`,
+`172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`,
 the 404-episode budget, exact GPU requirement, run root, resume rule, and stop conditions.
+The earlier approval bound to commit
+`c3646dd892e3dd6b734a642c60bafa6a0068c30a` and packet
+`8c9cd017e8abadbc8a0c701dea9d29ac120da693e23b67f682b98692c7726953`
+was not executed and cannot authorize the repaired implementation.
 
 ### D-P2-4 branch gate
 
@@ -196,6 +220,7 @@ Stop and report if any D-P2-6 condition fires. C20 is a hard stop after 5 steps 
 | Date | Decision | Effect |
 | --- | --- | --- |
 | 2026-07-28 | D-P2-1 through D-P2-8 recorded as binding | Mechanical execution only; reopening requires immediate stop and owner escalation |
+| 2026-07-28 | Owner approved GPU-1 for commit `c3646dd892e3dd6b734a642c60bafa6a0068c30a`, but final readiness review found no deployment adapter, incomplete receipt composition, and no exact remote checkout route | CUDA was withheld; no approval carries forward to the repaired commit or packet |
 
 ## Change log
 
@@ -205,5 +230,6 @@ Stop and report if any D-P2-6 condition fires. C20 is a hard stop after 5 steps 
 | 2026-07-28 | Dispatched P2-T2, P2-T3, and P2-T4 as three interactive Herdr New Tab workers using Pi `openai/gpt-5.6-terra` with high thinking and non-overlapping write scopes | CPU implementation started; no CUDA/K8/free-rollout/training authorization |
 | 2026-07-28 | Accepted P2-T2 admission layer: 76 rows partitioned into exactly 48 admitted and 28 eval-reserved rows; freeze file SHA-256 `883b48ed790ac290497630b75a1a542f3c8f05b66d25eda3e9286a4f20e43b78`; source frozen hashes unchanged | Additive admission metadata only; no GPU/training authorization and no source-byte modification |
 | 2026-07-28 | Accepted repaired P2-T3: S3 frozen at 48×K8=384; combined S2.4→S3 packet budget 404; equivalent GPU names bind to actual `nvidia-smi`; zero residual compute process is checked after S2.4 and S3; scoped validators and integrated full pytest pass | CPU packet ready only; GPU-1 remains owner-gated and no compute executed |
+| 2026-07-28 | Accepted P2-T3R CPU execution-readiness repair: bundled lazy runtime adapter, exact S2.4 child/combined receipts, C15/simulator/interpreter asset gates, verified Git-bundle dedicated checkout, content-addressed receipt transfer, explicit remote launch, and S3-only resume; repaired packet SHA-256 `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`; full pytest `2421 passed` | Supersedes the unexecuted `c3646dd` approval package; no CUDA/model/K8/free-rollout/training occurred, and a new clean commit plus renewed exact owner approval is mandatory |
 | 2026-07-28 | Accepted P2-T4: deterministic absent-delegation fixture/tool/code/policy/golden/S0 contract plus structural semantic extractor; collision=0, ambiguous=0, hard_val_v2 rows/manifest/freeze=0 | Lane C contract landed without generating eval rows or blocking Lane A |
 | 2026-07-28 | Completed additive 029/030 maintenance and integrated validation (`2408 passed`) | Documentation now records the 48/28 usage split, 384-episode S3 freeze, 404-episode packet, and Lane C contract; historical rows and frozen inputs remain unchanged |

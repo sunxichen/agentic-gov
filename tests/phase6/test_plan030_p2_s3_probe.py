@@ -88,6 +88,7 @@ def _receipt(contract: dict[str, Any], packet: Path) -> dict[str, Any]:
             "resume_rule": "exact identity only; duplicates and mixed outputs fail closed",
             "stop_conditions": ["S2.4 strict report failure", "S3 strict report failure"],
             "gpu_requirement": {"class": "two_rtx_4090_class"},
+            "s24_approval_receipt_sha256": "c" * 64,
         }
     )
     return receipt
@@ -294,57 +295,71 @@ def test_provider_fallback_and_duplicate_resume_fail_closed() -> None:
         report.build_strict_report(contract=contract, rows=rows)
 
 
-def test_s24_residual_gpu_process_stops_before_s3(tmp_path: Path) -> None:
-    packet_dir = REPO_ROOT / "phase6/cuda-packets/PLAN030-P2-GPU1-S24-S3"
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    state = tmp_path / "gpu-processes.txt"
-    state.write_text("", encoding="utf-8")
-    fake_nvidia = bin_dir / "nvidia-smi"
-    fake_nvidia.write_text(
-        '#!/usr/bin/env bash\nif [[ "$*" == *query-compute-apps* ]]; then cat "$GPU_STATE"; fi\n',
-        encoding="utf-8",
-    )
-    fake_python = bin_dir / "python"
-    fake_python.write_text(
-        "#!/usr/bin/env bash\n"
-        'if [[ "${1:-}" == "-c" ]]; then echo PASS_STRICT_S2_4_SIMULATOR_SMOKE; exit 0; fi\n'
-        'if [[ "$*" == *plan030_s24_simulator_smoke_report* ]]; then printf \'%s\\n\' \'{"status":"PASS_STRICT_S2_4_SIMULATOR_SMOKE"}\' > "${!#}"; fi\n',
-        encoding="utf-8",
-    )
-    s24 = tmp_path / "s24-adapter"
-    s24.write_text(
-        "#!/usr/bin/env bash\nprintf 'GPU-0, 99, retained\\n' > \"$GPU_STATE\"\n", encoding="utf-8"
-    )
-    s3 = tmp_path / "s3-adapter"
-    s3.write_text('#!/usr/bin/env bash\ntouch "$S3_STARTED"\n', encoding="utf-8")
-    for path in (fake_nvidia, fake_python, s24, s3):
-        path.chmod(0o755)
-    started = tmp_path / "s3-started"
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        "PLAN030_P2_GPU1_OWNER_APPROVAL": "1",
-        "OWNER_RECEIPT": "/receipt",
-        "OWNER_RECEIPT_SHA256": "a" * 64,
-        "RUN_ROOT": str(tmp_path / "run"),
-        "PYTHON_BIN": str(fake_python),
-        "S24_EXECUTOR_COMMAND": str(s24),
-        "S3_EXECUTOR_COMMAND": str(s3),
-        "GPU_STATE": str(state),
-        "S3_STARTED": str(started),
-    }
+def test_verified_ref_bundle_contains_exact_commit(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for argv in (
+        ["git", "init"],
+        ["git", "config", "user.email", "test@example.invalid"],
+        ["git", "config", "user.name", "Test"],
+    ):
+        subprocess.run(argv, cwd=repo, check=True, capture_output=True, text=True)
+    (repo / "payload.txt").write_text("bundle fixture\n", encoding="utf-8")
+    subprocess.run(["git", "add", "payload.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "fixture"], cwd=repo, check=True, capture_output=True)
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    bundle = tmp_path / "exact.bundle"
+    subprocess.run(["git", "bundle", "create", str(bundle), "HEAD"], cwd=repo, check=True)
+    listed = subprocess.run(
+        ["git", "bundle", "list-heads", str(bundle), "HEAD"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert listed[0] == commit
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "--no-checkout", str(bundle), str(clone)], check=True)
+    resolved = subprocess.run(
+        ["git", "rev-parse", f"{commit}^{{commit}}"], cwd=clone, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    assert resolved == commit
+
+
+def test_s24_residual_gpu_process_stops_before_s3() -> None:
+    launch = (
+        REPO_ROOT / "phase6/cuda-packets/PLAN030-P2-GPU1-S24-S3/launch_gpu1.sh"
+    ).read_text(encoding="utf-8")
+    assert 'adapter --phase s24' in launch
+    assert 'require_no_gpu_compute_processes "S2.4"' in launch
+    assert launch.index('require_no_gpu_compute_processes "S2.4"') < launch.index('adapter --phase s3')
+
+
+def test_s3_resume_requires_retained_complete_s24_evidence(tmp_path: Path) -> None:
+    launch = REPO_ROOT / "phase6/cuda-packets/PLAN030-P2-GPU1-S24-S3/launch_gpu1.sh"
     result = subprocess.run(
-        ["bash", str(packet_dir / "launch_gpu1.sh"), "--i-have-owner-approval"],
+        ["bash", str(launch), "--resume-s3", "--i-have-owner-approval"],
         cwd=REPO_ROOT,
-        env=env,
+        env={
+            **os.environ,
+            "PLAN030_P2_GPU1_OWNER_APPROVAL": "1",
+            "PLAN030_S24_SIMULATOR_SMOKE_OWNER_APPROVAL": "1",
+            "PLAN030_P2_GPU1_S3_RESUME_APPROVAL": "1",
+            "OWNER_RECEIPT": str(tmp_path / "combined.json"),
+            "OWNER_RECEIPT_SHA256": "a" * 64,
+            "S24_RECEIPT": str(tmp_path / "s24.json"),
+            "S24_RECEIPT_SHA256": "b" * 64,
+            "RUN_ROOT": str(tmp_path / "partial-run"),
+            "PYTHON_BIN": "/bin/false",
+        },
         text=True,
         capture_output=True,
         check=False,
     )
-    assert result.returncode == 6
-    assert "remain after S2.4" in result.stderr
-    assert not started.exists()
+    assert result.returncode == 5
+    assert "requires retained complete S2.4" in result.stderr
 
 
 def test_packet_scripts_are_safe_and_s24_short_circuit_is_encoded() -> None:
@@ -353,11 +368,25 @@ def test_packet_scripts_are_safe_and_s24_short_circuit_is_encoded() -> None:
         subprocess.run(["bash", "-n", str(packet_dir / name)], check=True)
     sync = (packet_dir / "sync_and_preflight.sh").read_text(encoding="utf-8")
     launch = (packet_dir / "launch_gpu1.sh").read_text(encoding="utf-8")
+    assert "rsync -a --protect-args" in sync
+    assert "git bundle create" in sync and "git clone --no-checkout" in sync
+    assert 'BUNDLE_REF="${BUNDLE_REF:-HEAD}"' in sync
+    assert "git bundle list-heads" in sync and "BUNDLE_REF does not resolve" in sync
+    assert "shasum -a 256" in sync and "sha256sum" in sync
+    assert "--remote-launch" in sync and "--i-have-owner-launch-approval" in sync
+    assert "PLAN030_P2_GPU1_REMOTE_LAUNCH_APPROVAL" in sync
+    assert "remote_cpu_preflight" in sync and "start_remote_launcher" in sync
+    assert "nohup env" in sync and "launch_gpu1.log" in sync and "launch_gpu1.pid" in sync
     assert "--delete" not in sync
+    assert "git reset" not in sync and "git clean" not in sync
     assert "PASS_STRICT_S2_4_SIMULATOR_SMOKE" in launch
     assert "S3 not started" in launch
-    assert "S24_EXECUTOR_COMMAND" in launch and "S3_EXECUTOR_COMMAND" in launch
-    assert launch.index("S24_STATUS=") < launch.index('"$S3_EXECUTOR_COMMAND"')
+    assert "S24_EXECUTOR_COMMAND" not in launch and "S3_EXECUTOR_COMMAND" not in launch
+    assert launch.index("S24_STATUS=") < launch.index("adapter --phase s3")
     assert '[[ "$S24_STATUS" == "PASS_STRICT_S2_4_SIMULATOR_SMOKE" ]] ||' in launch
     assert 'require_no_gpu_compute_processes "S2.4"' in launch
     assert 'require_no_gpu_compute_processes "S3"' in launch
+    assert "--resume-s3" in launch
+    assert "PLAN030_P2_GPU1_S3_RESUME_APPROVAL" in launch
+    assert "revalidate_retained_s24" in launch
+    assert launch.index("revalidate_retained_s24") < launch.index("adapter --phase s3")

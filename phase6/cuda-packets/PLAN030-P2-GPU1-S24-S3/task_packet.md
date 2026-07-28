@@ -37,40 +37,76 @@ Its only permitted inventory is exactly **48 tasks × K=8 = 384 C15 episodes**:
 The 28 held-out collisions (`combined_loan`, `contract_buyer_mismatch`, three
 `frozen_observable` variants, and `loan_overdue`) are fail-closed prohibited.
 
-## Required future receipt
+## Required future receipts
 
-A canonical receipt must bind **all** of: exact clean implementation commit;
-this packet SHA-256; both immutable S2.4 hashes; S3 admission/freeze/schedule
-hashes; C15 formal adapter receipt `b8de4fa4606bc439fd7d3300bb6b90e20bf216c148140a9b989818ea142fb390`,
-merged/served tree identity; simulator identity; sequence; run root; exact
-resume rule; explicit stop conditions; budget `20 + 384`; no-provider budget;
-and GPU requirement. The default requirement is `two_rtx_4090_class`; another
-GPU is accepted only if `gpu_requirement.approved_equivalent` exactly equals
+Two canonical receipts are deliberately required; neither schema is weakened.
+The **S2.4 child receipt** follows the existing S2.4 executor exactly: it binds
+the clean implementation commit, the legacy S2.4 task packet
+`PLAN030-S24-SIMULATOR-SMOKE/task_packet.md` (not this combined packet), the
+S2.4 freeze, 20-task count, model identity, simulator identity, and legacy
+scope. The **combined receipt** binds this combined packet, both immutable S2.4
+hashes, S3 admission/freeze/schedule hashes, C15 formal adapter receipt
+`b8de4fa4606bc439fd7d3300bb6b90e20bf216c148140a9b989818ea142fb390`,
+merged/served tree identity, simulator identity, sequence, run root, exact
+resume rule, stop conditions, the `20 + 384` budget, no-provider budget, GPU
+requirement, fixed interpreter symlink path
+`/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python`, its exact resolved
+regular-file target
+`/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/bin/python3.12`,
+and target SHA-256
+`9544d2a29138833e6177d45dbc57468d37710b5080c901fbb579d53f251cdd6f`, and
+`s24_approval_receipt_sha256`: the exact SHA-256 of the child receipt. The
+child identities are not owner-selectable: model is
+`plan030_c15_served_tree` plus the frozen C15 served-tree SHA; simulator is
+`plan030_frozen_simulator_base_plus_lora` plus the canonical aggregate of the
+frozen base/LoRA tree identities.
+
+The default GPU requirement is `two_rtx_4090_class`; another GPU is accepted
+only if `gpu_requirement.approved_equivalent` exactly equals
 `gpu_requirement.class` and `gpu_requirement.approved_device_names` exactly
 matches the two `nvidia-smi` device names in receipt order. Receipts are
-identities only—never include or
-print credentials, tokens, keys, passwords, or secrets.
+identities only—never include or print credentials, tokens, keys, passwords, or
+secrets. After owner approval,
+`python -m phase6.plan030_p2_gpu1_receipts` builds both deterministic
+no-overwrite receipt files from identities only.
 
-CPU preflight requires the exact clean commit, all hashes, receipt, C15 and
-simulator identities, idle GPUs, no provider fallback, acknowledgement, and
-`PLAN030_P2_GPU1_OWNER_APPROVAL=1` **before any model loader**.
+CPU preflight requires the exact clean commit, all hashes, both receipts, C15
+and simulator identities, idle GPUs, no provider fallback, acknowledgement,
+`PLAN030_P2_GPU1_OWNER_APPROVAL=1`, and
+`PLAN030_S24_SIMULATOR_SMOKE_OWNER_APPROVAL=1` **before any model loader**.
 
 ## One-session serial protocol
 
-1. Use one remote checkout at the owner-approved commit. No implicit checkout
-   fallback is allowed.
+1. `sync_and_preflight.sh` defaults to sync-only: it creates or verifies only
+   the dedicated exact bundle checkout
+   `/root/autodl-tmp/agentic-gov-plan030-source-<short>`. The bundle is made
+   from a verified exact-commit ref and must resolve to the exact local commit.
+   It never alters `/root/autodl-tmp/agentic-gov` or a prior source checkout,
+   does not push, and uses neither a deletion transfer option nor reset/clean.
+   `--remote-preflight` transfers both receipts to content-addressed mode-0600
+   remote input files and remains CPU-only. `--remote-launch` additionally
+   requires a second CLI acknowledgement and
+   `PLAN030_P2_GPU1_REMOTE_LAUNCH_APPROVAL=1`; it repeats CPU preflight before
+   starting the launcher in the dedicated checkout with retained PID/log files.
 2. Prove both GPUs idle during CPU preflight.
-3. Run the existing S2.4 executor/report interface for its exact 20 episodes,
-   retain evidence under `$RUN_ROOT/s24`, release all model resources, and write
-   its separate strict report.
+3. `launch_gpu1.sh` invokes the bundled adapter through existing `run_smoke`
+   for exactly 20 S2.4 episodes, retains evidence under `$RUN_ROOT/s24`,
+   releases request queues/resources, and writes its separate strict report.
 4. If S2.4 is not `PASS_STRICT_S2_4_SIMULATOR_SMOKE`, **stop before S3**.
    After a passing report, mechanically inspect `nvidia-smi` compute processes;
    any remaining process stops before S3. The launcher never kills a process.
-5. Run exact S3 C15 K8 only after that pass; retain its evidence under
-   `$RUN_ROOT/s3`, release resources, write its separate CPU strict report, and
-   mechanically recheck that no GPU compute process remains.
-6. Stop. The S3 report may mechanically produce the D-P2-4 branch declaration,
-   but never launches a branch action.
+5. The launcher invokes the bundled adapter for exact S3 C15 K8 only after that
+   pass. It resumes only exact canonical per-episode rows under `$RUN_ROOT/s3`,
+   writes a final no-overwrite canonical ledger, releases request
+   queues/resources, writes its separate CPU strict report, and mechanically
+   rechecks that no GPU compute process remains.
+6. A later S3-only resume is allowed only through
+   `launch_gpu1.sh --resume-s3 --i-have-owner-approval` plus
+   `PLAN030_P2_GPU1_S3_RESUME_APPROVAL=1`. It rederives and byte-compares the
+   retained canonical S2.4 strict report/evidence and requires idle GPUs before
+   invoking S3 only. S2.4 partial or failed runs are never resumed: use a new
+   run root and new approval. Stop after the S3 report; it may mechanically
+   produce the D-P2-4 branch declaration but never launches a branch action.
 
 Any dirty/wrong commit, missing or drifted receipt/input, busy GPU, C15 or
 simulator mismatch, budget drift, duplicate/mixed resume, provider call or

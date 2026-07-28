@@ -666,6 +666,19 @@ schedule SHA-256
 它与既有 S2.4 20-episode smoke 合并成 owner-gated GPU-1 packet，总预算 404 episodes，
 但两个报告和 evidence root 分离；截至本文更新未执行 CUDA、K8、free-rollout 或训练。
 
+执行前 readiness 审计确认旧 commit
+`c3646dd892e3dd6b734a642c60bafa6a0068c30a` 对应 packet 尚无完整 deployment
+adapter、legacy S2.4 child receipt composition 或 unpushed exact-commit remote
+checkout 路径，因此旧 owner approval 未执行且不得迁移。CPU-only 修复增加了 bundled
+S2.4/S3 lazy adapter、exact child/combined receipts、C15/simulator/fixed-interpreter
+asset gates、verified Git-bundle dedicated checkout、content-addressed receipt transfer、
+explicit remote launch 与 separately owner-gated S3-only resume；partial S2.4 不允许
+resume，S3 completed rows 逐条验证后原子保留。修复后 packet SHA-256
+`172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`，
+full pytest `2421 passed, 7 warnings`。404-episode usage、冻结 schedule 与 data lineage
+均未改变；截至本次更新仍无 CUDA/model/K8/free-rollout/训练/provider exposure，
+最终 clean commit 与两份 canonical receipts 仍需 owner 重新精确批准。
+
 Lane C 同批只落地 `hv2_delegate_authorization_absent` 环境契约：
 deterministic actor-principal-operation fixture lookup、
 `verify_delegate_authorization → DELEGATION_NOT_FOUND`、FWR policy rule、
@@ -736,6 +749,7 @@ Lane C absent-delegation contract → hard_val_v2 rows/freeze 仍为 0
 | 2026-07-27 | T6 新增 S2-min 76 条 pre-K8 train candidates（FWR 40 / Escalate 36），本层零 eval；hard_val_v2 须用全新 trigger families；`bank_not_linked` 52/175→52/251 | 新增候选数据与 evidence，未执行 GPU/K8/训练，未改变既有冻结物或授权。证据：`phase6/data/sr6_s2min_rare_action_v1/` 与 030 T6 注记 |
 | 2026-07-27 | T8 新增 exact-hash archival retirement 层：247 条历史 task rows + 28 条 freeze requests；历史测试继续验证字节、血缘、确定性、授权与篡改，retired 仅用于精确旧标签 disposition | 新增 additive compatibility manifest；live golden/validator/D-8 未放宽，0 个 tracked `phase6/data` 文件修改，未改变训练曝光或授权。证据：`phase6/data/plan030_archival_retirement_v1/` 与 030 D-10 注记 |
 | 2026-07-28 | Stage P2 新增 76→48 admitted / 28 eval-reserved 准入层；在 admitted 48 上冻结 S3 48×K8=384 schedule；准备与 S2.4 20 episodes 串行的 404-episode owner-gated packet；落地 absent-delegation 环境契约与零碰撞/零歧义语义证明 | 新增 additive disposition、probe freeze、packet 与环境契约；S2-min、hard_val_v1_prime、S2.4 原冻结字节不变；hard_val_v2 rows/manifest/freeze 均为 0；未执行 CUDA/K8/free-rollout/训练，未改变实际曝光。证据：`phase6/data/plan030_p2_admission_v1/`、`phase6/data/plan030_p2_s3_probe_v1/`、`phase6/artifacts/plan030_p2_*`、`phase6/artifacts/plan030_hv2_delegate_contract_evidence/` |
+| 2026-07-28 | Stage P2 GPU-1 execution-readiness 修复：增加 bundled S2.4/S3 adapter、legacy child/combined receipts、exact asset/interpreter gates、verified Git-bundle checkout、secure receipt transfer、remote launch 与 S3-only resume；packet SHA-256 `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437` | 仅修复 execution path 与治理绑定；旧 `c3646dd` approval 未执行且不再有效；冻结数据、404-episode usage 与训练/eval membership 不变，实际 GPU/provider exposure 仍为 0 |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

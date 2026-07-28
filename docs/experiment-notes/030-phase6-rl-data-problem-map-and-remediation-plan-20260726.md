@@ -314,6 +314,32 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > input hashes、两块 RTX-4090 class 或 receipt 精确批准的 equivalent，并要求 GPU idle；
 > S2.4 strict pass 后与 S3 report 后均机械检查零 compute process，永不主动杀进程。
 > 截至本注记未执行 CUDA、model load、S2.4、S3 K8、free-rollout 或训练。
+>
+> **【Stage P2 GPU-1 execution-readiness repair · 2026-07-28 · 追加】**
+> owner 曾批准 commit
+> `c3646dd892e3dd6b734a642c60bafa6a0068c30a` 与旧 packet SHA-256
+> `8c9cd017e8abadbc8a0c701dea9d29ac120da693e23b67f682b98692c7726953`，
+> 但执行前最终审计发现未内置 deployment adapter、S2.4 legacy child receipt
+> 未与 combined receipt 完整组合、未 push commit 也没有可执行的 exact remote
+> checkout 路径，因此 fail-closed 未启动 CUDA。
+>
+> CPU-only 修复现已内置 S2.4→S3 lazy runtime adapter：S2.4 仍调用既有
+> `run_smoke`，S3 复用 P1 已验证的 C15 + frozen simulator + official Reward-v3
+> runtime；所有 backend import 之前机械校验 combined receipt、legacy S2.4 child
+> receipt、source-task hashes、C15 served tree、simulator base/LoRA trees、固定
+> interpreter symlink path、resolved target 与 target SHA-256。exact commit 通过
+> verified `HEAD` Git bundle 进入独立 clean checkout；两份 receipt 进入 checkout
+> 外 content-addressed mode-0600 路径；remote launch 与 S3-only resume 均有独立
+> owner gate，partial S2.4 不允许 resume。S3 每个完成 episode 先验证并原子落盘，
+> 最终 ledger 禁止覆盖。
+>
+> 修复后 packet SHA-256 为
+> `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`；
+> focused pytest `23 passed`，full pytest `2421 passed, 7 warnings`。旧 approval
+> 未执行且不得迁移到修复后的 commit/packet；仍需 owner 对最终 clean commit、
+> 两份 canonical receipts、同一 404-episode budget 与 run root 重新精确批准。
+> 截至本注记仍未执行 CUDA、model load、S2.4、S3、K8、free-rollout、训练或
+> external-provider call。
 
 **对"SFT 增强会不会让 RL 数据全变容易"的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
@@ -531,3 +557,4 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-27 | T6 S2-min 冻结 76 条 train candidates；D-8 补 third-party 工具证据 reachability 窄修，D-9 明确本层零 eval、hard_val_v2 使用全新 trigger families；`bank_not_linked` 29.71%→20.72% | 新增 pre-K8 数据层与 evidence；未执行 GPU/K8/训练，未改变既有冻结物或授权 |
 | 2026-07-27 | D-10/T8 新增 exact-hash 历史 retired 层（247 task rows + 28 freeze requests），保留历史治理测试且不放宽 live validator；修复 clean-environment prerequisite/source-pin replay 与既有 mypy narrowing；Gate S0 full pytest 2331 passed | additive compatibility/evidence；0 个 tracked `phase6/data` 文件修改，零 GPU/K8/训练，Gate S0 CLOSED |
 | 2026-07-28 | Stage P2 CPU preparation：新增 76→48 admitted / 28 eval-reserved 准入层；冻结 S3 48×K8=384 schedule；准备与原 S2.4 20 episodes 串行的 404-episode owner-gated packet；落地 `hv2_delegate_authorization_absent` 环境/tool/policy/golden/invariant 与零碰撞/零歧义 disjointness proof | additive admission/probe/packet/environment-contract 层；S2-min、hard_val_v1_prime、S2.4 原冻结字节不变；hard_val_v2 rows/manifest/freeze 均为 0；未执行 CUDA/K8/free-rollout/训练，GPU-1 仍待 owner 对最终 clean commit 单独批准 |
+| 2026-07-28 | Stage P2 GPU-1 execution-readiness 修复：补齐 bundled S2.4/S3 adapter、legacy child/combined receipt composition、C15/simulator/interpreter exact asset gates、verified Git-bundle dedicated checkout、content-addressed receipt transfer、explicit remote launch 与 S3-only resume；packet SHA-256 更新为 `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`；full pytest 2421 passed | 旧 `c3646dd` approval package 未执行且作废；冻结数据、404-episode budget 与 branch contract 不变；无 CUDA/model/K8/free-rollout/训练/provider call，须对修复后 final clean commit 重新审批 |

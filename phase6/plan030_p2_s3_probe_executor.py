@@ -14,6 +14,7 @@ import re
 import socket
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,9 @@ SIMULATOR_IDENTITY = {
     "base_tree_sha256": "d44bf03bf44b63381878d6cb20655acab57325d90ab6f311a3226073da086f8a",
     "lora_tree_sha256": "cc12e71ea834f907070457bbbe6533c74998c2be033cb9b5e3a856a83ca6a95e",
 }
+FIXED_INTERPRETER_PATH = "/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python"
+FIXED_INTERPRETER_RESOLVED_PATH = "/root/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/bin/python3.12"
+FIXED_INTERPRETER_SHA256 = "9544d2a29138833e6177d45dbc57468d37710b5080c901fbb579d53f251cdd6f"
 
 
 class S3ProbeExecutorError(RuntimeError):
@@ -344,6 +348,9 @@ def _receipt_expected(
         },
         "c15_identity": contract["freeze"]["c15_identity"],
         "simulator_identity": SIMULATOR_IDENTITY,
+        "fixed_interpreter_path": FIXED_INTERPRETER_PATH,
+        "fixed_interpreter_resolved_path": FIXED_INTERPRETER_RESOLVED_PATH,
+        "fixed_interpreter_sha256": FIXED_INTERPRETER_SHA256,
         "sequence": [
             "s24_smoke",
             "release_and_strict_report",
@@ -371,6 +378,8 @@ def validate_owner_receipt(
         contract, commit=commit, packet_sha256=packet_sha
     ).items():
         _require(receipt.get(field) == expected, f"owner receipt {field} drift")
+    child_receipt = receipt.get("s24_approval_receipt_sha256")
+    _require(_is_sha(child_receipt), "owner receipt S2.4 child receipt SHA missing")
     run_root = receipt.get("run_root")
     if not isinstance(run_root, str) or not run_root:
         raise S3ProbeExecutorError("owner receipt run root missing")
@@ -499,8 +508,17 @@ def run_s3_probe(
     output_path: Path,
     model_loader: Callable[[], Any],
     episode_runner: Callable[[Mapping[str, Any]], Mapping[str, Any]],
+    resume_rows: Sequence[Mapping[str, Any]] = (),
+    resource_closer: Callable[[], Any] | None = None,
+    on_episode: Callable[[Mapping[str, Any]], Any] | None = None,
+    episode_concurrency: int = 1,
 ) -> list[dict[str, Any]]:
-    """The only loader seam; caller supplies the owner-approved deployment adapter."""
+    """Run only missing exact episodes and atomically materialize one final ledger.
+
+    ``resume_rows`` may contain only already-derived rows with this exact identity.
+    Per-episode callers can persist those rows through ``on_episode``; the final
+    JSONL is deliberately created once and is never overwritten.
+    """
 
     _require(
         preflight_result.get("status") == "PASS_CPU_PREFLIGHT_OWNER_GATED_NOT_EXECUTED",
@@ -509,29 +527,41 @@ def run_s3_probe(
     contract = preflight_result["contract"]
     _require(isinstance(contract, Mapping), "preflight contract missing")
     identity = _identity(preflight_result)
-    model_loader()
-    results: list[dict[str, Any]] = []
-    for scheduled in contract["schedule"]:
-        runtime = dict(episode_runner(scheduled))
-        result = {
-            **runtime,
-            **{
-                field: scheduled[field]
-                for field in (
-                    "episode_id",
-                    "task_id",
-                    "sample_index",
-                    "trigger_family",
-                    "expected_terminal",
-                    "source_file_sha256",
-                    "canonical_task_sha256",
-                    "admission_row_sha256",
-                )
-            },
-            "identity": identity,
-        }
-        results.append(result)
-    loaded = validate_resume_rows(results, contract=contract, identity=identity)
+    loaded = validate_resume_rows(resume_rows, contract=contract, identity=identity)
+    _require(type(episode_concurrency) is int and episode_concurrency >= 1, "episode concurrency must be >= 1")
+    try:
+        model_loader()
+        pending = [row for row in contract["schedule"] if str(row["episode_id"]) not in loaded]
+        with ThreadPoolExecutor(max_workers=episode_concurrency) as pool:
+            futures = {pool.submit(episode_runner, row): row for row in pending}
+            completed = ((futures[future], future.result()) for future in as_completed(futures))
+            for scheduled, runtime_raw in completed:
+                episode_id = str(scheduled["episode_id"])
+                runtime = dict(runtime_raw)
+                result = {
+                    **runtime,
+                    **{
+                        field: scheduled[field]
+                        for field in (
+                            "episode_id",
+                            "task_id",
+                            "sample_index",
+                            "trigger_family",
+                            "expected_terminal",
+                            "source_file_sha256",
+                            "canonical_task_sha256",
+                            "admission_row_sha256",
+                        )
+                    },
+                    "identity": identity,
+                }
+                validated = validate_resume_rows([result], contract=contract, identity=identity)
+                loaded[episode_id] = validated[episode_id]
+                if on_episode is not None:
+                    on_episode(loaded[episode_id])
+    finally:
+        if resource_closer is not None:
+            resource_closer()
     _require(len(loaded) == EPISODE_COUNT, "runtime did not produce exact 384 episodes")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if output_path.exists():
