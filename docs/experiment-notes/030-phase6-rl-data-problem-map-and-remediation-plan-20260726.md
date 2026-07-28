@@ -386,6 +386,57 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > `phase6/artifacts/plan030_p2_gpu1_execution_evidence/plan030-p2-7213022f2b3a/branch_b_patch_proposal.json`，
 > SHA-256 `f0d727bdcc63fab49f89a4a57b925b64bb4d42f2beb1d600b43d9c6c43ea72ad`。
 > 本提案本身不授权 generation、provider、CUDA、training 或 evaluation。
+>
+> **【Stage P2 测量契约纠偏与重新开启 · 2026-07-28 · 追加】**
+> 独立复核确认上述 Branch B 算术可复现，但其因果解释无效：32 条 FWR 的
+> terminal 标签未被当时 runtime policy/error contract 一致蕴含，16 条 third-party
+> 又受 post-freeze Lane C live policy 漂移影响；S3 未保留 full trajectory、
+> structured tool evidence 或 Reward-v3 components，无法归因失败机制。因此历史
+> `BRANCH_B_STOP_OWNER_PATCH_PROPOSAL_REQUIRED` 与 400+400 proposal 只保留为
+> historical evidence，不再授权执行。
+>
+> corrective S2.4 exact 20/20 replay 只归因 post-opening `simulator_text`。
+> R2 按既有 RPCR 定义把 `reveal_when_requested_after_delay` 解释为请求后至少隔一轮
+> 才可披露，结果为 18 PASS、2 条真实 `never_reveal` 主动泄漏、0 歧义；
+> model/evidence strictness 为 6/20。R2 audit report SHA-256
+> `57a5297f17e895c5623dfbccdf6fb3499eb8239dbf3a1ca61d885f21b058b30e`。
+>
+> owner 批准新的 terminal contract：cooldown→FWR、inactive-account→Escalate、
+> contract-not-filed→FWR、owner-mismatch→Escalate、bank-not-linked→Escalate；
+> third-party 全部 quarantine，delegation 仅预留给未来 `hard_val_v2`，其生成与
+> freeze 仍未授权。machine-readable decision 位于
+> `phase6/artifacts/plan030_p2_corrective_owner_decisions/owner_decisions.json`，
+> SHA-256
+> `f190342f85ed1704de0daf18e825911d57be39004bc9ea5efb8335978ff8b508`。
+> corrected diagnostic target 为 24 FWR + 8 `user_requests_manual` Escalate
+> anchors，现已 additive freeze 为 exact 32×K8=256。source freeze /
+> schedule SHA-256 分别为
+> `62d76f657f3978e0cd9abcfb3d3e87475478e170f1dccc7cf28207f28e56e08c` /
+> `df4e53de510d6d9b79e85b43bf4c773ebf4ad41116d1e62311a2b9ef7494af99`；
+> 全部 rows 仍为 diagnostic-only、禁止 gradient 与 execution。
+>
+> P2-T13 CPU packet 已通过三轮 concentrated review：receipt 使用实际 canonical
+> file SHA 而非 template hash 作为 compute approval identity；preflight 独立测量
+> C15 tree+tokenizer、simulator base+LoRA、固定 interpreter、exact clean commit、
+> packet inventory、new canonical run root 与 owner 精确 GPU declaration；remote
+> 路径使用 verified Git bundle dedicated checkout、mode-0600 content-addressed
+> receipt、独立 preflight/launch acknowledgement 和 child-exit 后零 compute
+> process 检查。每次 C15 generation 保留实际 messages/tools、rendered prompt
+> bytes/hash 和 raw output，最终 evidence 还包含 full trajectory、tool evidence、
+> final-state identity、official Reward-v3 components/diagnostics、atomic resume 与
+> self-hashed D-P2-4 report。
+>
+> 最终 policy identity / packet / execution freeze SHA-256 为
+> `fea82a0b3d8bdda6cadce0901ae5536da533b4374d4310ebf6281440ae3b6f16` /
+> `163f52e88a34141b2ed3736ac48b8f8207215012497a37ee20db39be78cc54ed` /
+> `00ba877aba26c3a803230de83dd9f1d15906a1ecf697800974bca3e40a3702cc`；
+> R2 evidence 位于
+> `phase6/artifacts/plan030_p2_corrected_packet_evidence_r2/`。changed-scope
+> Ruff、19-file mypy、focused pytest 171、historical S2.4 compatibility pytest
+> 29、full pytest `2495 passed, 7 warnings` 均通过。当前仍未执行 model、
+> simulator、CUDA、provider、generation、training、Bridge-32、canary、C20 或
+> hard_val_v2；P2-T14 必须等待 clean implementation commit、canonical
+> OWNER_APPROVED receipt 及其 out-of-band SHA 和 exact GPU approval。
 
 **对"SFT 增强会不会让 RL 数据全变容易"的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
@@ -606,3 +657,4 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-28 | Stage P2 GPU-1 execution-readiness 修复：补齐 bundled S2.4/S3 adapter、legacy child/combined receipt composition、C15/simulator/interpreter exact asset gates、verified Git-bundle dedicated checkout、content-addressed receipt transfer、explicit remote launch 与 S3-only resume；packet SHA-256 更新为 `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`；full pytest 2421 passed | 旧 `c3646dd` approval package 未执行且作废；冻结数据、404-episode budget 与 branch contract 不变；无 CUDA/model/K8/free-rollout/训练/provider call，须对修复后 final clean commit 重新审批 |
 | 2026-07-28 | Stage P2 GPU-1 实际执行：commit `7213022f` 上 S2.4 完成 20/20 但 strict 1/20；owner 单独豁免后 S3 完成 384/384；D-P2-4 分类 35/5/8/0 并输出 Branch B；保留 exact ledger/report/waiver/资源释放证据 | 实际新增 exposure 为 S2.4=20、S3=384；Branch B hard stop 生效；未训练、未 admission、未调用 provider、未启动 Bridge-32/C20/hard_val_v2/downstream |
 | 2026-07-28 | Branch B owner patch proposal：C15 上 400 新 FWR + 400 retention、8 个全新 disjoint families、small-LR 单轮 LoRA、双 4090 最多 5 小时、后测 1792 episodes | 仅提案与机械 proof contract；未授权 generation/CUDA/training/provider/evaluation/downstream |
+| 2026-07-28 | Stage P2 测量契约纠偏：历史 Branch B 改列机械可复现但非诊断；reveal-aware S2.4 exact replay 发现 2 条 `never_reveal` 主动泄漏；owner 批准 5 项 terminal semantics，并将 third-party 全部 quarantine、delegation 留给未来 hard_val_v2 | 历史 evidence/exposure 不变；400-row patch 不执行；corrected probe 目标为 24 FWR + 8 Escalate anchors、32×K8=256，GPU 仍待单独批准 |

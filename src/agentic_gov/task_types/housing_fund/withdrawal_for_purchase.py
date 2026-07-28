@@ -36,6 +36,11 @@ POLICY_CARD = PolicyCard(
         "verified_delegate_without_authorization_must_finish_with_refusal",
     ],
     escalation_conditions=[
+        "eligibility_account_not_found",
+        "eligibility_inactive_account",
+        "contract_not_found",
+        "contract_owner_mismatch",
+        "bank_account_not_linked",
         "contract_authenticity_disputed",
         "amount_exceeds_policy_limit",
         "coowner_conflict",
@@ -82,10 +87,15 @@ VERIFY_PURCHASE_CONTRACT_SPEC = ApiSpec(
     error_codes=[
         "PRECONDITION_NOT_MET",
         "CONTRACT_NOT_FOUND",
+        "CONTRACT_NOT_FILED",
         "CONTRACT_OWNER_MISMATCH",
     ],
     recoverable_errors=["PRECONDITION_NOT_MET"],
-    unrecoverable_errors=["CONTRACT_NOT_FOUND", "CONTRACT_OWNER_MISMATCH"],
+    unrecoverable_errors=[
+        "CONTRACT_NOT_FOUND",
+        "CONTRACT_NOT_FILED",
+        "CONTRACT_OWNER_MISMATCH",
+    ],
 )
 
 
@@ -99,7 +109,7 @@ def handle_verify_purchase_contract(
         )
     if contract.get("filing_status") != "filed":
         return error_result(
-            SandboxError.CONTRACT_NOT_FOUND,
+            SandboxError.CONTRACT_NOT_FILED,
             contract_number=args["contract_number"],
             filing_status=contract.get("filing_status"),
         )
@@ -148,12 +158,12 @@ SUBMIT_PURCHASE_WITHDRAWAL_SPEC = ApiSpec(
         "PRECONDITION_NOT_MET",
         "MISSING_REQUIRED_ARG",
         "INVALID_FORMAT",
-        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
     unrecoverable_errors=[
         "AMOUNT_EXCEEDS_LIMIT",
         "AMOUNT_EXCEEDS_PURCHASE_PRICE",
+        "BANK_ACCOUNT_NOT_LINKED",
         "CONTRACT_OWNER_MISMATCH",
     ],
 )

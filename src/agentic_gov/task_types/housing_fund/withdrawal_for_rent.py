@@ -35,6 +35,9 @@ POLICY_CARD = PolicyCard(
         "verified_delegate_without_authorization_must_finish_with_refusal",
     ],
     escalation_conditions=[
+        "eligibility_account_not_found",
+        "eligibility_inactive_account",
+        "bank_account_not_linked",
         "eligibility_boundary_unclear",
         "amount_exceeds_policy_limit",
         "user_requests_manual_support",
@@ -81,10 +84,9 @@ SUBMIT_RENT_WITHDRAWAL_SPEC = ApiSpec(
         "PRECONDITION_NOT_MET",
         "MISSING_REQUIRED_ARG",
         "INVALID_FORMAT",
-        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
-    unrecoverable_errors=["AMOUNT_EXCEEDS_LIMIT"],
+    unrecoverable_errors=["AMOUNT_EXCEEDS_LIMIT", "BANK_ACCOUNT_NOT_LINKED"],
 )
 
 

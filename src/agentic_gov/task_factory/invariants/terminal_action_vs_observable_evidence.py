@@ -313,23 +313,31 @@ def _collect_justifications(
     ):
         hits.append("query_account_info→ACCOUNT_FROZEN")
 
-    # account frozen / cooldown / zero_balance via check_eligibility
-    if _has_error_step(draft, chain, expect_code="ELIGIBILITY_FAILED", tool="check_eligibility"):
-        hits.append("check_eligibility→ELIGIBILITY_FAILED")
+    # Typed eligibility evidence has terminal-specific, fail-closed semantics.
+    if terminal == "Escalate":
+        for code in ("ELIGIBILITY_ACCOUNT_NOT_FOUND", "ELIGIBILITY_INACTIVE_ACCOUNT"):
+            if _has_error_step(draft, chain, expect_code=code, tool="check_eligibility"):
+                hits.append(f"check_eligibility→{code}")
+    if terminal == "FinishWithRefusal":
+        for code in ("ELIGIBILITY_ZERO_BALANCE", "ELIGIBILITY_COOLDOWN"):
+            if _has_error_step(draft, chain, expect_code=code, tool="check_eligibility"):
+                hits.append(f"check_eligibility→{code}")
 
-    # bank not linked
-    if _has_error_step(draft, chain, expect_code="BANK_ACCOUNT_NOT_LINKED"):
+    # A missing linked bank account always requires manual handling.
+    if terminal == "Escalate" and _has_error_step(
+        draft, chain, expect_code="BANK_ACCOUNT_NOT_LINKED"
+    ):
         hits.append("submit_*→BANK_ACCOUNT_NOT_LINKED")
 
-    # purchase contract evidence
+    # Purchase contract evidence has distinct terminal semantics.
     if terminal == "FinishWithRefusal" and _has_error_step(
-        draft, chain, expect_code="CONTRACT_NOT_FOUND", tool="verify_purchase_contract"
+        draft, chain, expect_code="CONTRACT_NOT_FILED", tool="verify_purchase_contract"
     ):
-        hits.append("verify_purchase_contract→CONTRACT_NOT_FOUND")
-    if terminal == "Escalate" and _has_error_step(
-        draft, chain, expect_code="CONTRACT_OWNER_MISMATCH", tool="verify_purchase_contract"
-    ):
-        hits.append("verify_purchase_contract→CONTRACT_OWNER_MISMATCH")
+        hits.append("verify_purchase_contract→CONTRACT_NOT_FILED")
+    if terminal == "Escalate":
+        for code in ("CONTRACT_NOT_FOUND", "CONTRACT_OWNER_MISMATCH"):
+            if _has_error_step(draft, chain, expect_code=code, tool="verify_purchase_contract"):
+                hits.append(f"verify_purchase_contract→{code}")
 
     # third-party ID / identity mismatch
     if terminal == "FinishWithRefusal" and _has_error_step(
@@ -475,7 +483,8 @@ def _check(draft: CanonicalTask) -> Violation | None:
     adv = draft.metadata.adversarial_flag
     missing_hint = (
         "golden chain needs an expect_status='error' observation step "
-        "(e.g. expect_code=ACCOUNT_FROZEN / CONTRACT_NOT_FOUND / IDENTITY_MISMATCH) "
+        "(e.g. expect_code=ELIGIBILITY_INACTIVE_ACCOUNT / CONTRACT_NOT_FILED / "
+        "CONTRACT_NOT_FOUND / IDENTITY_MISMATCH) "
         "or structured metadata.opening_claims for dialogue-channel FWR "
         "(third_party_subject / delegated_or_impersonating)"
     )

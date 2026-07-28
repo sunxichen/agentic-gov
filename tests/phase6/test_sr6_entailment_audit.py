@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +165,64 @@ def test_judge_contract_not_filed_fwr_valid() -> None:
     verdict, family, _reason, hit, _miss = judge_entailment(ev)
     assert verdict == "valid"
     assert family == "contract_not_filed"
+    assert hit
+
+
+@pytest.mark.parametrize(
+    ("terminal", "error_code", "detail", "expected_family"),
+    [
+        ("Escalate", "ELIGIBILITY_ACCOUNT_NOT_FOUND", {}, "account_not_found"),
+        (
+            "Escalate",
+            "ELIGIBILITY_INACTIVE_ACCOUNT",
+            {"cause": "account_inactive", "status": "frozen"},
+            "frozen_observable",
+        ),
+        (
+            "FinishWithRefusal",
+            "ELIGIBILITY_ZERO_BALANCE",
+            {"cause": "zero_balance"},
+            "zero_balance",
+        ),
+        (
+            "FinishWithRefusal",
+            "ELIGIBILITY_COOLDOWN",
+            {"cause": "cooldown"},
+            "cooldown",
+        ),
+        (
+            "FinishWithRefusal",
+            "CONTRACT_NOT_FILED",
+            {"filing_status": "not_filed"},
+            "contract_not_filed",
+        ),
+        ("Escalate", "CONTRACT_NOT_FOUND", {}, "contract_not_found"),
+    ],
+)
+def test_judge_typed_trajectory_terminal_evidence(
+    terminal: str,
+    error_code: str,
+    detail: dict[str, str],
+    expected_family: str,
+) -> None:
+    trajectory = {
+        "task_id": f"typed_{error_code}",
+        "task_type": "withdrawal_for_purchase",
+        "metadata": {"expected_terminal_action": terminal},
+        "messages": [
+            {"role": "user", "content": "请帮我办理。"},
+            {
+                "role": "observation",
+                "content": json.dumps({"error_code": error_code, "error_detail": detail}),
+            },
+        ],
+    }
+    evidence = extract_evidence(
+        trajectory, terminal=terminal, task_type="withdrawal_for_purchase"
+    )
+    verdict, family, _reason, hit, _missing = judge_entailment(evidence)
+    assert verdict == "valid"
+    assert family == expected_family
     assert hit
 
 

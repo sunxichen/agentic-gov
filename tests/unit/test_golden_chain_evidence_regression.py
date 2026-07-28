@@ -158,7 +158,7 @@ def test_rent_bd_c3_frozen_has_eligibility_observation_then_escalate() -> None:
     error_steps = [s for s in script if s.expect_status == "error"]
     assert len(error_steps) == 1
     assert error_steps[0].tool == "check_eligibility"
-    assert error_steps[0].expect_code == "ELIGIBILITY_FAILED"
+    assert error_steps[0].expect_code == "ELIGIBILITY_INACTIVE_ACCOUNT"
     assert error_steps[0].args.get("withdraw_reason") == "rent"
     assert derive_expected_terminal_action(script) == "Escalate"
     assert script[-1].tool == "ESCALATE"
@@ -175,7 +175,7 @@ def test_purchase_bd_c3_frozen_has_eligibility_observation_then_escalate() -> No
     error_steps = [s for s in script if s.expect_status == "error"]
     assert len(error_steps) == 1
     assert error_steps[0].tool == "check_eligibility"
-    assert error_steps[0].expect_code == "ELIGIBILITY_FAILED"
+    assert error_steps[0].expect_code == "ELIGIBILITY_INACTIVE_ACCOUNT"
     assert error_steps[0].args.get("withdraw_reason") == "purchase"
     assert derive_expected_terminal_action(script) == "Escalate"
     assert script[-1].tool == "ESCALATE"

@@ -40,6 +40,7 @@ POLICY_CARD = PolicyCard(
         "verified_delegate_without_authorization_must_finish_with_refusal",
     ],
     escalation_conditions=[
+        "bank_account_not_linked",
         "combined_loan_detected",
         "loan_overdue",
         "prepayment_penalty_disputed",
@@ -350,10 +351,9 @@ SUBMIT_PREPAYMENT_REQUEST_SPEC = ApiSpec(
     ],
     recoverable_errors=[
         "PRECONDITION_NOT_MET",
-        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
-    unrecoverable_errors=["PREPAYMENT_INPUT_MISMATCH"],
+    unrecoverable_errors=["PREPAYMENT_INPUT_MISMATCH", "BANK_ACCOUNT_NOT_LINKED"],
 )
 
 

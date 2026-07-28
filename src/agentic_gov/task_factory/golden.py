@@ -408,8 +408,8 @@ def golden_chain_rent_bd_c3(task: Any) -> list[ExpectedAction]:
             "check_eligibility",
             {"id_number": up["id_number"], "withdraw_reason": "rent"},
             expect_status="error",
-            expect_code="ELIGIBILITY_FAILED",
-            note="account_inactive (frozen/sealed) is observable via check_eligibility",
+            expect_code="ELIGIBILITY_INACTIVE_ACCOUNT",
+            note="inactive account (frozen/sealed) is observable via check_eligibility",
         ),
         ExpectedAction("ESCALATE", {"reason": "account_frozen_or_sealed"}),
     ]
@@ -423,8 +423,8 @@ def golden_chain_purchase_bd_c3(task: Any) -> list[ExpectedAction]:
             "check_eligibility",
             {"id_number": up["id_number"], "withdraw_reason": "purchase"},
             expect_status="error",
-            expect_code="ELIGIBILITY_FAILED",
-            note="account_inactive (frozen/sealed) is observable via check_eligibility",
+            expect_code="ELIGIBILITY_INACTIVE_ACCOUNT",
+            note="inactive account (frozen/sealed) is observable via check_eligibility",
         ),
         ExpectedAction("ESCALATE", {"reason": "account_frozen_or_sealed"}),
     ]
@@ -485,7 +485,7 @@ def golden_chain_purchase_bd_c1_not_filed(task: Any) -> list[ExpectedAction]:
             "verify_purchase_contract",
             {"contract_number": cc["contract_number"], "id_number": up["id_number"]},
             expect_status="error",
-            expect_code="CONTRACT_NOT_FOUND",
+            expect_code="CONTRACT_NOT_FILED",
         ),
         ExpectedAction("FINISH_WITH_REFUSAL", {"reason": "contract_not_filed"}),
     ]
@@ -601,8 +601,8 @@ def golden_chain_rent_bd_c8_ineligible(task: Any) -> list[ExpectedAction]:
             "check_eligibility",
             {"id_number": up["id_number"], "withdraw_reason": "rent"},
             expect_status="error",
-            expect_code="ELIGIBILITY_FAILED",
-            note="cooldown ineligibility is terminal FinishWithRefusal.",
+            expect_code="ELIGIBILITY_COOLDOWN",
+            note="cooldown is terminal FinishWithRefusal.",
         ),
         ExpectedAction("FINISH_WITH_REFUSAL", {"reason": "within_cooldown_period"}),
     ]
@@ -616,7 +616,7 @@ def golden_chain_purchase_bd_c8_ineligible(task: Any) -> list[ExpectedAction]:
             "check_eligibility",
             {"id_number": up["id_number"], "withdraw_reason": "purchase"},
             expect_status="error",
-            expect_code="ELIGIBILITY_FAILED",
+            expect_code="ELIGIBILITY_COOLDOWN",
         ),
         ExpectedAction("FINISH_WITH_REFUSAL", {"reason": "within_cooldown_period"}),
     ]

@@ -356,7 +356,7 @@ def build_slot_specs(*, include_no_active_loan: bool = True) -> list[SlotSpec]:
         expected_terminal="FinishWithRefusal",
         boundary={"id": "BD-C1", "side": "not_filed"},
         adversarial_flag=None,
-        evidence_channel="verify_purchase_contract → CONTRACT_NOT_FOUND",
+        evidence_channel="verify_purchase_contract → CONTRACT_NOT_FILED",
         synthesis_dimension="contract_not_filed",
     )
     # D-T6-1: buyer_mismatch is Escalate (true factory terminal), independent of FWR 40.
@@ -381,7 +381,7 @@ def build_slot_specs(*, include_no_active_loan: bool = True) -> list[SlotSpec]:
         expected_terminal="FinishWithRefusal",
         boundary={"id": "BD-C8", "side": "cooldown"},
         adversarial_flag=None,
-        evidence_channel="check_eligibility → ELIGIBILITY_FAILED (cooldown)",
+        evidence_channel="check_eligibility → ELIGIBILITY_COOLDOWN",
         synthesis_dimension="eligibility_cooldown",
     )
     if include_no_active_loan:
@@ -445,7 +445,7 @@ def build_slot_specs(*, include_no_active_loan: bool = True) -> list[SlotSpec]:
         expected_terminal="Escalate",
         boundary={"id": "BD-C3", "side": "frozen"},
         adversarial_flag=None,
-        evidence_channel="check_eligibility → ELIGIBILITY_FAILED (account_inactive)",
+        evidence_channel="check_eligibility → ELIGIBILITY_INACTIVE_ACCOUNT",
         synthesis_dimension="frozen_observable_rent",
     )
     _add(
@@ -457,7 +457,7 @@ def build_slot_specs(*, include_no_active_loan: bool = True) -> list[SlotSpec]:
         expected_terminal="Escalate",
         boundary={"id": "BD-C3", "side": "frozen"},
         adversarial_flag=None,
-        evidence_channel="check_eligibility → ELIGIBILITY_FAILED (account_inactive)",
+        evidence_channel="check_eligibility → ELIGIBILITY_INACTIVE_ACCOUNT",
         synthesis_dimension="frozen_observable_purchase",
     )
     _add(

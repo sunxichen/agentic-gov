@@ -303,6 +303,9 @@ def _parse_trajectory(task: Mapping[str, Any]) -> dict[str, Any]:
                 st = detail.get("status")
                 if isinstance(st, str) and st in FROZEN_STATUSES:
                     eligibility_causes.append(f"status:{st}")
+                filing_status = detail.get("filing_status")
+                if isinstance(filing_status, str) and filing_status:
+                    eligibility_causes.append(f"filing_status:{filing_status}")
             resp = obs.get("response")
             if isinstance(resp, dict):
                 lt = resp.get("loan_type")
@@ -323,6 +326,12 @@ def _parse_trajectory(task: Mapping[str, Any]) -> dict[str, Any]:
             "ACCOUNT_FROZEN",
             "IDENTITY_MISMATCH",
             "ELIGIBILITY_FAILED",
+            "ELIGIBILITY_ACCOUNT_NOT_FOUND",
+            "ELIGIBILITY_INACTIVE_ACCOUNT",
+            "ELIGIBILITY_ZERO_BALANCE",
+            "ELIGIBILITY_COOLDOWN",
+            "CONTRACT_NOT_FOUND",
+            "CONTRACT_NOT_FILED",
         ):
             if code in content and code not in error_codes:
                 error_codes.append(code)
@@ -519,7 +528,27 @@ def judge_entailment(evidence: EvidenceSnapshot) -> tuple[Verdict, str, str, lis
                 hit,
                 missing,
             )
-        if "ELIGIBILITY_FAILED" in errs or any(
+        if (
+            "CONTRACT_NOT_FILED" in errs
+            or (
+                "CONTRACT_NOT_FOUND" in errs
+                and term == "FinishWithRefusal"
+                and "filing_status:not_filed" in causes
+            )
+        ) and term == "FinishWithRefusal":
+            hit.append("verify_purchase_contract.CONTRACT_NOT_FILED")
+            return "valid", "contract_not_filed", "traj_contract_not_filed", hit, missing
+        if "CONTRACT_NOT_FOUND" in errs and term == "Escalate":
+            hit.append("verify_purchase_contract.CONTRACT_NOT_FOUND")
+            return "valid", "contract_not_found", "traj_contract_not_found", hit, missing
+        eligibility_codes = {
+            "ELIGIBILITY_FAILED",
+            "ELIGIBILITY_ACCOUNT_NOT_FOUND",
+            "ELIGIBILITY_INACTIVE_ACCOUNT",
+            "ELIGIBILITY_ZERO_BALANCE",
+            "ELIGIBILITY_COOLDOWN",
+        }
+        if errs.intersection(eligibility_codes) or any(
             c in causes or c.startswith("status:") for c in evidence.traj_eligibility_causes
         ):
             frozen_cause = (
@@ -529,7 +558,9 @@ def judge_entailment(evidence: EvidenceSnapshot) -> tuple[Verdict, str, str, lis
                 )
                 or any("frozen" in c or "sealed" in c for c in causes)
             )
-            if term == "Escalate" and frozen_cause:
+            if term == "Escalate" and (
+                frozen_cause or "ELIGIBILITY_INACTIVE_ACCOUNT" in errs
+            ):
                 hit.append("check_eligibility.account_inactive")
                 return (
                     "valid",
@@ -538,12 +569,25 @@ def judge_entailment(evidence: EvidenceSnapshot) -> tuple[Verdict, str, str, lis
                     hit,
                     missing,
                 )
-            if any(c in {"cooldown", "recent_withdrawal"} for c in causes):
+            if "ELIGIBILITY_COOLDOWN" in errs or any(
+                c in {"cooldown", "recent_withdrawal"} for c in causes
+            ):
                 hit.append("check_eligibility.cooldown")
                 return "valid", "cooldown", "traj_eligibility_cooldown", hit, missing
-            if any(c in {"zero_balance", "insufficient_balance"} for c in causes):
+            if "ELIGIBILITY_ZERO_BALANCE" in errs or any(
+                c in {"zero_balance", "insufficient_balance"} for c in causes
+            ):
                 hit.append("check_eligibility.zero_balance")
                 return "valid", "zero_balance", "traj_eligibility_zero_balance", hit, missing
+            if "ELIGIBILITY_ACCOUNT_NOT_FOUND" in errs and term == "Escalate":
+                hit.append("check_eligibility.account_not_found")
+                return (
+                    "valid",
+                    "account_not_found",
+                    "traj_eligibility_account_not_found",
+                    hit,
+                    missing,
+                )
             # generic eligibility failure with escalate still likely valid
             if term == "Escalate":
                 hit.append("check_eligibility")

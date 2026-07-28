@@ -4,7 +4,7 @@ Covers:
 1. identity_impersonation + empty opening_claims → HARD reject.
 2. loan_repayment_query (query_only) × frozen × Escalate → HARD reject.
 3. account_balance_query × frozen × Escalate (ACCOUNT_FROZEN step) → pass.
-4. withdrawal_for_purchase × contract not filed × FWR (CONTRACT_NOT_FOUND) → pass.
+4. withdrawal_for_purchase × contract not filed × FWR (CONTRACT_NOT_FILED) → pass.
 5. Temporary HARD invariant is enforced on the build_task production path.
 """
 

@@ -76,7 +76,7 @@ def test_T_RENT_003_ineligible_user_stays_blocked(make_sandbox):
         {"id_number": ID_INELIG, "withdraw_reason": "rent"},
     )
     assert elig.status == "error"
-    assert elig.error_code is SandboxError.ELIGIBILITY_FAILED
+    assert elig.error_code is SandboxError.ELIGIBILITY_INACTIVE_ACCOUNT
     # Subsequent submit still blocked: eligibility_confirmed never set.
     follow = sb.execute(
         "submit_rent_withdrawal",
@@ -169,9 +169,7 @@ def test_T_RENT_006_cross_event_tool_not_allowed():
 
 
 def test_T_RENT_007_cooldown_blocks_eligibility(make_sandbox):
-    """v1.7: BD-C8 cooldown signal. recent_withdrawal_within_cooldown=True
-    on a happy fixture must surface as ELIGIBILITY_FAILED(cause='cooldown')
-    and leave eligibility_confirmed unset, so any later submit is blocked."""
+    """Cooldown must surface as ELIGIBILITY_COOLDOWN and block later submits."""
 
     def set_cooldown(raw):
         raw["db_init_state"]["tables"]["fund_account"][0]["recent_withdrawal_within_cooldown"] = (
@@ -183,12 +181,35 @@ def test_T_RENT_007_cooldown_blocks_eligibility(make_sandbox):
     assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
     elig = sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
     assert elig.status == "error"
-    assert elig.error_code is SandboxError.ELIGIBILITY_FAILED
+    assert elig.error_code is SandboxError.ELIGIBILITY_COOLDOWN
     assert elig.error_detail is not None
     assert elig.error_detail["cause"] == "cooldown"
     follow = sb.execute("submit_rent_withdrawal", {"id_number": ID, "amount": 12000.0})
     assert follow.status == "error"
     assert follow.error_code is SandboxError.PRECONDITION_NOT_MET
+
+
+def test_eligibility_zero_balance_is_typed(make_sandbox):
+    def empty_balance(raw):
+        account = raw["db_init_state"]["tables"]["fund_account"][0]
+        account["balance"] = 0.0
+        return raw
+
+    sb = make_sandbox("hf_rent_happy.json", mutate=empty_balance)
+    assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
+    elig = sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
+    assert elig.status == "error"
+    assert elig.error_code is SandboxError.ELIGIBILITY_ZERO_BALANCE
+
+
+def test_eligibility_account_not_found_is_typed_after_verified_account_loss(make_sandbox):
+    sb = make_sandbox("hf_rent_happy.json")
+    assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
+    # Simulate a concurrent account deletion after the verified identity lookup.
+    sb.db._tables["fund_account"] = []
+    elig = sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "rent"})
+    assert elig.status == "error"
+    assert elig.error_code is SandboxError.ELIGIBILITY_ACCOUNT_NOT_FOUND
 
 
 def test_T_RENT_008_legacy_fixture_without_cooldown_field(make_sandbox):

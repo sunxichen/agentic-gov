@@ -144,7 +144,7 @@ def test_efficiency_counts_only_recoverable_sandbox_errors() -> None:
             tool_name="b",
             request_args={},
             status="error",
-            error_code=SandboxError.ELIGIBILITY_FAILED,
+            error_code=SandboxError.ACCOUNT_FROZEN,
         ),
         ToolTurn(turn_index=3, tool_name="c", request_args={}, status="ok", response={}),
     )

@@ -101,7 +101,33 @@ def test_verify_purchase_contract_unfiled(make_sandbox):
         {"contract_number": CONTRACT, "id_number": ID},
     )
     assert r.status == "error"
-    assert r.error_code is SandboxError.CONTRACT_NOT_FOUND
+    assert r.error_code is SandboxError.CONTRACT_NOT_FILED
+
+
+def test_purchase_submit_requires_linked_bank_account(make_sandbox):
+    def unlink(raw):
+        raw["db_init_state"]["tables"]["fund_account"][0]["linked_bank_account"] = None
+        return raw
+
+    sb = make_sandbox("hf_purchase_happy.json", mutate=unlink)
+    assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
+    assert (
+        sb.execute("check_eligibility", {"id_number": ID, "withdraw_reason": "purchase"}).status
+        == "ok"
+    )
+    assert (
+        sb.execute(
+            "verify_purchase_contract",
+            {"contract_number": CONTRACT, "id_number": ID},
+        ).status
+        == "ok"
+    )
+    result = sb.execute(
+        "submit_purchase_withdrawal",
+        {"id_number": ID, "amount": 150000.0, "contract_number": CONTRACT},
+    )
+    assert result.status == "error"
+    assert result.error_code is SandboxError.BANK_ACCOUNT_NOT_LINKED
 
 
 def test_purchase_amount_exceeds_balance(make_sandbox):

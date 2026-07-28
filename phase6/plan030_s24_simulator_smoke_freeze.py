@@ -49,6 +49,12 @@ FAMILY_EVIDENCE = {
     "cooldown": ("check_eligibility", "ELIGIBILITY_FAILED"),
     "no_active_loan": ("query_loan_info", "NO_ACTIVE_LOAN"),
 }
+LIVE_COMPATIBLE_CODES = {
+    "third_party": frozenset({"IDENTITY_MISMATCH"}),
+    "contract_not_filed": frozenset({"CONTRACT_NOT_FOUND", "CONTRACT_NOT_FILED"}),
+    "cooldown": frozenset({"ELIGIBILITY_FAILED", "ELIGIBILITY_COOLDOWN"}),
+    "no_active_loan": frozenset({"NO_ACTIVE_LOAN"}),
+}
 
 
 class S24SmokeFreezeError(RuntimeError):
@@ -148,10 +154,13 @@ def _golden_refusal_evidence(task: Mapping[str, Any], family: str) -> dict[str, 
         chain = select_golden_chain(CanonicalTask.model_validate(task))(CanonicalTask.model_validate(task))
     except Exception as exc:
         raise S24SmokeFreezeError(f"cannot derive golden chain for {task.get('task_id')!r}") from exc
+    compatible_codes = LIVE_COMPATIBLE_CODES[family]
     matches = [
         step
         for step in chain
-        if step.tool == expected_tool and step.expect_status == "error" and step.expect_code == expected_code
+        if step.tool == expected_tool
+        and step.expect_status == "error"
+        and step.expect_code in compatible_codes
     ]
     if len(matches) != 1:
         observed = [

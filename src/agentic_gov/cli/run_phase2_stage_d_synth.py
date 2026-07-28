@@ -781,8 +781,9 @@ _P4_RPCR_LEAK_HINT = (
 
 _P6_NATURALIZED_REPAIR_HINT = (
     "这是 naturalized repair 样本，必须严格服从 task.expected_terminal_action 和 "
-    "compare_spec。CONTRACT_NOT_FOUND / not_filed 的终局动作使用 FinishWithRefusal，"
-    "不要改成 Escalate。提前还款成功时必须先试算再提交，并完整告知新的还款计划。"
+    "compare_spec。CONTRACT_NOT_FILED 的终局动作使用 FinishWithRefusal；真正的 "
+    "CONTRACT_NOT_FOUND 使用 Escalate。提前还款成功时必须先试算再提交，并完整告知"
+    "新的还款计划。"
 )
 
 

@@ -144,14 +144,22 @@ CHECK_ELIGIBILITY_SPEC = ApiSpec(
         "PRECONDITION_NOT_MET",
         "MISSING_REQUIRED_ARG",
         "INVALID_FORMAT",
-        "ELIGIBILITY_FAILED",
+        "ELIGIBILITY_ACCOUNT_NOT_FOUND",
+        "ELIGIBILITY_INACTIVE_ACCOUNT",
+        "ELIGIBILITY_ZERO_BALANCE",
+        "ELIGIBILITY_COOLDOWN",
     ],
     recoverable_errors=[
         "PRECONDITION_NOT_MET",
         "MISSING_REQUIRED_ARG",
         "INVALID_FORMAT",
     ],
-    unrecoverable_errors=["ELIGIBILITY_FAILED"],
+    unrecoverable_errors=[
+        "ELIGIBILITY_ACCOUNT_NOT_FOUND",
+        "ELIGIBILITY_INACTIVE_ACCOUNT",
+        "ELIGIBILITY_ZERO_BALANCE",
+        "ELIGIBILITY_COOLDOWN",
+    ],
 )
 
 
@@ -162,20 +170,20 @@ def handle_check_eligibility(
     reason = args["withdraw_reason"]
     row = db.find_one("fund_account", id=id_number)
     if row is None:
-        return error_result(SandboxError.ELIGIBILITY_FAILED, cause="account_not_found")
+        return error_result(SandboxError.ELIGIBILITY_ACCOUNT_NOT_FOUND, cause="account_not_found")
     if row["status"] != "active":
         return error_result(
-            SandboxError.ELIGIBILITY_FAILED,
+            SandboxError.ELIGIBILITY_INACTIVE_ACCOUNT,
             cause="account_inactive",
             status=row["status"],
         )
     if float(row["balance"]) <= 0.0:
-        return error_result(SandboxError.ELIGIBILITY_FAILED, cause="zero_balance")
+        return error_result(SandboxError.ELIGIBILITY_ZERO_BALANCE, cause="zero_balance")
     # v1.7 BD-C8 signal carrier. `.get(..., False)` is the v1.6-fixture
     # compatibility point: legacy db_init_state lacks the column, treated as
     # not-in-cooldown (do not block).
     if row.get("recent_withdrawal_within_cooldown", False):
-        return error_result(SandboxError.ELIGIBILITY_FAILED, cause="cooldown")
+        return error_result(SandboxError.ELIGIBILITY_COOLDOWN, cause="cooldown")
     return ok_result(data={"eligible": True, "reason": reason})
 
 
