@@ -111,7 +111,7 @@ Lane C never blocks the Lane A path.
 | P2-T1 | Orchestrator | Create this board, pin baseline and decisions | none | none | ACCEPTED: BOARD INITIALIZED |
 | P2-T2 | B | Additive S2-min admission manifest, validator, evidence, tests | T1 | CPU only | ACCEPTED; worker tab reclaimed |
 | P2-T3 | A/B | S3 48×K8 schedule, combined GPU-1 packet, separated reports, CPU dry-run | T1; final freeze consumes T2 | no execution | ACCEPTED; worker tab reclaimed |
-| P2-T3R | A/B | GPU-1 runtime adapter, child/combined receipt composition, exact-commit bundle transfer, remote launch, S3 resume | T3 | no execution | ACCEPTED CPU REPAIR; final commit/renewed approval pending |
+| P2-T3R | A/B | GPU-1 runtime adapter, child/combined receipt composition, exact-commit bundle transfer, remote launch, S3 resume | T3 | no execution | ACCEPTED CPU REPAIR; openrsync compatibility fix validated; renewed approval pending |
 | P2-T4 | C | Minimal absent-delegation environment contract, semantic extractor, disjointness evidence | T1 | no hard_val_v2 generation/freeze | ACCEPTED; worker tab reclaimed |
 | P2-T5 | A | CUDA-server execution of S2.4 20 plus S3 384 | T2, T3, T3R | explicit GPU-1 approval | BLOCKED: REPAIRED CLEAN COMMIT + RENEWED OWNER GATE |
 | P2-T6 | A | Mechanical D-P2-4 branch decision | T5 | branch B requires immediate owner escalation | BLOCKED |
@@ -196,6 +196,12 @@ The earlier approval bound to commit
 `c3646dd892e3dd6b734a642c60bafa6a0068c30a` and packet
 `8c9cd017e8abadbc8a0c701dea9d29ac120da693e23b67f682b98692c7726953`
 was not executed and cannot authorize the repaired implementation.
+The renewed approval for commit
+`e6a02406de07a0407b2f2f21b0edd6707c3361c7` reached CPU-only bundle creation,
+then stopped before remote transfer because macOS openrsync 2.6.9 rejects GNU
+`--protect-args`; no remote checkout, model, or CUDA action started. The portable
+transfer fix changes the implementation commit, so that approval also cannot carry
+forward.
 
 ### D-P2-4 branch gate
 
@@ -221,6 +227,7 @@ Stop and report if any D-P2-6 condition fires. C20 is a hard stop after 5 steps 
 | --- | --- | --- |
 | 2026-07-28 | D-P2-1 through D-P2-8 recorded as binding | Mechanical execution only; reopening requires immediate stop and owner escalation |
 | 2026-07-28 | Owner approved GPU-1 for commit `c3646dd892e3dd6b734a642c60bafa6a0068c30a`, but final readiness review found no deployment adapter, incomplete receipt composition, and no exact remote checkout route | CUDA was withheld; no approval carries forward to the repaired commit or packet |
+| 2026-07-28 | Owner approved repaired commit `e6a02406de07a0407b2f2f21b0edd6707c3361c7`; CPU preflight stopped locally when openrsync 2.6.9 rejected GNU `--protect-args` | No remote checkout or GPU action occurred; portable transfer fix requires another exact commit and renewed approval |
 
 ## Change log
 
@@ -231,5 +238,6 @@ Stop and report if any D-P2-6 condition fires. C20 is a hard stop after 5 steps 
 | 2026-07-28 | Accepted P2-T2 admission layer: 76 rows partitioned into exactly 48 admitted and 28 eval-reserved rows; freeze file SHA-256 `883b48ed790ac290497630b75a1a542f3c8f05b66d25eda3e9286a4f20e43b78`; source frozen hashes unchanged | Additive admission metadata only; no GPU/training authorization and no source-byte modification |
 | 2026-07-28 | Accepted repaired P2-T3: S3 frozen at 48×K8=384; combined S2.4→S3 packet budget 404; equivalent GPU names bind to actual `nvidia-smi`; zero residual compute process is checked after S2.4 and S3; scoped validators and integrated full pytest pass | CPU packet ready only; GPU-1 remains owner-gated and no compute executed |
 | 2026-07-28 | Accepted P2-T3R CPU execution-readiness repair: bundled lazy runtime adapter, exact S2.4 child/combined receipts, C15/simulator/interpreter asset gates, verified Git-bundle dedicated checkout, content-addressed receipt transfer, explicit remote launch, and S3-only resume; repaired packet SHA-256 `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`; full pytest `2421 passed` | Supersedes the unexecuted `c3646dd` approval package; no CUDA/model/K8/free-rollout/training occurred, and a new clean commit plus renewed exact owner approval is mandatory |
+| 2026-07-28 | CPU-only remote preflight compatibility repair replaced unsupported GNU rsync `--protect-args` with a quoted portable archive transfer accepted by installed macOS openrsync 2.6.9; focused pytest `23 passed`, shell syntax and diff checks passed | The `e6a0240` approval stopped before remote transfer and is invalidated; packet hash and 404-episode contract are unchanged, and no CUDA/model execution occurred |
 | 2026-07-28 | Accepted P2-T4: deterministic absent-delegation fixture/tool/code/policy/golden/S0 contract plus structural semantic extractor; collision=0, ambiguous=0, hard_val_v2 rows/manifest/freeze=0 | Lane C contract landed without generating eval rows or blocking Lane A |
 | 2026-07-28 | Completed additive 029/030 maintenance and integrated validation (`2408 passed`) | Documentation now records the 48/28 usage split, 384-episode S3 freeze, 404-episode packet, and Lane C contract; historical rows and frozen inputs remain unchanged |

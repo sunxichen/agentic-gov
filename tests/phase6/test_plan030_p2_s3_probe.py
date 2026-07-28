@@ -368,7 +368,8 @@ def test_packet_scripts_are_safe_and_s24_short_circuit_is_encoded() -> None:
         subprocess.run(["bash", "-n", str(packet_dir / name)], check=True)
     sync = (packet_dir / "sync_and_preflight.sh").read_text(encoding="utf-8")
     launch = (packet_dir / "launch_gpu1.sh").read_text(encoding="utf-8")
-    assert "rsync -a --protect-args" in sync
+    assert 'rsync -a "$LOCAL_BUNDLE" "$REMOTE_HOST:$REMOTE_BUNDLE"' in sync
+    assert "rsync -a --protect-args" not in sync
     assert "git bundle create" in sync and "git clone --no-checkout" in sync
     assert 'BUNDLE_REF="${BUNDLE_REF:-HEAD}"' in sync
     assert "git bundle list-heads" in sync and "BUNDLE_REF does not resolve" in sync

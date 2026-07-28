@@ -67,7 +67,10 @@ make_bundle() {
 transfer_exact_commit() {
   make_bundle
   ssh "$REMOTE_HOST" "mkdir -p -- $(quote "$REMOTE_BASE")"
-  rsync -a --protect-args "$LOCAL_BUNDLE" "$REMOTE_HOST:$REMOTE_BUNDLE"
+  # The orchestrator generates these exact remote paths without whitespace.
+  # Keep the local path quoted and use only portable rsync options: macOS
+  # openrsync 2.6.9 does not implement GNU rsync's --protect-args.
+  rsync -a "$LOCAL_BUNDLE" "$REMOTE_HOST:$REMOTE_BUNDLE"
   # This command can only create a dedicated checkout or inspect that dedicated
   # checkout. It has no reset, clean, rm, or mutation of a user checkout.
   ssh "$REMOTE_HOST" "if test -e $(quote "$REMOTE_REPO"); then cd -- $(quote "$REMOTE_REPO") && test \$(git rev-parse HEAD) = $(quote "$LOCAL_COMMIT") && test -z \"\$(git status --porcelain --untracked-files=all)\"; else git clone --no-checkout $(quote "$REMOTE_BUNDLE") $(quote "$REMOTE_REPO") && cd -- $(quote "$REMOTE_REPO") && git rev-parse --verify $(quote "${LOCAL_COMMIT}^{commit}") >/dev/null && git checkout --detach $(quote "$LOCAL_COMMIT") && test -z \"\$(git status --porcelain --untracked-files=all)\"; fi"
