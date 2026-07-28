@@ -50,6 +50,21 @@ cd "$REPO_ROOT"
 export PYTHONPATH="$REPO_ROOT/src:$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}"
 COMMIT="$(git rev-parse HEAD)"
 
+prepare_runtime_environment() {
+  local art_root python_version
+  art_root="${ART_ROOT:-$(cd "$(dirname "$PYTHON_BIN")/../.." && pwd)}"
+  VLLM_RUNTIME_VENV="${VLLM_RUNTIME_VENV:-$art_root/vllm_runtime/.venv}"
+  python_version="$("$PYTHON_BIN" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+  VLLM_SITE_PACKAGES="${VLLM_SITE_PACKAGES:-$VLLM_RUNTIME_VENV/lib/python$python_version/site-packages}"
+  [[ -d "$VLLM_SITE_PACKAGES" && -x "$VLLM_RUNTIME_VENV/bin/ninja" ]] || {
+    echo "REFUSING: pinned vLLM site-packages or ninja runtime is unavailable" >&2
+    exit 3
+  }
+  export PATH="$VLLM_RUNTIME_VENV/bin:$PATH"
+  export PYTHONPATH="$REPO_ROOT/src:$REPO_ROOT:$VLLM_SITE_PACKAGES${PYTHONPATH:+:$PYTHONPATH}"
+  "$PYTHON_BIN" -c 'import importlib.util; assert importlib.util.find_spec("vllm") is not None; assert importlib.util.find_spec("ninja") is not None'
+}
+
 require_no_gpu_compute_processes() {
   local phase="$1"
   local active
@@ -102,9 +117,11 @@ revalidate_retained_s24() {
 
 if [[ "$RESUME_S3" == 1 ]]; then
   revalidate_retained_s24
+  prepare_runtime_environment
   mkdir -p "$RUN_ROOT/s3"
 else
   mkdir -p "$RUN_ROOT/s24" "$RUN_ROOT/s3"
+  prepare_runtime_environment
   # The adapter validates every CPU/receipt/GPU gate before its one lazy backend seam.
   adapter --phase s24
   "$PYTHON_BIN" -m phase6.plan030_s24_simulator_smoke_report \

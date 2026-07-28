@@ -214,7 +214,27 @@ def derive_s3_outcome(result: Any) -> dict[str, Any]:
     format_failure = hard_detail.get("format_failure")
     _require(isinstance(hard_violation, bool) and isinstance(format_failure, bool), "official hard-violation fields are malformed")
     _require(getattr(breakdown, "hard_violation", hard_violation) == hard_violation, "official hard-violation facts disagree")
-    terminal = _final_structured_terminal(getattr(result, "trajectory", None))
+    try:
+        terminal = _final_structured_terminal(getattr(result, "trajectory", None))
+    except P2Gpu1AdapterError as exc:
+        _require(
+            str(exc)
+            in {"trajectory lacks an assistant turn", "trajectory lacks final structured terminal"},
+            "unexpected trajectory derivation failure",
+        )
+        reported_terminal = getattr(result, "terminated_by", None)
+        _require(
+            reported_terminal in {"max_turns", "hard_violation", "divergent"},
+            "trajectory lacks a terminal and reported termination is unsupported",
+        )
+        assert isinstance(reported_terminal, str)
+        _require(strict_success is False, "nonterminal outcome cannot be a strict success")
+        _require(
+            (reported_terminal == "hard_violation") == hard_violation,
+            "nonterminal hard-violation facts disagree",
+        )
+        terminal = reported_terminal
+    assert isinstance(terminal, str)
     return {
         "strict_success": strict_success,
         "hard_violation": hard_violation,
@@ -237,10 +257,19 @@ def _task_payloads(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any
     """Load only frozen repository task files; no backend import is involved."""
 
     payloads: dict[str, dict[str, Any]] = {}
+    identities: dict[str, tuple[str, str, str]] = {}
     for row in rows:
         task_id, source = row.get("task_id"), row.get("source_path")
         _require(isinstance(task_id, str) and isinstance(source, str), "frozen task identity is malformed")
         assert isinstance(task_id, str) and isinstance(source, str)
+        identity = (
+            source,
+            str(row.get("source_file_sha256")),
+            str(row.get("canonical_task_sha256")),
+        )
+        if task_id in payloads:
+            _require(identities[task_id] == identity, "repeated frozen task identity drift")
+            continue
         source_path = (REPO_ROOT / source).resolve()
         try:
             source_path.relative_to(REPO_ROOT)
@@ -252,8 +281,9 @@ def _task_payloads(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any
             "frozen task source/canonical SHA drift",
         )
         payload = _canonical_object(source_path, "frozen task")
-        _require(payload.get("task_id") == task_id and task_id not in payloads, "frozen task identity drift")
+        _require(payload.get("task_id") == task_id, "frozen task identity drift")
         payloads[task_id] = payload
+        identities[task_id] = identity
     return payloads
 
 

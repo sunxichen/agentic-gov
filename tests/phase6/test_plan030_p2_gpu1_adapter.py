@@ -187,6 +187,43 @@ def test_s3_outcome_derives_reward_and_terminal_not_runtime_claims() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("terminated_by", "hard_violation"),
+    [("max_turns", False), ("divergent", False), ("hard_violation", True)],
+)
+def test_s3_outcome_retains_official_nonterminal_failures(
+    terminated_by: str, hard_violation: bool
+) -> None:
+    hard_detail = SimpleNamespace(
+        model_dump=lambda mode: {
+            "hard_violation": hard_violation,
+            "format_failure": terminated_by == "divergent",
+        }
+    )
+    result = SimpleNamespace(
+        reward_breakdown=SimpleNamespace(
+            success_strict=False,
+            hard_violation=hard_violation,
+            hard_violation_detail=hard_detail,
+        ),
+        trajectory=SimpleNamespace(
+            turns=(
+                [SimpleNamespace(role="user", content="request")]
+                if hard_violation
+                else [
+                    SimpleNamespace(
+                        role="assistant",
+                        content="",
+                        action=SimpleNamespace(action_type="Ask_User"),
+                    )
+                ]
+            )
+        ),
+        terminated_by=terminated_by,
+    )
+    assert adapter.derive_s3_outcome(result)["observed_terminal"] == terminated_by
+
+
 def test_s3_closes_resources_when_episode_runner_fails(tmp_path: Path) -> None:
     contract = s3_executor.load_contract()
     preflight = {
@@ -250,6 +287,9 @@ def test_task_payloads_require_both_frozen_source_hashes(
         tampered = {**row, field: "0" * 64}
         with pytest.raises(adapter.P2Gpu1AdapterError, match="SHA drift"):
             adapter._task_payloads([tampered])
+    assert adapter._task_payloads([row, row]) == {"task-1": task}
+    with pytest.raises(adapter.P2Gpu1AdapterError, match="repeated frozen task identity drift"):
+        adapter._task_payloads([row, {**row, "source_path": "other.json"}])
 
 
 def test_s3_persists_completed_future_before_slow_future_finishes(
@@ -381,3 +421,10 @@ def test_remote_transfer_is_bundle_only_and_non_destructive() -> None:
     assert "chmod 600" in text and r'ln \"\$temporary\" \"\$target\"' in text
     assert "FIXED_REMOTE_PYTHON_RESOLVED" in text and "readlink -f" in text
     assert "9544d2a29138833e6177d45dbc57468d37710b5080c901fbb579d53f251cdd6f" in text
+
+
+def test_launcher_preflights_vllm_package_path_and_ninja() -> None:
+    text = (adapter.COMBINED_PACKET.parent / "launch_gpu1.sh").read_text(encoding="utf-8")
+    assert "VLLM_SITE_PACKAGES" in text
+    assert 'VLLM_RUNTIME_VENV/bin/ninja' in text
+    assert 'find_spec("vllm")' in text and 'find_spec("ninja")' in text

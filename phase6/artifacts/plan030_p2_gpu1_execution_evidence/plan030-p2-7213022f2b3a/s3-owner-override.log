@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/root/autodl-tmp/agentic-gov-runs/plan030-p2-7213022f2b3a/s3_owner_override_runner.py", line 85, in <module>
+    tasks = adapter._task_payloads(contract["schedule"])
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/autodl-tmp/agentic-gov-plan030-source-7213022/phase6/plan030_p2_gpu1_adapter.py", line 255, in _task_payloads
+    _require(payload.get("task_id") == task_id and task_id not in payloads, "frozen task identity drift")
+  File "/root/autodl-tmp/agentic-gov-plan030-source-7213022/phase6/plan030_p2_gpu1_adapter.py", line 46, in _require
+    raise P2Gpu1AdapterError(message)
+phase6.plan030_p2_gpu1_adapter.P2Gpu1AdapterError: frozen task identity drift

@@ -679,6 +679,30 @@ full pytest `2421 passed, 7 warnings`。404-episode usage、冻结 schedule 与 
 均未改变；截至本次更新仍无 CUDA/model/K8/free-rollout/训练/provider exposure，
 最终 clean commit 与两份 canonical receipts 仍需 owner 重新精确批准。
 
+最终 owner 对 commit `7213022f2b3a49c2f2860394a446e141aee030bf`、packet
+SHA-256 `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`
+及 combined/child receipts 作出精确批准，故实际 exposure 已发生：
+
+- S2.4 exact 20/20，episodes SHA-256
+  `9c3a3b7b5f48993d09c68cd5930658dd3b6d728cfb8616b396ac4ba9f4a678cd`；
+  strict success 1/20，terminal FWR=7 / Escalate=8 / Finish=5，3 条缺少必需
+  golden refusal observation。执行时 16 条 hidden-truth flag 包含 frozen opening
+  message 的误计，后续已修 report semantics，但其余真实失败足以维持 strict FAIL。
+- owner 仅对 S3 明确豁免 S2.4 gate；S3 exact 48×K8=384/384，episodes SHA-256
+  `bf673956416378d549bbffdc54f2f926476d555a731db7a5dcf5b5a8f7e64aec`，
+  strict success 77/384、hard violation 5、format compliant 379、provider
+  call/fallback=0。
+- D-P2-4 task 分类 `0-1=35`、`2-6=5`、`7-8=8`、`incomplete=0`。FWR 中间桶
+  仅 5 task，故输出 `BRANCH_B_STOP_OWNER_PATCH_PROPOSAL_REQUIRED`，
+  `downstream_authorization=false`。
+
+执行证据位于
+`phase6/artifacts/plan030_p2_gpu1_execution_evidence/plan030-p2-7213022f2b3a/`；
+S3 strict report file SHA-256
+`1634d80863f423ac025b2ae75266317a9350c37a1edf46b56eec4c4601f98794`。
+两块 RTX 4090 已释放且零 compute process；本次未产生训练 exposure，未改变
+admission/eval membership，未启动 Bridge-32、C20、hard_val_v2 或 provider/downstream。
+
 Lane C 同批只落地 `hv2_delegate_authorization_absent` 环境契约：
 deterministic actor-principal-operation fixture lookup、
 `verify_delegate_authorization → DELEGATION_NOT_FOUND`、FWR policy rule、
@@ -691,7 +715,7 @@ eval freeze；后续 hard_val_v2 生成仍需 owner 单独批准。
 ```text
 sr6_s2min_rare_action_v1 (76, immutable)
   → plan030_p2_admission_v1
-      ├─ admitted 48 → S3 C15 K8 schedule 384（已冻结、未执行）
+      ├─ admitted 48 → S3 C15 K8 schedule 384（已冻结并执行一次；Branch B）
       └─ eval-reserved 28 → 禁止所有梯度路径
 
 hard_val_v1_prime 176 → 永久 eval-only，不变
@@ -750,6 +774,7 @@ Lane C absent-delegation contract → hard_val_v2 rows/freeze 仍为 0
 | 2026-07-27 | T8 新增 exact-hash archival retirement 层：247 条历史 task rows + 28 条 freeze requests；历史测试继续验证字节、血缘、确定性、授权与篡改，retired 仅用于精确旧标签 disposition | 新增 additive compatibility manifest；live golden/validator/D-8 未放宽，0 个 tracked `phase6/data` 文件修改，未改变训练曝光或授权。证据：`phase6/data/plan030_archival_retirement_v1/` 与 030 D-10 注记 |
 | 2026-07-28 | Stage P2 新增 76→48 admitted / 28 eval-reserved 准入层；在 admitted 48 上冻结 S3 48×K8=384 schedule；准备与 S2.4 20 episodes 串行的 404-episode owner-gated packet；落地 absent-delegation 环境契约与零碰撞/零歧义语义证明 | 新增 additive disposition、probe freeze、packet 与环境契约；S2-min、hard_val_v1_prime、S2.4 原冻结字节不变；hard_val_v2 rows/manifest/freeze 均为 0；未执行 CUDA/K8/free-rollout/训练，未改变实际曝光。证据：`phase6/data/plan030_p2_admission_v1/`、`phase6/data/plan030_p2_s3_probe_v1/`、`phase6/artifacts/plan030_p2_*`、`phase6/artifacts/plan030_hv2_delegate_contract_evidence/` |
 | 2026-07-28 | Stage P2 GPU-1 execution-readiness 修复：增加 bundled S2.4/S3 adapter、legacy child/combined receipts、exact asset/interpreter gates、verified Git-bundle checkout、secure receipt transfer、remote launch 与 S3-only resume；packet SHA-256 `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437` | 仅修复 execution path 与治理绑定；旧 `c3646dd` approval 未执行且不再有效；冻结数据、404-episode usage 与训练/eval membership 不变，实际 GPU/provider exposure 仍为 0 |
+| 2026-07-28 | Stage P2 GPU-1 实际执行：S2.4 20/20 strict 1/20；owner 单独豁免后 S3 384/384；D-P2-4 分类 35/5/8/0 并输出 Branch B | 实际 eval/probe exposure 新增 404 episodes；训练 exposure 仍为 0，48/28 membership 不变，无 provider/Bridge-32/C20/hard_val_v2/downstream action |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

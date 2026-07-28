@@ -111,11 +111,11 @@ Lane C never blocks the Lane A path.
 | P2-T1 | Orchestrator | Create this board, pin baseline and decisions | none | none | ACCEPTED: BOARD INITIALIZED |
 | P2-T2 | B | Additive S2-min admission manifest, validator, evidence, tests | T1 | CPU only | ACCEPTED; worker tab reclaimed |
 | P2-T3 | A/B | S3 48×K8 schedule, combined GPU-1 packet, separated reports, CPU dry-run | T1; final freeze consumes T2 | no execution | ACCEPTED; worker tab reclaimed |
-| P2-T3R | A/B | GPU-1 runtime adapter, child/combined receipt composition, exact-commit bundle transfer, remote launch, S3 resume | T3 | no execution | ACCEPTED CPU REPAIR; openrsync compatibility fix validated; renewed approval pending |
+| P2-T3R | A/B | GPU-1 runtime adapter, child/combined receipt composition, exact-commit bundle transfer, remote launch, S3 resume | T3 | no execution | ACCEPTED; executed from commit `7213022f` |
 | P2-T4 | C | Minimal absent-delegation environment contract, semantic extractor, disjointness evidence | T1 | no hard_val_v2 generation/freeze | ACCEPTED; worker tab reclaimed |
-| P2-T5 | A | CUDA-server execution of S2.4 20 plus S3 384 | T2, T3, T3R | explicit GPU-1 approval | BLOCKED: REPAIRED CLEAN COMMIT + RENEWED OWNER GATE |
-| P2-T6 | A | Mechanical D-P2-4 branch decision | T5 | branch B requires immediate owner escalation | BLOCKED |
-| P2-T7 | A/B | Bridge-32 rebuild/freeze and review node 1 | T6 branch A | no training yet | BLOCKED |
+| P2-T5 | A | CUDA-server execution of S2.4 20 plus S3 384 | T2, T3, T3R | explicit GPU-1 approval | COMPLETE: S2.4 FAIL; S3 COMPLETE UNDER OWNER WAIVER |
+| P2-T6 | A | Mechanical D-P2-4 branch decision | T5 | branch B requires immediate owner escalation | COMPLETE: BRANCH B HARD STOP |
+| P2-T7 | A/B | Bridge-32 rebuild/freeze and review node 1 | T6 branch A | no training yet | BLOCKED: BRANCH B |
 | P2-T8 | A | C15→C20 canary, 320 rollouts, fail-closed gates | T7 | explicit GPU-2 approval | BLOCKED |
 | P2-T9 | A/B | C20 third arm, 1408 episodes, SFT/C15/C20 report and review node 2 | T8 gates pass | same GPU-2 approval | BLOCKED |
 
@@ -140,6 +140,8 @@ Maximum worker concurrency is 3. All workers use Herdr interactive New Tabs. Fil
 | P2-T3 | PASS; repair review closed equivalent-GPU and resource-release findings | PASS | PASS | 10 passed | 2408 passed | PASS: 48×K8, frozen hashes, S2.4 pins | ACCEPTED |
 | P2-T3R | PASS; three review rounds closed adapter, receipt, bundle, launch, resume, asset, and interpreter findings | PASS | PASS | 23 passed | 2421 passed | PASS: exact child receipt, fixed assets/interpreter, verified bundle, no-overwrite resume | ACCEPTED CPU REPAIR |
 | P2-T4 | PASS | PASS | PASS | 19 dedicated; 55 with regressions | 2408 passed | PASS: byte-identical proof, collision=0, ambiguous=0, no hard_val_v2 directory | ACCEPTED |
+| P2-T5 | PASS: retained exact run evidence | n/a | n/a | n/a | n/a | PASS: 20 S2.4 + 384 S3, exact receipts and ledgers | COMPLETE WITH OWNER WAIVER |
+| P2-T6 | PASS: strict report mechanical | n/a | n/a | n/a | n/a | PASS: report SHA-256 `1634d808...`; zero GPU processes | BRANCH B STOP |
 
 Integrated validation on 2026-07-28:
 
@@ -174,6 +176,78 @@ GPU-1 execution-readiness repair validation on 2026-07-28:
 - no CUDA, model load, S2.4, S3, K8, free-rollout, training, provider call, commit,
   or push occurred during the repair.
 
+GPU-1 execution and D-P2-4 closure on 2026-07-28:
+
+- owner approved clean implementation commit
+  `7213022f2b3a49c2f2860394a446e141aee030bf`, packet SHA-256
+  `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`,
+  combined receipt SHA-256
+  `bacaa5427c55446c2e35b18de06f12cd67e946a4009617de5f50f71168a6466d`,
+  and S2.4 child receipt SHA-256
+  `a9da4800ca957ea7e2df34cf0abdeada39bc75d42882db267eaff42d10fce3a6`;
+- exact dedicated remote checkout and CPU preflight passed; S2.4 executed 20/20,
+  but strict success was 1/20, with observed terminals FWR=7, Escalate=8,
+  Finish=5 and three missing golden refusal observations;
+- the retained S2.4 report path remained absent because strict report generation
+  failed closed. Sixteen preliminary hidden-truth flags included the frozen task
+  opening message, a report-semantics defect repaired after execution; the real
+  missing-evidence and terminal failures still make S2.4 a strict failure;
+- owner then explicitly waived only the S2.4→S3 gate. S3 completed exact 48×K8 =
+  384 episodes with atomic resume, episodes SHA-256
+  `bf673956416378d549bbffdc54f2f926476d555a731db7a5dcf5b5a8f7e64aec`;
+- strict S3 report status is `PASS_STRICT_S3_K8`; 77/384 strict successes,
+  five hard violations, 379 format-compliant, zero provider calls/fallbacks;
+  task classes are `0-1=35`, `2-6=5`, `7-8=8`, `incomplete=0`;
+- D-P2-4 therefore emitted
+  `BRANCH_B_STOP_OWNER_PATCH_PROPOSAL_REQUIRED`, because FWR `2-6` count 5
+  is below 6. `downstream_authorization=false`;
+- retained evidence:
+  `phase6/artifacts/plan030_p2_gpu1_execution_evidence/plan030-p2-7213022f2b3a/`;
+  strict report file SHA-256
+  `1634d80863f423ac025b2ae75266317a9350c37a1edf46b56eec4c4601f98794`;
+- both RTX 4090 devices were released at 1 MiB / 0% utilization with zero
+  compute processes. No Bridge-32, patch SFT, training, canary, C20,
+  hard_val_v2, provider, or other downstream action launched.
+
+Post-execution closure validation on 2026-07-28:
+
+- launcher now preflights the existing vLLM site-packages and `ninja` executable
+  before backend construction;
+- repeated K8 schedule rows materialize one unique frozen task payload per task,
+  while identity drift still fails closed;
+- official `max_turns`, `divergent`, and `hard_violation` outcomes are retained
+  when no final structured terminal exists; malformed trajectory failures remain
+  rejected;
+- S2.4 hidden-truth scanning excludes only the exact frozen opening message and
+  continues to detect later simulator disclosure;
+- changed-scope Ruff and mypy passed; focused pytest `41 passed`; full pytest
+  `2426 passed, 7 warnings`; shell syntax, canonical evidence hashes,
+  secret scan, and `git diff --check` passed;
+- repository-wide Ruff and mypy still expose pre-existing failures outside this
+  change set (38 lint and 28 type errors respectively); no unrelated baseline
+  files were modified.
+
+Branch B owner patch proposal, not authorized:
+
+- proposal artifact:
+  `phase6/artifacts/plan030_p2_gpu1_execution_evidence/plan030-p2-7213022f2b3a/branch_b_patch_proposal.json`,
+  SHA-256 `f0d727bdcc63fab49f89a4a57b925b64bb4d42f2beb1d600b43d9c6c43ea72ad`;
+- start from C15 per D-P2-3 and train one small-LR LoRA epoch
+  (`learning_rate <= 5e-6`);
+- exact proposed patch mix is 400 new non-template FWR trajectories across eight
+  new trigger families, 50 per family (12.5% each), plus 400 frozen retention
+  rows, for 800 supervised rows total;
+- before any training, a canonical inventory must prove zero new-family overlap
+  with current S2/S3 families, eval-reserved families, and reserved future
+  hard_val_v2 families; retention provenance is reported separately and may only
+  come from already validated main/Range-80 material;
+- hard GPU cap is two RTX 4090 devices, at most two hours training plus three
+  hours exact evaluation. Evaluation budget is 1,792 episodes: S3 384 plus
+  hard_val_v1_prime C15-vs-patch 1,408;
+- no generation, provider call, CUDA, training, or evaluation is authorized by
+  the proposal. After reports, stop for owner review; never auto-launch
+  Bridge-32, canary, C20, or further training.
+
 ## Gate criteria
 
 ### GPU-1 request gate
@@ -188,20 +262,10 @@ GPU-1 execution-readiness repair validation on 2026-07-28:
 - exact commit, packet/freeze hashes, GPU specification, run/resume rules, and stop conditions are ready;
 - Ruff, scoped mypy, scoped pytest, and integration full pytest pass.
 
-CPU preparation satisfies the gate. GPU-1 remains blocked until the owner approves the final clean
-implementation commit and a canonical receipt bound to that commit, packet SHA-256
-`172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`,
-the 404-episode budget, exact GPU requirement, run root, resume rule, and stop conditions.
-The earlier approval bound to commit
-`c3646dd892e3dd6b734a642c60bafa6a0068c30a` and packet
-`8c9cd017e8abadbc8a0c701dea9d29ac120da693e23b67f682b98692c7726953`
-was not executed and cannot authorize the repaired implementation.
-The renewed approval for commit
-`e6a02406de07a0407b2f2f21b0edd6707c3361c7` reached CPU-only bundle creation,
-then stopped before remote transfer because macOS openrsync 2.6.9 rejects GNU
-`--protect-args`; no remote checkout, model, or CUDA action started. The portable
-transfer fix changes the implementation commit, so that approval also cannot carry
-forward.
+The final GPU-1 gate was satisfied by the exact approval package above and is now
+closed by execution. S2.4 failed strict; S3 was run only after a separate explicit
+owner waiver. The 404-episode ceiling was not exceeded, all evidence is retained,
+and D-P2-4 Branch B prohibits downstream action.
 
 ### D-P2-4 branch gate
 
@@ -228,6 +292,9 @@ Stop and report if any D-P2-6 condition fires. C20 is a hard stop after 5 steps 
 | 2026-07-28 | D-P2-1 through D-P2-8 recorded as binding | Mechanical execution only; reopening requires immediate stop and owner escalation |
 | 2026-07-28 | Owner approved GPU-1 for commit `c3646dd892e3dd6b734a642c60bafa6a0068c30a`, but final readiness review found no deployment adapter, incomplete receipt composition, and no exact remote checkout route | CUDA was withheld; no approval carries forward to the repaired commit or packet |
 | 2026-07-28 | Owner approved repaired commit `e6a02406de07a0407b2f2f21b0edd6707c3361c7`; CPU preflight stopped locally when openrsync 2.6.9 rejected GNU `--protect-args` | No remote checkout or GPU action occurred; portable transfer fix requires another exact commit and renewed approval |
+| 2026-07-28 | Owner approved final commit `7213022f2b3a49c2f2860394a446e141aee030bf` and exact combined/child receipts; remote preflight passed and S2.4 executed | S2.4 strict failed 1/20 and mechanically blocked S3 |
+| 2026-07-28 | Owner explicitly authorized S3 despite the failed S2.4 gate | Waiver was limited to exact S3 48×K8; no training or downstream authorization |
+| 2026-07-28 | D-P2-4 produced Branch B because only 5 FWR tasks scored 2-6/8 | Immediate hard stop; owner patch proposal required, Bridge-32/training/canary/C20 remain blocked |
 
 ## Change log
 
@@ -241,3 +308,6 @@ Stop and report if any D-P2-6 condition fires. C20 is a hard stop after 5 steps 
 | 2026-07-28 | CPU-only remote preflight compatibility repair replaced unsupported GNU rsync `--protect-args` with a quoted portable archive transfer accepted by installed macOS openrsync 2.6.9; focused pytest `23 passed`, shell syntax and diff checks passed | The `e6a0240` approval stopped before remote transfer and is invalidated; packet hash and 404-episode contract are unchanged, and no CUDA/model execution occurred |
 | 2026-07-28 | Accepted P2-T4: deterministic absent-delegation fixture/tool/code/policy/golden/S0 contract plus structural semantic extractor; collision=0, ambiguous=0, hard_val_v2 rows/manifest/freeze=0 | Lane C contract landed without generating eval rows or blocking Lane A |
 | 2026-07-28 | Completed additive 029/030 maintenance and integrated validation (`2408 passed`) | Documentation now records the 48/28 usage split, 384-episode S3 freeze, 404-episode packet, and Lane C contract; historical rows and frozen inputs remain unchanged |
+| 2026-07-28 | Executed exact GPU-1 packet from `7213022f`: S2.4 failed strict, owner waived the gate for S3, S3 completed 384/384, and D-P2-4 emitted Branch B; retained 4.1 MiB execution evidence and verified zero residual GPU processes | Actual exposure is now S2.4=20 and S3=384; no training/admission/provider/Bridge-32/C20/hard_val_v2 action occurred |
+| 2026-07-28 | Repaired execution-discovered runtime package/ninja preflight, repeated-task S3 materialization, official nonterminal outcome retention, and S2.4 opening-message leak semantics; added regressions and reran validation | Future execution path no longer needs the run-local workarounds; scientific result and Branch B stop are unchanged |
+| 2026-07-28 | Produced the required Branch B owner patch proposal: 400 new FWR + 400 retention rows, eight new disjoint families, C15 small-LR LoRA, two-RTX-4090 five-hour hard cap, and 1,792 evaluation episodes | Proposal only; zero generation/CUDA/training/provider authorization and no downstream action |

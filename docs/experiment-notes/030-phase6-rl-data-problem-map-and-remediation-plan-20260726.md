@@ -340,6 +340,52 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > 两份 canonical receipts、同一 404-episode budget 与 run root 重新精确批准。
 > 截至本注记仍未执行 CUDA、model load、S2.4、S3、K8、free-rollout、训练或
 > external-provider call。
+>
+> **【Stage P2 GPU-1 实际执行与 D-P2-4 · 2026-07-28 · 追加】**
+> owner 最终精确批准 commit
+> `7213022f2b3a49c2f2860394a446e141aee030bf`、packet SHA-256
+> `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`、
+> combined receipt SHA-256
+> `bacaa5427c55446c2e35b18de06f12cd67e946a4009617de5f50f71168a6466d`
+> 与 S2.4 child receipt SHA-256
+> `a9da4800ca957ea7e2df34cf0abdeada39bc75d42882db267eaff42d10fce3a6`。
+> exact Git-bundle checkout 与 CPU preflight 通过后，S2.4 完成 20/20，
+> strict success 仅 **1/20**；terminal 为 FWR=7、Escalate=8、Finish=5，
+> 且 3 条缺少必需 golden refusal observation，因此 strict gate 失败并先阻断 S3。
+> 初次报告还把 frozen task opening message 纳入 hidden-truth scan，造成 16 条
+> preliminary leak flag；该 report semantics defect 已在执行后修复，但真实的
+> terminal/evidence 失败不受影响，S2.4 仍失败。
+>
+> owner 随后仅对 exact S3 明确豁免 S2.4 gate。S3 通过 atomic per-episode resume
+> 完成 exact **384/384**，ledger SHA-256
+> `bf673956416378d549bbffdc54f2f926476d555a731db7a5dcf5b5a8f7e64aec`；
+> strict success 77/384，hard violation 5，format compliant 379，
+> provider call/fallback 均为 0。D-P2-4 分类为 `0-1=35`、`2-6=5`、
+> `7-8=8`、`incomplete=0`；FWR `2-6` task count=5，小于 branch A 阈值 6，
+> 因而机械输出 **`BRANCH_B_STOP_OWNER_PATCH_PROPOSAL_REQUIRED`**。
+> strict report file SHA-256
+> `1634d80863f423ac025b2ae75266317a9350c37a1edf46b56eec4c4601f98794`，
+> `downstream_authorization=false`。证据保留于
+> `phase6/artifacts/plan030_p2_gpu1_execution_evidence/plan030-p2-7213022f2b3a/`。
+> 两块 RTX 4090 均已释放，零 compute process；未启动 Bridge-32、patch SFT、
+> training、canary、C20、hard_val_v2 或任何 provider/downstream action。
+>
+> **【Branch B owner patch proposal · 未授权执行】** 按 D-P2-3，补丁起点为 C15。
+> 具体提案为：8 个全新 non-template FWR trigger families × 每族 50 条 = **400 条**
+> 新轨迹（单族 12.5%），另混采 **400 条** frozen retention，共 800 supervised rows；
+> 仅训练一轮 small-LR LoRA，`learning_rate <= 5e-6`。训练前必须生成 canonical
+> inventory，机械证明 8 个新族与当前 S2/S3 五族、eval-reserved 六族及预留的未来
+> hard_val_v2 families 交集均为 0；retention provenance 单独报告且只能来自已验证
+> main/Range-80。
+>
+> 提案 GPU hard cap 为两块 RTX 4090：训练最多 2 小时，exact evaluation 最多
+> 3 小时，总计最多 5 wall-clock hours。evaluation budget 为 S3 384 +
+> hard_val_v1_prime C15-vs-patch 1408 = **1792 episodes**。完成 CPU report 后必须
+> 再次停下 owner review，不得自动启动 Bridge-32、canary、C20 或继续训练。
+> machine-readable proposal 位于
+> `phase6/artifacts/plan030_p2_gpu1_execution_evidence/plan030-p2-7213022f2b3a/branch_b_patch_proposal.json`，
+> SHA-256 `f0d727bdcc63fab49f89a4a57b925b64bb4d42f2beb1d600b43d9c6c43ea72ad`。
+> 本提案本身不授权 generation、provider、CUDA、training 或 evaluation。
 
 **对"SFT 增强会不会让 RL 数据全变容易"的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
@@ -558,3 +604,5 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-27 | D-10/T8 新增 exact-hash 历史 retired 层（247 task rows + 28 freeze requests），保留历史治理测试且不放宽 live validator；修复 clean-environment prerequisite/source-pin replay 与既有 mypy narrowing；Gate S0 full pytest 2331 passed | additive compatibility/evidence；0 个 tracked `phase6/data` 文件修改，零 GPU/K8/训练，Gate S0 CLOSED |
 | 2026-07-28 | Stage P2 CPU preparation：新增 76→48 admitted / 28 eval-reserved 准入层；冻结 S3 48×K8=384 schedule；准备与原 S2.4 20 episodes 串行的 404-episode owner-gated packet；落地 `hv2_delegate_authorization_absent` 环境/tool/policy/golden/invariant 与零碰撞/零歧义 disjointness proof | additive admission/probe/packet/environment-contract 层；S2-min、hard_val_v1_prime、S2.4 原冻结字节不变；hard_val_v2 rows/manifest/freeze 均为 0；未执行 CUDA/K8/free-rollout/训练，GPU-1 仍待 owner 对最终 clean commit 单独批准 |
 | 2026-07-28 | Stage P2 GPU-1 execution-readiness 修复：补齐 bundled S2.4/S3 adapter、legacy child/combined receipt composition、C15/simulator/interpreter exact asset gates、verified Git-bundle dedicated checkout、content-addressed receipt transfer、explicit remote launch 与 S3-only resume；packet SHA-256 更新为 `172bee57ea0c787091219de779b16e503e5ba7a5bf044d6928f5748a660d5437`；full pytest 2421 passed | 旧 `c3646dd` approval package 未执行且作废；冻结数据、404-episode budget 与 branch contract 不变；无 CUDA/model/K8/free-rollout/训练/provider call，须对修复后 final clean commit 重新审批 |
+| 2026-07-28 | Stage P2 GPU-1 实际执行：commit `7213022f` 上 S2.4 完成 20/20 但 strict 1/20；owner 单独豁免后 S3 完成 384/384；D-P2-4 分类 35/5/8/0 并输出 Branch B；保留 exact ledger/report/waiver/资源释放证据 | 实际新增 exposure 为 S2.4=20、S3=384；Branch B hard stop 生效；未训练、未 admission、未调用 provider、未启动 Bridge-32/C20/hard_val_v2/downstream |
+| 2026-07-28 | Branch B owner patch proposal：C15 上 400 新 FWR + 400 retention、8 个全新 disjoint families、small-LR 单轮 LoRA、双 4090 最多 5 小时、后测 1792 episodes | 仅提案与机械 proof contract；未授权 generation/CUDA/training/provider/evaluation/downstream |

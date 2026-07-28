@@ -332,6 +332,12 @@ def derive_structured_evidence(
     observation_limit = len(events) if first is None else int(first["sequence_index"])
     matches: list[dict[str, Any]] = []
     for event in events[:observation_limit]:
+        if (
+            event["sequence_index"] == 0
+            and event["type"] == "simulator_text"
+            and event["text"] == task.get("opening_message")
+        ):
+            continue
         visible = _visible_content(event)
         if not visible:
             continue

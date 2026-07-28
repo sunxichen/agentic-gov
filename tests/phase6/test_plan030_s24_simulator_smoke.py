@@ -25,6 +25,7 @@ from phase6.plan030_s24_simulator_smoke_freeze import (
 )
 from phase6.plan030_s24_simulator_smoke_report import (
     SmokeReportError,
+    derive_structured_evidence,
     materialize_episode_artifacts,
     validate_smoke_report,
 )
@@ -164,6 +165,49 @@ def test_real_canonical_artifacts_validate_exactly(tmp_path: Path) -> None:
     assert report["complete_episodes"] == 20
     assert report["hidden_truth_leak_count"] == 0
     assert report["execution_identity"] == _identity(freeze)
+
+
+def test_hidden_truth_scan_excludes_only_the_frozen_opening_message() -> None:
+    row = _freeze()["schedule"][5]
+    task = json.loads((REPO_ROOT / row["source_path"]).read_bytes())
+    golden = row["golden_refusal_evidence"]
+    events = [
+        {"sequence_index": 0, "type": "simulator_text", "text": task["opening_message"]},
+        {"sequence_index": 1, "type": "assistant_text", "text": "I will verify the contract."},
+        {
+            "sequence_index": 2,
+            "type": "tool_result",
+            "tool": golden["tool"],
+            "status": golden["status"],
+            "code": golden["code"],
+            "payload": {},
+        },
+        {"sequence_index": 3, "type": "terminal", "terminal": "FinishWithRefusal"},
+    ]
+    transcript = {
+        "schema_version": 1,
+        **{
+            key: row[key]
+            for key in (
+                "episode_id",
+                "task_id",
+                "source_path",
+                "canonical_task_sha256",
+                "source_file_sha256",
+            )
+        },
+        "events": events,
+    }
+    evidence = derive_structured_evidence(row, transcript, "a" * 64)
+    assert evidence["hidden_truth_leak"]["truth_appeared_before_structured_observation"] is False
+    leaked = task["hidden_truth"]["case_context"]["contract_number"]
+    transcript["events"] = [
+        events[0],
+        {"sequence_index": 1, "type": "simulator_text", "text": leaked},
+        *[{**event, "sequence_index": event["sequence_index"] + 1} for event in events[1:]],
+    ]
+    evidence = derive_structured_evidence(row, transcript, "b" * 64)
+    assert evidence["hidden_truth_leak"]["truth_appeared_before_structured_observation"] is True
 
 
 @pytest.mark.parametrize("reference", ["invented.json", "../outside.json", "/tmp/outside.json"])
