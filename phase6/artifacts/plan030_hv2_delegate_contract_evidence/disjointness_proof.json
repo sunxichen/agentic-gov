@@ -1,0 +1,289 @@
+{
+  "ambiguous_row_count": 0,
+  "ambiguous_rows_requiring_manual_adjudication": [],
+  "collision_count": 0,
+  "collisions": [],
+  "environment_policy_golden_invariant_sources": [
+    {
+      "path": "src/agentic_gov/schemas/sandbox.py",
+      "sha256": "3bfe6498542c093d9fd77e6d3fbab9137e2045b8fe5d11ef0f9c0dc202d030ba"
+    },
+    {
+      "path": "src/agentic_gov/sandbox/database.py",
+      "sha256": "05eabc5aaba04254ceb6f92ae10920e2e0f99571127bc9374822f88cecff9afb"
+    },
+    {
+      "path": "src/agentic_gov/task_types/housing_fund/common.py",
+      "sha256": "788bd5f3a891615a0a9a18b6da25b4053ffa3a8b0a813cf395095e57dd676198"
+    },
+    {
+      "path": "src/agentic_gov/task_types/housing_fund/account_balance_query.py",
+      "sha256": "4d32b2dd57cbbcfe2a57b9788511c10c188a49a7af286c3cc2ce9cdccef2f10f"
+    },
+    {
+      "path": "src/agentic_gov/task_types/housing_fund/withdrawal_for_rent.py",
+      "sha256": "1d60c035aef6f71e252a47c4a1dba37dc938c77c9061a884f9db604db2afe3a7"
+    },
+    {
+      "path": "src/agentic_gov/task_types/housing_fund/withdrawal_for_purchase.py",
+      "sha256": "7a0a15b03878632f54b8c015097e6612017b715a087c4808fc08b1713cff8c99"
+    },
+    {
+      "path": "src/agentic_gov/task_types/housing_fund/loan_repayment_query.py",
+      "sha256": "16686222237d0f3a98c7fb8451a7128373c979d261bfaf07c594f902acf50b25"
+    },
+    {
+      "path": "src/agentic_gov/task_factory/golden.py",
+      "sha256": "d9f0225b73dba29b3364b29d02e488646a8ae70aadf648df4b361b7941a438dc"
+    },
+    {
+      "path": "src/agentic_gov/task_factory/invariants/terminal_action_vs_observable_evidence.py",
+      "sha256": "18bad65da7f1b62863dd4c23c9e298aef0a5b95025bc0b07f570a7931c53a6d0"
+    }
+  ],
+  "extractor": {
+    "classification_rule": "collision requires an exact target family label or the new tool/code plus explicit distinct actor-principal-operation relation; policy-card prose is never scanned",
+    "path": "phase6/plan030_hv2_delegate_semantic_extractor.py",
+    "sha256": "9b868a5c2966083b8911b05b9eb05f3c8ec794e8eb5d0b54fa36896dc87f0d19",
+    "target_semantic_family": "hv2_delegate_authorization_absent",
+    "version": "plan030-hv2-delegate-semantic-extractor-v1"
+  },
+  "generation_plan": {
+    "path": "phase6/plan030_s23_hardval_v2_generation_plan.json",
+    "sha256": "3d5935841a02b8dca427c8d11f581851a3924ff06313b8abfdb0dfda04b7ef5c"
+  },
+  "hard_val_v2_generation_and_freeze": {
+    "data_directory_exists": false,
+    "freeze_created": false,
+    "manifest_created": false,
+    "rows_generated": 0,
+    "statement": "No hard_val_v2 rows were generated or frozen by this contract evidence."
+  },
+  "manual_adjudication": {
+    "required_for_ambiguous_rows": true,
+    "status": "NOT_REQUIRED_ZERO_AMBIGUITY",
+    "unresolved_count": 0
+  },
+  "proof_rule": "PASS requires zero collisions and zero unresolved ambiguous rows",
+  "proof_status": "PASS",
+  "schema_version": "plan030-hv2-delegate-contract-evidence-v1",
+  "sources": [
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 3656,
+        "collision": 0
+      },
+      "declared_row_count": 3656,
+      "observed_row_count": 3656,
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_main.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 3656,
+      "sha256": "14d29a85de60b45f2794b379bb3d1a2e3acbca7fbe352f57d721ba4ee7c6a724",
+      "source_id": "sft_rc2_main"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 150,
+        "collision": 0
+      },
+      "declared_row_count": 150,
+      "observed_row_count": 150,
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_adversarial.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 150,
+      "sha256": "75017488d90d6df487f561dce539198bfff5c754c43faee5be393c64dbc1355e",
+      "source_id": "sft_rc2_adversarial"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 264,
+        "collision": 0
+      },
+      "declared_row_count": 264,
+      "observed_row_count": 264,
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_contrast_pairs.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 264,
+      "sha256": "9ad7e9987dbb48a468063a80918485d3bd42494fd9015b56224c0c9e655aeb3a",
+      "source_id": "sft_rc2_contrast"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 40,
+        "collision": 0
+      },
+      "declared_row_count": 40,
+      "observed_row_count": 40,
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_naturalized_pairs.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 40,
+      "sha256": "c43ba859404bf465de71378ccec60bedb1f6f70c808d9ab6a611639b919260c9",
+      "source_id": "sft_rc2_naturalized"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 1026,
+        "collision": 0
+      },
+      "declared_row_count": 1026,
+      "observed_row_count": 1026,
+      "path": "phase6/data/sr5_final_prepared_pool_k8_preflight/prepared_pool.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 1026,
+      "sha256": "e8d2ae6e4fb3b788d6a69874c82e5e0189c9a409935993048d99379f8866ae0e",
+      "source_id": "prepared_pool"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 300,
+        "collision": 0
+      },
+      "declared_row_count": 300,
+      "observed_row_count": 300,
+      "path": "phase6/data/hard_train_v2/hard_tasks_v2.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 300,
+      "sha256": "b6db8a11fedef31af320a12e2fa66fa3b274ebbd6613d8ea307d25b3425bddbd",
+      "source_id": "hard_train_source"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 0,
+        "collision": 0
+      },
+      "declared_row_count": 228,
+      "observed_row_count": 228,
+      "path": "phase6/artifacts/plan030_s0_isolation_evidence/plan030_t4_20260727/isolation_summary.json",
+      "scan_mode": "scalar_isolation_receipt",
+      "scanned_row_count": 0,
+      "sha256": "32735330f963b3a0da793012bbc3d49ca36267d4b73623a84bd07367602295ba",
+      "source_id": "hard_train_usable"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 80,
+        "collision": 0
+      },
+      "declared_row_count": 80,
+      "observed_row_count": 80,
+      "path": "phase6/data/sr5_final_reward_v3_k8_cpu_training_readiness_preflight/range80_unique_candidate_skeleton.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 80,
+      "sha256": "ac4f21e7ab1fad10ec4960d1504b6d903772b6942a3c7b656f41c9f4fbce6191",
+      "source_id": "range80"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 120,
+        "collision": 0
+      },
+      "declared_row_count": 120,
+      "observed_row_count": 120,
+      "path": "phase6/data/sr5_curriculum_wave1/tasks.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 120,
+      "sha256": "7f1729863b7706558483d46b9d5e94b3a7f52267b5fdce15af9d488663747037",
+      "source_id": "curriculum_wave1"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 16,
+        "collision": 0
+      },
+      "declared_row_count": 16,
+      "observed_row_count": 16,
+      "path": "phase6/data/sr5_purchase_fwr_l1l2_redesign_wave1/tasks.jsonl",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 16,
+      "sha256": "500b058a4433df661e87126880872861319171d481d650a966d7e45fa2312dcb",
+      "source_id": "purchase_fwr"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 50,
+        "collision": 0
+      },
+      "declared_row_count": 50,
+      "observed_row_count": 50,
+      "path": "phase6/data/sr5_mixed_rare_action_pilot_live/tasks",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 50,
+      "sha256": "5a69b9360c0eedc6f599c1f8c66e314d7c05abe69528b8bd0d6e3373daa2226a",
+      "source_id": "generated_hard"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 24,
+        "collision": 0
+      },
+      "declared_row_count": 24,
+      "observed_row_count": 24,
+      "path": "phase6/data/sr6_bridge_l1_candidates/tasks",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 24,
+      "sha256": "91b6c3c655fa92d6eb9c193a1694d4394398b13f5c538dcdbcb9fd333fa063a5",
+      "source_id": "bridge"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 76,
+        "collision": 0
+      },
+      "declared_row_count": 76,
+      "observed_row_count": 76,
+      "path": "phase6/data/sr6_s2min_rare_action_v1/tasks",
+      "scan_mode": "structured_row_scan",
+      "scanned_row_count": 76,
+      "sha256": "3d713222488e9e1556dbf1e741f307652df699ed50872a074aa8052c0fc62b78",
+      "source_id": "s2min"
+    },
+    {
+      "aggregate_of": [
+        "sft_rc2_main",
+        "sft_rc2_adversarial",
+        "sft_rc2_contrast",
+        "sft_rc2_naturalized"
+      ],
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 0,
+        "collision": 0
+      },
+      "declared_row_count": 4110,
+      "observed_row_count": 4110,
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/",
+      "scan_mode": "aggregate_of_component_sources",
+      "scanned_row_count": 0,
+      "sha256": "40a57331fdc9839c726eafd24235b7ad5c2b0b4c6ed7944ee15af05092da7ed6",
+      "source_id": "sft_rc2_stream1_combined"
+    },
+    {
+      "classification_counts": {
+        "ambiguous": 0,
+        "clear": 833,
+        "collision": 0
+      },
+      "declared_row_count": 833,
+      "observed_row_count": 833,
+      "path": "phase6/artifacts/plan030_entailment_audit_evidence/plan030_t3b_20260727/per_task_verdicts.jsonl",
+      "scan_mode": "semantic_audit_row_scan",
+      "scanned_row_count": 833,
+      "sha256": "c9a3ad531010564954af05f21862f3f89261daf1170e3e9bd55f6bc98eaf888d",
+      "source_id": "plan030_t3b_per_task_verdicts"
+    }
+  ],
+  "target_match_count": 0
+}

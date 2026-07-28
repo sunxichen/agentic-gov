@@ -396,6 +396,9 @@ C15 训练完成后，对 158 条任务重新各运行 8 次。
 | generated-hard promotion | 47 | 新 hard 泛化测试 | 否 |
 | Bridge 候选 | 已生成 24 | 经过 K8 寻找可学习的中间难度任务 | 尚未训练 |
 | Bridge-32 | 目标 32 | K8 后冻结的 C15→C20 训练集 | 尚未冻结 |
+| P2 S2-min 准入层 | 76 = 48 admitted + 28 eval-reserved | 为 S3/后续梯度路径排除与 hard_val_v1_prime 相撞的家族 | **否；仅 CPU disposition** |
+| P2 S3 C15 K8 schedule | 48×K8 = 384 episodes | 在 admitted 48 上测 D-P2-4 难度带 | **已冻结，未执行** |
+| hard_val_v2 absent-delegation 契约 | 0 rows | 先落地环境/tool/policy/golden/invariant 与训练语义不相撞证明 | 否；生成/freeze 仍待 owner |
 
 ## 12. 当前结论
 
@@ -628,6 +631,60 @@ C15→C20 canary 的固定外形：
 
 这些是 canary 决策门槛，不是对最终 RL 效果的保证。每次生成、K8、训练和重测都必须新增或更新 ticket/packet，并把实际数量、hash 和结果同步回本文。
 
+### 13.5 Plan 030 Stage P2 additive 准入、S3 freeze 与 Lane C 契约
+
+2026-07-28 在不修改 `sr6_s2min_rare_action_v1` 任一冻结字节或
+`split_proof.json` 的前提下，新增 `plan030_p2_admission_v1` disposition 层。变更前
+76 条均只是 pre-K8 train candidates；变更后用途被机械拆分为：
+
+| disposition | 数量 | family 分布 | 当前用途 |
+| --- | ---: | --- | --- |
+| `admitted` | 48 | third_party_id 16；contract_not_filed 8；no_active_loan 8；cooldown 8；user_requests_manual 8 | 仅可进入 owner 已列明的 P2 candidate path；当前仅冻结 S3 probe |
+| `eval_reserved` | 28 | combined_loan 4；contract_buyer_mismatch 8；frozen_observable balance/purchase/rent 各 4；loan_overdue 4 | 永久禁止进入 S3、Range-N、Bridge-32、anchor 或任何梯度路径 |
+
+原因是这 28 条与永久 eval-only 的 `hard_val_v1_prime` held-out 四族相撞；若训练，
+176 条 SFT/C15 paired measurement surface 的 held-out 判据会被污染。该层
+intersection=0、union=76，且**准入不等于训练/GPU 授权**。
+
+关键 identity：
+
+- admission freeze file SHA-256:
+  `883b48ed790ac290497630b75a1a542f3c8f05b66d25eda3e9286a4f20e43b78`
+- admitted 48 SHA-256:
+  `4ff5f05316ba3dc99ec423bc03ba82fc5e72f10be099ebf2516e920cc420d2f6`
+- reserved 28 SHA-256:
+  `7801127d2f80663bae5a3b497607f727be9daf84bee15ee6d192ffd95aa83283`
+- source S2-min freeze / split-proof hashes remain
+  `2ab931b78cd51e75bb03a7190280e4cfc562a9bd448c698921b83563d6588c23` /
+  `9b7f6823cd5f896e20f03ba6a705a46f52347ce75686e622d736319b0f829230`
+
+在 admitted 48 上另建 S3 C15 K8 freeze：48 tasks × K8 = 384 episodes；
+freeze file SHA-256
+`f1d825e0a5fabf938e81935c993494dbeab73e785af291c0bcba67578980fdcf`，
+schedule SHA-256
+`93c0816284bdff4eedb12396d9a74755e656b256f504174d252e5f65a36cbba6`。
+它与既有 S2.4 20-episode smoke 合并成 owner-gated GPU-1 packet，总预算 404 episodes，
+但两个报告和 evidence root 分离；截至本文更新未执行 CUDA、K8、free-rollout 或训练。
+
+Lane C 同批只落地 `hv2_delegate_authorization_absent` 环境契约：
+deterministic actor-principal-operation fixture lookup、
+`verify_delegate_authorization → DELEGATION_NOT_FOUND`、FWR policy rule、
+golden selector 与 S0 entailment invariant。训练 inventory 的结构化语义抽取结果为
+collision=0、ambiguous=0，proof artifact SHA-256
+`53228133a9d5bd735652e9173f3654f788661fc012a191249e657529375a37ae`。
+本层生成 hard_val_v2 rows=0、manifest=0、freeze=0，故不改变任何训练成员、实际曝光或
+eval freeze；后续 hard_val_v2 生成仍需 owner 单独批准。
+
+```text
+sr6_s2min_rare_action_v1 (76, immutable)
+  → plan030_p2_admission_v1
+      ├─ admitted 48 → S3 C15 K8 schedule 384（已冻结、未执行）
+      └─ eval-reserved 28 → 禁止所有梯度路径
+
+hard_val_v1_prime 176 → 永久 eval-only，不变
+Lane C absent-delegation contract → hard_val_v2 rows/freeze 仍为 0
+```
+
 ## 14. 本文的强制维护规则
 
 以下任一情况发生时，必须更新本文：
@@ -678,6 +735,7 @@ C15→C20 canary 的固定外形：
 | 2026-07-27 | T4 新增 S0 隔离层：generated-hard 42、bridge 24、hard_train_v2 72（52 ghost + 20 frozen-loan）；有效 promotion 面板 37；hard_train_v2 可用 228，按 synthesis_dimension×task_type 复核最大 family 14.47% | 新增 additive manifest/evidence；原数据与 hash 不变，未改变训练曝光。证据：`phase6/data/plan030_s0_isolation_v1/` |
 | 2026-07-27 | T6 新增 S2-min 76 条 pre-K8 train candidates（FWR 40 / Escalate 36），本层零 eval；hard_val_v2 须用全新 trigger families；`bank_not_linked` 52/175→52/251 | 新增候选数据与 evidence，未执行 GPU/K8/训练，未改变既有冻结物或授权。证据：`phase6/data/sr6_s2min_rare_action_v1/` 与 030 T6 注记 |
 | 2026-07-27 | T8 新增 exact-hash archival retirement 层：247 条历史 task rows + 28 条 freeze requests；历史测试继续验证字节、血缘、确定性、授权与篡改，retired 仅用于精确旧标签 disposition | 新增 additive compatibility manifest；live golden/validator/D-8 未放宽，0 个 tracked `phase6/data` 文件修改，未改变训练曝光或授权。证据：`phase6/data/plan030_archival_retirement_v1/` 与 030 D-10 注记 |
+| 2026-07-28 | Stage P2 新增 76→48 admitted / 28 eval-reserved 准入层；在 admitted 48 上冻结 S3 48×K8=384 schedule；准备与 S2.4 20 episodes 串行的 404-episode owner-gated packet；落地 absent-delegation 环境契约与零碰撞/零歧义语义证明 | 新增 additive disposition、probe freeze、packet 与环境契约；S2-min、hard_val_v1_prime、S2.4 原冻结字节不变；hard_val_v2 rows/manifest/freeze 均为 0；未执行 CUDA/K8/free-rollout/训练，未改变实际曝光。证据：`phase6/data/plan030_p2_admission_v1/`、`phase6/data/plan030_p2_s3_probe_v1/`、`phase6/artifacts/plan030_p2_*`、`phase6/artifacts/plan030_hv2_delegate_contract_evidence/` |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

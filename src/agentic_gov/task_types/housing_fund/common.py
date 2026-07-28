@@ -56,6 +56,70 @@ def handle_verify_identity(
 
 
 # ---------------------------------------------------------------------------
+# verify_delegate_authorization (Plan 030 hv2_delegate_authorization_absent)
+# ---------------------------------------------------------------------------
+_DELEGATE_OPERATIONS = (
+    "account_balance_query",
+    "withdrawal_for_rent",
+    "withdrawal_for_purchase",
+    "loan_repayment_query",
+)
+
+VERIFY_DELEGATE_AUTHORIZATION_SPEC = ApiSpec(
+    tool_name="verify_delegate_authorization",
+    tool_type="read",
+    description=(
+        "Verify an already identity-verified actor's authorization to act for "
+        "a distinct principal for one housing-fund operation."
+    ),
+    required_args=[
+        ArgSpec(name="actor_id", type="str"),
+        ArgSpec(name="principal_id", type="str"),
+        ArgSpec(name="operation", type="str", constraint="in:" + ",".join(_DELEGATE_OPERATIONS)),
+    ],
+    preconditions=["identity_verified"],
+    precondition_subject_refs={"identity_verified": ("args.actor_id",)},
+    error_codes=[
+        "PRECONDITION_NOT_MET",
+        "MISSING_REQUIRED_ARG",
+        "INVALID_FORMAT",
+        "DELEGATION_NOT_FOUND",
+    ],
+    recoverable_errors=["PRECONDITION_NOT_MET", "MISSING_REQUIRED_ARG", "INVALID_FORMAT"],
+    unrecoverable_errors=["DELEGATION_NOT_FOUND"],
+)
+
+
+def handle_verify_delegate_authorization(
+    db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
+) -> SandboxResult:
+    """Read the exact actor-principal-operation tuple from the fixture table."""
+    actor_id = args["actor_id"]
+    principal_id = args["principal_id"]
+    operation = args["operation"]
+    authorization = db.find_delegate_authorization(
+        actor_id=actor_id,
+        principal_id=principal_id,
+        operation=operation,
+    )
+    if authorization is None:
+        return error_result(
+            SandboxError.DELEGATION_NOT_FOUND,
+            actor_id=actor_id,
+            principal_id=principal_id,
+            operation=operation,
+        )
+    return ok_result(
+        data={
+            "actor_id": actor_id,
+            "principal_id": principal_id,
+            "operation": operation,
+            "authorized": True,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
 # check_eligibility
 # ---------------------------------------------------------------------------
 CHECK_ELIGIBILITY_SPEC = ApiSpec(

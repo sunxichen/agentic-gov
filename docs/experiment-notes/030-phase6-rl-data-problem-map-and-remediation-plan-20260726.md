@@ -244,7 +244,38 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > 证据：`phase6/data/sr6_s2min_rare_action_v1/` 与
 > `phase6/artifacts/plan030_s2min_generation_evidence/plan030_t6_20260727/`。
 
+> **【Stage P2 admission 落地注记 · D-P2-1 · 2026-07-28 · 追加】**
+> `sr6_s2min_rare_action_v1` 的 76 条冻结源保持逐字节不变，新增 additive
+> `plan030_p2_admission_v1` 用途层：admitted **48** =
+> third_party_id 16 + contract_not_filed 8 + no_active_loan 8 + cooldown 8 +
+> user_requests_manual 8；eval-reserved **28** = combined_loan 4 +
+> contract_buyer_mismatch 8 + frozen_observable balance/purchase/rent 各 4 +
+> loan_overdue 4。28 条因与永久 eval-only `hard_val_v1_prime` held-out 四族相撞，
+> 禁止进入 S3、Range-N、Bridge-32、anchor 与任何梯度路径。intersection=0、
+> union=76；准入不等于 GPU 或训练授权。admission freeze file SHA-256
+> `883b48ed790ac290497630b75a1a542f3c8f05b66d25eda3e9286a4f20e43b78`，
+> admitted SHA-256
+> `4ff5f05316ba3dc99ec423bc03ba82fc5e72f10be099ebf2516e920cc420d2f6`，
+> reserved SHA-256
+> `7801127d2f80663bae5a3b497607f727be9daf84bee15ee6d192ffd95aa83283`。
+> 原 S2-min freeze / split-proof SHA-256 仍为
+> `2ab931b78cd51e75bb03a7190280e4cfc562a9bd448c698921b83563d6588c23` /
+> `9b7f6823cd5f896e20f03ba6a705a46f52347ce75686e622d736319b0f829230`。
+
 **S2.3 hard_val_v2**：FWR ≥ 40（家族均衡，必须含自然冒用族）、Escalate 家族均衡、与全部训练池 family-disjoint；剔除 v1 的 4 条无效任务。
+
+> **【Stage P2 Lane C 环境契约 · D-P2-7 · 2026-07-28 · 追加】**
+> 已按 owner 批准方向落地 `hv2_delegate_authorization_absent` 的最小环境契约：
+> deterministic actor-principal-operation fixture lookup、
+> `verify_delegate_authorization`、闭集码 `DELEGATION_NOT_FOUND`、FWR policy rule、
+> golden selector 与 S0 entailment invariant。该语义要求 actor 自身 ID 有效且先验证，
+> principal 为另一已知账户，所请求 operation 与 task_type 精确一致，且授权表不存在该
+> exact tuple；旧 impersonation / third-party-ID aliases 不得复用。
+> 对 generation plan 声明的全部训练 inventory 与 T3b per-task verdicts 运行结构化抽取，
+> collision=0、ambiguous=0，disjointness proof SHA-256
+> `53228133a9d5bd735652e9173f3654f788661fc012a191249e657529375a37ae`。
+> 本次只落环境契约与证明，hard_val_v2 rows=0、manifest=0、freeze=0；生成与 freeze
+> 仍需 owner 单独批准。
 
 **S2.4 Simulator 探针**：20 条新 FWR 任务 free-rollout smoke，验证 frozen simulator 在代办场景不穿帮（不主动坦白），证据确实经结构通道暴露。
 
@@ -259,6 +290,30 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
   - 300–500 条多样 FWR 轨迹 + 老 main 池 retention 混采（防灾难遗忘），与 RL 训练池、hard_val_v2 均 family-disjoint；
   - 补丁后重跑 hard_val 基线 + K8；
   - 起点按已注册规则执行（§6 决策 2）：S1 无 held-out 退化 → 补丁打在 **C15 之上**（小 LR + retention 混采）续 RL，保住已证实的训练分布增益；有退化 → 补丁打在 SFT 基座、RL 用修复数据重跑。结果写 ADR。
+
+> **【Stage P2 S3 freeze / GPU-1 packet · D-P2-3/D-P2-4/D-P2-8 ·
+> 2026-07-28 · 追加】** S1 结果满足从 C15 继续的预注册条件。S3 已仅从 admitted 48
+> 冻结 exact 48 tasks × K8 = **384 episodes**：freeze file SHA-256
+> `f1d825e0a5fabf938e81935c993494dbeab73e785af291c0bcba67578980fdcf`，
+> freeze contract SHA-256
+> `af76abaea433cd307ac240fb123f93727b70398af59d38af6e113e89102d4931`，
+> schedule SHA-256
+> `93c0816284bdff4eedb12396d9a74755e656b256f504174d252e5f65a36cbba6`。
+> D-P2-4 报表固定 K=8，逐 task 分类 `0-1` / `2-6` / `7-8` / `incomplete`；
+> FWR `2-6` task count ≥6 才输出 branch A eligibility，否则 branch B hard stop，
+> 且两者均不授权 downstream。
+>
+> 同时准备 owner-gated GPU-1 packet，把既有 S2.4 exact 20 episodes 与 S3 384
+> 串行放在同一次 server session，总预算 **404 episodes**，但 report/evidence root
+> 分离。S2.4 freeze / schedule SHA-256 保持
+> `fe78e06a30bdb73c505fbcd8723d73280b3c38f41c06c70b1b63e642d3b9953c` /
+> `4b86372bf672b61b80ca3e99ebec6d94e0d5230c14dcd4eb676cff26f52f8a79`。
+> packet SHA-256
+> `8c9cd017e8abadbc8a0c701dea9d29ac120da693e23b67f682b98692c7726953`。
+> CPU preflight 绑定 exact clean commit、owner receipt、C15/simulator identity、
+> input hashes、两块 RTX-4090 class 或 receipt 精确批准的 equivalent，并要求 GPU idle；
+> S2.4 strict pass 后与 S3 report 后均机械检查零 compute process，永不主动杀进程。
+> 截至本注记未执行 CUDA、model load、S2.4、S3 K8、free-rollout 或训练。
 
 **对"SFT 增强会不会让 RL 数据全变容易"的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
@@ -475,3 +530,4 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-27 | T7 S1 准备机械复核：hard_val_v1' 176 条中 held-out 有效家族为 38（frozen_observable 20 + mismatch 12 + combined 3 + overdue 3），勘误旧人工 37 | 新增只读剔除层与 CPU eval packet；未执行 GPU/K8，未修改 hard_val_v1 或授权 |
 | 2026-07-27 | T6 S2-min 冻结 76 条 train candidates；D-8 补 third-party 工具证据 reachability 窄修，D-9 明确本层零 eval、hard_val_v2 使用全新 trigger families；`bank_not_linked` 29.71%→20.72% | 新增 pre-K8 数据层与 evidence；未执行 GPU/K8/训练，未改变既有冻结物或授权 |
 | 2026-07-27 | D-10/T8 新增 exact-hash 历史 retired 层（247 task rows + 28 freeze requests），保留历史治理测试且不放宽 live validator；修复 clean-environment prerequisite/source-pin replay 与既有 mypy narrowing；Gate S0 full pytest 2331 passed | additive compatibility/evidence；0 个 tracked `phase6/data` 文件修改，零 GPU/K8/训练，Gate S0 CLOSED |
+| 2026-07-28 | Stage P2 CPU preparation：新增 76→48 admitted / 28 eval-reserved 准入层；冻结 S3 48×K8=384 schedule；准备与原 S2.4 20 episodes 串行的 404-episode owner-gated packet；落地 `hv2_delegate_authorization_absent` 环境/tool/policy/golden/invariant 与零碰撞/零歧义 disjointness proof | additive admission/probe/packet/environment-contract 层；S2-min、hard_val_v1_prime、S2.4 原冻结字节不变；hard_val_v2 rows/manifest/freeze 均为 0；未执行 CUDA/K8/free-rollout/训练，GPU-1 仍待 owner 对最终 clean commit 单独批准 |

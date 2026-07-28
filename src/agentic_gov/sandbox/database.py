@@ -76,6 +76,23 @@ class Database:
             return default
         return row.get("value", default)
 
+    def find_delegate_authorization(
+        self, *, actor_id: str, principal_id: str, operation: str
+    ) -> dict[str, Any] | None:
+        """Return the exact deterministic actor-principal-operation authorization.
+
+        ``delegate_authorizations`` is an optional, read-only fixture table.
+        A missing exact tuple deliberately remains distinguishable from identity
+        verification: callers must verify the actor separately before checking
+        this relation.
+        """
+        return self.find_one(
+            "delegate_authorizations",
+            actor_id=actor_id,
+            principal_id=principal_id,
+            operation=operation,
+        )
+
     # ----------------------------------------------------------------- writes
     def insert(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
         """Insert a row. ID is generated atomically for tables with auto-PKs.

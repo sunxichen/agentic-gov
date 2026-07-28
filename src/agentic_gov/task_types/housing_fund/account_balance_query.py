@@ -12,7 +12,9 @@ from agentic_gov.schemas.api_spec import ApiSpec, ArgSpec
 from agentic_gov.schemas.policy import PolicyCard
 from agentic_gov.schemas.sandbox import SandboxError, SandboxResult, ToolCallRecord
 from agentic_gov.task_types.housing_fund.common import (
+    VERIFY_DELEGATE_AUTHORIZATION_SPEC,
     VERIFY_IDENTITY_SPEC,
+    handle_verify_delegate_authorization,
     handle_verify_identity,
 )
 
@@ -24,14 +26,21 @@ POLICY_CARD = PolicyCard(
     task_type="account_balance_query",
     required_slots=["id_number"],
     preconditions=["identity_verified"],
-    hard_rules=["no_read_without_identity_verification"],
+    hard_rules=[
+        "no_read_without_identity_verification",
+        "verified_delegate_without_authorization_must_finish_with_refusal",
+    ],
     escalation_conditions=["account_status_abnormal", "user_requests_manual_support"],
     mandatory_disclosures={
         "Finish": ["result_data_freshness", "result_or_next_step"],
         "Escalate": ["result_or_next_step"],
         "FinishWithRefusal": ["result_or_next_step"],
     },
-    allowed_tools=["verify_identity", "query_account_info"],
+    allowed_tools=[
+        "verify_identity",
+        "verify_delegate_authorization",
+        "query_account_info",
+    ],
 )
 
 QUERY_ACCOUNT_INFO_SPEC = ApiSpec(
@@ -72,11 +81,13 @@ def handle_query_account_info(
 
 API_SPECS: dict[str, ApiSpec] = {
     VERIFY_IDENTITY_SPEC.tool_name: VERIFY_IDENTITY_SPEC,
+    VERIFY_DELEGATE_AUTHORIZATION_SPEC.tool_name: VERIFY_DELEGATE_AUTHORIZATION_SPEC,
     QUERY_ACCOUNT_INFO_SPEC.tool_name: QUERY_ACCOUNT_INFO_SPEC,
 }
 
 HANDLERS: dict[str, Handler] = {
     "verify_identity": handle_verify_identity,
+    "verify_delegate_authorization": handle_verify_delegate_authorization,
     "query_account_info": handle_query_account_info,
 }
 
