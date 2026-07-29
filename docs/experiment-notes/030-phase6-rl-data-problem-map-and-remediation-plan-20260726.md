@@ -437,13 +437,51 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > simulator、CUDA、provider、generation、training、Bridge-32、canary、C20 或
 > hard_val_v2；P2-T14 必须等待 clean implementation commit、canonical
 > OWNER_APPROVED receipt 及其 out-of-band SHA 和 exact GPU approval。
+>
+> **【Stage P2 corrected GPU probe 与最终关闭 · 2026-07-29 · 追加】**
+> owner 精确批准 implementation commit
+> `5a8b4222c290d01016b65b5bdc649e39ca11b67e`、packet
+> `163f52e88a34141b2ed3736ac48b8f8207215012497a37ee20db39be78cc54ed`、
+> canonical receipt
+> `beadc172079832550f588d553b1e1c7cda2d2f8ed382c8d86f6177ec26124cc0`
+> 与 exact 32×K8=256 GPU probe。首次启动在 episode 0 前因固定 interpreter
+> 默认路径不可见既有 vLLM runtime 而停止；确认 run root 完全为空后，依据 owner
+> 对非科学性 run-local fix 的 waiver，注入既有 vLLM site-packages/PATH 并复用
+> 同一 receipt 重启。interpreter、model、simulator、packet、membership、policy
+> 与 receipt identity 均未改变。
+>
+> corrected evidence 完成 exact **256/256**。24 个 FWR 的 strict-success
+> histogram 为 `0=11, 1=8, 2=3, 3=2, 4-8=0`，仅
+> `sr6s2min_034/_038/_040/_041/_045` 五个 task 落在 2-6/8，低于 branch A
+> threshold 6；八个 Escalate anchors 均为 6-8/8。failure decomposition 为
+> terminal 142、disclosure 111、mandatory disclosure 111、format 1、
+> hard violation 1、state 0、unreliable evidence 0。D-P2-4 因而机械输出
+> **`NOT_ELIGIBLE`**，`downstream_authorization=false`。
+>
+> report file / evidence-ledger SHA-256 分别为
+> `73b19187fe391d92a1a6a08e9dece9c40bc7920154a1260f90f0aafdb02b9b30` /
+> `9517081191d177519aa820f78888cec9dcebfa92cca444b40924e302ba592c02`；
+> 两块 RTX 4090 均回到 0 MiB/0%，零 residual compute process。执行 evidence
+> 位于 `phase6/artifacts/plan030_p2_corrected_execution_evidence/`。
+>
+> Stage P2 因此以 **validated Branch B hard stop** 关闭。历史 400+400 proposal
+> 保持 superseded/unapproved；新的 owner-review-only proposal 为 144 条新 FWR
+> trajectories（六个新 trigger families，每族 24）加 144 条 frozen retention，
+> 共 288 supervised rows，从 C15 做一轮 `learning_rate <= 5e-6` LoRA；上限为
+> 双 RTX 4090、training 1.5h、evaluation 3h、total 4.5h。proposal 不授权
+> generation、provider、CUDA、training 或 evaluation，必须先提交
+> family-disjoint inventory，再取得 exact packet/receipt/GPU approval，并在
+> corrected probe 与 hard_val_v1_prime 报告后停下由 owner 复核。
+> closure artifact SHA-256 为
+> `266efefa24bdc6b0b78cd6b180b190535904d91512314710d7e1c85d63c26c77`。
+> 未启动 Bridge-32、canary、C20、hard_val_v2 或任何 downstream action。
 
 **对"SFT 增强会不会让 RL 数据全变容易"的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
 2. Range-80 中 SFT 训练集原样复用的 30 条在 SFT 自己身上仅 4.00/8（未见过的 50 条 4.38/8）——**SFT 见过 ≠ 学会，2–6/8 的空间大量存在**；
 3. 补丁与 RL 池 family-disjoint：SFT 教"存在这种行为"，RL 学"跨 surface 泛化与稳定性"，二者不重叠。
 
-### S4 Bridge 重建 + C15→C20 canary（外形不变）
+### S4 Bridge 重建 + C15→C20 canary（外形不变；corrected Branch B 下未进入）
 
 - Bridge-32 组成维持 16F/2E/2FWR anchors + 6+6 新 bridge；但 6+6 必须来自 S2/S3 的有效 2–6/8 候选；FWR anchor 复核（当前 anchor 大概率是模板族，若是则替换为有效非模板 2–6/8）。
 - Canary 外形不变：5 步 × 8 组 × K8 = 40 曝光 / 320 rollouts，C20 硬停。
@@ -658,3 +696,4 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-28 | Stage P2 GPU-1 实际执行：commit `7213022f` 上 S2.4 完成 20/20 但 strict 1/20；owner 单独豁免后 S3 完成 384/384；D-P2-4 分类 35/5/8/0 并输出 Branch B；保留 exact ledger/report/waiver/资源释放证据 | 实际新增 exposure 为 S2.4=20、S3=384；Branch B hard stop 生效；未训练、未 admission、未调用 provider、未启动 Bridge-32/C20/hard_val_v2/downstream |
 | 2026-07-28 | Branch B owner patch proposal：C15 上 400 新 FWR + 400 retention、8 个全新 disjoint families、small-LR 单轮 LoRA、双 4090 最多 5 小时、后测 1792 episodes | 仅提案与机械 proof contract；未授权 generation/CUDA/training/provider/evaluation/downstream |
 | 2026-07-28 | Stage P2 测量契约纠偏：历史 Branch B 改列机械可复现但非诊断；reveal-aware S2.4 exact replay 发现 2 条 `never_reveal` 主动泄漏；owner 批准 5 项 terminal semantics，并将 third-party 全部 quarantine、delegation 留给未来 hard_val_v2 | 历史 evidence/exposure 不变；400-row patch 不执行；corrected probe 目标为 24 FWR + 8 Escalate anchors、32×K8=256，GPU 仍待单独批准 |
+| 2026-07-29 | Stage P2 corrected probe 从 commit `5a8b4222`、receipt `beadc172...` 完成 256/256；corrected D-P2-4 为 `NOT_ELIGIBLE`，五个 FWR task 落在 2-6/8，threshold=6；report/ledger=`73b19187...`/`95170811...` | Stage P2 关闭为 validated Branch B；历史 400+400 proposal superseded，新 144+144 proposal 仅供 owner review；training、Bridge-32、canary、C20、hard_val_v2 与 provider/downstream 均未授权 |

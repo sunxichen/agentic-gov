@@ -397,7 +397,8 @@ C15 训练完成后，对 158 条任务重新各运行 8 次。
 | Bridge 候选 | 已生成 24 | 经过 K8 寻找可学习的中间难度任务 | 尚未训练 |
 | Bridge-32 | 目标 32 | K8 后冻结的 C15→C20 训练集 | 尚未冻结 |
 | P2 S2-min 准入层 | 76 = 48 admitted + 28 eval-reserved | 为 S3/后续梯度路径排除与 hard_val_v1_prime 相撞的家族 | **否；仅 CPU disposition** |
-| P2 S3 C15 K8 schedule | 48×K8 = 384 episodes | 在 admitted 48 上测 D-P2-4 难度带 | **已冻结，未执行** |
+| P2 S3 C15 K8 schedule | 48×K8 = 384 episodes | 历史 D-P2-4 难度带 | **已执行；后经复核列为 non-diagnostic** |
+| P2 corrected C15 K8 schedule | 32×K8 = 256 episodes | 24 个有效 FWR + 8 个 Escalate anchors 的纠偏诊断 | **已执行；validated Branch B，非训练** |
 | hard_val_v2 absent-delegation 契约 | 0 rows | 先落地环境/tool/policy/golden/invariant 与训练语义不相撞证明 | 否；生成/freeze 仍待 owner |
 
 ## 12. 当前结论
@@ -750,6 +751,40 @@ R2 packet evidence 位于
 commit、canonical owner receipt 及其 out-of-band SHA、new run root 与 exact
 GPU approval。
 
+owner 随后精确批准 implementation commit
+`5a8b4222c290d01016b65b5bdc649e39ca11b67e`、packet
+`163f52e88a34141b2ed3736ac48b8f8207215012497a37ee20db39be78cc54ed`、
+receipt
+`beadc172079832550f588d553b1e1c7cda2d2f8ed382c8d86f6177ec26124cc0`
+及 exact 32×K8 GPU probe。首次启动在 episode 0 前因固定 interpreter 默认路径
+不可见既有 vLLM runtime 而停止；确认 run root 为空后，按 owner 的非科学性
+run-local waiver 注入既有 vLLM site-packages/PATH 并复用同一 receipt 重启，
+scientific identity 未变化。
+
+corrected probe 完成 exact **256/256**。24 个 FWR 的 strict-success histogram 为
+`0=11, 1=8, 2=3, 3=2, 4-8=0`，仅
+`sr6s2min_034/_038/_040/_041/_045` 五个 task 落在 2-6/8，低于 threshold 6；
+八个 Escalate anchors 均为 6-8/8。failure decomposition 为 terminal 142、
+disclosure 111、mandatory disclosure 111、format 1、hard violation 1、
+state 0、unreliable evidence 0。因此 corrected D-P2-4 输出
+`NOT_ELIGIBLE`、`downstream_authorization=false`，将 Stage P2 科学结论关闭为
+**validated Branch B**。report / evidence-ledger SHA-256 分别为
+`73b19187fe391d92a1a6a08e9dece9c40bc7920154a1260f90f0aafdb02b9b30` /
+`9517081191d177519aa820f78888cec9dcebfa92cca444b40924e302ba592c02`；
+两块 RTX 4090 均已释放且零 compute process。
+
+本次新增实际 diagnostic exposure 为 256 episodes，故 Stage P2 累计实际
+diagnostic exposure 为历史 404 + corrected 256 = **660 episodes**；训练
+exposure 仍为 0。历史 400+400 proposal 保持 superseded/unapproved。新的
+owner-review-only proposal 为 144 条新 FWR（六个新 trigger families，每族 24）
+加 144 条 frozen retention，共 288 supervised rows，从 C15 做单轮
+`learning_rate <= 5e-6` LoRA；必须先通过 family-disjoint inventory，并另行批准
+generation、training packet、receipt 与 GPU budget。closure artifact 位于
+`phase6/artifacts/plan030_p2_corrected_execution_evidence/P2_branch_b_closure.json`，
+SHA-256
+`266efefa24bdc6b0b78cd6b180b190535904d91512314710d7e1c85d63c26c77`。
+未启动训练、provider、Bridge-32、canary、C20 或 hard_val_v2。
+
 Lane C 同批只落地 `hv2_delegate_authorization_absent` 环境契约：
 deterministic actor-principal-operation fixture lookup、
 `verify_delegate_authorization → DELEGATION_NOT_FOUND`、FWR policy rule、
@@ -765,7 +800,7 @@ sr6_s2min_rare_action_v1 (76, immutable)
       ├─ admitted 48 → historical S3 C15 K8 schedule 384（已执行；非诊断）
       └─ eval-reserved 28 → 禁止所有梯度路径
 
-corrective disposition（additive，已 freeze；未执行）
+corrective disposition（additive，已 freeze；已执行 diagnostic probe）
   ├─ FWR 24 = contract-not-filed 8 + no-active-loan 8 + cooldown 8
   ├─ Escalate anchors 8 = user_requests_manual 8
   └─ quarantine 16 = third_party 16
@@ -829,6 +864,7 @@ Lane C absent-delegation contract → hard_val_v2 rows/freeze 仍为 0
 | 2026-07-28 | Stage P2 GPU-1 实际执行：S2.4 20/20 strict 1/20；owner 单独豁免后 S3 384/384；D-P2-4 分类 35/5/8/0 并输出 Branch B | 实际 eval/probe exposure 新增 404 episodes；训练 exposure 仍为 0，48/28 membership 不变，无 provider/Bridge-32/C20/hard_val_v2/downstream action |
 | 2026-07-28 | Stage P2 corrective disposition：历史 48-task S3 保留为 non-diagnostic；third-party 16 quarantine；corrected probe 待冻结为 contract-not-filed 8 + no-active-loan 8 + cooldown 8 + manual anchors 8 | additive usage reclassification only；历史 bytes/exposure 不变，训练 exposure=0，corrected 256 episodes 尚未获 GPU 批准 |
 | 2026-07-28 | Stage P2 corrected probe 已冻结 exact 32×K8=256，并完成 owner-gated CPU packet；policy/packet/freeze=`fea82a0b...`/`163f52e8...`/`00ba877a...` | 新增 diagnostic-only membership 与未执行 packet；实际 exposure 与训练 exposure 均不增加，P2-T14 仍需 clean commit、canonical receipt 和 exact GPU approval |
+| 2026-07-29 | Stage P2 corrected probe 从 commit `5a8b4222` 按 receipt `beadc172...` 完成 256/256；corrected D-P2-4 为 `NOT_ELIGIBLE`，五个 FWR task 落在 2-6/8，threshold=6；report/ledger=`73b19187...`/`95170811...` | 新增 256 diagnostic episodes，P2 累计 diagnostic exposure=660、training exposure=0；Stage P2 关闭为 validated Branch B，所有 downstream action 仍未授权 |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

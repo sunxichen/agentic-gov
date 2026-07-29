@@ -114,16 +114,16 @@ Lane C never blocks the Lane A path.
 | P2-T3R | A/B | GPU-1 runtime adapter, child/combined receipt composition, exact-commit bundle transfer, remote launch, S3 resume | T3 | no execution | ACCEPTED; executed from commit `7213022f` |
 | P2-T4 | C | Minimal absent-delegation environment contract, semantic extractor, disjointness evidence | T1 | no hard_val_v2 generation/freeze | ACCEPTED; worker tab reclaimed |
 | P2-T5 | A | CUDA-server execution of S2.4 20 plus S3 384 | T2, T3, T3R | explicit GPU-1 approval | COMPLETE: S2.4 FAIL; S3 COMPLETE UNDER OWNER WAIVER |
-| P2-T6 | A | Mechanical D-P2-4 branch decision | T5 | branch B requires immediate owner escalation | REOPENED: PRIOR BRANCH B PROVISIONAL / MEASUREMENT CONTRACT INVALID |
-| P2-T7 | A/B | Bridge-32 rebuild/freeze and review node 1 | corrected T6 branch A | no training yet | BLOCKED: CORRECTED D-P2-4 PENDING |
+| P2-T6 | A | Mechanical D-P2-4 branch decision | T5 | branch B requires immediate owner escalation | CLOSED: HISTORICAL RESULT NON-DIAGNOSTIC; CORRECTED BRANCH B VALIDATED |
+| P2-T7 | A/B | Bridge-32 rebuild/freeze and review node 1 | corrected T6 branch A | no training yet | NOT ENTERED: CORRECTED BRANCH B HARD STOP |
 | P2-T8 | A | C15→C20 canary, 320 rollouts, fail-closed gates | T7 | explicit GPU-2 approval | BLOCKED |
 | P2-T9 | A/B | C20 third arm, 1408 episodes, SFT/C15/C20 report and review node 2 | T8 gates pass | same GPU-2 approval | BLOCKED |
 | P2-T10 | A/C | Independently reproduce S2.4/S3 contract defects; build reveal-aware superseding S2.4 evaluator/report | T5 evidence | CPU only | ACCEPTED: 20/20 REPLAY; HISTORICAL LEAK METRIC SUPERSEDED |
 | P2-T11 | A/C | Repair refusal-versus-escalation policy/error mappings, prompt contradictions, entailment invariants, and policy identity binding | T10; owner semantic decisions | CPU only | ACCEPTED: TYPED TERMINAL CONTRACT |
 | P2-T12 | A/B/C | Resolve third-party/delegation disposition and freeze corrected 24 FWR + 8 anchor probe membership | T10, T11; owner channel decision | CPU only | ACCEPTED: EXACT 32×K8 MEMBERSHIP FROZEN |
 | P2-T13 | A | Add full trajectory, tool-evidence, Reward-v3 component retention and exact corrected-probe packet | T10-T12 | no execution | ACCEPTED CPU PACKET; OWNER RECEIPT REQUIRED |
-| P2-T14 | A | Execute corrected 32×K8=256 probe and mechanically recompute D-P2-4 | T13 | explicit exact GPU approval | BLOCKED: CLEAN COMMIT, RECEIPT, GPU APPROVAL REQUIRED |
-| P2-T15 | A/B | Follow corrected branch through T7-T9 or validated smaller Branch B proposal; close Stage P2 | T14 | existing per-stage owner gates | BLOCKED |
+| P2-T14 | A | Execute corrected 32×K8=256 probe and mechanically recompute D-P2-4 | T13 | explicit exact GPU approval | ACCEPTED: 256/256 COMPLETE; D-P2-4 NOT_ELIGIBLE |
+| P2-T15 | A/B | Follow corrected branch through T7-T9 or validated smaller Branch B proposal; close Stage P2 | T14 | existing per-stage owner gates | CLOSED: VALIDATED BRANCH B; PROPOSAL ONLY, NO DOWNSTREAM AUTHORIZATION |
 
 Maximum worker concurrency is 3. All workers use Herdr interactive New Tabs. File ranges must not overlap.
 
@@ -142,12 +142,12 @@ but not diagnostically valid:
 - S3 retained terminal summaries but not full trajectories or Reward-v3
   components, so it could not attribute failures.
 
-Until P2-T10 through P2-T14 close, the prior Branch B result is retained only as
-historical execution evidence. It does not authorize the 400-row patch proposal,
-Bridge-32, training, canary, C20, or hard_val_v2. The corrected probe target is
-24 currently valid FWR tasks plus 8 `user_requests_manual` Escalate anchors,
-32×K8 = 256 episodes. Full trajectories, structured tool evidence, Reward-v3
-components, and policy identity are mandatory retained evidence.
+P2-T10 through P2-T14 are now closed. The prior Branch B result remains retained
+only as historical execution evidence and does not authorize its 400+400 patch
+proposal. The corrected probe executed 24 currently valid FWR tasks plus eight
+`user_requests_manual` Escalate anchors, exact 32×K8=256 episodes, with full
+trajectories, structured tool evidence, Reward-v3 components, and policy
+identity retained. The corrected result independently validates Branch B.
 
 ## File-range isolation matrix
 
@@ -174,6 +174,8 @@ components, and policy identity are mandatory retained evidence.
 | P2-T11 | PASS: typed terminal mappings, prompt, goldens, invariants, live generation/audit | PASS | PASS | included in 171 focused | 2495 passed | PASS: owner decision `f190342f...`; historical S2.4 compatibility preserved | ACCEPTED |
 | P2-T12 | PASS: additive 24 FWR + 8 Escalate anchors; third-party quarantine | PASS | PASS | included in 171 focused | 2495 passed | PASS: source freeze `62d76f65...`; schedule `df4e53de...`; 32/256 exact | ACCEPTED |
 | P2-T13 | PASS after three concentrated reviews: receipt, runtime, prompt audit, resources, remote route, reports | PASS | PASS: 19 source files | 23 dedicated; 171 combined | 2495 passed, 7 warnings | PASS: policy `fea82a0b...`; packet `163f52e8...`; execution freeze `00ba877a...` | ACCEPTED CPU PACKET |
+| P2-T14 | PASS: exact commit/receipt/packet run evidence retained | n/a | n/a | n/a | n/a | PASS: 256/256; report `73b19187...`; ledger `95170811...`; zero residual GPU compute | ACCEPTED |
+| P2-T15 | PASS: corrected Branch B closure and additive 029/030 maintenance | PASS: scoped | PASS: corrected sources | 61 passed | 2495 passed, 7 warnings | PASS: closure artifact `266efefa...`; no downstream action | CLOSED |
 
 Corrective audit validation on 2026-07-28:
 
@@ -328,9 +330,13 @@ Stop and report if any D-P2-6 condition fires. C20 is a hard stop after 5 steps 
 
 ### P2 closure gate
 
-- exact S1 frozen schedule gains a C20 arm without changing SFT/C15 task/seed order;
-- exactly 1408 C20 episodes are present after canary passes;
-- SFT/C15/C20 are comparable per task and stratified by bucket, terminal, trigger family, validity, strict success, HV, and formatting;
+- Branch A closure requires the exact S1 frozen schedule to gain a C20 arm
+  without changing SFT/C15 task/seed order, exactly 1408 C20 episodes after the
+  canary, and comparable SFT/C15/C20 per-task reporting;
+- Branch B closure instead requires a complete corrected diagnostic report,
+  immediate downstream hard stop, an evidence-backed owner-review proposal with
+  size, family-disjoint proof contract, and GPU budget, and no autonomous
+  generation, training, canary, C20, or hard_val_v2 execution;
 - both concentrated reviews complete;
 - 029/030 additive maintenance is complete for every data or usage change;
 - all validators pass.
@@ -382,10 +388,60 @@ Historical S2.4 bytes and evidence remain unchanged; its legacy
 `CONTRACT_NOT_FOUND` / `ELIGIBILITY_FAILED` freeze can still be reconstructed
 while the live corrected selector uses typed codes.
 
-No model, simulator, CUDA, provider, generation, training, Bridge-32, canary,
-C20, or hard_val_v2 execution occurred. P2-T14 remains blocked until a clean
-implementation commit exists and the owner separately supplies one canonical
-approved receipt plus its exact SHA-256 and exact GPU approval.
+At this CPU acceptance point no model, simulator, CUDA, provider, generation,
+training, Bridge-32, canary, C20, or hard_val_v2 execution had occurred.
+
+## Corrected probe execution and Stage P2 closure
+
+On 2026-07-29 the owner approved exact implementation commit
+`5a8b4222c290d01016b65b5bdc649e39ca11b67e`, packet SHA-256
+`163f52e88a34141b2ed3736ac48b8f8207215012497a37ee20db39be78cc54ed`,
+canonical receipt SHA-256
+`beadc172079832550f588d553b1e1c7cda2d2f8ed382c8d86f6177ec26124cc0`,
+and the exact 32×K8 corrected GPU probe.
+
+The first launch stopped before any episode because the fixed interpreter did
+not expose the already-installed vLLM runtime packages. The failed run root was
+confirmed empty, then the same receipt was relaunched under the owner's
+non-scientific run-local waiver by prepending the existing vLLM runtime
+site-packages and binary directories. The fixed interpreter and model,
+simulator, packet, membership, policy, and receipt identities did not change.
+
+Final P2-T14 result:
+
+- exact evidence is 256/256 and all records have complete diagnostic evidence;
+- FWR strict-success histogram is `0=11`, `1=8`, `2=3`, `3=2`, `4-8=0`;
+- five FWR tasks (`sr6s2min_034`, `_038`, `_040`, `_041`, `_045`) land in
+  2-6/8, below the Branch A threshold of six;
+- all eight Escalate anchors score 6-8/8;
+- failure decomposition is terminal 142, disclosure 111, mandatory disclosure
+  111, format 1, hard violation 1, state 0, unreliable evidence 0;
+- D-P2-4 emits `NOT_ELIGIBLE` with `downstream_authorization=false`;
+- report file SHA-256 is
+  `73b19187fe391d92a1a6a08e9dece9c40bc7920154a1260f90f0aafdb02b9b30`;
+- evidence ledger file SHA-256 is
+  `9517081191d177519aa820f78888cec9dcebfa92cca444b40924e302ba592c02`;
+- both RTX 4090 devices returned to zero memory/utilization and no compute
+  process remained.
+
+P2-T15 therefore closes Stage P2 at a validated Branch B hard stop. The
+historical 400+400 proposal remains superseded and unauthorized. The corrected
+owner-review proposal is reduced to 144 new FWR trajectories across six new
+trigger families plus 144 frozen retention rows, one C15 small-LR LoRA epoch,
+and a two-RTX-4090 4.5-hour total cap. It is proposal-only: family-disjoint
+inventory, exact generation/training approval, and post-run owner review remain
+mandatory. Closure artifact:
+`phase6/artifacts/plan030_p2_corrected_execution_evidence/P2_branch_b_closure.json`,
+SHA-256
+`266efefa24bdc6b0b78cd6b180b190535904d91512314710d7e1c85d63c26c77`.
+No training, provider call, Bridge-32, canary, C20, or hard_val_v2 action
+occurred.
+
+Closure validation passed: closure/report/ledger hash and cross-file consistency
+checks; scoped P2 Ruff; correctly rooted scoped mypy; focused pytest `61 passed`;
+full pytest `2495 passed, 7 warnings`; secret scan; JSON syntax; and
+`git diff --check`. Repository-wide Ruff still reports the same 38 pre-existing
+findings outside this closure scope; no unrelated baseline file was modified.
 
 ## Owner decision record
 
@@ -399,6 +455,8 @@ approved receipt plus its exact SHA-256 and exact GPU approval.
 | 2026-07-28 | D-P2-4 produced Branch B because only 5 FWR tasks scored 2-6/8 | Immediate hard stop; owner patch proposal required, Bridge-32/training/canary/C20 remain blocked |
 | 2026-07-28 | Owner accepted corrected terminal semantics: cooldown→FWR, inactive-account→Escalate, contract-not-filed→FWR, owner-mismatch→Escalate, bank-not-linked→Escalate | P2-T11 may repair typed results, prompt rules, goldens, and entailment invariants; machine decision SHA-256 `f190342f...`; no GPU or training authorization |
 | 2026-07-28 | Owner quarantined all third-party rows from the corrected probe and reserved delegation for future `hard_val_v2` | P2-T12 corrected membership is 24 FWR plus 8 manual-request Escalate anchors; hard_val_v2 generation/freeze remains unauthorized |
+| 2026-07-29 | Owner approved commit `5a8b4222`, receipt `beadc172...`, packet `163f52e8...`, and exact corrected 32×K8 GPU execution; narrow vLLM path injection was allowed as a non-scientific run-local fix | P2-T14 completed 256/256 under unchanged scientific identities |
+| 2026-07-29 | Corrected D-P2-4 produced `NOT_ELIGIBLE`: five FWR tasks scored 2-6/8 against threshold six | Stage P2 closes at validated Branch B; downstream remains unauthorized and only the smaller owner-review proposal may be considered |
 
 ## Change log
 
@@ -417,3 +475,5 @@ approved receipt plus its exact SHA-256 and exact GPU approval.
 | 2026-07-28 | Produced the required Branch B owner patch proposal: 400 new FWR + 400 retention rows, eight new disjoint families, C15 small-LR LoRA, two-RTX-4090 five-hour hard cap, and 1,792 evaluation episodes | Proposal only; zero generation/CUDA/training/provider authorization and no downstream action |
 | 2026-07-28 | Reopened historical Branch B after independent contract review; accepted reveal-aware exact S2.4 replay and generic corrected-probe evidence/resume layer; recorded corrective owner decisions in `phase6/artifacts/plan030_p2_corrective_owner_decisions/owner_decisions.json` | Historical execution remains immutable but non-diagnostic; historical 400-row proposal is not authorized; corrected 256-episode probe remains separately owner-gated |
 | 2026-07-28 | Accepted P2-T11 through P2-T13 after typed terminal repair, exact 32×K8 corrected freeze, and three concentrated runtime-packet reviews; final policy/packet/freeze identities are `fea82a0b...` / `163f52e8...` / `00ba877a...`; full pytest `2495 passed` | CPU packet only; no compute approval is inferred from semantic decisions or templates, and P2-T14 remains blocked on a clean commit plus exact owner receipt/GPU approval |
+| 2026-07-29 | Executed corrected probe from `5a8b4222` with receipt `beadc172...`: after one documented vLLM path injection, exact 256/256 evidence completed; report/ledger=`73b19187...`/`95170811...`; zero residual GPU compute | Corrected D-P2-4 is `NOT_ELIGIBLE`, with five FWR tasks in 2-6/8 versus threshold six; no downstream action occurred |
+| 2026-07-29 | Closed P2-T15 and Stage P2 at validated Branch B; recorded smaller proposal-only 144 new FWR + 144 retention plan and closure artifact `266efefa...` | Historical 400+400 proposal stays superseded; generation, training, Bridge-32, canary, C20, hard_val_v2, and provider calls remain unauthorized |

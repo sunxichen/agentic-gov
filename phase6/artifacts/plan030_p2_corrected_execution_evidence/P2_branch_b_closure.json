@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "stage": "PLAN030-P2",
+  "status": "CLOSED_VALIDATED_BRANCH_B",
+  "closed_at_utc": "2026-07-29",
+  "corrected_gate": {
+    "gate_id": "D-P2-4",
+    "branch_eligibility": "NOT_ELIGIBLE",
+    "downstream_authorization": false,
+    "episode_count": 256,
+    "fwr_population": 24,
+    "fwr_2_to_6_of_8_count": 5,
+    "threshold_minimum_fwr_tasks": 6,
+    "fwr_in_band_task_ids": [
+      "sr6s2min_034",
+      "sr6s2min_038",
+      "sr6s2min_040",
+      "sr6s2min_041",
+      "sr6s2min_045"
+    ],
+    "escalate_anchor_strict_success_range": [
+      6,
+      8
+    ]
+  },
+  "scientific_interpretation": {
+    "diagnostic_complete": true,
+    "evidence_reliability_failures": 0,
+    "dominant_failure_modes": {
+      "terminal": 142,
+      "disclosure": 111,
+      "mandatory_disclosure": 111
+    },
+    "conclusion": "C15 does not provide the preregistered minimum supply of learnable FWR tasks under the corrected typed terminal contract. Strong Escalate anchors and complete evidence make this a validated Branch B outcome rather than a simulator-health or evidence-completeness failure."
+  },
+  "evidence_identity": {
+    "implementation_commit": "5a8b4222c290d01016b65b5bdc649e39ca11b67e",
+    "packet_sha256": "163f52e88a34141b2ed3736ac48b8f8207215012497a37ee20db39be78cc54ed",
+    "owner_receipt_sha256": "beadc172079832550f588d553b1e1c7cda2d2f8ed382c8d86f6177ec26124cc0",
+    "report_file_sha256": "73b19187fe391d92a1a6a08e9dece9c40bc7920154a1260f90f0aafdb02b9b30",
+    "evidence_ledger_sha256": "9517081191d177519aa820f78888cec9dcebfa92cca444b40924e302ba592c02",
+    "evidence_verified": "256/256",
+    "zero_residual_gpu_compute": true
+  },
+  "governance": {
+    "historical_400_plus_400_proposal": "SUPERSEDED_NOT_AUTHORIZED",
+    "bridge_32": "BLOCKED",
+    "training": "NOT_AUTHORIZED",
+    "canary": "BLOCKED",
+    "c20": "BLOCKED",
+    "hard_val_v2": "NOT_AUTHORIZED",
+    "provider_calls": "NOT_AUTHORIZED"
+  },
+  "owner_review_patch_proposal": {
+    "status": "PROPOSAL_ONLY_NOT_AUTHORIZED",
+    "starting_checkpoint": "C15",
+    "training_shape": {
+      "method": "single small-LR LoRA epoch",
+      "learning_rate_max": 0.000005,
+      "new_fwr_trajectories": 144,
+      "new_trigger_families": 6,
+      "trajectories_per_family": 24,
+      "family_allocation": {
+        "contract_not_filed": 2,
+        "no_active_loan": 2,
+        "cooldown": 2
+      },
+      "frozen_retention_rows": 144,
+      "total_supervised_rows": 288
+    },
+    "family_disjoint_proof_required": {
+      "status": "MUST_PASS_BEFORE_GENERATION_OR_TRAINING",
+      "new_families_must_not_overlap": [
+        "corrected_probe_source_families",
+        "plan030_p2_eval_reserved_families",
+        "hard_val_v1_prime_held_out_families",
+        "reserved_future_hard_val_v2_families",
+        "Range-80 training families"
+      ],
+      "retention_provenance": "validated existing training material only; report separately from new FWR rows"
+    },
+    "gpu_budget_cap": {
+      "hardware": "up to 2x NVIDIA GeForce RTX 4090",
+      "training_hours_max": 1.5,
+      "evaluation_hours_max": 3.0,
+      "total_hours_max": 4.5
+    },
+    "evaluation_budget_if_separately_approved": {
+      "corrected_probe_episodes": 256,
+      "hard_val_v1_prime_c15_vs_patch_episodes": 1408,
+      "total_episodes": 1664
+    },
+    "required_owner_gates": [
+      "approve generation inventory and family-disjoint proof",
+      "approve exact training packet, clean commit, receipt, and GPU budget",
+      "review post-training corrected-probe and hard_val_v1_prime reports before any downstream action"
+    ]
+  }
+}
