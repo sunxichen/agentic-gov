@@ -1032,6 +1032,49 @@ full 72-row hard_val_v2 ── DEFERRED_NOT_AUTHORIZED_UNDER_P3
 provider lifetime 22；training=0；eval/K8=0
 ```
 
+### 13.9 Plan 030 Stage P3-T6/T7：GPU-A 执行 packet 与独立 review（execution 仍未授权）
+
+owner 授权 P3-T6 **仅 CPU packet 构建**（无执行）。T6 worker（Grok 4.5 medium，Herdr New Tab）
+产出 additive packet；T7 reviewer（Grok 4.5 high）独立 review 后 remediation 完成。
+
+1. **训练组成（未执行，仅为冻结成员引用）**：exact **288 rows** = 144 FWR（T3 freeze）+ 144
+   retention（96 Finish + 48 Escalate，T4 freeze），全部以 source hash 引用、无行内容复制；
+   一个 LoRA epoch，LR = 5e-6（≤ cap），确定性顺序；起点 C15，输出 label `C15-FWRP`；
+   composition `6aeb5299...`、meta `470cc82a...`、LoRA config `3dc7267b...`。
+2. **same-policy 决策（D-P3-5）**：reuse audit `73eefdee...`/`e79680be...`——corrected-probe
+   C15 arm **REUSE**（live policy identity `fea82a0b...` 与 P2 pin 精确一致，全字段 MATCH）；
+   `hard_val_v1_prime` / surface-12 / absdel-16 C15 **REFRESH**（1632 episodes）。C15-FWRP
+   1888。**冻结 new-episode ceiling 3520**（probe reuse 失败才 3776）。
+3. **schedules**：7 个 K8 schedule 文件，行数 256/1408/96/128（C15-FWRP）+ 1408/96/128（C15），
+   合计精确 3520；eval/gradient disjoint proof PASS（所有交集 0）；surface-12 保持
+   `WITHIN_FAMILY_SURFACE_DIAGNOSTIC_NOT_SEMANTIC_HELDOUT` 标签。
+4. **GPU-A packet**：`phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/`（bundle `2f803d7f...`）；
+   launch fail-closed（无 owner receipt 时 CPU preflight 后 exit 4）；preflight 绑定 14 个
+   packet 数据 digest（F-T7-01 remediation）；receipt 预留 owner-measured tokenizer /
+   simulator tree / fixed-interpreter digest 槽位；hard caps 2×4090 / train ≤1.5h / eval
+   ≤4.0h / total ≤5.5h。
+5. **review**：T7 verdict `READY_WITH_LOW_FINDINGS`（no blocker/high）；reuse audit per-field
+   判定 sound；独立 hash recompute 0 mismatch；medium F-T7-01 当日 remediate（focused tests
+   13→16 passed）；lows F-T7-02..05 记录为 owner-gate items；review self-hash `3fe5755d...`。
+6. **曝光与成员**：provider lifetime 22（new 0）；**training/eval/K8 exposure = 0**；
+   `execution_authorized=false` 冻结进 packet；无 CUDA/model load/SFT/K8/eval/commit/push。
+
+**当前边界与停止点**：
+
+- **P3-T2-T7 ACCEPTED / GPU-A PACKET REVIEW READY / STOP FOR OWNER GPU-A GATE**。
+- GPU-A gate gaps：G-01 clean implementation commit（当前 T6/T7 additive 工作未 commit）；
+  G-02 owner-measured digests；G-03 owner exact receipt（bind packet `2f803d7f...`、freeze
+  contract `89191535...`、reuse audit `e79680be...`、composition `6aeb5299...`、ceiling 3520）。
+- full 72-row `hard_val_v2` 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`；无 C30/S7/Range-160/240。
+
+```text
+P3-T6 packet ── CPU frozen ── execution_authorized=false ── ceiling 3520
+  └─ P3-T7 review ── READY_WITH_LOW_FINDINGS ── F-T7-01 remediated
+P3-T8 GPU-A execution ── BLOCKED pending owner exact receipt
+full 72-row hard_val_v2 ── DEFERRED_NOT_AUTHORIZED_UNDER_P3
+provider lifetime 22；training=0；eval/K8=0
+```
+
 ## 14. 本文的强制维护规则
 
 以下任一情况发生时，必须更新本文：
@@ -1091,6 +1134,7 @@ provider lifetime 22；training=0；eval/K8=0
 | 2026-07-30 | Stage P3 T2–T5 additive 数据/用途层（新增 §13.6 与 §11 表行）：T2 contract freeze `a6e2c697...` / receipt `b9a0529e...`，3 个语义家族 × 6 training strata；T3 exact 144 FWR patch 行（48/48/48，六 strata ×24），freeze `1d20dace...`、manifest `8231b83f...`、tasks tree `efd45af2...`、trajectories `57fd1609...`；T4 exact 96 Finish + 48 Escalate retention，freeze `52ce279b...`、membership `0f0d8624...`；T5 exact 12 surface diagnostics + 16 absent-delegation semantic-heldout（collision=0、ambiguity=0），receipt `adeb03fe...`、freeze `58b52eee...`、manifest `092be479...`、tasks tree `4568f59a...`、finalization report `0e98320c...` | 新增数据层：288 rows 为冻结的**未来** supervised patch 成员，**training exposure 仍为 0**；12+16 为 eval-only，K8/eval 未执行，**eval exposure 为 0**。正式面板为 owner 决定的 exact 54 条（12 条 surface 仅作诊断）；完整 72 行 `hard_val_v2` 为 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`。未修改任何冻结 manifest/hash/历史行；P3-T6、CUDA、model load、SFT、K8、Bridge、GRPO、C20/C25、eval execution、commit、push 均未开始且未授权 |
 | 2026-07-30 | Stage P3-T5C 校正与 live 结果（新增 §13.7 与 §11 表行；§13.6 formal-use 勘误注记）：commit review 判定原 T5 12+16 freeze **非 formal-use 科学可接纳**（absdel principal/delegation 仅 metadata；5 个与 T3 normalized-opening collision；1 internal duplicate；原字节 immutable）。owner 最小校正 18 openings（16 absdel + surf_010/_011）；CPU packet freeze/template/ledger/module=`355338ba...`/`30431446...`/`f171931d...`/`8a012a30...`；live receipt `bf58dbdb...`；observed `deepseek-v4-flash` only；**22 calls**；journal **17/18**；`p3t5_absdel_009` 3/3 耗尽（95/96/95 vs ≤80）；resume 0 calls；corrected freeze/`candidate_openings.json` **未写入**；stdout live/resume=`729aba29...`/`c009c0e0...` | **provider generation exposure +22**；**training exposure=0**；**eval/K8 exposure=0**；17 journal 成功≠frozen membership；无 corrected membership 变更；formal exact-54 **blocked**；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`；STOP BEFORE P3-T6；residual `p3t5_absdel_009` 决策未授权；无 CUDA/model load/training/K8/eval；原 T3/T5 字节未改 |
 | 2026-07-30 | Stage P3-T5C dual-ID style finalization（新增 §13.8；§11 当前 formal membership 行）：owner 要求 dual-ID absent 任务同时具备 principal ID（runtime authorization input）与 actor ID（frozen `reveal_in_opening`）；默认 cap 80，语义类 `absent-delegation AND principal_id_required AND actor_id_required_in_opening` 用 cap 100；无 task-ID special case；5 targets `absdel_001/_007/_009/_013/_015`。历史 live 22 calls / 17/18 **保留不抹除**；**new provider 0**；earliest amended-valid **18/18**（`absdel_009` attempt-01 / 95 chars / deepseek-v4-flash）。additive tree `finalized_dual_id_100_v1/` 28=18+10；style/final/accepted/K8-schedule/CPU-receipt=`e42dd365...`/`454088ca...`/`61b59f4f...`/`1179f265...`/`9f4aeb38...`；review `DUAL_ID_100_FINALIZED_READY`；74 focused tests | **当前 formal membership = additive corrected 12+16**；原 historical freeze 仍 superseded。**provider lifetime total 22**；**training/eval/K8 exposure=0**；`execution_authorized=false`；formal exact-54 membership **READY** 但无执行授权；P3-T6/K8/eval/training 仍 NOT AUTHORIZED / NOT EXECUTED；full 72-row hard_val_v2 仍 deferred；原 T3/T5 immutable |
+| 2026-07-30 | Stage P3-T6/T7（新增 §13.9）：owner 授权 T6 仅 CPU packet 构建；exact 288-row composition（144 FWR + 144 retention，hash 引用无复制）`6aeb5299...`；one LoRA epoch LR 5e-6；same-policy reuse audit `73eefdee...`——probe C15 **REUSE**（policy `fea82a0b...` 精确 MATCH），hard_val/surface/absdel C15 **REFRESH** 1632；C15-FWRP 1888；冻结 ceiling **3520**；disjoint proof PASS；GPU-A packet bundle `2f803d7f...` fail-closed（exit 4 pre-receipt）。T7 独立 review `READY_WITH_LOW_FINDINGS`（no blocker/high；reuse sound；0 hash mismatch）；medium F-T7-01 remediated（preflight 绑 14 digests，focused 13→16 passed）；review `3fe5755d...` | **training/eval/K8 exposure=0**；provider lifetime 22（new 0）；`execution_authorized=false`；无 CUDA/model load/SFT/K8/eval/commit/push；成员仅冻结引用无新数据；STOP FOR OWNER GPU-A GATE（G-01 clean commit / G-02 owner-measured digests / G-03 exact receipt）；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3` |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

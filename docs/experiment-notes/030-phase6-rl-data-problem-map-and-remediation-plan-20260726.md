@@ -596,7 +596,26 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > `phase6/artifacts/plan030_p3_t5_corrective_evidence/`；看板：
 > `phase6/tickets/tickets-phase6-plan030-stage-p3-20260729.md`。
 
-**对"SFT 增强会不会让 RL 数据全变容易"的正面回答**（本轮实测）：
+> **【Stage P3-T6/T7 packet 与 review 注记 · 2026-07-30 · 追加】**
+> owner 授权 P3-T6 **仅 CPU packet 构建**（无执行），T7 独立 review 完成：
+>
+> 1. **packet**：exact 288 rows（144 FWR + 144 retention，hash 引用）；one LoRA epoch LR 5e-6；
+>    C15→`C15-FWRP`；composition `6aeb5299...`；reuse audit `73eefdee...`——probe C15 **REUSE**
+>    （policy `fea82a0b...` 精确 MATCH），hard_val/surface/absdel C15 **REFRESH** 1632；
+>    C15-FWRP 1888；冻结 ceiling **3520**；disjoint proof PASS（交集全 0）；GPU-A packet bundle
+>    `2f803d7f...` fail-closed（无 receipt exit 4；preflight 绑 14 packet digests）。
+> 2. **review**：T7 verdict `READY_WITH_LOW_FINDINGS`（no blocker/high；reuse sound；0 hash
+>    mismatch）；medium F-T7-01 当日 remediate（focused 13→16 passed）；lows F-T7-02..05 为
+>    owner-gate items；review `3fe5755d...`。
+> 3. **边界**：provider lifetime 22（new 0）；training/eval/K8 exposure 0；
+>    `execution_authorized=false`；无 CUDA/model load/SFT/K8/eval/commit/push；
+>    **STOP FOR OWNER GPU-A GATE**（G-01 clean commit；G-02 owner-measured digests；G-03
+>    exact receipt）；full 72-row `hard_val_v2` 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`。
+>
+> 路径：`phase6/data/plan030_p3_t6_packet_v1/`、`phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/`、
+> `phase6/artifacts/plan030_p3_t6_evidence/`、`phase6/artifacts/plan030_p3_t7_review/`。
+
+**对“SFT 增强会不会让 RL 数据全变容易”的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
 2. Range-80 中 SFT 训练集原样复用的 30 条在 SFT 自己身上仅 4.00/8（未见过的 50 条 4.38/8）——**SFT 见过 ≠ 学会，2–6/8 的空间大量存在**；
 3. 补丁与 RL 池 family-disjoint：SFT 教"存在这种行为"，RL 学"跨 surface 泛化与稳定性"，二者不重叠。
@@ -819,4 +838,5 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-29 | Stage P2 corrected probe 从 commit `5a8b4222`、receipt `beadc172...` 完成 256/256；corrected D-P2-4 为 `NOT_ELIGIBLE`，五个 FWR task 落在 2-6/8，threshold=6；report/ledger=`73b19187...`/`95170811...` | Stage P2 关闭为 validated Branch B；历史 400+400 proposal superseded，新 144+144 proposal 仅供 owner review；training、Bridge-32、canary、C20、hard_val_v2 与 provider/downstream 均未授权 |
 | 2026-07-30 | Stage P3 T2–T5 执行状态追加注记（不改写历史提案文字）：contract 更正为 3 语义家族 × 6 training strata（freeze `a6e2c697...` / receipt `b9a0529e...`）；T3 exact 144 FWR（48/48/48、六 strata ×24）freeze `1d20dace...`、manifest `8231b83f...`、tasks tree `efd45af2...`、trajectories `57fd1609...`；T4 exact 96 Finish + 48 Escalate，freeze `52ce279b...`、membership `0f0d8624...`；T5 exact 12 surface diagnostic + 16 absent-delegation（collision=0/ambiguity=0）receipt `adeb03fe...`、freeze `58b52eee...`、manifest `092be479...`、tasks tree `4568f59a...`、report `0e98320c...`；正式面板为 owner 决定的 exact 54 条，完整 72 行 `hard_val_v2` 为 `DEFERRED_NOT_AUTHORIZED_UNDER_P3` | additive 数据/eval 层；288 supervised rows 仅为冻结未来 patch 成员，**training exposure=0**；12+16 为 eval-only 且 K8/eval 未执行，**eval exposure=0**。未修改任何冻结 manifest/hash/checkpoint/历史记录；在 P3-T6 之前停止，GPU-A、SFT patch training、Bridge-32、GRPO canary、C20/C25、eval execution、commit、push 均未授权 |
 | 2026-07-30 | Stage P3-T5C corrective 执行状态追加注记：原 T5 历史 acceptance 对 formal-use readiness **superseded**（原 freeze immutable 但非科学可接纳）；owner 最小校正 18 openings；CPU packet `355338ba...`/`30431446...`/`f171931d...`/`8a012a30...`；live receipt `bf58dbdb...`；observed `deepseek-v4-flash` only；**22 calls**；journal **17/18**；`p3t5_absdel_009` 3/3 耗尽；corrected freeze 未写；stdout live/resume `729aba29...`/`c009c0e0...` | provider generation exposure **+22**；training/eval/K8 exposure **0**；17 journal 成功≠frozen membership；formal exact-54 **blocked**；STOP BEFORE P3-T6；residual 仅 one-target `p3t5_absdel_009` 决策且**未授权**；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`；无 CUDA/model load/training/K8/eval；原 T3/T5 字节未改 |
-| 2026-07-30 | Stage P3-T5C dual-ID finalization 追加注记：owner dual-ID 决策（principal runtime input + actor reveal_in_opening；class cap 100 for 5 absdel targets；no task-ID special case）；historical 17/18 / 22 calls **保留**；new provider 0；earliest amended-valid 18/18；additive tree `finalized_dual_id_100_v1/` 28=18+10；style/final/accepted/K8-schedule/CPU-receipt=`e42dd365...`/`454088ca...`/`61b59f4f...`/`1179f265...`/`9f4aeb38...`；review `DUAL_ID_100_FINALIZED_READY`；74 focused tests | formal exact-54 **membership READY** 但 **无 execution authority**；provider lifetime 22；training/eval/K8 exposure 0；`execution_authorized=false`；P3-T6/K8/eval/training 仍 NOT AUTHORIZED / NOT EXECUTED；full 72-row hard_val_v2 仍 deferred；原 T3/T5 immutable；STOP BEFORE P3-T6 |
+| 2026-07-30 | Stage P3-T5C dual-ID finalization 追加注记:owner dual-ID 决策(principal runtime input + actor reveal_in_opening;class cap 100 for 5 absdel targets;no task-ID special case);historical 17/18 / 22 calls **保留**;new provider 0;earliest amended-valid 18/18;additive tree `finalized_dual_id_100_v1/` 28=18+10;style/final/accepted/K8-schedule/CPU-receipt=`e42dd365...`/`454088ca...`/`61b59f4f...`/`1179f265...`/`9f4aeb38...`;review `DUAL_ID_100_FINALIZED_READY`;74 focused tests | formal exact-54 **membership READY** 但 **无 execution authority**;provider lifetime 22;training/eval/K8 exposure 0;`execution_authorized=false`;P3-T6/K8/eval/training 仍 NOT AUTHORIZED / NOT EXECUTED;full 72-row hard_val_v2 仍 deferred；原 T3/T5 immutable；STOP BEFORE P3-T6 |
+| 2026-07-30 | Stage P3-T6/T7 packet 与 review 追加注记：owner 授权 T6 仅 CPU packet；exact 288 composition `6aeb5299...`（LR 5e-6 / one epoch）；reuse audit `73eefdee...`（probe C15 REUSE；其余 REFRESH 1632；C15-FWRP 1888；ceiling 3520）；disjoint PASS；GPU-A bundle `2f803d7f...` fail-closed；T7 `READY_WITH_LOW_FINDINGS`（no blocker/high）；F-T7-01 remediated（14 digests bound；focused 16 passed）；review `3fe5755d...` | training/eval/K8 exposure 0；provider lifetime 22；`execution_authorized=false`；无 CUDA/model load/SFT/K8/eval/commit/push；STOP FOR OWNER GPU-A GATE（G-01/G-02/G-03）；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3` |
