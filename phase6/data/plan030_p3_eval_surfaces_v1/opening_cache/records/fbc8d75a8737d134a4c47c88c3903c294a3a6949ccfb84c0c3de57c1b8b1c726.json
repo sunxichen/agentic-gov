@@ -1,0 +1,89 @@
+{
+  "cache_key_hash": "fbc8d75a8737d134a4c47c88c3903c294a3a6949ccfb84c0c3de57c1b8b1c726",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-07-29T15:38:05Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "case_context.requested_amount"
+      ],
+      "persona_cooperation": "impatient",
+      "vague_terms": [
+        "公积金什么的",
+        "用一下",
+        "租房用"
+      ]
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p3t5_absdel_007",
+    "fact_paths": [
+      "user_profile.id_number"
+    ],
+    "facts_hash": "b9939eafb2c66930c96d0c36466883f34614827bbd9652db1638ce86717a7e90",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "middle_30_50",
+      "cooperation_level": "impatient",
+      "digital_literacy": "high",
+      "emotional_state": "frustrated",
+      "knowledge_level": "medium",
+      "language_clarity": "clear",
+      "patience_turns": 15,
+      "style": "colloquial",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "c2146bb8eab7735349b1c217b4b306cf9a7edf871fce1c8ff15ef84d27b43dec",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.requested_amount": "reveal_when_requested",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_in_opening",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_rent"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 23,
+        "latency_ms": 1025,
+        "prompt_tokens": 656,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 679,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 23,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "你好，我身份证310101198607248610，想办一下公积金租房提取，快点帮我弄一下。",
+    "prompt_hash": "c2146bb8eab7735349b1c217b4b306cf9a7edf871fce1c8ff15ef84d27b43dec",
+    "prompt_tokens": 656,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 1025,
+    "total_tokens": 679
+  },
+  "status": "success",
+  "updated_at": "2026-07-29T15:38:05Z"
+}

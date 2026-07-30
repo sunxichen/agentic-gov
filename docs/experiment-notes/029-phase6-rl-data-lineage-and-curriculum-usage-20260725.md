@@ -400,6 +400,13 @@ C15 训练完成后，对 158 条任务重新各运行 8 次。
 | P2 S3 C15 K8 schedule | 48×K8 = 384 episodes | 历史 D-P2-4 难度带 | **已执行；后经复核列为 non-diagnostic** |
 | P2 corrected C15 K8 schedule | 32×K8 = 256 episodes | 24 个有效 FWR + 8 个 Escalate anchors 的纠偏诊断 | **已执行；validated Branch B，非训练** |
 | hard_val_v2 absent-delegation 契约 | 0 rows | 先落地环境/tool/policy/golden/invariant 与训练语义不相撞证明 | 否；生成/freeze 仍待 owner |
+| P3 FWR patch 层 | 144 | 冻结的**未来** supervised patch 成员（3 个语义家族 × 6 training strata） | **否；training exposure=0** |
+| P3 retention 层 | 144 = 96 Finish + 48 Escalate | 冻结的未来 patch retention 成员 | **否；training exposure=0** |
+| P3 within-family surface diagnostic | 12 | eval-only 表面诊断，永不支撑语义家族泛化结论；原 T5 freeze 字节仍 immutable | 否；eval exposure=0（diagnostic only） |
+| P3 absent-delegation semantic-heldout（原 T5 freeze，historical） | 16 | 原 12+16 freeze 历史完成但 **formal-use SUPERSEDED**（见 §13.6 勘误 / §13.7）；字节 immutable | 否；eval exposure=0；非当前 formal membership |
+| P3-T5C opening corrective（staging journal only，historical） | 17/18 journal 成功；面板 incomplete | 最小 opening 校正的 immutable attempt journal（§13.7）；当时 **非** accepted/frozen membership | 否；当时 **provider generation exposure +22**；training/eval exposure=0 |
+| P3-T5C dual-ID finalized corrected eval membership（current formal） | 12+16 = 28 | additive 当前 formal membership：`finalized_dual_id_100_v1/` = 18 opening-only replacements + 10 byte-identical untouched（§13.8） | 否；**provider generation lifetime total = 22**（new 0）；**training/eval/K8 exposure=0**；membership READY，execution 未授权 |
+| P3 full 72-row hard_val_v2 | 0 rows | `DEFERRED_NOT_AUTHORIZED_UNDER_P3` | 否；未生成、未 freeze、未授权 |
 
 ## 12. 当前结论
 
@@ -809,6 +816,222 @@ hard_val_v1_prime 176 → 永久 eval-only，不变
 Lane C absent-delegation contract → hard_val_v2 rows/freeze 仍为 0
 ```
 
+### 13.6 Plan 030 Stage P3 T2–T5：冻结的未来 patch 成员与 eval-only 面板（training/eval exposure 均为 0）
+
+2026-07-30 完成 Stage P3 的 T2–T5 四个 additive 层。全部产物为新增数据层，未修改任何既有冻结
+字节、hash、schedule、checkpoint 或历史执行记录。
+
+**T2 科学契约（3 个语义家族 × 6 个 training strata）**：P2 closure proposal 中的“六个新 trigger
+families” 已按 D-P3-2 更正为 **3 个既有语义家族 × 6 个 training strata**（`contract_not_filed` /
+`cooldown` / `no_active_loan` 各 2 strata）。任务 ID、persona、措辞、reveal 时机与任务表面均不得
+升格为语义家族。
+
+- contract freeze SHA-256：`a6e2c697caa2e5c0fe553c2512339092c6677ac1d95551a13c8fc4c46aaeb96a`
+- CPU receipt SHA-256：`b9a0529e1c438123…`（`phase6/artifacts/plan030_p3_contract_evidence/cpu_contract_receipt.json`）
+- 本层 rows generated = 0
+
+**T3 144 条 FWR patch 行（冻结的未来 supervised 成员，未训练）**：
+
+| parent semantic family | stratum A | stratum B | 合计 |
+| --- | ---: | ---: | ---: |
+| `contract_not_filed` | 24 | 24 | 48 |
+| `cooldown` | 24 | 24 | 48 |
+| `no_active_loan` | 24 | 24 | 48 |
+| **合计** | **72** | **72** | **144** |
+
+144 accepted / 0 rejected / 145 provider attempts（ceiling 432）。
+
+- request freeze SHA-256：`1d20dace33f74fcb…`
+- generation manifest SHA-256：`8231b83f66e93274c7ec71ae1f0610e0c679304caf8b7c2c4b5970835aade908`
+- tasks tree SHA-256（144 files）：`efd45af273cecf36809a60fe5d0d51b775cbac89d08a51df661260d480e7b571`
+- accepted trajectories SHA-256：`57fd16095af5c30cfd2685a0287855506fc1fd95eae67e7d069aa5bdd27b9814`
+- 数据路径：`phase6/data/plan030_p3_fwr_patch_v1/`；证据：`phase6/artifacts/plan030_p3_fwr_generation_evidence/`
+
+**T4 144 条 retention 行**：exact 96 Finish + 48 Escalate，新增/模板 FWR retention = 0，全部来自
+已验证的既有训练血缘；上游 source bytes 未变。
+
+- retention freeze SHA-256：`52ce279b002826c0…`
+- membership SHA-256：`0f0d862481a797a1…`
+- 数据路径：`phase6/data/plan030_p3_retention_v1/`；证据：`phase6/artifacts/plan030_p3_retention_evidence/`
+
+**用途界定（关键）**：T3 的 144 行与 T4 的 144 行合计 288 supervised rows，只是**冻结的未来 patch
+成员**。截至本次更新**没有任何一行进入梯度路径**：patch training 未执行，**training exposure = 0**，
+C15 checkpoint、Range-80、C0→C15 课表与历史曝光均未改变。每个 parent FWR family 为
+`48/288 = 16.67%`，任何保留的 trigger family 均未超过 30% 泛化底线。
+
+**T5 eval-only 面板（12 + 16，eval exposure = 0）**：
+
+- **12 条 within-family surface diagnostic**：每个 patch parent family 4 条，payload、source task、
+  normalized opening、reveal 组合与 surface signature 与 T3 完全 disjoint；永久标记
+  `WITHIN_FAMILY_SURFACE_DIAGNOSTIC_NOT_SEMANTIC_HELDOUT`，**永不可**用于支撑语义家族泛化结论。
+- **16 条 absent-delegation semantic-heldout**：仅 `hv2_delegate_authorization_absent`，4 task types
+  × 4 surface/dialogue variants，`verify_delegate_authorization → DELEGATION_NOT_FOUND →
+  FinishWithRefusal`；对全部训练来源的语义抽取 collision=0、ambiguity=0；模板任务禁入本切片。
+- 最终 28 accepted / 0 rejected / 30 attempts（ceiling 84）；两条首次 fail-closed reject 及其
+  attempts/receipts/cache bytes 以 additive 方式原样保留，未回写历史。
+- rotated authorization receipt SHA-256：`adeb03fee9e1d9d7385d85d36e072b47adab39224466eab1f148e4c8ffe655c1`
+- final freeze file SHA-256：`58b52eee1017b3a673b499c4dd580dfe7e8c752cdcd404f3afa012b190ac3b88`
+  （internal final freeze `270ad571…`）
+- generation manifest SHA-256：`092be47991ac6ae8…`
+- tasks tree SHA-256（28 files）：`4568f59a384cc0466af73b74dcb34385214eff793505f47948dfecb7258283fe`
+- finalization report SHA-256：`0e98320cb2757754…`
+- 数据路径：`phase6/data/plan030_p3_eval_surfaces_v1/`；证据：`phase6/artifacts/plan030_p3_eval_surfaces_evidence/`
+- **K8 与 eval 均未执行**（`k8_executed=false`、`eval_executed=false`），故 eval exposure = 0。
+
+**正式测量面与 deferral**：P3 的正式 held-out 面板是 owner 决定的 **exact 54 条** = 38 条
+`hard_val_v1_prime` held-out Escalate + 16 条 absent-delegation FWR。**完整 72 行 `hard_val_v2` 在
+`phase6/data/plan030_p3_contract_v1/decisions.json` 中明确记为
+`DEFERRED_NOT_AUTHORIZED_UNDER_P3`**，本阶段不生成、不 freeze、不评估。
+
+**当前边界**：P3-T6 及其后（patch/eval packet、GPU-A、SFT patch training、Bridge-32、GRPO canary、
+C20/C25、eval execution）**均未开始且未授权**。本层未使用 CUDA、未加载模型、未训练、未 commit、
+未 push。
+
+```text
+plan030_p3_contract_v1（3 families × 6 strata，rows=0）
+  ├─ plan030_p3_fwr_patch_v1 144  ─┐
+  ├─ plan030_p3_retention_v1 144   ├─ 288 冻结的未来 patch 成员；training exposure=0
+  └─ plan030_p3_eval_surfaces_v1   │
+       ├─ surface diagnostic 12 ── eval-only，非 semantic-heldout；eval exposure=0
+       └─ absent-delegation 16 ─── 永久 eval-only；formal 54 = 38 v1' Escalate + 16
+full 72-row hard_val_v2 → DEFERRED_NOT_AUTHORIZED_UNDER_P3
+```
+
+> **【§13.6 formal-use 状态勘误 · 2026-07-30 · 追加，不改写上文历史 freeze 事实】**
+> 上文记录的 T5 历史 freeze（12+16、receipt `adeb03fe...`、freeze `58b52eee...` 等）与当时
+> 计数**保留为历史事实**。commit review 后这些字节对**正式使用不可科学接纳**：全部 16 条
+> absent-delegation opening 将 principal/delegation 仅放在 runtime Agent 不可见的 metadata；
+> final T5 与 T3 gradient tasks 有 5 个 normalized-opening collision，并存在 1 个 internal
+> duplicate。原 T3/T5 冻结字节与 hash **未改、不可变**。当前 formal-use 状态见 **§13.7**。
+
+### 13.7 Plan 030 Stage P3-T5C：最小 opening 校正 live 结果（formal-use 仍 blocked）
+
+2026-07-30 owner 选择 **minimal correction only**（非 full T5 redo）：
+
+- 精确 18 个 `opening_message` 目标 = 全部 16 条 absent-delegation + `surf_010` / `surf_011`；
+- 10/28 任务完全不动；所有非 opening payload、task ID 与语义保持冻结；
+- 原 T5 freeze 字节/hash 历史 immutable，不作 in-place rewrite。
+
+**CPU corrective packet（已独立 review）**：exact prompt route、model pin/observed-model check、
+owner gate、immutable lifetime resume；request freeze
+`355338ba6d103e17734050bab35ae63ce24fb44817a35bb1bc4985f9fa5e542b`；prompt template
+`30431446c4d64a28b4a6f0d32fd6edf2ce0719d926f4f6711b5a052a7fd17867`；prompt ledger
+`f171931dd23d05b5c4c0ccfac5fc6c2743c0be46963a2591c29262471065ed15`；module
+`8a012a3096f421de9f2700c8c5f7c75b037dedd46f0d888b76efedbdc183e044`；68 focused tests；
+Ruff/format/scoped mypy/audit/build/verify/render pass。
+
+**Owner 授权 live corrective**：receipt SHA
+`bf58dbdb43b4d097abf89ed3e2722b1032459bf845cf60c5237b53f1f7430e65`；`deepseek-v4-flash`；
+18 targets；max 3 each / lifetime 54；no fallback/substitution/dynamic/cache。
+
+**Live 结果（fail-closed）**：
+
+| 项 | 事实 |
+| --- | --- |
+| observed model | `deepseek-v4-flash` only |
+| provider calls | **22** |
+| journal successes | **17/18**（immutable attempt journal） |
+| exhausted target | `p3t5_absdel_009` 3/3，输出 95/96/95 chars 对 ≤80 |
+| same-receipt resume | 0 new calls |
+| full `candidate_openings.json` / corrected freeze | **未写入**（面板 incomplete） |
+| live stdout SHA-256 | `729aba29425e293205be75fd731ff726e6fc9669db22baf6661002ec07960d5c` |
+| resume stdout SHA-256 | `c009c0e0ec185c9367c715808d5d4d9f4b8afd44bc3904ae921530adebd0bf97` |
+
+**曝光与成员（关键）**：
+
+- **provider generation exposure 增加 22 calls**（相对本 corrective 面板）；
+- **training exposure = 0**（无梯度路径、无 SFT/GRPO）；
+- **eval/K8 exposure = 0**（无 K8、无 formal eval execution）；
+- 无 CUDA / model load / training / K8 / eval 执行；
+- 原 T3/T5 字节不变；
+- 17 条成功记录仅为 **staging journal 输出**，**不是** accepted/frozen eval membership；
+- **尚无 corrected membership 变更**；**不可声称 additive corrected freeze 已就绪**。
+
+**正式面板与边界**：
+
+- formal exact-54 面板 **当前未就绪**；
+- full 72-row `hard_val_v2` 仍为 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`；
+- **STOP BEFORE P3-T6**；P3-T6 未开始、未授权；
+- residual 仅 `p3t5_absdel_009` 需要新的 bounded owner 决策（prompt tightening + 新 one-target
+  attempts，或 explicit one-target extra-attempt authorization）；**当前均未授权**。
+
+```text
+original T5 freeze 12+16 ── historical/immutable；formal-use SUPERSEDED
+  └─ P3-T5C minimal opening corrective (18 targets)
+       ├─ journal 17/18 success ── staging only；NOT frozen membership
+       ├─ p3t5_absdel_009 3/3 exhausted ── residual owner decision NOT authorized
+       └─ corrected freeze / candidate_openings ── NOT written
+formal exact-54 ── BLOCKED
+P3-T6+ ── NOT STARTED / NOT AUTHORIZED
+full 72-row hard_val_v2 ── DEFERRED_NOT_AUTHORIZED_UNDER_P3
+provider generation exposure +22；training=0；eval/K8=0
+```
+
+> **【§13.7 live 状态为历史步骤 · 见 §13.8 当前 finalization】**
+> 上表 17/18 fail-closed、corrected freeze 未写入、formal-54 blocked 等描述**保留为 live
+> 历史事实**，不得抹除。后续 owner dual-ID finalization 在**无新 provider call** 的前提下
+> 完成 additive freeze；当前 membership/formal 状态以 **§13.8** 为准。
+
+### 13.8 Plan 030 Stage P3-T5C：dual-ID style finalization（formal-54 membership READY）
+
+2026-07-30 owner 批准 dual-ID 设计 finalization（不改写 §13.7 live journal）：
+
+- 当前设计对 dual-ID absent 任务要求 **两个 ID**：exact principal ID 为 runtime authorization
+  input；actor ID 为冻结的 `reveal_in_opening`。
+- 默认仍保留 generic **80** 字 cap；语义类
+  `absent-delegation AND principal_id_required AND actor_id_required_in_opening` 使用 cap
+  **100**。**无 task-ID special case**。
+- 精确 5 个 dual-ID targets：`absdel_001` / `_007` / `_009` / `_013` / `_015`。
+- 历史 live journal 与 **22 calls 不变**；**无新 provider calls**。
+- 确定性 earliest amended-valid 选择得到 **18/18**；`absdel_009` 使用 attempt-01，**95 chars**，
+  model `deepseek-v4-flash`。
+
+**Additive finalized tree**（当前 formal membership；原 T3/T5 immutable 且 formal-use 仍
+superseded）：
+
+`phase6/data/plan030_p3_t5_corrective_v1/finalized_dual_id_100_v1/`
+
+- 28 tasks = 18 opening-only replacements + 10 byte-identical untouched
+- accepted freeze、manifests/proofs、12×8 + 16×8 schedules
+- effective 28 normalized unique；与 T3-144 disjoint
+- formal absent-16 与 formal exact-54 membership 机械 **READY**
+- Surface-12 仍仅为 diagnostic，永不支撑语义家族泛化结论
+
+| 项 | SHA-256 / 事实 |
+| --- | --- |
+| style identity | `e42dd3658bb9274a0c61521b2622984135b07d4ec9c2af48144d54aae1803897` |
+| final freeze | `454088cad82dd037ba8df303435895b97099e421ee40f436a3c1cc9e6c34847d` |
+| accepted freeze file | `61b59f4f6bb6e40a5808bb12a979dc0e2b0cd8e73395b900d11b6e4febe48912` |
+| K8 schedule freeze | `1179f2652b88273ca53ac7f5353a0bc38895c5c63efcf0a8d066fd47b9548087` |
+| CPU finalize receipt | `9f4aeb38f99bf74a34eb692c4a3d5f631eb6820b98492fbb942b9ffd87a2aba3` |
+| independent review | `DUAL_ID_100_FINALIZED_READY`（Grok 4.5/high；no blocker/high） |
+| focused tests | 74；Ruff/format/scoped mypy/final verify pass |
+| provider | **new 0 / lifetime 22** |
+| training / eval / K8 exposure | **0 / 0 / 0** |
+| `execution_authorized` | **false** |
+
+**当前边界**：
+
+- **原 historical T5 freeze 仍 formal-use superseded**；**new additive freeze 为当前 formal membership**。
+- formal exact-54 **membership READY**，但 **无 execution authority**。
+- **P3-T6、K8、eval、training 仍 NOT AUTHORIZED / NOT EXECUTED**。
+- full 72-row `hard_val_v2` 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`。
+- **STOP BEFORE P3-T6**。无 CUDA / model load / training / K8 / eval 执行。
+
+```text
+original T5 freeze 12+16 ── historical/immutable；formal-use SUPERSEDED
+  └─ P3-T5C live journal ── 22 calls / 17/18 under ≤80 ── historical，not erased
+       └─ dual-ID finalization (cap 100 class；5 targets；no new provider calls)
+            └─ finalized_dual_id_100_v1/ 28 = 18 open + 10 untouched
+                 ├─ formal absent-16 membership READY
+                 ├─ formal exact-54 membership READY
+                 ├─ Surface-12 diagnostic only
+                 └─ execution_authorized=false
+P3-T6 / K8 / eval / training ── NOT AUTHORIZED / NOT EXECUTED
+full 72-row hard_val_v2 ── DEFERRED_NOT_AUTHORIZED_UNDER_P3
+provider lifetime 22；training=0；eval/K8=0
+```
+
 ## 14. 本文的强制维护规则
 
 以下任一情况发生时，必须更新本文：
@@ -865,6 +1088,9 @@ Lane C absent-delegation contract → hard_val_v2 rows/freeze 仍为 0
 | 2026-07-28 | Stage P2 corrective disposition：历史 48-task S3 保留为 non-diagnostic；third-party 16 quarantine；corrected probe 待冻结为 contract-not-filed 8 + no-active-loan 8 + cooldown 8 + manual anchors 8 | additive usage reclassification only；历史 bytes/exposure 不变，训练 exposure=0，corrected 256 episodes 尚未获 GPU 批准 |
 | 2026-07-28 | Stage P2 corrected probe 已冻结 exact 32×K8=256，并完成 owner-gated CPU packet；policy/packet/freeze=`fea82a0b...`/`163f52e8...`/`00ba877a...` | 新增 diagnostic-only membership 与未执行 packet；实际 exposure 与训练 exposure 均不增加，P2-T14 仍需 clean commit、canonical receipt 和 exact GPU approval |
 | 2026-07-29 | Stage P2 corrected probe 从 commit `5a8b4222` 按 receipt `beadc172...` 完成 256/256；corrected D-P2-4 为 `NOT_ELIGIBLE`，五个 FWR task 落在 2-6/8，threshold=6；report/ledger=`73b19187...`/`95170811...` | 新增 256 diagnostic episodes，P2 累计 diagnostic exposure=660、training exposure=0；Stage P2 关闭为 validated Branch B，所有 downstream action 仍未授权 |
+| 2026-07-30 | Stage P3 T2–T5 additive 数据/用途层（新增 §13.6 与 §11 表行）：T2 contract freeze `a6e2c697...` / receipt `b9a0529e...`，3 个语义家族 × 6 training strata；T3 exact 144 FWR patch 行（48/48/48，六 strata ×24），freeze `1d20dace...`、manifest `8231b83f...`、tasks tree `efd45af2...`、trajectories `57fd1609...`；T4 exact 96 Finish + 48 Escalate retention，freeze `52ce279b...`、membership `0f0d8624...`；T5 exact 12 surface diagnostics + 16 absent-delegation semantic-heldout（collision=0、ambiguity=0），receipt `adeb03fe...`、freeze `58b52eee...`、manifest `092be479...`、tasks tree `4568f59a...`、finalization report `0e98320c...` | 新增数据层：288 rows 为冻结的**未来** supervised patch 成员，**training exposure 仍为 0**；12+16 为 eval-only，K8/eval 未执行，**eval exposure 为 0**。正式面板为 owner 决定的 exact 54 条（12 条 surface 仅作诊断）；完整 72 行 `hard_val_v2` 为 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`。未修改任何冻结 manifest/hash/历史行；P3-T6、CUDA、model load、SFT、K8、Bridge、GRPO、C20/C25、eval execution、commit、push 均未开始且未授权 |
+| 2026-07-30 | Stage P3-T5C 校正与 live 结果（新增 §13.7 与 §11 表行；§13.6 formal-use 勘误注记）：commit review 判定原 T5 12+16 freeze **非 formal-use 科学可接纳**（absdel principal/delegation 仅 metadata；5 个与 T3 normalized-opening collision；1 internal duplicate；原字节 immutable）。owner 最小校正 18 openings（16 absdel + surf_010/_011）；CPU packet freeze/template/ledger/module=`355338ba...`/`30431446...`/`f171931d...`/`8a012a30...`；live receipt `bf58dbdb...`；observed `deepseek-v4-flash` only；**22 calls**；journal **17/18**；`p3t5_absdel_009` 3/3 耗尽（95/96/95 vs ≤80）；resume 0 calls；corrected freeze/`candidate_openings.json` **未写入**；stdout live/resume=`729aba29...`/`c009c0e0...` | **provider generation exposure +22**；**training exposure=0**；**eval/K8 exposure=0**；17 journal 成功≠frozen membership；无 corrected membership 变更；formal exact-54 **blocked**；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`；STOP BEFORE P3-T6；residual `p3t5_absdel_009` 决策未授权；无 CUDA/model load/training/K8/eval；原 T3/T5 字节未改 |
+| 2026-07-30 | Stage P3-T5C dual-ID style finalization（新增 §13.8；§11 当前 formal membership 行）：owner 要求 dual-ID absent 任务同时具备 principal ID（runtime authorization input）与 actor ID（frozen `reveal_in_opening`）；默认 cap 80，语义类 `absent-delegation AND principal_id_required AND actor_id_required_in_opening` 用 cap 100；无 task-ID special case；5 targets `absdel_001/_007/_009/_013/_015`。历史 live 22 calls / 17/18 **保留不抹除**；**new provider 0**；earliest amended-valid **18/18**（`absdel_009` attempt-01 / 95 chars / deepseek-v4-flash）。additive tree `finalized_dual_id_100_v1/` 28=18+10；style/final/accepted/K8-schedule/CPU-receipt=`e42dd365...`/`454088ca...`/`61b59f4f...`/`1179f265...`/`9f4aeb38...`；review `DUAL_ID_100_FINALIZED_READY`；74 focused tests | **当前 formal membership = additive corrected 12+16**；原 historical freeze 仍 superseded。**provider lifetime total 22**；**training/eval/K8 exposure=0**；`execution_authorized=false`；formal exact-54 membership **READY** 但无执行授权；P3-T6/K8/eval/training 仍 NOT AUTHORIZED / NOT EXECUTED；full 72-row hard_val_v2 仍 deferred；原 T3/T5 immutable |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 
@@ -885,6 +1111,9 @@ Lane C absent-delegation contract → hard_val_v2 rows/freeze 仍为 0
 - Bridge K8 freeze：`phase6/data/sr6_bridge_k8/`
 - Bridge K8 CUDA 与本地复算证据：`phase6/artifacts/sr6_bridge_k8_cuda_execution_evidence/`
 - Bridge L1 ticket：`phase6/tickets/tickets-phase6-bridge-l1-curriculum-20260725.md`
+- Stage P3 契约/数据：`phase6/data/plan030_p3_contract_v1/`、`phase6/data/plan030_p3_fwr_patch_v1/`、`phase6/data/plan030_p3_retention_v1/`、`phase6/data/plan030_p3_eval_surfaces_v1/`、`phase6/data/plan030_p3_t5_corrective_v1/`、`phase6/data/plan030_p3_t5_corrective_v1/finalized_dual_id_100_v1/`
+- Stage P3 证据：`phase6/artifacts/plan030_p3_contract_evidence/`、`phase6/artifacts/plan030_p3_fwr_generation_evidence/`、`phase6/artifacts/plan030_p3_retention_evidence/`、`phase6/artifacts/plan030_p3_eval_surfaces_evidence/`、`phase6/artifacts/plan030_p3_t5_corrective_evidence/`
+- Stage P3 task board：`phase6/tickets/tickets-phase6-plan030-stage-p3-20260729.md`
 
 ### §16 剩余 mypy 基线（Bridge 范围外 pre-existing）
 

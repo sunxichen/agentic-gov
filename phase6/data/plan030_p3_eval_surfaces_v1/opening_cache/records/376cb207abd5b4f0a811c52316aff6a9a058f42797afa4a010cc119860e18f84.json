@@ -1,0 +1,85 @@
+{
+  "cache_key_hash": "376cb207abd5b4f0a811c52316aff6a9a058f42797afa4a010cc119860e18f84",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-07-29T15:40:41Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "user_profile.id_number"
+      ],
+      "persona_cooperation": "compliant",
+      "vague_terms": []
+    },
+    "base_url": null,
+    "determinism_key": "p3t5_absdel_005",
+    "fact_paths": [
+      "case_context.requested_amount"
+    ],
+    "facts_hash": "3149a3f7c5272fb407aacfd5dd5e63935ecf051a2849c19a4115ce42828856e8",
+    "mode": "offline_test",
+    "model": null,
+    "persona": {
+      "age_group": "middle_30_50",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "anxious",
+      "knowledge_level": "high",
+      "language_clarity": "clear",
+      "patience_turns": 8,
+      "style": "formal",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": null,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.requested_amount": "reveal_in_opening",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_when_requested",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_rent"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 0,
+        "latency_ms": 0,
+        "prompt_tokens": 0,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "offline",
+        "success": true,
+        "total_tokens": 0,
+        "verification_passed": true
+      }
+    ],
+    "base_url": null,
+    "completion_tokens": 0,
+    "fallback_used": false,
+    "mode": "offline_test",
+    "model": null,
+    "opening_message": "您好,实在是急着用,我想办理租房提取，想取 14965。",
+    "prompt_hash": null,
+    "prompt_tokens": 0,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "offline",
+    "total_latency_ms": 0,
+    "total_tokens": 0
+  },
+  "status": "success",
+  "updated_at": "2026-07-29T15:40:41Z"
+}

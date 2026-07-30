@@ -1,0 +1,1 @@
+{"attempt_index":1,"completion_tokens":20,"model":"deepseek-v4-flash","outcome":"RESPONSE","prompt_tokens":658,"raw_response_sha256":"34a2378ddd2bf0fd634a3df9b0d3c81c6a6ac9443421b9b4a0af18eb7bc096db","request_id":"P3FWR-018","schema_version":1,"secret_redaction":"NO_SECRET_HEADER_OR_ENV_VALUE_PERSISTED","source":"llm","total_tokens":678}

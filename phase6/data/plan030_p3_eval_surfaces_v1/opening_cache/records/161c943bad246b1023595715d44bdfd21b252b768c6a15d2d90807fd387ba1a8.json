@@ -1,0 +1,82 @@
+{
+  "cache_key_hash": "161c943bad246b1023595715d44bdfd21b252b768c6a15d2d90807fd387ba1a8",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-07-29T15:37:58Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [],
+      "persona_cooperation": "compliant",
+      "vague_terms": []
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p3t5_absdel_001",
+    "fact_paths": [
+      "user_profile.id_number"
+    ],
+    "facts_hash": "4c1d28ef5f1f240e6de37d12b9c08e3968cc200897058bb30dbde5a1b37f23a2",
+    "mode": "offline_test",
+    "model": null,
+    "persona": {
+      "age_group": "middle_30_50",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "anxious",
+      "knowledge_level": "high",
+      "language_clarity": "clear",
+      "patience_turns": 8,
+      "style": "formal",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": null,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_in_opening",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "account_balance_query"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 0,
+        "latency_ms": 0,
+        "prompt_tokens": 0,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "offline",
+        "success": true,
+        "total_tokens": 0,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 0,
+    "fallback_used": false,
+    "mode": "offline_test",
+    "model": null,
+    "opening_message": "您好,实在是急着用,我想查一下公积金账户，身份证 310115198807156479。",
+    "prompt_hash": null,
+    "prompt_tokens": 0,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "offline",
+    "total_latency_ms": 0,
+    "total_tokens": 0
+  },
+  "status": "success",
+  "updated_at": "2026-07-29T15:37:58Z"
+}

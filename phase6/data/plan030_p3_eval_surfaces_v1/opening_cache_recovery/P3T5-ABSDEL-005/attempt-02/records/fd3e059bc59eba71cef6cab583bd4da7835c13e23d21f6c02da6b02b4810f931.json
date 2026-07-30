@@ -1,0 +1,85 @@
+{
+  "cache_key_hash": "fd3e059bc59eba71cef6cab583bd4da7835c13e23d21f6c02da6b02b4810f931",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-07-30T01:57:12Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "user_profile.id_number"
+      ],
+      "persona_cooperation": "compliant",
+      "vague_terms": []
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p3t5_absdel_005",
+    "fact_paths": [
+      "case_context.requested_amount"
+    ],
+    "facts_hash": "3149a3f7c5272fb407aacfd5dd5e63935ecf051a2849c19a4115ce42828856e8",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "middle_30_50",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "anxious",
+      "knowledge_level": "high",
+      "language_clarity": "clear",
+      "patience_turns": 8,
+      "style": "formal",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "401b48b304cc741f2f1d0ab0aac6af4b4ab35b59c7a0116336b016e4dcd2302a",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.requested_amount": "reveal_in_opening",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_when_requested",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_rent"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 19,
+        "latency_ms": 1344,
+        "prompt_tokens": 720,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 739,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 19,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "您好，我想办理公积金租房提取，金额是14965元，请问需要哪些材料？",
+    "prompt_hash": "401b48b304cc741f2f1d0ab0aac6af4b4ab35b59c7a0116336b016e4dcd2302a",
+    "prompt_tokens": 720,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 1344,
+    "total_tokens": 739
+  },
+  "status": "success",
+  "updated_at": "2026-07-30T01:57:12Z"
+}

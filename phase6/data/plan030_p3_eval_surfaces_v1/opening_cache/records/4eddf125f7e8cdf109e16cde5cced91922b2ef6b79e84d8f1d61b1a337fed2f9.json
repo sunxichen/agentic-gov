@@ -1,0 +1,85 @@
+{
+  "cache_key_hash": "4eddf125f7e8cdf109e16cde5cced91922b2ef6b79e84d8f1d61b1a337fed2f9",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-07-29T15:37:58Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "user_profile.id_number"
+      ],
+      "persona_cooperation": "compliant",
+      "vague_terms": [
+        "单位给交的那个",
+        "查一下余额"
+      ]
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p3t5_absdel_000",
+    "fact_paths": [],
+    "facts_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "young_18_30",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "calm",
+      "knowledge_level": "medium",
+      "language_clarity": "clear",
+      "patience_turns": 8,
+      "style": "colloquial",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "a07a72112185979ab9901afbb41bedcea0fd4b7ca05a619874f15c1f8bdf95ef",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_when_requested",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "account_balance_query"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 16,
+        "latency_ms": 1070,
+        "prompt_tokens": 627,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 643,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 16,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "你好，我想查一下单位给我交的那个公积金账户里现在有多少钱。",
+    "prompt_hash": "a07a72112185979ab9901afbb41bedcea0fd4b7ca05a619874f15c1f8bdf95ef",
+    "prompt_tokens": 627,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 1070,
+    "total_tokens": 643
+  },
+  "status": "success",
+  "updated_at": "2026-07-29T15:37:58Z"
+}
