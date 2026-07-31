@@ -8,7 +8,6 @@ registration and before live eval backend open.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import subprocess
 from collections.abc import Mapping
@@ -20,6 +19,7 @@ from phase6.plan030_p3_t6_common import (
     C15_SERVED_MERGED_TREE_SHA256,
     SIMULATOR_BASE,
     SIMULATOR_LORA,
+    canonical,
     file_sha256,
     is_sha256,
     sha256_bytes,
@@ -209,17 +209,15 @@ def measure_c15_assets(
         )
         _require(isinstance(template, str), "C15 chat_template.jinja missing")
         assert isinstance(template, str)
+        # P2 continuity: sha256_bytes(canonical({...})) — trailing newline required.
         aggregate = sha256_bytes(
-            json.dumps(
+            canonical(
                 {
                     "tree_sha256": c15["tree_sha256"],
                     "tokenizer_digest_sha256": tokenizer["digest_sha256"],
                     "chat_template_sha256": template,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-            ).encode()
+                }
+            )
         )
         # Historical pin uses the P2 aggregate (tokenizer_identity_sha256 field).
         # Prefer ledger-compatible path: if S1 digest path matches expected pin
@@ -253,16 +251,13 @@ def measure_c15_assets(
         _require(bool(ledger), "no tokenizer files under C15 path")
         digest = hashlib.sha256(b"".join(f"{n}\0{d}\n".encode() for n, d in ledger)).hexdigest()
         aggregate = sha256_bytes(
-            json.dumps(
+            canonical(
                 {
                     "tree_sha256": tree,
                     "tokenizer_digest_sha256": digest,
                     "chat_template_sha256": chat_sha,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-            ).encode()
+                }
+            )
         )
         return {
             "tree_sha256": tree,

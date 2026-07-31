@@ -833,6 +833,104 @@ def test_f_art_05_measured_tokenizer_identity_constant_pin() -> None:
     )
 
 
+def test_measure_c15_assets_tokenizer_aggregate_canonical_newline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Corrected C15 measurement must use canonical(+\\n) aggregate = bfeb2cd7…; tamper fails."""
+    # Remote-measured intermediate digests (files unchanged); aggregate pin is
+    # sha256_bytes(canonical({tree, tokenizer_digest, chat_template})).
+    tree = rt.EXPECTED_C15_SERVED_TREE_SHA256
+    chat = rt.EXPECTED_CHAT_TEMPLATE_SHA256
+    digest = "d0918b21666734c3a4d6d976bfe7cb0354786320034c2d7dde3ef6510c30fb5d"
+    expected = "bfeb2cd71b29cf06c381c988347a432f56bbae668d8bf8e2b58dec0f4345ae5f"
+    assert rt.EXPECTED_TOKENIZER_IDENTITY_SHA256 == expected
+
+    c15_root = tmp_path / "c15"
+    c15_root.mkdir()
+    (c15_root / "chat_template.jinja").write_text("placeholder", encoding="utf-8")
+
+    def _fake_tree(root: Path) -> dict[str, Any]:
+        return {"tree_sha256": tree, "path": str(root)}
+
+    def _fake_tokenizer(root: Path) -> dict[str, Any]:
+        return {
+            "path": str(root),
+            "digest_sha256": digest,
+            "file_ledger": [
+                {"path": "tokenizer_config.json", "sha256": "b" * 64},
+                {"path": "tokenizer.json", "sha256": "c" * 64},
+                {"path": "chat_template.jinja", "sha256": chat},
+            ],
+        }
+
+    monkeypatch.setattr(
+        "phase6.plan030_s1_hardval_eval_executor.checkpoint_tree_identity",
+        _fake_tree,
+    )
+    monkeypatch.setattr(
+        "phase6.plan030_s1_hardval_eval_executor.validate_tokenizer_identity",
+        _fake_tokenizer,
+    )
+
+    measured = rt.measure_c15_assets(c15_path=c15_root)
+    assert measured["tree_sha256"] == tree
+    assert measured["tokenizer_chat_template_sha256"] == chat
+    assert measured["tokenizer_digest_sha256"] == digest
+    assert measured["tokenizer_identity_sha256"] == expected
+    # Explicit: canonical trailing newline, not bare json.dumps.
+    assert measured["tokenizer_identity_sha256"] == t6.sha256_bytes(
+        t6.canonical(
+            {
+                "tree_sha256": tree,
+                "tokenizer_digest_sha256": digest,
+                "chat_template_sha256": chat,
+            }
+        )
+    )
+    bare = t6.sha256_bytes(
+        json.dumps(
+            {
+                "tree_sha256": tree,
+                "tokenizer_digest_sha256": digest,
+                "chat_template_sha256": chat,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode()
+    )
+    assert bare == "b3cfa04dc02cb4c9bdb345534f80aef7f3a6df66b9ea371965c8feea641553ae"
+    assert measured["tokenizer_identity_sha256"] != bare
+
+    host = {
+        "c15": measured,
+        "simulator": {
+            "base_tree_sha256": rt.EXPECTED_SIMULATOR_BASE_TREE_SHA256,
+            "lora_tree_sha256": rt.EXPECTED_SIMULATOR_LORA_TREE_SHA256,
+        },
+    }
+    assert rt.verify_host_assets(measured=host, require_constants=True)["status"] == "HOST_ASSETS_MATCH"
+
+    # Any tamper of intermediate digest → aggregate drifts → fail closed.
+    def _tampered_tokenizer(root: Path) -> dict[str, Any]:
+        out = _fake_tokenizer(root)
+        out["digest_sha256"] = "0" * 64
+        return out
+
+    monkeypatch.setattr(
+        "phase6.plan030_s1_hardval_eval_executor.validate_tokenizer_identity",
+        _tampered_tokenizer,
+    )
+    tampered = rt.measure_c15_assets(c15_path=c15_root)
+    assert tampered["tokenizer_identity_sha256"] != expected
+    host_bad = {
+        "c15": tampered,
+        "simulator": host["simulator"],
+    }
+    with pytest.raises(common.P3T8Error, match="tokenizer identity"):
+        rt.verify_host_assets(measured=host_bad, require_constants=True)
+
+
 def test_exactly_one_train_sft_call_receives_batch_size_two(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
