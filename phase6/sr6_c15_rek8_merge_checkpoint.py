@@ -20,6 +20,14 @@ EXPECTED_FORMAL_ADAPTER_CONTENT_SHA256 = (
     "b8de4fa4606bc439fd7d3300bb6b90e20bf216c148140a9b989818ea142fb390"
 )
 EXPECTED_BASE_TREE_SHA256 = "259e038adfd4cf0044e0285813421f84e0589370fe2c3ee7e435daf5cb09da14"
+# Additive pair for P3 GPU-A C15-FWRP offline merge (does not relax historical pins).
+C15_MERGED_BF16_BASE_TREE_SHA256 = (
+    "2cae82a50928eab499b20876e67ab0e0731dded69d5e1ae8b9cc93e69af9927b"
+)
+C15_FWRP_ADAPTER_TREE_SHA256 = (
+    "bdd777fe390fbf9af37f34b2603d52c05773e0d5d40eb16e84565bf20cb42b40"
+)
+C15_FWRP_ADAPTER_FILE_COUNT = 8  # historical GRPO adapter is 7; FWRP adds train_identity.json
 DEFAULT_BASE = "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720"
 DEFAULT_ADAPTER = (
     "/root/autodl-tmp/agentic-gov-runs/c0c15_0724_084538/.art/"
@@ -30,6 +38,42 @@ DEFAULT_OUT = (
     "c0c15_0724_084538_ckpt0015_merged_bf16"
 )
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _resolve_merge_pair(
+    base_tree: dict[str, Any], adapter_tree: dict[str, Any]
+) -> dict[str, Any]:
+    """Fail-closed base/adapter pair gate with additive FWRP pair support."""
+    base_sha = str(base_tree["tree_sha256"])
+    adapter_sha = str(adapter_tree["tree_sha256"])
+    file_count = int(adapter_tree["file_count"])
+    if base_sha == EXPECTED_BASE_TREE_SHA256:
+        if file_count != 7:
+            raise MergeError(f"adapter file_count != 7: {file_count}")
+        return {
+            "pair_id": "historical_c15_grpo_ckpt0015",
+            "expected_base_tree_sha256": EXPECTED_BASE_TREE_SHA256,
+            "expected_adapter_file_count": 7,
+            "expected_adapter_tree_sha256": None,
+        }
+    if (
+        base_sha == C15_MERGED_BF16_BASE_TREE_SHA256
+        and adapter_sha == C15_FWRP_ADAPTER_TREE_SHA256
+    ):
+        if file_count != C15_FWRP_ADAPTER_FILE_COUNT:
+            raise MergeError(
+                f"C15-FWRP adapter file_count != {C15_FWRP_ADAPTER_FILE_COUNT}: {file_count}"
+            )
+        return {
+            "pair_id": "p3_gpua_c15_fwrp_offline_merge_v1",
+            "expected_base_tree_sha256": C15_MERGED_BF16_BASE_TREE_SHA256,
+            "expected_adapter_file_count": C15_FWRP_ADAPTER_FILE_COUNT,
+            "expected_adapter_tree_sha256": C15_FWRP_ADAPTER_TREE_SHA256,
+        }
+    raise MergeError(
+        "unrecognized base/adapter pair for offline merge: "
+        f"base={base_sha} adapter_tree={adapter_sha} file_count={file_count}"
+    )
 
 
 class MergeError(RuntimeError):
@@ -107,12 +151,7 @@ def merge(
     # Never mutate original C15 checkpoint or base.
     base_tree = _sha256_tree_v1(base_path)
     adapter_tree = _sha256_tree_v1(adapter_path)
-    if base_tree["tree_sha256"] != EXPECTED_BASE_TREE_SHA256:
-        raise MergeError(
-            f"SFT base tree drift: {base_tree['tree_sha256']} != {EXPECTED_BASE_TREE_SHA256}"
-        )
-    if adapter_tree["file_count"] != 7:
-        raise MergeError(f"adapter file_count != 7: {adapter_tree['file_count']}")
+    pair_gate = _resolve_merge_pair(base_tree, adapter_tree)
     adapter_model = adapter_path / "adapter_model.safetensors"
     if not adapter_model.is_file():
         raise MergeError("adapter_model.safetensors missing")
@@ -146,36 +185,42 @@ def merge(
         peft_model = PeftModel.from_pretrained(base, str(adapter_path))
         print("[c15-merge] merge_and_unload", flush=True)
         merged = peft_model.merge_and_unload()
-        # Finite check on a sample of parameters.
-        nan_inf = 0
-        checked = 0
-        for name, param in merged.named_parameters():
-            checked += 1
-            tensor = param.detach()
-            if not torch.isfinite(tensor).all():
-                nan_inf += 1
-                raise MergeError(f"non-finite weights in {name}")
-            if checked >= 64:
-                # still scan all for safety but report early count path
-                pass
-        # Full scan
+        # Full finite scan over every parameter; any non-finite weight fails closed.
         for name, param in merged.named_parameters():
             if not torch.isfinite(param.detach()).all():
                 raise MergeError(f"non-finite weights in {name}")
 
         missing, unexpected = [], []
-        # Compare key set loosely to base state after merge (should match causal LM keys).
-        base_keys = set(base.state_dict().keys()) if hasattr(base, "state_dict") else set()
         # after merge_and_unload, base may be the same object; use config-driven save
         print(f"[c15-merge] saving safetensors to stage {stage}", flush=True)
         merged.save_pretrained(str(stage), safe_serialization=True)
-        # Tokenizer / chat template from exact base only.
-        tokenizer = AutoTokenizer.from_pretrained(str(base_path), trust_remote_code=True)
-        tokenizer.save_pretrained(str(stage))
-        for name in ("chat_template.jinja", "generation_config.json", "config.json"):
+        # Tokenizer / chat template / config from exact base only (byte-identical
+        # continuity). Do not re-serialize via AutoTokenizer — that can rewrite
+        # tokenizer_config.json and desync chat_template.jinja vs config.
+        for name in (
+            "chat_template.jinja",
+            "generation_config.json",
+            "config.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "special_tokens_map.json",
+            "added_tokens.json",
+            "vocab.json",
+            "merges.txt",
+        ):
             src = base_path / name
             if src.is_file():
                 shutil.copy2(src, stage / name)
+        # Fallback if base lacks tokenizer files (historical path).
+        if not (stage / "tokenizer.json").is_file():
+            tokenizer = AutoTokenizer.from_pretrained(
+                str(base_path), trust_remote_code=True
+            )
+            tokenizer.save_pretrained(str(stage))
+            for name in ("chat_template.jinja", "generation_config.json", "config.json"):
+                src = base_path / name
+                if src.is_file():
+                    shutil.copy2(src, stage / name)
 
         # Free GPU/CPU before hashing large trees.
         del peft_model, merged, base, tokenizer
@@ -197,11 +242,12 @@ def merge(
             "dtype": dtype_name,
             "merge_api": "peft.PeftModel.merge_and_unload",
             "safe_serialization": True,
+            "merge_pair_gate": pair_gate,
             "base": {
                 "path": str(base_path),
                 "tree_sha256": base_tree["tree_sha256"],
                 "file_count": base_tree["file_count"],
-                "expected_tree_sha256": EXPECTED_BASE_TREE_SHA256,
+                "expected_tree_sha256": pair_gate["expected_base_tree_sha256"],
             },
             "adapter": {
                 "path": str(adapter_path),
@@ -209,11 +255,16 @@ def merge(
                 "tree_sha256_v1": adapter_tree["tree_sha256"],
                 "file_ledger": adapter_tree["file_ledger"],
                 "adapter_model_safetensors_sha256": adapter_model_sha,
-                "formal_receipt_checkpoint_content_sha256": EXPECTED_FORMAL_ADAPTER_CONTENT_SHA256,
+                "formal_receipt_checkpoint_content_sha256": (
+                    EXPECTED_FORMAL_ADAPTER_CONTENT_SHA256
+                    if pair_gate["pair_id"] == "historical_c15_grpo_ckpt0015"
+                    else None
+                ),
+                "expected_adapter_tree_sha256": pair_gate.get("expected_adapter_tree_sha256"),
                 "formal_pin_recompute": (
                     "FORMAL_PIN_ALGORITHM_NOT_RECOVERED;"
                     "bound formal execution_receipt pin as lineage;"
-                    "integrity enforced via tree_v1 + adapter_model file SHA + file_count=7"
+                    "integrity enforced via tree_v1 + adapter_model file SHA + pair gate"
                 ),
                 "untouched_original": True,
             },

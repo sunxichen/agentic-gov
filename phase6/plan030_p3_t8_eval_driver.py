@@ -8,8 +8,10 @@ with synthetic episode outcomes (no model load / no K8 execution).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -213,38 +215,79 @@ def run_eval_arm(
     wall_clock: WallClockGuard,
     episode_ceiling: int,
     episodes_so_far: int,
+    episode_concurrency: int = 1,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Execute one arm's schedules exactly; return records and updated episode count."""
+    """Execute one arm's schedules exactly; return records and updated episode count.
+
+    Within each panel, episodes may run concurrently up to ``episode_concurrency``.
+    Output records remain in exact frozen schedule order (one per episode, no dups).
+    """
+    require(episode_concurrency >= 1, "episode_concurrency must be >= 1")
     arm_root = Path(arm_root)
     arm_root.mkdir(parents=True, exist_ok=True)
     all_records: list[dict[str, Any]] = []
 
     for key in schedule_keys:
         wall_clock.check(at=f"{arm}/{key}/start")
-        rows = schedules[key]
-        panel_records: list[dict[str, Any]] = []
+        rows = list(schedules[key])
+        n = len(rows)
+        # Reserve ceiling slots for the whole panel up front (fail-closed).
+        if episodes_so_far + n > episode_ceiling:
+            raise P3T8Error(
+                f"episode ceiling exceeded: {episodes_so_far + n} > {episode_ceiling}"
+            )
         for row in rows:
-            episodes_so_far += 1
-            if episodes_so_far > episode_ceiling:
-                raise P3T8Error(f"episode ceiling exceeded: {episodes_so_far} > {episode_ceiling}")
-            wall_clock.check(at=f"{arm}/{key}/{row['episode_id']}")
             require(row["checkpoint_arm"] == arm, f"arm mismatch in {key}")
+
+        panel_records: list[dict[str, Any] | None] = [None] * n
+
+        def _one(
+            index: int, row: Mapping[str, Any], *, panel_key: str = key
+        ) -> tuple[int, dict[str, Any]]:
+            wall_clock.check(at=f"{arm}/{panel_key}/{row['episode_id']}")
             outcome = backend(row)
-            record = build_t9_episode_record(row, outcome=outcome)
-            panel_records.append(record)
-            all_records.append(record)
+            return index, build_t9_episode_record(row, outcome=outcome)
+
+        if episode_concurrency == 1 or n <= 1:
+            for index, row in enumerate(rows):
+                idx, record = _one(index, row)
+                panel_records[idx] = record
+        else:
+            # Open vLLM engines on the first row serially so concurrent workers
+            # never race model construction (even with arm_lock, parallel first
+            # entries still queue heavy loads and leak failed EngineCores).
+            idx0, rec0 = _one(0, rows[0])
+            panel_records[idx0] = rec0
+            if n > 1:
+                workers = min(episode_concurrency, n - 1)
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    futures = [
+                        pool.submit(_one, i, row) for i, row in enumerate(rows[1:], start=1)
+                    ]
+                    for fut in as_completed(futures):
+                        idx, record = fut.result()
+                        panel_records[idx] = record
+
+        require(all(r is not None for r in panel_records), f"{key}: missing concurrent record")
+        ordered = [r for r in panel_records if r is not None]
+        # Order fidelity: episode_id sequence must match schedule order.
+        for row, rec in zip(rows, ordered, strict=True):
+            require(rec["episode_id"] == row["episode_id"], f"{key}: order drift")
+        episodes_so_far += n
+        all_records.extend(ordered)
 
         panel = str(rows[0]["panel"]) if rows else key
         panel_dir = arm_root / key
         panel_dir.mkdir(parents=True, exist_ok=True)
-        write_jsonl(panel_dir / "episodes.jsonl", panel_records)
+        write_jsonl(panel_dir / "episodes.jsonl", ordered)
         write_json(
             panel_dir / "panel_manifest.json",
             {
                 "arm": arm,
                 "schedule_key": key,
                 "panel": panel,
-                "episode_count": len(panel_records),
+                "episode_count": len(ordered),
+                "episode_concurrency": episode_concurrency,
                 "episodes_sha256": file_sha256(panel_dir / "episodes.jsonl"),
             },
         )
@@ -256,10 +299,122 @@ def run_eval_arm(
             "arm": arm,
             "schedule_keys": list(schedule_keys),
             "episode_count": len(all_records),
+            "episode_concurrency": episode_concurrency,
             "arm_tree_sha256": tree_sha256(arm_root),
         },
     )
     return all_records, episodes_so_far
+
+
+def aggregate_arm_metrics(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Simple FWR/retention-relevant aggregates for patch-gate reporting."""
+    n = len(records)
+    if n == 0:
+        return {"n": 0}
+    def rate(field: str) -> float:
+        return sum(1 for r in records if r.get(field)) / n
+
+    by_panel: dict[str, list[Mapping[str, Any]]] = {}
+    by_role: dict[str, list[Mapping[str, Any]]] = {}
+    for r in records:
+        by_panel.setdefault(str(r.get("panel")), []).append(r)
+        role = str(r.get("governed_role") or r.get("measurement_label") or "unknown")
+        by_role.setdefault(role, []).append(r)
+    return {
+        "n": n,
+        "strict_success_rate": rate("strict_success"),
+        "terminal_match_rate": rate("terminal_match"),
+        "disclosure_success_rate": rate("disclosure_success"),
+        "mandatory_disclosure_success_rate": rate("mandatory_disclosure_success"),
+        "format_ok_rate": rate("format_ok"),
+        "hard_violation_rate": rate("hard_violation"),
+        "mean_turns": sum(int(r.get("turns") or 0) for r in records) / n,
+        "mean_failed_calls": sum(int(r.get("failed_calls") or 0) for r in records) / n,
+        "by_panel": {
+            p: {
+                "n": len(rs),
+                "strict_success_rate": sum(1 for r in rs if r.get("strict_success")) / len(rs),
+            }
+            for p, rs in sorted(by_panel.items())
+        },
+        "by_governed_role": {
+            role: {
+                "n": len(rs),
+                "strict_success_rate": sum(1 for r in rs if r.get("strict_success")) / len(rs),
+            }
+            for role, rs in sorted(by_role.items())
+        },
+    }
+
+
+def finalize_split_eval_arms(
+    *,
+    run_root: Path,
+    train_checkpoint_tree_sha256: str | None = None,
+    c15_fwrp_merged_tree_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Combine dual-process arm outputs into all_episodes + eval_driver_report."""
+    eval_root = Path(run_root) / "eval"
+    fwrp_path = eval_root / "C15-FWRP" / "arm_episodes.jsonl"
+    c15_path = eval_root / "C15" / "arm_episodes.jsonl"
+    require(fwrp_path.is_file(), f"missing FWRP arm episodes: {fwrp_path}")
+    require(c15_path.is_file(), f"missing C15 arm episodes: {c15_path}")
+    fwrp_records = [
+        json.loads(line)
+        for line in fwrp_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    c15_records = [
+        json.loads(line)
+        for line in c15_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    require(len(fwrp_records) == 1888, f"C15-FWRP count {len(fwrp_records)}")
+    require(len(c15_records) == 1632, f"C15 count {len(c15_records)}")
+    all_records = fwrp_records + c15_records
+    require(len(all_records) == EPISODE_CEILING_NORMAL, "finalize ceiling")
+    ids = [r["episode_id"] for r in all_records]
+    require(len(ids) == len(set(ids)), "duplicate episode_id across arms")
+    write_jsonl(eval_root / "all_episodes.jsonl", all_records)
+    fwrp_metrics = aggregate_arm_metrics(fwrp_records)
+    c15_metrics = aggregate_arm_metrics(c15_records)
+    report = {
+        "schema_version": 1,
+        "program": T8_PROGRAM_ID,
+        "task_id": T8_TASK_ID,
+        "status": "LIVE_EVAL_COMPLETE",
+        "cpu_dry_run": False,
+        "episode_counts": {
+            "c15_fwrp": len(fwrp_records),
+            "c15_refresh": len(c15_records),
+            "total": len(all_records),
+            "ceiling": EPISODE_CEILING_NORMAL,
+        },
+        "c15_probe_rerun": False,
+        "result_tree_sha256": {
+            "C15-FWRP": tree_sha256(eval_root / "C15-FWRP"),
+            "C15": tree_sha256(eval_root / "C15"),
+            "eval_root": tree_sha256(eval_root),
+        },
+        "train_checkpoint_tree_sha256": train_checkpoint_tree_sha256,
+        "c15_fwrp_merged_tree_sha256": c15_fwrp_merged_tree_sha256,
+        "provider_calls": 0,
+        "model_load": True,
+        "k8_executed": True,
+        "scientific": True,
+        "serving_form": "merged_bf16_enable_lora_false_both_arms",
+        "metrics": {
+            "c15_fwrp": fwrp_metrics,
+            "c15_refresh": c15_metrics,
+            "delta_strict_success_rate": (
+                fwrp_metrics["strict_success_rate"] - c15_metrics["strict_success_rate"]
+            ),
+        },
+        "finalize_mode": "dual_process_arm_split",
+    }
+    report["report_sha256"] = sha256_bytes(canonical(report))
+    write_json(eval_root / "eval_driver_report.json", report)
+    return report
 
 
 def run_eval_driver(
@@ -276,21 +431,29 @@ def run_eval_driver(
     skip_gpu: bool = False,
     backend: EpisodeBackend | None = None,
     train_checkpoint_tree_sha256: str | None = None,
+    train_checkpoint_dir: Path | None = None,
+    c15_fwrp_merged_path: Path | None = None,
+    c15_fwrp_merged_tree_sha256: str | None = None,
+    episode_concurrency: int = 8,
+    arm: str = "all",
+    only_schedule_keys: Sequence[str] | None = None,
+    skip_preflight: bool = False,
 ) -> dict[str, Any]:
-    """Execute both eval arms (C15-FWRP full + C15 refresh)."""
+    """Execute eval arms (C15-FWRP and/or C15 refresh) under merged-form serving."""
     require_owner_gates(cpu_dry_run=cpu_dry_run)
     data_dir = Path(data_dir)
     run_root = Path(run_root)
+    require(arm in {"all", CHECKPOINT_PATCHED, CHECKPOINT_START}, f"bad arm: {arm}")
     eval_guard = WallClockGuard(
         label="eval",
         hours_max=EVAL_WALL_CLOCK_HOURS_MAX,
         parent=total_guard,
     )
 
-    if cpu_dry_run:
+    if cpu_dry_run or skip_preflight:
         expected = load_expected_packet_digests(evidence_hashes)
         verified = verify_packet_data_digests(data_dir=data_dir, expected_digests=expected)
-        preflight_report = None
+        preflight_report = {"packet_data_digests_verified": verified, "status": "SKIPPED_OR_DRY"}
     else:
         require(receipt_path is not None and receipt_sha256 is not None, "receipt required")
         assert receipt_path is not None and receipt_sha256 is not None
@@ -309,7 +472,31 @@ def run_eval_driver(
             require(is_sha256(train_checkpoint_tree_sha256), "train checkpoint tree hash")
 
     schedules = load_all_schedules(data_dir)
-    fidelity = assert_schedule_fidelity(schedules)
+    fidelity: dict[str, Any]
+    if only_schedule_keys is None:
+        fidelity = assert_schedule_fidelity(schedules)
+        fwrp_keys: tuple[str, ...] = C15_FWRP_SCHEDULE_KEYS
+        c15_keys: tuple[str, ...] = C15_REFRESH_SCHEDULE_KEYS
+        expected_total = EPISODE_CEILING_NORMAL
+        expected_fwrp = 1888
+        expected_c15 = 1632
+    else:
+        # Smoke / partial: exact key subset only; do not re-derive schedules.
+        keys = tuple(only_schedule_keys)
+        for k in keys:
+            require(k in schedules, f"unknown schedule key: {k}")
+            require(k in ALL_EXEC_SCHEDULE_KEYS, f"out of scope schedule key: {k}")
+        fwrp_keys = tuple(k for k in keys if k in C15_FWRP_SCHEDULE_KEYS)
+        c15_keys = tuple(k for k in keys if k in C15_REFRESH_SCHEDULE_KEYS)
+        fidelity = {
+            "partial": True,
+            "keys": list(keys),
+            "total_episodes": sum(len(schedules[k]) for k in keys),
+            "c15_probe_rerun": False,
+        }
+        expected_fwrp = sum(len(schedules[k]) for k in fwrp_keys)
+        expected_c15 = sum(len(schedules[k]) for k in c15_keys)
+        expected_total = expected_fwrp + expected_c15
     eval_guard.check(at="after_schedule_load")
 
     close_live: Callable[[], None] | None = None
@@ -327,15 +514,17 @@ def run_eval_driver(
                 and is_sha256(train_checkpoint_tree_sha256),
                 "train_checkpoint_tree_sha256 required for live eval factory",
             )
+            require(
+                c15_fwrp_merged_path is not None,
+                "c15_fwrp_merged_path required for merged-form live eval",
+            )
             assert train_checkpoint_tree_sha256 is not None
+            assert c15_fwrp_merged_path is not None
             receipt_obj: dict[str, Any] | None = None
             if receipt_path is not None:
-                import json as _json
-
-                raw = _json.loads(Path(receipt_path).read_bytes())
+                raw = json.loads(Path(receipt_path).read_bytes())
                 require(isinstance(raw, dict), "receipt must be object")
                 receipt_obj = raw
-            # Pre-import dual-runtime / host-asset gate (eval interpreter phase).
             require(receipt_obj is not None, "receipt required for eval runtime gate")
             assert receipt_obj is not None
             from phase6.plan030_p3_t8_runtime_identity import gate_runtime_before_phase
@@ -344,11 +533,17 @@ def run_eval_driver(
             eval_guard.check(at="after_eval_runtime_gate")
             from phase6.plan030_p3_t8_live_eval_factory import build_live_eval_backend
 
+            arm_scope = None if arm == "all" else arm
             backend, live_factory_meta, close_live = build_live_eval_backend(
                 schedules=schedules,
                 run_root=run_root,
                 train_checkpoint_tree_sha256=train_checkpoint_tree_sha256,
+                train_checkpoint_dir=train_checkpoint_dir,
                 receipt=receipt_obj,
+                c15_fwrp_merged_path=Path(c15_fwrp_merged_path),
+                c15_fwrp_merged_tree_sha256=c15_fwrp_merged_tree_sha256,
+                episode_concurrency=episode_concurrency,
+                arm_scope=arm_scope,
                 require_cuda=True,
             )
             model_load = True
@@ -356,86 +551,124 @@ def run_eval_driver(
     eval_root = run_root / "eval"
     eval_root.mkdir(parents=True, exist_ok=True)
     episodes_so_far = 0
+    fwrp_records: list[dict[str, Any]] = []
+    c15_records: list[dict[str, Any]] = []
 
     try:
-        fwrp_records, episodes_so_far = run_eval_arm(
-            arm=CHECKPOINT_PATCHED,
-            schedule_keys=C15_FWRP_SCHEDULE_KEYS,
-            schedules=schedules,
-            backend=backend,
-            arm_root=eval_root / "C15-FWRP",
-            wall_clock=eval_guard,
-            episode_ceiling=EPISODE_CEILING_NORMAL,
-            episodes_so_far=episodes_so_far,
-        )
-        c15_records, episodes_so_far = run_eval_arm(
-            arm=CHECKPOINT_START,
-            schedule_keys=C15_REFRESH_SCHEDULE_KEYS,
-            schedules=schedules,
-            backend=backend,
-            arm_root=eval_root / "C15",
-            wall_clock=eval_guard,
-            episode_ceiling=EPISODE_CEILING_NORMAL,
-            episodes_so_far=episodes_so_far,
-        )
+        if arm in {"all", CHECKPOINT_PATCHED} and fwrp_keys:
+            fwrp_records, episodes_so_far = run_eval_arm(
+                arm=CHECKPOINT_PATCHED,
+                schedule_keys=fwrp_keys,
+                schedules=schedules,
+                backend=backend,
+                arm_root=eval_root / "C15-FWRP",
+                wall_clock=eval_guard,
+                episode_ceiling=expected_total if arm == "all" else expected_fwrp,
+                episodes_so_far=0 if arm != "all" else episodes_so_far,
+                episode_concurrency=episode_concurrency,
+            )
+            write_jsonl(eval_root / "C15-FWRP" / "arm_episodes.jsonl", fwrp_records)
+        if arm in {"all", CHECKPOINT_START} and c15_keys:
+            base = episodes_so_far if arm == "all" else 0
+            ceiling = expected_total if arm == "all" else expected_c15
+            c15_records, episodes_so_far = run_eval_arm(
+                arm=CHECKPOINT_START,
+                schedule_keys=c15_keys,
+                schedules=schedules,
+                backend=backend,
+                arm_root=eval_root / "C15",
+                wall_clock=eval_guard,
+                episode_ceiling=ceiling,
+                episodes_so_far=base,
+                episode_concurrency=episode_concurrency,
+            )
+            write_jsonl(eval_root / "C15" / "arm_episodes.jsonl", c15_records)
+            if arm != "all":
+                episodes_so_far = len(c15_records)
+            else:
+                pass
+        if arm == CHECKPOINT_PATCHED:
+            episodes_so_far = len(fwrp_records)
     finally:
         if close_live is not None:
             close_live()
 
-    require(episodes_so_far == EPISODE_CEILING_NORMAL, f"final episode count {episodes_so_far}")
-    require(len(fwrp_records) == 1888, "C15-FWRP arm episode count")
-    require(len(c15_records) == 1632, "C15 refresh arm episode count")
+    if arm == "all":
+        require(episodes_so_far == expected_total, f"final episode count {episodes_so_far}")
+        require(len(fwrp_records) == expected_fwrp, "C15-FWRP arm episode count")
+        require(len(c15_records) == expected_c15, "C15 refresh arm episode count")
+    elif arm == CHECKPOINT_PATCHED:
+        require(len(fwrp_records) == expected_fwrp, "C15-FWRP arm episode count")
+    else:
+        require(len(c15_records) == expected_c15, "C15 refresh arm episode count")
 
     # Honest k8_executed: live path with non-synthetic outcomes only.
-    if not cpu_dry_run:
-        k8_executed = (
-            any(r.get("cpu_dry_run") is False for r in (fwrp_records + c15_records)[:1])
-            and live_factory_meta is not None
+    live_records = fwrp_records + c15_records
+    if not cpu_dry_run and live_factory_meta is not None:
+        require(
+            all(r.get("cpu_dry_run") is False for r in live_records),
+            "live factory produced dry-run records",
         )
-        # All live records must be non-dry-run when factory is used.
-        if live_factory_meta is not None:
-            require(
-                all(r.get("cpu_dry_run") is False for r in fwrp_records + c15_records),
-                "live factory produced dry-run records",
-            )
-            k8_executed = True
+        k8_executed = True
 
-    # Self-hash result trees.
-    fwrp_tree = tree_sha256(eval_root / "C15-FWRP")
-    c15_tree = tree_sha256(eval_root / "C15")
-    write_jsonl(eval_root / "all_episodes.jsonl", fwrp_records + c15_records)
+    # Self-hash result trees (only for arms present).
+    result_trees: dict[str, str] = {"eval_root": tree_sha256(eval_root)}
+    if (eval_root / "C15-FWRP").is_dir():
+        result_trees["C15-FWRP"] = tree_sha256(eval_root / "C15-FWRP")
+    if (eval_root / "C15").is_dir():
+        result_trees["C15"] = tree_sha256(eval_root / "C15")
 
-    report = {
+    if arm == "all" and only_schedule_keys is None:
+        write_jsonl(eval_root / "all_episodes.jsonl", fwrp_records + c15_records)
+
+    status = "CPU_DRY_RUN_EVAL_OK" if cpu_dry_run else "LIVE_EVAL_COMPLETE"
+    if only_schedule_keys is not None and not cpu_dry_run:
+        status = "LIVE_EVAL_SMOKE_COMPLETE"
+    if arm != "all" and not cpu_dry_run:
+        status = "LIVE_EVAL_ARM_COMPLETE" if only_schedule_keys is None else "LIVE_EVAL_SMOKE_ARM_COMPLETE"
+
+    report: dict[str, Any] = {
         "schema_version": 1,
         "program": T8_PROGRAM_ID,
         "task_id": T8_TASK_ID,
-        "status": "CPU_DRY_RUN_EVAL_OK" if cpu_dry_run else "LIVE_EVAL_COMPLETE",
+        "status": status,
         "cpu_dry_run": cpu_dry_run,
         "schedule_fidelity": fidelity,
+        "arm": arm,
+        "episode_concurrency": episode_concurrency,
         "episode_counts": {
             "c15_fwrp": len(fwrp_records),
             "c15_refresh": len(c15_records),
-            "total": episodes_so_far,
-            "ceiling": EPISODE_CEILING_NORMAL,
+            "total": len(fwrp_records) + len(c15_records),
+            "ceiling": expected_total,
         },
         "c15_probe_rerun": False,
-        "result_tree_sha256": {
-            "C15-FWRP": fwrp_tree,
-            "C15": c15_tree,
-            "eval_root": tree_sha256(eval_root),
-        },
+        "result_tree_sha256": result_trees,
         "train_checkpoint_tree_sha256": train_checkpoint_tree_sha256,
-        "packet_data_digests_verified": verified if cpu_dry_run else preflight_report,
+        "c15_fwrp_merged_path": str(c15_fwrp_merged_path) if c15_fwrp_merged_path else None,
+        "c15_fwrp_merged_tree_sha256": c15_fwrp_merged_tree_sha256,
+        "packet_data_digests_verified": verified if cpu_dry_run or skip_preflight else preflight_report,
         "provider_calls": 0,
         "wall_clock": eval_guard.snapshot(),
         "model_load": model_load,
         "k8_executed": k8_executed,
         "live_factory": live_factory_meta,
         "runtime_gate": runtime_gate,
-        "scientific": bool(k8_executed and not cpu_dry_run),
+        "serving_form": "merged_bf16_enable_lora_false_both_arms",
+        "scientific": bool(k8_executed and not cpu_dry_run and only_schedule_keys is None and arm == "all"),
+        "metrics": {
+            "c15_fwrp": aggregate_arm_metrics(fwrp_records) if fwrp_records else None,
+            "c15_refresh": aggregate_arm_metrics(c15_records) if c15_records else None,
+        },
     }
+    if fwrp_records and c15_records:
+        report["metrics"]["delta_strict_success_rate"] = (
+            report["metrics"]["c15_fwrp"]["strict_success_rate"]
+            - report["metrics"]["c15_refresh"]["strict_success_rate"]
+        )
     report["report_sha256"] = sha256_bytes(canonical(report))
-    write_json(eval_root / "eval_driver_report.json", report)
+    out_name = "eval_driver_report.json" if arm == "all" else f"eval_driver_report_{arm}.json"
+    write_json(eval_root / out_name, report)
     return report
 
 
@@ -453,16 +686,50 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--packet-dir", type=Path, default=DEFAULT_PACKET_DIR)
     parser.add_argument("--evidence-hashes", type=Path, default=DEFAULT_EVIDENCE_HASHES)
     parser.add_argument("--train-checkpoint-tree-sha256", default=None)
+    parser.add_argument("--train-checkpoint-dir", type=Path, default=None)
+    parser.add_argument("--c15-fwrp-merged-path", type=Path, default=None)
+    parser.add_argument("--c15-fwrp-merged-tree-sha256", default=None)
+    parser.add_argument("--episode-concurrency", type=int, default=8)
+    parser.add_argument(
+        "--arm",
+        choices=["all", CHECKPOINT_PATCHED, CHECKPOINT_START],
+        default="all",
+        help="Single-arm scope for dual-GPU process split",
+    )
+    parser.add_argument(
+        "--only-schedule-keys",
+        default=None,
+        help="Comma-separated schedule keys for smoke/partial runs",
+    )
     parser.add_argument("--skip-git", action="store_true")
     parser.add_argument("--skip-gpu", action="store_true")
+    parser.add_argument("--skip-preflight", action="store_true")
+    parser.add_argument(
+        "--finalize-split-arms",
+        action="store_true",
+        help="Combine dual-process arm outputs into all_episodes + report",
+    )
     parser.add_argument("--i-have-owner-approval", action="store_true")
     args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.finalize_split_arms:
+        report = finalize_split_eval_arms(
+            run_root=args.run_root,
+            train_checkpoint_tree_sha256=args.train_checkpoint_tree_sha256,
+            c15_fwrp_merged_tree_sha256=args.c15_fwrp_merged_tree_sha256,
+        )
+        print(canonical(report).decode(), end="")
+        return 0
 
     if not args.cpu_dry_run:
         if not args.i_have_owner_approval:
             raise SystemExit("REFUSING: live eval requires --i-have-owner-approval")
         if os.environ.get("PLAN030_P3_GPUA_OWNER_APPROVAL") != "1":
             raise SystemExit("REFUSING: PLAN030_P3_GPUA_OWNER_APPROVAL unset")
+
+    only_keys = None
+    if args.only_schedule_keys:
+        only_keys = [k.strip() for k in args.only_schedule_keys.split(",") if k.strip()]
 
     total = WallClockGuard(label="total", hours_max=TOTAL_WALL_CLOCK_HOURS_MAX)
     report = run_eval_driver(
@@ -476,7 +743,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         total_guard=total,
         skip_git=args.skip_git,
         skip_gpu=args.skip_gpu or args.cpu_dry_run,
+        skip_preflight=args.skip_preflight,
         train_checkpoint_tree_sha256=args.train_checkpoint_tree_sha256,
+        train_checkpoint_dir=args.train_checkpoint_dir,
+        c15_fwrp_merged_path=args.c15_fwrp_merged_path,
+        c15_fwrp_merged_tree_sha256=args.c15_fwrp_merged_tree_sha256,
+        episode_concurrency=args.episode_concurrency,
+        arm=args.arm,
+        only_schedule_keys=only_keys,
     )
     print(canonical(report).decode(), end="")
     return 0

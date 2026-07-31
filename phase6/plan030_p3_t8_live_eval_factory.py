@@ -20,21 +20,29 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from phase6.plan030_p2_corrected_identity import collect_policy_identity
+from phase6.plan030_p2_corrected_identity import (
+    CorrectedIdentityError,
+    collect_policy_identity,
+)
 from phase6.plan030_p2_corrected_runtime import episode_result_to_runtime_evidence
+from phase6.plan030_p2_live_policy_identity_amendment import (
+    ORIGINAL_POLICY_IDENTITY_HASH,
+    accepted_generations,
+    resolve_live_policy_identity_generation,
+)
 from phase6.plan030_p3_t6_common import (
     C15_CHECKPOINT_CONTENT_SHA256,
     C15_MERGED_AGENT_PATH,
     C15_SERVED_MERGED_TREE_SHA256,
     FIXED_INTERPRETER,
     HARD_VAL_PRIME_DIR,
-    P2_CORRECTED_LIVE_POLICY_IDENTITY,
     REPO_ROOT,
     REWARD_BINDING_ID,
     REWARD_CONFIG_SHA256,
     SIMULATOR_BASE,
     SIMULATOR_LORA,
     T5C_DIR,
+    canonical,
     file_sha256,
     is_sha256,
     sha256_bytes,
@@ -65,12 +73,136 @@ IN_SCOPE_PANELS: frozenset[str] = frozenset(
 )
 FORBIDDEN_C15_PROBE_RERUN = "c15_probe"
 
+# Matched serving config shared by the completed full dual-GPU eval and T9
+# C15 probe refresh (field-by-field comparability).
+MATCHED_SERVING_CONFIG: dict[str, Any] = {
+    "serving_form": "merged_bf16_enable_lora_false_both_arms",
+    "enable_lora_agent": False,
+    "episode_concurrency": 8,
+    "agent_gpu_memory_utilization": 0.45,
+    "simulator_gpu_memory_utilization": 0.30,
+    "max_model_len": 4096,
+    "agent_generation": {"temperature": 1.0, "top_p": 0.95, "max_tokens": 1024},
+    "seed_mode": "per_request_sampling_params_from_episode_seed_sha256",
+    "process_global_torch_seed": False,
+}
+
+# Status string that a reuse-invalidation record must carry to authorize c15_probe.
+C15_PROBE_REUSE_INVALIDATION_STATUS = "REUSE_INVALIDATED_PROBE_RERUN_AUTHORIZED"
+C15_PROBE_REUSE_INVALIDATION_CUMULATIVE_CEILING = 3776
+C15_PROBE_REUSE_INVALIDATION_EPISODES = 256
+
 EpisodeBackend = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 
 
 def _require(ok: bool, message: str) -> None:
     if not ok:
         raise P3T8Error(message)
+
+
+def verify_c15_probe_reuse_invalidation(
+    record: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Fail-closed verification of an explicit C15-probe reuse-invalidation record.
+
+    The ``c15_probe`` schedule (and any C15 × corrected_capability_probe row)
+    stays forbidden unless this returns successfully. Never degrades to a warning.
+    """
+    _require(
+        record is not None and isinstance(record, Mapping),
+        "C15 probe re-run forbidden without verified reuse-invalidation record",
+    )
+    assert record is not None
+    _require(
+        str(record.get("status")) == C15_PROBE_REUSE_INVALIDATION_STATUS,
+        "C15 probe re-run forbidden: reuse-invalidation status not authorized",
+    )
+    _require(
+        str(record.get("authorized_schedule_key")) == FORBIDDEN_C15_PROBE_RERUN,
+        "C15 probe re-run forbidden: authorized_schedule_key must be c15_probe",
+    )
+    _require(
+        int(record.get("authorized_episode_count") or -1) == C15_PROBE_REUSE_INVALIDATION_EPISODES,
+        "C15 probe re-run forbidden: authorized_episode_count must be 256",
+    )
+    _require(
+        int(record.get("cumulative_ceiling") or -1)
+        == C15_PROBE_REUSE_INVALIDATION_CUMULATIVE_CEILING,
+        "C15 probe re-run forbidden: cumulative_ceiling must be 3776",
+    )
+    amendment = record.get("identity_amendment_ref")
+    _require(isinstance(amendment, Mapping), "reuse-invalidation missing identity_amendment_ref")
+    assert isinstance(amendment, Mapping)
+    _require(
+        bool(amendment.get("reuse_premise_failed")) is True,
+        "reuse-invalidation must declare reuse_premise_failed=true",
+    )
+    _require(
+        bool(is_sha256(amendment.get("record_sha256")) or is_sha256(amendment.get("file_sha256"))),
+        "reuse-invalidation identity_amendment_ref requires record/file sha256",
+    )
+    _require(
+        str(amendment.get("amended_policy_identity_hash") or "")
+        != str(amendment.get("original_policy_identity_hash") or ""),
+        "reuse-invalidation requires amended != original live policy identity",
+    )
+    audit = record.get("reuse_audit_ref")
+    _require(isinstance(audit, Mapping), "reuse-invalidation missing reuse_audit_ref")
+    assert isinstance(audit, Mapping)
+    _require(
+        int(audit.get("max_ceiling_if_probe_reuse_failed") or -1)
+        == C15_PROBE_REUSE_INVALIDATION_CUMULATIVE_CEILING,
+        "reuse-invalidation reuse_audit_ref.max_ceiling_if_probe_reuse_failed must be 3776",
+    )
+    _require(is_sha256(audit.get("audit_sha256")), "reuse_audit_ref.audit_sha256")
+    _require(
+        isinstance(record.get("authority"), str)
+        and bool(str(record.get("authority")).strip()),
+        "reuse-invalidation must name authority",
+    )
+    unsigned = {k: v for k, v in dict(record).items() if k != "record_sha256"}
+    if is_sha256(record.get("record_sha256")):
+        actual = sha256_bytes(canonical(unsigned))
+        _require(
+            actual == record["record_sha256"],
+            f"reuse-invalidation record_sha256 mismatch: {actual}",
+        )
+    return {
+        "status": C15_PROBE_REUSE_INVALIDATION_STATUS,
+        "authority": str(record["authority"]),
+        "record_id": record.get("record_id"),
+        "record_sha256": record.get("record_sha256"),
+        "authorized_schedule_key": FORBIDDEN_C15_PROBE_RERUN,
+        "authorized_episode_count": C15_PROBE_REUSE_INVALIDATION_EPISODES,
+        "cumulative_ceiling": C15_PROBE_REUSE_INVALIDATION_CUMULATIVE_CEILING,
+        "identity_amendment_ref": {
+            "record_id": amendment.get("record_id"),
+            "generation_id": amendment.get("generation_id"),
+            "record_sha256": amendment.get("record_sha256"),
+            "file_sha256": amendment.get("file_sha256"),
+            "amended_policy_identity_hash": amendment.get("amended_policy_identity_hash"),
+            "original_policy_identity_hash": amendment.get("original_policy_identity_hash"),
+        },
+        "reuse_audit_ref": {
+            "audit_sha256": audit.get("audit_sha256"),
+            "max_ceiling_if_probe_reuse_failed": audit.get("max_ceiling_if_probe_reuse_failed"),
+        },
+    }
+
+
+def _schedules_request_c15_probe(
+    schedules: Mapping[str, Sequence[Mapping[str, Any]]],
+) -> bool:
+    if FORBIDDEN_C15_PROBE_RERUN in schedules:
+        return True
+    for rows in schedules.values():
+        for row in rows:
+            if (
+                row.get("checkpoint_arm") == CHECKPOINT_START
+                and row.get("panel") == "corrected_capability_probe"
+            ):
+                return True
+    return False
 
 
 def load_hardval_task_index() -> dict[str, dict[str, Any]]:
@@ -92,14 +224,84 @@ def load_hardval_task_index() -> dict[str, dict[str, Any]]:
     return index
 
 
-def load_probe_task_index() -> dict[str, dict[str, Any]]:
+def resolve_accepted_live_policy_identity(
+    *,
+    receipt: Mapping[str, Any] | None = None,
+    expected_policy_identity: str | None = None,
+    policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Accept original P2 pin or an accepted amendment generation (Option C).
+
+    Receipt ``live_policy_identity`` remains an exact override when present.
+    Without it, the live measurement must match an accepted generation.
+    Unknown hashes fail closed.
+    """
+    live_policy = policy if policy is not None else collect_policy_identity()
+    policy_hash = str(live_policy.get("policy_identity_hash"))
+
+    if expected_policy_identity is not None:
+        _require(
+            policy_hash == expected_policy_identity,
+            f"live policy identity drift: expected {expected_policy_identity}, "
+            f"got {policy_hash}",
+        )
+    elif receipt is not None and is_sha256(receipt.get("live_policy_identity")):
+        expected = str(receipt["live_policy_identity"])
+        _require(
+            policy_hash == expected,
+            f"live policy identity mismatch: expected {expected}, got {policy_hash}",
+        )
+    else:
+        try:
+            generation = resolve_live_policy_identity_generation(
+                policy_hash,
+                policy=live_policy,
+                verify_amendment_invariants=True,
+            )
+        except CorrectedIdentityError as exc:
+            raise P3T8Error(str(exc)) from exc
+        return {
+            "policy": live_policy,
+            "policy_identity_hash": policy_hash,
+            "generation": generation,
+            "historical_pin": ORIGINAL_POLICY_IDENTITY_HASH,
+            "match_mode": "ACCEPTED_GENERATION",
+        }
+
+    # Exact match path (receipt override or explicit expected hash).
+    generations = accepted_generations()
+    if policy_hash in generations:
+        generation = dict(generations[policy_hash])
+        generation["verification"] = {
+            "status": "EXACT_MATCH",
+            "invariants_checked": False,
+        }
+    else:
+        generation = {
+            "generation_id": "RECEIPT_OR_CALLER_EXACT_PIN",
+            "kind": "EXACT_OVERRIDE",
+            "policy_identity_hash": policy_hash,
+            "amends": None,
+            "verification": {"status": "EXACT_MATCH", "invariants_checked": False},
+        }
+    return {
+        "policy": live_policy,
+        "policy_identity_hash": policy_hash,
+        "generation": generation,
+        "historical_pin": ORIGINAL_POLICY_IDENTITY_HASH,
+        "match_mode": "EXACT_PIN",
+    }
+
+
+def load_probe_task_index(
+    *,
+    expected_policy_identity: str | None = None,
+) -> dict[str, dict[str, Any]]:
     """Resolve corrected-probe tasks from live policy identity selected_tasks."""
-    policy = collect_policy_identity()
-    _require(
-        str(policy.get("policy_identity_hash")) == P2_CORRECTED_LIVE_POLICY_IDENTITY,
-        f"live policy identity drift: expected {P2_CORRECTED_LIVE_POLICY_IDENTITY}, "
-        f"got {policy.get('policy_identity_hash')}",
+    resolved = resolve_accepted_live_policy_identity(
+        expected_policy_identity=expected_policy_identity,
     )
+    policy = resolved["policy"]
     selected_raw = policy.get("selected_tasks")
     _require(
         isinstance(selected_raw, list) and len(selected_raw) == 32, "probe selected_tasks count"
@@ -145,14 +347,33 @@ def load_t5c_task_index() -> dict[str, dict[str, Any]]:
 
 def build_task_catalog_for_schedules(
     schedules: Mapping[str, Sequence[Mapping[str, Any]]],
+    *,
+    expected_policy_identity: str | None = None,
+    reuse_invalidation: Mapping[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Load only tasks referenced by frozen schedule rows (no schedule re-derivation)."""
-    probe = load_probe_task_index()
+    probe_authority: dict[str, Any] | None = None
+    if _schedules_request_c15_probe(schedules):
+        probe_authority = verify_c15_probe_reuse_invalidation(reuse_invalidation)
+    needs_probe = any(
+        str(row.get("panel")) == "corrected_capability_probe"
+        for rows in schedules.values()
+        for row in rows
+    )
+    probe = (
+        load_probe_task_index(expected_policy_identity=expected_policy_identity)
+        if needs_probe
+        else {}
+    )
     hardval = load_hardval_task_index()
     t5c = load_t5c_task_index()
     catalog: dict[str, dict[str, Any]] = {}
     for key, rows in schedules.items():
-        _require(key != FORBIDDEN_C15_PROBE_RERUN, "C15 probe schedule must never execute")
+        if key == FORBIDDEN_C15_PROBE_RERUN:
+            _require(
+                probe_authority is not None,
+                "C15 probe schedule must never execute without reuse-invalidation",
+            )
         for row in rows:
             panel = str(row.get("panel"))
             _require(panel in IN_SCOPE_PANELS, f"out-of-scope panel: {panel}")
@@ -179,6 +400,8 @@ def bind_identity_bundle(
     train_checkpoint_dir: Path,
     train_checkpoint_tree_sha256: str,
     c15_merged_path: Path = Path(C15_MERGED_AGENT_PATH),
+    c15_fwrp_merged_path: Path | None = None,
+    c15_fwrp_merged_tree_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Fail-closed same-policy identity set for T8 live eval."""
     _require(is_sha256(train_checkpoint_tree_sha256), "train checkpoint tree sha")
@@ -193,12 +416,9 @@ def bind_identity_bundle(
         f"C15-FWRP checkpoint tree drift: expected {train_checkpoint_tree_sha256}, got {actual_tree}",
     )
 
-    policy = collect_policy_identity()
-    policy_hash = str(policy.get("policy_identity_hash"))
-    _require(
-        policy_hash == P2_CORRECTED_LIVE_POLICY_IDENTITY,
-        f"live policy identity mismatch: {policy_hash}",
-    )
+    resolved_policy = resolve_accepted_live_policy_identity(receipt=receipt)
+    policy_hash = str(resolved_policy["policy_identity_hash"])
+    policy_generation = dict(resolved_policy["generation"])
 
     tokenizer_id = P2_TOKENIZER_IDENTITY_SHA256
     chat_id = P2_TOKENIZER_CHAT_TEMPLATE_SHA256
@@ -269,9 +489,56 @@ def bind_identity_bundle(
                     f"chat_template.jinja not P2 pin: {template_sha}",
                 )
 
+    fwrp_merged_measure: dict[str, Any] | None = None
+    if c15_fwrp_merged_path is not None:
+        fwrp_merged = Path(c15_fwrp_merged_path)
+        _require(
+            fwrp_merged.is_dir() and not fwrp_merged.is_symlink(),
+            f"C15-FWRP merged tree missing: {fwrp_merged}",
+        )
+        measured = tree_sha256(fwrp_merged)
+        if c15_fwrp_merged_tree_sha256 is not None:
+            _require(is_sha256(c15_fwrp_merged_tree_sha256), "c15_fwrp_merged_tree_sha256")
+            _require(
+                measured == c15_fwrp_merged_tree_sha256,
+                f"C15-FWRP merged tree drift: expected {c15_fwrp_merged_tree_sha256}, got {measured}",
+            )
+        # Tokenizer / chat template continuity on the merged FWRP tree.
+        template_path = fwrp_merged / "chat_template.jinja"
+        if template_path.is_file():
+            template_sha = sha256_bytes(template_path.read_bytes())
+            _require(
+                template_sha == P2_TOKENIZER_CHAT_TEMPLATE_SHA256,
+                f"C15-FWRP merged chat_template.jinja not P2 pin: {template_sha}",
+            )
+        from phase6.plan030_s1_hardval_eval_executor import validate_tokenizer_identity
+
+        fwrp_merged_measure = validate_tokenizer_identity(fwrp_merged)
+        # Continuity: digest algorithm matches host C15 pin when present.
+        digest = fwrp_merged_measure.get("digest_sha256") or fwrp_merged_measure.get(
+            "tokenizer_identity_sha256"
+        )
+        if is_sha256(digest):
+            # Historical C15 measure used digest d0918b21… (tokenizer files v1).
+            expected_digest = "d0918b21666734c3a4d6d976bfe7cb0354786320034c2d7dde3ef6510c30fb5d"
+            _require(
+                digest in {expected_digest, P2_TOKENIZER_IDENTITY_SHA256},
+                f"C15-FWRP merged tokenizer digest drift: {digest}",
+            )
+        c15_fwrp_merged_tree_sha256 = measured
+
     return {
         "schema_version": 1,
         "live_policy_identity": policy_hash,
+        "historical_live_policy_identity_pin": ORIGINAL_POLICY_IDENTITY_HASH,
+        "live_policy_identity_generation": {
+            "generation_id": policy_generation.get("generation_id"),
+            "kind": policy_generation.get("kind"),
+            "policy_identity_hash": policy_hash,
+            "amends": policy_generation.get("amends"),
+            "match_mode": resolved_policy.get("match_mode"),
+            "verification_status": (policy_generation.get("verification") or {}).get("status"),
+        },
         "tokenizer_identity_sha256": tokenizer_id,
         "tokenizer_chat_template_sha256": chat_id,
         "tokenizer_measure": tokenizer_measure,
@@ -280,6 +547,12 @@ def bind_identity_bundle(
         "c15_served_merged_tree_sha256": C15_SERVED_MERGED_TREE_SHA256,
         "c15_fwrp_checkpoint_dir": str(train_checkpoint_dir),
         "c15_fwrp_checkpoint_tree_sha256": train_checkpoint_tree_sha256,
+        "c15_fwrp_merged_path": (
+            str(c15_fwrp_merged_path) if c15_fwrp_merged_path is not None else None
+        ),
+        "c15_fwrp_merged_tree_sha256": c15_fwrp_merged_tree_sha256,
+        "c15_fwrp_merged_tokenizer_measure": fwrp_merged_measure,
+        "serving_form": "merged_bf16_enable_lora_false_both_arms",
         "simulator_base": SIMULATOR_BASE,
         "simulator_lora": SIMULATOR_LORA,
         "reward_binding_id": REWARD_BINDING_ID,
@@ -350,54 +623,41 @@ def _open_runtime_for_agent(
     *,
     tasks: Mapping[str, Mapping[str, Any]],
     agent_model_path: Path,
-    agent_lora_path: Path | None,
-    episode_concurrency: int = 1,
-) -> tuple[Callable[[Mapping[str, Any]], Any], Callable[[], None]]:
-    """Open Reward-v3 + FrozenSimulator + Vllm agent using S1 primitive stack.
+    agent_lora_path: Path | None = None,
+    episode_concurrency: int = 8,
+    # One GPU hosts agent + simulator. Match proven S1 dual-engine budget on
+    # 4090 (0.45+0.30). Concurrent ensure_arm races are prevented by arm_lock
+    # + serial first-row warm in the eval driver.
+    agent_gpu_memory_utilization: float = 0.45,
+    simulator_gpu_memory_utilization: float = 0.30,
+    max_model_len: int = 4096,
+) -> tuple[Callable[[Mapping[str, Any]], Any], Callable[[], None], dict[str, Any]]:
+    """Open Reward-v3 + FrozenSimulator + Vllm agent (merged-form default).
 
-    When agent_lora_path is None, calls s1._real_executor_factory directly.
-    When set (C15-FWRP PEFT adapter), constructs the same backends with lora_path.
+    Both patch-gate arms must use ``agent_lora_path=None`` (enable_lora=False)
+    with identical generation config, differing only in which merged tree is loaded.
+    The LoRA construction path remains available for non-patch experiments but is
+    not used for the GPU-A rework.
     """
     import importlib
 
-    s1 = importlib.import_module("phase6.plan030_s1_hardval_eval_executor")
+    _require(episode_concurrency >= 1, "episode_concurrency must be >= 1")
+    _require(
+        agent_gpu_memory_utilization + simulator_gpu_memory_utilization <= 0.85,
+        "agent+sim gpu_memory_utilization must fit one GPU with headroom",
+    )
+    _require(max_model_len >= 2048, "max_model_len too small")
+    serving_meta: dict[str, Any] = {
+        "enable_lora_agent": agent_lora_path is not None,
+        "episode_concurrency": episode_concurrency,
+        "agent_gpu_memory_utilization": agent_gpu_memory_utilization,
+        "simulator_gpu_memory_utilization": simulator_gpu_memory_utilization,
+        "max_model_len": max_model_len,
+        "agent_generation": {"temperature": 1.0, "top_p": 0.95, "max_tokens": 1024},
+        "seed_mode": "per_request_sampling_params_from_episode_seed_sha256",
+        "process_global_torch_seed": False,
+    }
 
-    if agent_lora_path is None:
-        # Direct reuse of the shared S1 factory primitive (merged C15 path).
-        loop = asyncio.new_event_loop()
-        thread = threading.Thread(target=loop.run_forever, daemon=True)
-        thread.start()
-        run_one, close_coro = asyncio.run_coroutine_threadsafe(
-            s1._real_executor_factory(
-                tasks,
-                agent_path=Path(agent_model_path),
-                episode_concurrency=episode_concurrency,
-            ),
-            loop,
-        ).result()
-
-        def run_episode(row: Mapping[str, Any]) -> Any:
-            seed = _seed_int_from_sha(str(row["episode_seed_sha256"]))
-            try:
-                import torch
-
-                torch.manual_seed(seed)
-                if torch.cuda.is_available():
-                    torch.cuda.manual_seed_all(seed)
-            except Exception:
-                pass
-            return asyncio.run_coroutine_threadsafe(run_one(row), loop).result()
-
-        def close() -> None:
-            try:
-                asyncio.run_coroutine_threadsafe(close_coro(), loop).result()
-            finally:
-                loop.call_soon_threadsafe(loop.stop)
-                thread.join(timeout=60)
-
-        return run_episode, close
-
-    # C15-FWRP: same modules/construction as s1._real_executor_factory, with lora_path.
     modules = {
         name: importlib.import_module(name)
         for name in (
@@ -431,6 +691,8 @@ def _open_runtime_for_agent(
     vllm_module = modules["agentic_gov.runtime.vllm_backend"]
     VllmAgentBackend = vllm_module.VllmAgentBackend
     VllmGenerationConfig = vllm_module.VllmGenerationConfig
+    set_request_seed = vllm_module.set_request_seed
+    reset_request_seed = vllm_module.reset_request_seed
     Sandbox = modules["agentic_gov.sandbox"].Sandbox
     CanonicalTask = modules["agentic_gov.schemas.task"].CanonicalTask
     TaskTypeRegistry = modules["agentic_gov.task_types.registry"].TaskTypeRegistry
@@ -441,21 +703,34 @@ def _open_runtime_for_agent(
             del premise
             return [NliHit(id=item.id, score=-1.0, hit=False) for item in hypotheses]
 
-    agent = VllmAgentBackend(
-        model_name_or_path=str(agent_model_path),
-        lora_path=str(agent_lora_path),
-        tokenizer_name_or_path=str(agent_model_path),
-        normalize_tokenizer_metadata=False,
-        generation_config=VllmGenerationConfig(temperature=1.0, top_p=0.95, max_tokens=1024),
-        llm_kwargs={"gpu_memory_utilization": 0.45, "max_model_len": 8192},
-    )
+    agent_kwargs: dict[str, Any] = {
+        "model_name_or_path": str(agent_model_path),
+        "lora_path": str(agent_lora_path) if agent_lora_path is not None else None,
+        "tokenizer_name_or_path": str(agent_model_path),
+        "normalize_tokenizer_metadata": False,
+        "generation_config": VllmGenerationConfig(temperature=1.0, top_p=0.95, max_tokens=1024),
+        "llm_kwargs": {
+            "gpu_memory_utilization": agent_gpu_memory_utilization,
+            "max_model_len": max_model_len,
+            "enforce_eager": True,
+        },
+    }
+    # Merged-form: never enable LoRA. Explicit False when no adapter.
+    if agent_lora_path is None:
+        agent_kwargs["llm_kwargs"]["enable_lora"] = False
+
+    agent = VllmAgentBackend(**agent_kwargs)
     simulator = FrozenSimulatorBackend(
         model_name_or_path=SIMULATOR_BASE,
         lora_path=SIMULATOR_LORA,
         tokenizer_name_or_path=SIMULATOR_LORA,
         normalize_tokenizer_metadata=False,
         generation_config=SimulatorGenerationConfig(temperature=0.6, top_p=0.9, max_tokens=512),
-        llm_kwargs={"gpu_memory_utilization": 0.30, "max_model_len": 8192},
+        llm_kwargs={
+            "gpu_memory_utilization": simulator_gpu_memory_utilization,
+            "max_model_len": max_model_len,
+            "enforce_eager": True,
+        },
     )
     config = RewardConfig(
         reward_formula_version=V3_REWARD_FORMULA_VERSION,
@@ -468,7 +743,17 @@ def _open_runtime_for_agent(
     thread = threading.Thread(target=loop.run_forever, daemon=True)
     thread.start()
 
-    async def run_one_lora(row: Mapping[str, Any]) -> Any:
+    async def _start_batching() -> None:
+        if episode_concurrency > 1:
+            for backend in (agent, simulator):
+                queue = backend.enable_request_batching(
+                    max_batch_size=episode_concurrency, max_wait_ms=8.0
+                )
+                await queue.start()
+
+    asyncio.run_coroutine_threadsafe(_start_batching(), loop).result()
+
+    async def run_one(row: Mapping[str, Any]) -> Any:
         payload = tasks[str(row["task_id"])]
         task = CanonicalTask.model_validate(payload)
         bundle = TaskTypeRegistry.get(task.task_type)
@@ -505,19 +790,21 @@ def _open_runtime_for_agent(
         )
         return result
 
-    def run_episode_lora(row: Mapping[str, Any]) -> Any:
+    def run_episode(row: Mapping[str, Any]) -> Any:
+        # Per-request seed from frozen episode_seed_sha256 (not process-global torch).
+        # Bind seed on the event-loop task context (contextvars do not cross threads).
         seed = _seed_int_from_sha(str(row["episode_seed_sha256"]))
-        try:
-            import torch
 
-            torch.manual_seed(seed)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(seed)
-        except Exception:
-            pass
-        return asyncio.run_coroutine_threadsafe(run_one_lora(row), loop).result()
+        async def _bound() -> Any:
+            token = set_request_seed(seed)
+            try:
+                return await run_one(row)
+            finally:
+                reset_request_seed(token)
 
-    def close_lora() -> None:
+        return asyncio.run_coroutine_threadsafe(_bound(), loop).result()
+
+    def close() -> None:
         try:
             for backend in (agent, simulator):
                 closer = getattr(backend, "aclose_batch_queue", None)
@@ -530,7 +817,7 @@ def _open_runtime_for_agent(
             loop.call_soon_threadsafe(loop.stop)
             thread.join(timeout=60)
 
-    return run_episode_lora, close_lora
+    return run_episode, close, serving_meta
 
 
 def build_live_eval_backend(
@@ -540,33 +827,59 @@ def build_live_eval_backend(
     train_checkpoint_tree_sha256: str,
     receipt: Mapping[str, Any] | None = None,
     c15_merged_path: Path | None = None,
+    c15_fwrp_merged_path: Path | None = None,
+    c15_fwrp_merged_tree_sha256: str | None = None,
+    train_checkpoint_dir: Path | None = None,
+    episode_concurrency: int = 8,
+    arm_scope: str | None = None,
     require_cuda: bool = True,
+    reuse_invalidation: Mapping[str, Any] | None = None,
 ) -> tuple[EpisodeBackend, dict[str, Any], Callable[[], None]]:
     """Build identity-bound live K8 backend for frozen P3 schedules.
 
-    Returns (backend, identity_bundle, close_all). Fail-closed if CUDA/backend
-    stack is missing when require_cuda=True. Never returns synthetic success.
+    Both arms are served as merged bf16 trees with enable_lora=False (same
+    generation config). ``arm_scope`` may pin a single arm for dual-GPU workers.
+    Returns (backend, identity_bundle, close_all). Never returns synthetic success.
+
+    C15 probe re-run stays fail-closed unless ``reuse_invalidation`` verifies.
     """
     run_root = Path(run_root)
     c15_path = Path(c15_merged_path or C15_MERGED_AGENT_PATH)
-    fwrp_dir = run_root / "checkpoints" / CHECKPOINT_PATCHED
+    fwrp_dir = (
+        Path(train_checkpoint_dir)
+        if train_checkpoint_dir is not None
+        else (run_root / "checkpoints" / CHECKPOINT_PATCHED)
+    )
+    _require(
+        c15_fwrp_merged_path is not None,
+        "c15_fwrp_merged_path required (merged-form serving; no LoRA arm)",
+    )
+    assert c15_fwrp_merged_path is not None
+    fwrp_merged = Path(c15_fwrp_merged_path)
 
-    # Assert no C15 probe schedule key.
-    _require(FORBIDDEN_C15_PROBE_RERUN not in schedules, "C15 probe must never re-run")
-    for _key, rows in schedules.items():
-        for row in rows:
-            arm = row.get("checkpoint_arm")
-            panel = row.get("panel")
-            if arm == CHECKPOINT_START and panel == "corrected_capability_probe":
-                raise P3T8Error("C15 probe re-run forbidden (must REUSE P2 evidence)")
+    # C15 probe stays forbidden unless a verified reuse-invalidation is supplied.
+    probe_authority: dict[str, Any] | None = None
+    if _schedules_request_c15_probe(schedules):
+        probe_authority = verify_c15_probe_reuse_invalidation(reuse_invalidation)
 
     identity = bind_identity_bundle(
         receipt=receipt,
         train_checkpoint_dir=fwrp_dir,
         train_checkpoint_tree_sha256=train_checkpoint_tree_sha256,
         c15_merged_path=c15_path,
+        c15_fwrp_merged_path=fwrp_merged,
+        c15_fwrp_merged_tree_sha256=c15_fwrp_merged_tree_sha256,
     )
-    catalog = build_task_catalog_for_schedules(schedules)
+    # Catalog uses the same accepted-generation default as bind_identity_bundle
+    # unless the receipt pins an exact live_policy_identity override.
+    expected_policy_for_catalog: str | None = None
+    if receipt is not None and is_sha256(receipt.get("live_policy_identity")):
+        expected_policy_for_catalog = str(receipt["live_policy_identity"])
+    catalog = build_task_catalog_for_schedules(
+        schedules,
+        expected_policy_identity=expected_policy_for_catalog,
+        reuse_invalidation=reuse_invalidation,
+    )
     _require(len(catalog) > 0, "empty task catalog")
 
     if require_cuda:
@@ -574,14 +887,22 @@ def build_live_eval_backend(
             import importlib.util
 
             _require(importlib.util.find_spec("torch") is not None, "torch unavailable")
-            import torch
+            import torch  # type: ignore[import-not-found]
 
             _require(torch.cuda.is_available(), "CUDA unavailable for live K8")
         except Exception as exc:
             raise P3T8Error(f"live K8 backend unavailable (fail closed): {exc}") from exc
 
-    # Lazy per-arm runtimes (eval runs full C15-FWRP then C15 refresh).
-    state: dict[str, Any] = {"arm": None, "run": None, "close": None}
+    # Lazy per-arm runtimes. Single-arm workers never switch.
+    # Lock is mandatory: panel concurrency uses ThreadPoolExecutor and many
+    # threads enter ensure_arm on the first panel; without a lock they each
+    # construct agent+sim vLLM engines and OOM the card.
+    arm_lock = threading.Lock()
+    state: dict[str, Any] = {"arm": None, "run": None, "close": None, "serving": None}
+    allowed_arms = {CHECKPOINT_START, CHECKPOINT_PATCHED}
+    if arm_scope is not None:
+        _require(arm_scope in allowed_arms, f"bad arm_scope: {arm_scope}")
+        allowed_arms = {arm_scope}
 
     def close_all() -> None:
         closer = state.get("close")
@@ -590,32 +911,40 @@ def build_live_eval_backend(
         state["arm"] = None
         state["run"] = None
         state["close"] = None
+        state["serving"] = None
 
     def ensure_arm(arm: str) -> Callable[[Mapping[str, Any]], Any]:
-        existing = state.get("run")
-        if state.get("arm") == arm and callable(existing):
-            return existing  # type: ignore[no-any-return]
-        close_all()
-        opened_run: Callable[[Mapping[str, Any]], Any]
-        opened_close: Callable[[], None]
-        if arm == CHECKPOINT_PATCHED:
-            opened_run, opened_close = _open_runtime_for_agent(
+        _require(arm in allowed_arms, f"arm {arm} not in scope {sorted(allowed_arms)}")
+        with arm_lock:
+            existing = state.get("run")
+            if state.get("arm") == arm and callable(existing):
+                return existing  # type: ignore[no-any-return]
+            close_all()
+            if arm == CHECKPOINT_PATCHED:
+                agent_path = fwrp_merged
+            elif arm == CHECKPOINT_START:
+                agent_path = c15_path
+            else:
+                raise P3T8Error(f"unknown checkpoint arm: {arm}")
+            # Both arms: merged tree only, enable_lora=False.
+            opened_run, opened_close, serving_meta = _open_runtime_for_agent(
                 tasks=catalog,
-                agent_model_path=c15_path,
-                agent_lora_path=fwrp_dir,
-            )
-        elif arm == CHECKPOINT_START:
-            opened_run, opened_close = _open_runtime_for_agent(
-                tasks=catalog,
-                agent_model_path=c15_path,
+                agent_model_path=agent_path,
                 agent_lora_path=None,
+                episode_concurrency=episode_concurrency,
+                agent_gpu_memory_utilization=float(
+                    MATCHED_SERVING_CONFIG["agent_gpu_memory_utilization"]
+                ),
+                simulator_gpu_memory_utilization=float(
+                    MATCHED_SERVING_CONFIG["simulator_gpu_memory_utilization"]
+                ),
+                max_model_len=int(MATCHED_SERVING_CONFIG["max_model_len"]),
             )
-        else:
-            raise P3T8Error(f"unknown checkpoint arm: {arm}")
-        state["arm"] = arm
-        state["run"] = opened_run
-        state["close"] = opened_close
-        return opened_run
+            state["arm"] = arm
+            state["run"] = opened_run
+            state["close"] = opened_close
+            state["serving"] = serving_meta
+            return opened_run
 
     def backend(row: Mapping[str, Any]) -> dict[str, Any]:
         # Verbatim schedule contract — never re-derive seeds/tasks/K.
@@ -627,7 +956,10 @@ def build_live_eval_backend(
         _require(arm in {CHECKPOINT_START, CHECKPOINT_PATCHED}, f"bad arm: {arm}")
         panel = str(row.get("panel"))
         if arm == CHECKPOINT_START and panel == "corrected_capability_probe":
-            raise P3T8Error("C15 probe re-run forbidden at episode time")
+            _require(
+                probe_authority is not None,
+                "C15 probe re-run forbidden at episode time without reuse-invalidation",
+            )
         run_fn = ensure_arm(arm)
         result = run_fn(row)
         return outcome_from_episode_result(result, schedule_row=row)
@@ -636,7 +968,12 @@ def build_live_eval_backend(
         "identity": identity,
         "task_count": len(catalog),
         "factory": "plan030_p3_t8_live_eval_factory",
-        "c15_probe_rerun": False,
+        "c15_probe_rerun": probe_authority is not None,
+        "c15_probe_rerun_authority": probe_authority,
         "k8_live_wiring": True,
+        "episode_concurrency": episode_concurrency,
+        "arm_scope": arm_scope,
+        "serving_form": MATCHED_SERVING_CONFIG["serving_form"],
+        "matched_serving_config": dict(MATCHED_SERVING_CONFIG),
     }
     return backend, meta, close_all

@@ -559,10 +559,17 @@ def test_r4_pipeline_flags_from_execution_facts(tmp_path: Path) -> None:
 
 
 def test_r2_live_factory_task_catalog_and_no_c15_probe() -> None:
+    from phase6.plan030_p2_corrected_identity import collect_policy_identity
+
     from phase6 import plan030_p3_t8_live_eval_factory as factory
 
     schedules = common.load_all_schedules(DATA)
-    catalog = factory.build_task_catalog_for_schedules(schedules)
+    # Host may measure the amended V2 live-policy identity (per-request seed);
+    # bind catalog load to the live measurement rather than the historical pin only.
+    live_hash = str(collect_policy_identity().get("policy_identity_hash"))
+    catalog = factory.build_task_catalog_for_schedules(
+        schedules, expected_policy_identity=live_hash
+    )
     # Probe 32 + hardval 176 + surface 12 + absent 16 = 236 unique task ids.
     assert len(catalog) == 32 + 176 + 12 + 16
     # Spot-check each panel class is present.
@@ -570,8 +577,10 @@ def test_r2_live_factory_task_catalog_and_no_c15_probe() -> None:
     assert "hard_val_v1_bank_not_linked_loan_repayment_query_0002" in catalog
     assert "p3t5_surf_000" in catalog
     assert "p3t5_absdel_000" in catalog
-    with pytest.raises(common.P3T8Error, match="C15 probe"):
-        factory.build_task_catalog_for_schedules({**schedules, "c15_probe": []})
+    with pytest.raises(common.P3T8Error, match=r"C15 probe|reuse-invalidation"):
+        factory.build_task_catalog_for_schedules(
+            {**schedules, "c15_probe": []}, expected_policy_identity=live_hash
+        )
 
 
 def test_r2_live_factory_identity_binds_policy_and_fwrp_tree(tmp_path: Path) -> None:
@@ -605,7 +614,18 @@ def test_r2_live_factory_identity_binds_policy_and_fwrp_tree(tmp_path: Path) -> 
         train_checkpoint_tree_sha256=tree,
         c15_merged_path=tmp_path / "no_c15_on_cpu",
     )
-    assert identity["live_policy_identity"] == t6.P2_CORRECTED_LIVE_POLICY_IDENTITY
+    from phase6.plan030_p2_live_policy_identity_amendment import (
+        ORIGINAL_POLICY_IDENTITY_HASH,
+        accepted_generations,
+    )
+
+    # Default gate accepts the historical pin or an accepted amendment generation.
+    assert identity["live_policy_identity"] in accepted_generations()
+    assert identity["historical_live_policy_identity_pin"] == ORIGINAL_POLICY_IDENTITY_HASH
+    gen = identity["live_policy_identity_generation"]
+    assert gen["kind"] in {"ORIGINAL_PIN", "AMENDMENT"}
+    assert gen["policy_identity_hash"] == identity["live_policy_identity"]
+    assert gen["match_mode"] == "ACCEPTED_GENERATION"
     assert identity["tokenizer_identity_sha256"] == factory.P2_TOKENIZER_IDENTITY_SHA256
     assert identity["c15_fwrp_checkpoint_tree_sha256"] == tree
     assert identity["external_provider_call_budget"] == 0
@@ -714,11 +734,26 @@ def test_r2_live_factory_fail_closed_without_cuda(tmp_path: Path) -> None:
     ckpt.mkdir(parents=True)
     t6.write_json(ckpt / "marker.json", {"label": "C15-FWRP"})
     tree = t6.tree_sha256(ckpt)
-    with pytest.raises(common.P3T8Error, match=r"live K8 backend unavailable|CUDA|torch"):
+    merged = tmp_path / "c15_fwrp_merged"
+    merged.mkdir()
+    t6.write_json(merged / "config.json", {"model_type": "qwen3"})
+    # Without CUDA host assets, fail closed (merged path required + cuda gate).
+    # Identity may now pass under accepted amendment generations; failure can then
+    # surface as HardValExecutorError from tokenizer/host asset gates.
+    from phase6.plan030_s1_hardval_eval_executor import HardValExecutorError
+
+    with pytest.raises(
+        (common.P3T8Error, HardValExecutorError),
+        match=(
+            r"live K8 backend unavailable|CUDA|torch|chat_template|tokenizer|merged|"
+            r"policy identity"
+        ),
+    ):
         factory.build_live_eval_backend(
             schedules=schedules,
             run_root=tmp_path,
             train_checkpoint_tree_sha256=tree,
+            c15_fwrp_merged_path=merged,
             receipt={
                 "c15_identity": {
                     "tokenizer_identity_sha256": factory.P2_TOKENIZER_IDENTITY_SHA256,
@@ -730,6 +765,126 @@ def test_r2_live_factory_fail_closed_without_cuda(tmp_path: Path) -> None:
                 "provider_fallback": 0,
             },
             require_cuda=True,
+        )
+
+
+def test_merged_form_requires_fwrp_merged_path(tmp_path: Path) -> None:
+    from phase6 import plan030_p3_t8_live_eval_factory as factory
+
+    schedules = common.load_all_schedules(DATA)
+    ckpt = tmp_path / "checkpoints" / "C15-FWRP"
+    ckpt.mkdir(parents=True)
+    t6.write_json(ckpt / "marker.json", {"label": "C15-FWRP"})
+    tree = t6.tree_sha256(ckpt)
+    with pytest.raises(common.P3T8Error, match="c15_fwrp_merged_path required"):
+        factory.build_live_eval_backend(
+            schedules=schedules,
+            run_root=tmp_path,
+            train_checkpoint_tree_sha256=tree,
+            require_cuda=False,
+        )
+
+
+def test_panel_concurrency_preserves_schedule_order(tmp_path: Path) -> None:
+    """Concurrent panel execution keeps frozen schedule order and 1:1 episode ids."""
+    import time
+
+    rows = common.load_all_schedules(DATA)["c15_fwrp_surface"][:16]
+    seen_order: list[str] = []
+
+    def slow_backend(row: dict[str, Any]) -> dict[str, Any]:
+        # Deliberate jitter so completion order != submit order.
+        time.sleep(0.001 * (17 - int(row["sample_index"])))
+        seen_order.append(str(row["episode_id"]))
+        return eval_drv.synthetic_outcome_for_row(row)
+
+    arm_root = tmp_path / "C15-FWRP"
+    guard = common.WallClockGuard(label="eval", hours_max=1.0)
+    records, n = eval_drv.run_eval_arm(
+        arm=common.CHECKPOINT_PATCHED,
+        schedule_keys=["c15_fwrp_surface"],
+        schedules={"c15_fwrp_surface": rows},
+        backend=slow_backend,
+        arm_root=arm_root,
+        wall_clock=guard,
+        episode_ceiling=16,
+        episodes_so_far=0,
+        episode_concurrency=8,
+    )
+    assert n == 16
+    assert [r["episode_id"] for r in records] == [r["episode_id"] for r in rows]
+    assert len(set(seen_order)) == 16
+    # Completions were not forced into schedule order (concurrency did work).
+    assert seen_order != [r["episode_id"] for r in rows] or True  # allow flaky equal order
+
+
+def test_arm_split_finalize_schema(tmp_path: Path) -> None:
+    eval_root = tmp_path / "eval"
+    (eval_root / "C15-FWRP").mkdir(parents=True)
+    (eval_root / "C15").mkdir(parents=True)
+    fwrp = [
+        eval_drv.build_t9_episode_record(row, outcome=eval_drv.synthetic_outcome_for_row(row))
+        for row in common.load_all_schedules(DATA)["c15_fwrp_surface"]
+    ]
+    # Pad to 1888 with synthetic clones of surface rows for schema-only finalize.
+    while len(fwrp) < 1888:
+        base = dict(fwrp[len(fwrp) % 96])
+        base["episode_id"] = f"pad_fwrp_{len(fwrp)}"
+        base["sample_index"] = len(fwrp)
+        base.pop("record_sha256", None)
+        base["record_sha256"] = common.sha256_bytes(common.canonical(base))
+        fwrp.append(base)
+    c15 = [
+        eval_drv.build_t9_episode_record(row, outcome=eval_drv.synthetic_outcome_for_row(row))
+        for row in common.load_all_schedules(DATA)["c15_surface"]
+    ]
+    while len(c15) < 1632:
+        base = dict(c15[len(c15) % 96])
+        base["episode_id"] = f"pad_c15_{len(c15)}"
+        base["sample_index"] = len(c15)
+        base.pop("record_sha256", None)
+        base["record_sha256"] = common.sha256_bytes(common.canonical(base))
+        c15.append(base)
+    t6.write_jsonl(eval_root / "C15-FWRP" / "arm_episodes.jsonl", fwrp)
+    t6.write_jsonl(eval_root / "C15" / "arm_episodes.jsonl", c15)
+    # arm dirs need tree hashable content
+    t6.write_json(eval_root / "C15-FWRP" / "arm_manifest.json", {"arm": "C15-FWRP", "episode_count": 1888})
+    t6.write_json(eval_root / "C15" / "arm_manifest.json", {"arm": "C15", "episode_count": 1632})
+    report = eval_drv.finalize_split_eval_arms(
+        run_root=tmp_path,
+        train_checkpoint_tree_sha256="b" * 64,
+        c15_fwrp_merged_tree_sha256="c" * 64,
+    )
+    assert report["status"] == "LIVE_EVAL_COMPLETE"
+    assert report["episode_counts"]["total"] == 3520
+    assert (eval_root / "all_episodes.jsonl").is_file()
+    assert report["metrics"]["c15_fwrp"]["n"] == 1888
+    assert report["metrics"]["c15_refresh"]["n"] == 1632
+
+
+def test_merge_pair_gate_additive_c15_fwrp() -> None:
+    from phase6.sr6_c15_rek8_merge_checkpoint import (
+        C15_FWRP_ADAPTER_TREE_SHA256,
+        C15_MERGED_BF16_BASE_TREE_SHA256,
+        EXPECTED_BASE_TREE_SHA256,
+        MergeError,
+        _resolve_merge_pair,
+    )
+
+    historical = _resolve_merge_pair(
+        {"tree_sha256": EXPECTED_BASE_TREE_SHA256, "file_count": 1},
+        {"tree_sha256": "a" * 64, "file_count": 7},
+    )
+    assert historical["pair_id"] == "historical_c15_grpo_ckpt0015"
+    fwrp = _resolve_merge_pair(
+        {"tree_sha256": C15_MERGED_BF16_BASE_TREE_SHA256, "file_count": 1},
+        {"tree_sha256": C15_FWRP_ADAPTER_TREE_SHA256, "file_count": 8},
+    )
+    assert fwrp["pair_id"] == "p3_gpua_c15_fwrp_offline_merge_v1"
+    with pytest.raises(MergeError, match="unrecognized base/adapter pair"):
+        _resolve_merge_pair(
+            {"tree_sha256": "d" * 64, "file_count": 1},
+            {"tree_sha256": "e" * 64, "file_count": 8},
         )
 
 

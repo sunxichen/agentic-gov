@@ -1,0 +1,39 @@
+{
+  "data_dir": "/root/autodl-tmp/agentic-gov-p3-gpua-source-68096a47c97f/phase6/data/plan030_p3_t9_c15_probe_refresh_v1",
+  "derivation_manifest": {
+    "arm_only_delta": {
+      "checkpoint_arm": {
+        "from": "C15-FWRP",
+        "to": "C15"
+      },
+      "episode_id": "rebuilt with C15 arm prefix",
+      "episode_row_sha256": "recomputed",
+      "episode_seed_sha256": "preserved_identical"
+    },
+    "cumulative_ceiling": 3776,
+    "derived_schedule_path": "phase6/data/plan030_p3_t9_c15_probe_refresh_v1/schedules/c15_probe_k8_schedule.jsonl",
+    "derived_schedule_sha256": "17d48e8347be90468ad116a378fb4024dfbc2eae7c2bc5913a8067ee6a549c3a",
+    "episode_count": 256,
+    "k": 8,
+    "manifest_sha256": "389ac3bc0179b8b26ac5fe517baff0dbd74e8d633ec6756d86059d00cd77d039",
+    "new_episodes": 256,
+    "prior_completed_episodes": 3520,
+    "program": "plan030_p3_t9_c15_probe_refresh_v1",
+    "reuse_invalidation_sha256": "743745af45fa2b28ad7fea4cc6d6948fbab4ebca9de22330d30f7a2969657a4e",
+    "role_counts": {
+      "diagnostic_fwr": 192,
+      "escalate_anchor": 64
+    },
+    "schedule_seed": 20260730,
+    "schema_version": 1,
+    "source_schedule_path": "phase6/data/plan030_p3_t6_packet_v1/schedules/c15_fwrp_probe_k8_schedule.jsonl",
+    "source_schedule_sha256": "477334897869d6534f93e303da00abcc6961f3b5b20db6d9662ae6fb9deb6519",
+    "status": "DERIVED_SCHEDULE_READY",
+    "task_count": 32,
+    "task_id": "P3-T9"
+  },
+  "derived_schedule_sha256": "17d48e8347be90468ad116a378fb4024dfbc2eae7c2bc5913a8067ee6a549c3a",
+  "reuse_invalidation_sha256": "743745af45fa2b28ad7fea4cc6d6948fbab4ebca9de22330d30f7a2969657a4e",
+  "source_schedule_sha256": "477334897869d6534f93e303da00abcc6961f3b5b20db6d9662ae6fb9deb6519",
+  "status": "MATERIALIZED"
+}
