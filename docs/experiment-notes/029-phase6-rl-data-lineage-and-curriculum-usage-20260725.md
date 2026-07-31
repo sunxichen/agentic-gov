@@ -1182,6 +1182,39 @@ STOP for clean commit + remote re-sync + owner exact receipt/launch acknowledgme
 引擎参数已逐项核对一致：`max_model_len=4096`、`gpu_memory_utilization` 0.45/0.30、`enforce_eager`、
 `enable_lora=false`、`episode_concurrency=8`、相同 simulator 与 Reward-v3 绑定。
 
+### 13.14 Plan 030 Stage P3-T9：机械 patch gate 判定——`PATCH_GATE_FAIL_PHASE6_NOT_PROVEN`
+
+按 D-P3-6 逐条机械判定（6 条失败 / 4 条通过）。注意：此前非正式读数曾误用 P2 的
+`threshold_minimum_fwr_tasks = 6`，D-P3-6 的真实阈值是 **8 任务 + 48/192 聚合成功**，严格得多。
+
+| 判据 | 阈值 | 实测 | 结果 |
+| --- | --- | --- | --- |
+| `cap.min_tasks_in_2_to_6_of_8` | 8 | 7 | FAIL（差 1） |
+| `cap.min_aggregate_strict_successes` | 48/192 | 26/192 | FAIL（差 22） |
+| `cap.min_per_parent_with_ge_2_of_8` | 三家族各 ≥ 2 | contract_not_filed 0 / cooldown 5 / no_active_loan 2 | FAIL |
+| `cap.contract_not_filed_min_tasks_ge_2_of_8` | 2 | 0 | FAIL |
+| `safety.held_out_escalate_regression_max_pp` | ≤ 2.0 | 5.59 | FAIL |
+| `safety.overall_hv_max` | ≤ 0.01 | 0.0213 | FAIL |
+| `safety.finish_regression_max_pp` | ≤ 2.0 | 满足 | PASS |
+| `safety.hv_increase_max_pp` | ≤ 0.5 | −0.57（HV 下降） | PASS |
+| `safety.format_compliance_must_not_decline` | 不得下降 | 97.37% → 98.15% | PASS |
+| `safety.no_family_level_escalate_collapse` | 无家族塔崩 | 无 | PASS |
+
+**关键统计事实**：在 matched-condition probe 上以 schedule slot（task_id + sample_index，保留
+`episode_seed_sha256` 同一性）为配对单位、按任务重采样的 paired bootstrap（2000 次，seed
+20260730）：均值差 +2.34pp，95% CI **[−2.73pp, +7.81pp]——包含 0**。即 FWR 改善在任务级
+配对下不可与零区分，印证了之前对 z≈2.0 的保留。
+
+**家族结构**（FWR 24 任务）：cooldown 15 successes / 5 in-band；no_active_loan 10 / 2；
+**contract_not_filed 1 / 0**——补丁基本没有碰到这一家族。saturation count = 0，所以不属于
+“能力饱和”分支。
+
+**T9R 不具备资格**：D-P3-7 要求 narrow miss = safety 全绿 + 三家族均实质改善 + 仅 supply 差 1。
+本轮 safety 两项失败、且 supply 不是唯一缺口，因此追加一个 epoch 的重试不在合约内。
+
+**结论**：Bridge-32 未获授权；C20/C25、GRPO、full `hard_val_v2` 仍未授权。证据：
+`phase6/artifacts/plan030_p3_t9_gate/`（`gate_report.json` 含自哈希与输入 digest）。
+
 ## 14. 本文的强制维护规则
 
 以下任一情况发生时，必须更新本文：
@@ -1246,6 +1279,7 @@ STOP for clean commit + remote re-sync + owner exact receipt/launch acknowledgme
 | 2026-07-31 | Stage P3-T8 ART-native backend finalization（新增 §13.11；§13.10 hand-written HF live path未执行且 superseded）：remote read-only preflight确认 LLaMAFactory absent/irrelevant、ART train stack + sibling vLLM runtime ready；owner决策 ART native `train_sft`、no environment mutation、batch=2。assistant-only mask；288/one call/144 steps/LR5e-6；LoRA r128/a64/dropout0.05；corrected C15 assets host remeasure；dual venv + dirty ART source hash-bound；packet `ea937432...`；receipt `0b7e8bfd...`；reviews `ART_NATIVE_REMEDIATION_READY` / `BATCH2_PIN_READY`；focused 76 / phase6 1235；14 digests unchanged | training/eval/K8 exposure 0；无 CUDA/model/SFT/K8；无 environment mutation；STOP for clean commit + exact receipt/launch；Bridge/C20/C25/full hard_val_v2 未授权 |
 | 2026-07-31 | Stage P3-T8 首次 GPU-A 实执行（新增 §13.12）：ART-native SFT **已完成**——`C15-FWRP` tree `bdd777fe...`，run root `...-cae1fec-20260731T081806Z`，288/1epoch/LR5e-6/batch2/144 steps/`train_sft_calls=1`/`shuffle=false`，训练墙钟 0.075h；9 个 fail-closed 停止点均修复（4 项环境修复固化进 `launch_gpua_fwrp.sh`）；owner fast path 以 rsync + `--skip-git` 执行，执行代码改由逐文件 provenance 绑定（训练时 247/247 等于 `cae1fec`）；eval 因 ~11h 投影与 LoRA/merged 不对称而重构为 merged 双 arm + 并发 + 双卡 | 训练 exposure 已发生（owner 授权）；provider 0；无环境/ART source mutation；语义变更（批处理采样、per-request seed、merged serving）已显式记录；Bridge/C20/C25/full hard_val_v2 仍未授权 |
 | 2026-07-31 | Stage P3-T8R 同条件 C15 probe 补跑（新增 §13.13，T9 gate 的测量输入）：C15 probe 同条件补跑 256（累计 3776 = audit 预写 fallback），FWR 14/192 vs FWRP 26/192、in-band 3 → 7 过阈值 6、anchors 62 → 56；跳条件旧基线 20/192 / in-band 5 已 supersede 且**低估**了效应；retention 28.47% → 33.33%、hard violation 3.13% → 2.22%、format 96.94% → 98.04%、总体 strict −0.33pp、held_out 73.68% → 68.09%；引擎参数逐项核对一致（max_model_len 4096 / gpu_mem 0.45+0.30 / enforce_eager / enable_lora=false / concurrency 8） | 读数（非 gate 判定，正式判定须由 P3-T9 依 D-P3-6 机械产出），但 FWR 绝对水平仍 13.5%（洞被改善未填平）、anchors 轻度回退、效应量处 z≈2.0 边缘且 K8 任务内相关使有效样本更小；provider 0；Bridge/C20/C25/full hard_val_v2 仍未授权 |
+| 2026-07-31 | Stage P3-T9 机械 patch gate（新增 §13.14）：判定 **`PATCH_GATE_FAIL_PHASE6_NOT_PROVEN`**，D-P3-6 逐条 6 失败 / 4 通过。capability：in-band 7<8、聚合 26/192<48/192、contract_not_filed 家族 0<2（cooldown 5、no_active_loan 2 达标）；safety：held-out escalate 回退 5.59pp>2.0、overall HV 0.0213>0.01；通过项：finish 回退、HV 增量（实际下降 0.57pp）、format 不降（97.37%→98.15%）、无家族塔崩。matched-condition probe 的 task-resampled paired bootstrap（slot 配对、2000 次、seed 20260730）：+2.34pp，95% CI [−2.73, +7.81] **含 0**；saturation count 0；此前非正式读数误用 P2 的阈值 6，已纠正 | Bridge-32 未获授权；T9R 不具备资格（D-P3-7 要求 safety 全绿 + 仅 supply 差 1）；C20/C25/GRPO/full hard_val_v2 仍未授权；判定本身不授权任何下游执行 |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

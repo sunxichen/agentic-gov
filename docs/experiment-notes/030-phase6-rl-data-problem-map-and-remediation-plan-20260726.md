@@ -676,6 +676,23 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > 14 vs 26 与 62 vs 56 的效应量都在 z≈2.0 边缘，且 K8 同任务内相关使有效样本小于 192。
 > 证据：`phase6/artifacts/plan030_p3_t9_c15_probe_refresh/`。
 
+> **【Stage P3-T9 机械 patch gate · 2026-07-31 · 追加】**
+> 判定 **`PATCH_GATE_FAIL_PHASE6_NOT_PROVEN`**（D-P3-6 逐条：6 失败 / 4 通过）。
+>
+> - capability：in-band 7 < 8；聚合 26/192 < 48/192；`contract_not_filed` 家族 0 < 2
+>   （cooldown 5、no_active_loan 2 达标）——补丁几乎没有触及 contract_not_filed 家族
+>   （该家族 8 任务共 1 次 strict success、0 in-band）。
+> - safety：held-out escalate 回退 5.59pp > 2.0；overall HV 0.0213 > 0.01。
+> - 通过：finish 回退、HV 增量（实际 −0.57pp）、format 不降、无家族级 escalate 塔崩。
+> - matched-condition probe 的 paired bootstrap（slot 配对、2000 次、seed 20260730）：
+>   +2.34pp，95% CI [−2.73pp, +7.81pp]，**含 0**——FWR 改善不可与零区分。
+> - saturation count = 0，不属于"能力饱和"分支；T9R 不具备资格（D-P3-7 要求 safety 全绿 +
+>   三家族均实质改善 + 仅 supply 差 1）。
+>
+> 含义：144 条 FWR 补丁数据不足以证明能力洞已修复，且暴露了家族级覆盖不均——
+> 下一步应回到数据侧（尤其 contract_not_filed）与 held-out escalate 回退，而非追加 epoch。
+> 证据：`phase6/artifacts/plan030_p3_t9_gate/`。
+
 **对“SFT 增强会不会让 RL 数据全变容易”的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
 2. Range-80 中 SFT 训练集原样复用的 30 条在 SFT 自己身上仅 4.00/8（未见过的 50 条 4.38/8）——**SFT 见过 ≠ 学会，2–6/8 的空间大量存在**；
@@ -905,3 +922,4 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-31 | Stage P3-T8 ART-native backend finalization：上条未执行 direct HF live path superseded；remote preflight确认 LLaMAFactory absent/irrelevant、ART+vLLM split ready；owner决策 ART native `train_sft`、no environment mutation、batch2。assistant-only mask；288/one call/144 steps；LoRA r128/a64/dropout0.05；corrected C15 host assets重测；dual venv + dirty ART source hash-bound；packet `ea937432...`；receipt `0b7e8bfd...`；reviews READY；76 focused / phase6 1235；14 digests unchanged | training/eval/K8 exposure 0；无 CUDA/model/SFT/K8/environment mutation；STOP for clean commit + exact receipt/launch；Bridge/C20/C25/full hard_val_v2 未授权 |
 | 2026-07-31 | Stage P3-T8 首次 GPU-A 实执行：ART-native SFT 完成（`C15-FWRP` tree `bdd777fe...`，288/1epoch/LR5e-6/batch2/144 steps，墙钟 0.075h）；9 个 fail-closed 停止点修复，4 项环境修复固化进 packet launcher；owner fast path（rsync + `--skip-git`），执行代码由逐文件 provenance 绑定（247/247 等于 `cae1fec`）；eval 重构为 merged 双 arm + panel 并发 + 双卡（原串行单卡投影 ~11h） | 训练 exposure 已发生（owner 授权）；provider 0；无环境/ART source mutation；批处理采样、per-request seed、merged serving 三项语义变更已记录；Bridge/C20/C25/full hard_val_v2 未授权 |
 | 2026-07-31 | Stage P3-T8R 同条件 C15 probe 补跑：256（累计 3776）；FWR 14/192 vs 26/192、in-band 3 → 7 过阈值、anchors 62 → 56；跳条件旧基线 20/192 已 supersede 且低估效应；读数（非 gate 判定，正式判定须由 P3-T9 依 D-P3-6 机械产出） | FWR 绝对水平仍 13.5%（改善未填平）；anchors 轻度回退；效应量 z≈2.0 边缘且 K8 任务内相关；provider 0；Bridge/C20/C25/full hard_val_v2 未授权 |
+| 2026-07-31 | Stage P3-T9 机械 patch gate：`PATCH_GATE_FAIL_PHASE6_NOT_PROVEN`；capability in-band 7<8、26/192<48/192、contract_not_filed 0<2；safety held-out escalate −5.59pp>2.0、overall HV 0.0213>0.01；paired bootstrap +2.34pp CI[−2.73,+7.81] 含 0；saturation 0 | Bridge-32 未授权；T9R 不具备资格；下一步应回数据侧（contract_not_filed 覆盖 + held-out escalate 回退），而非追加 epoch |
