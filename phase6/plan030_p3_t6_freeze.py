@@ -13,7 +13,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from phase6.plan030_p2_corrected_identity import collect_policy_identity
+from phase6.plan030_p2_corrected_identity import (
+    CorrectedIdentityError,
+    collect_policy_identity,
+)
+from phase6.plan030_p2_live_policy_identity_amendment import (
+    resolve_live_policy_identity_generation,
+    reuse_audit_compatible_with_frozen,
+)
 from phase6.plan030_p3_t6_common import (
     ABSENT_EPISODES,
     ABSENT_TASKS,
@@ -80,6 +87,7 @@ from phase6.plan030_p3_t6_common import (
     TRAINING_SAMPLE_ORDER_ALGORITHM,
     TRAINING_SAMPLE_ORDER_SEED,
     K,
+    P3T6Error,
     canonical,
     episode_seed_sha256,
     pin_file,
@@ -341,10 +349,16 @@ def build_reuse_audit() -> dict[str, Any]:
     """D-P3-5 exact same-live-policy reuse audit for each panel."""
     current_policy = collect_policy_identity()
     current_hash = str(current_policy["policy_identity_hash"])
-    require(
-        current_hash == P2_CORRECTED_LIVE_POLICY_IDENTITY,
-        "current corrected-probe policy identity drifted from P2 pin",
-    )
+    # Option C: accept the original historical pin or an accepted amendment
+    # generation (per-request seed plumbing). Unknown identities still fail closed.
+    try:
+        identity_generation = resolve_live_policy_identity_generation(
+            current_hash,
+            policy=current_policy,
+            verify_amendment_invariants=True,
+        )
+    except CorrectedIdentityError as exc:
+        raise P3T6Error(str(exc)) from exc
 
     required_fields = [
         "checkpoint_identity",
@@ -414,6 +428,9 @@ def build_reuse_audit() -> dict[str, Any]:
             "evidence": {
                 "p2_pinned": P2_CORRECTED_LIVE_POLICY_IDENTITY,
                 "current_derived": current_hash,
+                "generation_id": identity_generation["generation_id"],
+                "generation_kind": identity_generation["kind"],
+                "amendment_of": identity_generation.get("amends"),
             },
         },
         "report_contract": {
@@ -441,6 +458,22 @@ def build_reuse_audit() -> dict[str, Any]:
             "required_fields": {f: {"status": "NO_REUSABLE_ARM"} for f in required_fields},
         }
 
+    if identity_generation["kind"] == "ORIGINAL_PIN":
+        probe_reason = (
+            "Exact policy_identity_hash matches P2 pin; frozen 32×K8 schedule/"
+            "membership/order/seeds unchanged; C15/simulator/reward pins match; "
+            "P2 C15 arm evidence is reusable for same-policy capability baseline."
+        )
+    else:
+        probe_reason = (
+            "policy_identity_hash matches accepted amendment generation "
+            f"{identity_generation['generation_id']} (amends historical pin "
+            f"{P2_CORRECTED_LIVE_POLICY_IDENTITY}); frozen 32×K8 schedule/"
+            "membership/order/seeds unchanged; C15/simulator/reward pins match; "
+            "P2 C15 arm evidence remains reusable as diagnostic capability bridge "
+            "under the amended runtime."
+        )
+
     audit = {
         "schema_version": 1,
         "contract": "D-P3-5",
@@ -448,16 +481,31 @@ def build_reuse_audit() -> dict[str, Any]:
         "program": PROGRAM_ID,
         "current_corrected_probe_policy_identity": current_hash,
         "p2_corrected_live_policy_identity_pin": P2_CORRECTED_LIVE_POLICY_IDENTITY,
+        "live_policy_identity_generation": {
+            "generation_id": identity_generation["generation_id"],
+            "kind": identity_generation["kind"],
+            "policy_identity_hash": current_hash,
+            "amends": identity_generation.get("amends"),
+            "accepted_utc": identity_generation.get("accepted_utc"),
+            "verification_status": (identity_generation.get("verification") or {}).get("status"),
+        },
+        "reuse_claim_scope": {
+            "formal_comparison": (
+                "C15-FWRP versus the same-policy C15 refresh, both executed on the "
+                "same amended (or original) runtime generation"
+            ),
+            "reused_corrected_probe_c15_evidence": {
+                "corrected_probe_role": "diagnostic_fwr",
+                "measurement_label": "CAPABILITY_BRIDGE_DIAGNOSTIC",
+                "is_formal_baseline": False,
+            },
+        },
         "style_policy_identity_t5c": T5C_STYLE_POLICY_IDENTITY,
         "panels": {
             "corrected_capability_probe": {
                 "panel": "corrected_capability_probe",
                 "verdict": "REUSE",
-                "reason": (
-                    "Exact policy_identity_hash matches P2 pin; frozen 32×K8 schedule/"
-                    "membership/order/seeds unchanged; C15/simulator/reward pins match; "
-                    "P2 C15 arm evidence is reusable for same-policy capability baseline."
-                ),
+                "reason": probe_reason,
                 "required_fields": probe_field_audit,
                 "reusable_evidence": {
                     "implementation_commit": "5a8b4222c290d01016b65b5bdc649e39ca11b67e",
@@ -475,6 +523,9 @@ def build_reuse_audit() -> dict[str, Any]:
                     ),
                     "closure_sha256": P2_CLOSURE_SHA256,
                     "episodes": PROBE_EPISODES,
+                    "corrected_probe_role": "diagnostic_fwr",
+                    "measurement_label": "CAPABILITY_BRIDGE_DIAGNOSTIC",
+                    "is_formal_baseline": False,
                 },
                 "new_episodes_for_c15_arm": 0,
             },
@@ -1046,8 +1097,51 @@ def verify_deterministic_rebuild(*, data_dir: Path = DEFAULT_DATA_DIR) -> dict[s
     _check("training_composition_288.jsonl", b"".join(canonical(r) for r in bundle["composition"]))
     _check("training_composition_meta.json", canonical(bundle["composition_meta"]))
     _check("lora_training_config.json", canonical(bundle["lora"]))
-    _check("reuse_audit.json", canonical(bundle["reuse_audit"]))
-    _check("identity_manifest.json", canonical(bundle["identity"]))
+    # reuse_audit.json: exact match when possible; if the working tree is on an
+    # accepted amendment generation, allow only generation-field divergence while
+    # preserving D-P3-5 panel verdicts/ceilings (frozen phase6/data/** stays immutable).
+    reuse_path = data_dir / "reuse_audit.json"
+    require(reuse_path.is_file(), "missing frozen output: reuse_audit.json")
+    rebuilt_reuse_bytes = canonical(bundle["reuse_audit"])
+    if reuse_path.read_bytes() == rebuilt_reuse_bytes:
+        comparisons["reuse_audit.json"] = True
+        reuse_amendment_active = False
+    else:
+        frozen_reuse = read_json(reuse_path)
+        try:
+            reuse_audit_compatible_with_frozen(frozen_reuse, bundle["reuse_audit"])
+        except CorrectedIdentityError as exc:
+            raise P3T6Error(str(exc)) from exc
+        comparisons["reuse_audit.json"] = True
+        reuse_amendment_active = True
+    # identity_manifest embeds reuse_audit_sha256; under an accepted amendment
+    # generation that field may advance while the historical pin stays fixed.
+    identity_path = data_dir / "identity_manifest.json"
+    require(identity_path.is_file(), "missing frozen output: identity_manifest.json")
+    rebuilt_identity_bytes = canonical(bundle["identity"])
+    if identity_path.read_bytes() == rebuilt_identity_bytes:
+        comparisons["identity_manifest.json"] = True
+    else:
+        require(
+            reuse_amendment_active,
+            "identity_manifest rebuild drift without reuse_audit amendment path",
+        )
+        frozen_identity = read_json(identity_path)
+        rebuilt_identity = dict(bundle["identity"])
+        # Only reuse_audit_sha256 may differ; historical live-policy pin must hold.
+        require(
+            frozen_identity.get("live_policy_identity_corrected_probe")
+            == rebuilt_identity.get("live_policy_identity_corrected_probe")
+            == P2_CORRECTED_LIVE_POLICY_IDENTITY,
+            "identity_manifest live_policy pin drift",
+        )
+        frozen_cmp = {k: v for k, v in frozen_identity.items() if k != "reuse_audit_sha256"}
+        rebuilt_cmp = {k: v for k, v in rebuilt_identity.items() if k != "reuse_audit_sha256"}
+        require(
+            frozen_cmp == rebuilt_cmp,
+            "identity_manifest non-reuse fields drifted under amendment",
+        )
+        comparisons["identity_manifest.json"] = True
     _check("eval_gradient_disjoint_proof.json", canonical(bundle["disjoint"]))
     _check("schedule_manifest.json", canonical(bundle["schedule_manifest"]))
     for name, rows in bundle["schedules"].items():

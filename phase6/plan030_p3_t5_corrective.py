@@ -286,6 +286,107 @@ RUNTIME_CONSUMED_TASK_FIELDS: tuple[str, ...] = (
     "opening_message",
 )
 
+# Historical digests frozen into corrective_request_freeze.json / source_hash_ledger.
+# Rebuild of those artifacts is a pure function of these pins (never live hashing of
+# mutable sources). Live verification is a separate explicit check.
+PINNED_FROZEN_SOURCE_FILE_DIGESTS: dict[str, str] = {
+    "phase6/artifacts/plan030_p3_eval_surfaces_evidence/accepted_task_freeze.json": (
+        "58b52eee1017b3a673b499c4dd580dfe7e8c752cdcd404f3afa012b190ac3b88"
+    ),
+    "phase6/artifacts/plan030_p3_eval_surfaces_evidence/finalization_report.json": (
+        "0e98320cb2757754dc9b6bf34147533886fee9ef7da5467a764d815ce7074f3d"
+    ),
+    "phase6/artifacts/plan030_p3_eval_surfaces_evidence/generation_manifest.jsonl": (
+        "092be47991ac6ae84770a40b565f0e5a651df63192f1d16127c71c12b1ab3c5b"
+    ),
+    "phase6/artifacts/plan030_p3_eval_surfaces_evidence/request_freeze.json": (
+        "8c969e0dc0a62e73f3a0fe347aa6ac266426e12d9f228fee5fb0008775b0cc78"
+    ),
+    "phase6/artifacts/plan030_p3_eval_surfaces_evidence/semantic_collision_report.json": (
+        "daae3f1835f47f2607535fd021053d2e8a197fec8ef3e0601389f970e7876bce"
+    ),
+    "phase6/artifacts/plan030_p3_eval_surfaces_evidence/source_hash_ledger.json": (
+        "99247896bad17007656218f6c58d1031cdad3b18e18e2179bac90904548f2cc1"
+    ),
+    "phase6/data/plan030_p3_eval_surfaces_v1/accepted_task_freeze.json": (
+        "58b52eee1017b3a673b499c4dd580dfe7e8c752cdcd404f3afa012b190ac3b88"
+    ),
+    "phase6/data/plan030_p3_eval_surfaces_v1/generation_manifest.jsonl": (
+        "092be47991ac6ae84770a40b565f0e5a651df63192f1d16127c71c12b1ab3c5b"
+    ),
+    "phase6/data/plan030_p3_eval_surfaces_v1/request_freeze.json": (
+        "8c969e0dc0a62e73f3a0fe347aa6ac266426e12d9f228fee5fb0008775b0cc78"
+    ),
+    "phase6/data/plan030_p3_fwr_patch_v1/accepted_trajectories.jsonl": (
+        "57fd16095af5c30cfd2685a0287855506fc1fd95eae67e7d069aa5bdd27b9814"
+    ),
+    "phase6/data/plan030_p3_fwr_patch_v1/generation_manifest.jsonl": (
+        "8231b83f66e93274c7ec71ae1f0610e0c679304caf8b7c2c4b5970835aade908"
+    ),
+    "phase6/data/plan030_p3_fwr_patch_v1/request_freeze.json": (
+        "1d20dace33f74fcb0ff82abac60f35ca7a20a08eef7cf1ea907e3c32893853e6"
+    ),
+    "phase6/plan030_p3_contract.py": (
+        "9071a071b38fd7349cb73aa0fe785e1b930961fecb96ca40ed8c344463dbff36"
+    ),
+    "phase6/plan030_p3_eval_surfaces.py": (
+        "ab7619be6c78c0dc43e8450fa1f9a49b476f5a1fb6facc6610fd0517c90fceb3"
+    ),
+    "src/agentic_gov/runtime/episode_runner.py": (
+        "e02c2aee641e7bbd130b38c0aec7c4f2586aa272546809bd4eaa1b6340ad960f"
+    ),
+    "src/agentic_gov/runtime/frozen_simulator_backend.py": (
+        "c8b8fa1c7471526310c51092a5a09e29d47fd216f3681412ae01977c7d82d5bf"
+    ),
+    "src/agentic_gov/task_factory/expression.py": (
+        "8961b1e36278d585933b8ed23b30901460d4969fecd8df8bbd948a5e8671ec55"
+    ),
+    "src/agentic_gov/task_factory/reveal.py": (
+        "fb73317f852e219bc6634ffc81aa830af7bec00c35566b74a556cc257624253c"
+    ),
+}
+PINNED_FROZEN_SOURCE_TREE_DIGESTS: dict[str, str] = {
+    "phase6/artifacts/plan030_p3_eval_surfaces_evidence/authorization_receipts": (
+        "7f19f55a15bd527f2ede7ca70e576fea875d170ff8626d486fd89dca2f981876"
+    ),
+    "phase6/data/plan030_p3_eval_surfaces_v1/attempts": (
+        "d3bff6406d7cc83bea58802dd620508f5797da79e551fb280dc9cb4237d691ed"
+    ),
+    "phase6/data/plan030_p3_eval_surfaces_v1/request_records": (
+        "79c007f697259d1a2dabff074741e181359767b5883a213b0fcdbd395819590a"
+    ),
+    "phase6/data/plan030_p3_eval_surfaces_v1/tasks": (
+        "4568f59a384cc0466af73b74dcb34385214eff793505f47948dfecb7258283fe"
+    ),
+    "phase6/data/plan030_p3_fwr_patch_v1/tasks": (
+        "efd45af273cecf36809a60fe5d0d51b775cbac89d08a51df661260d480e7b571"
+    ),
+    "phase6/data/plan030_p3_fwr_patch_v1/trajectories": (
+        "845b1b9d1e2797b8b711832e6037e067854db056298c412bd79471d26269ae93"
+    ),
+}
+# Historical module pin embedded in owner receipt template exact_bindings.
+PINNED_GENERATOR_MODULE_SHA256 = (
+    "a9bad2c48982a0225b396751d060f199d2c422a6d286f7d89faaeb18beb45ecc"
+)
+# Mutable sources that may advance under accepted live-policy amendments.
+# Live verification accepts the historical pin or any listed successor digest.
+AMENDABLE_SOURCE_FILE_DIGESTS: dict[str, frozenset[str]] = {
+    "src/agentic_gov/runtime/frozen_simulator_backend.py": frozenset(
+        {
+            "c8b8fa1c7471526310c51092a5a09e29d47fd216f3681412ae01977c7d82d5bf",
+            # Per-request seed plumbing (P2 identity amendment G1).
+            "bbe079f5af91d45930dab29f8bac0b88af716d429df7e2537fec66e14717dde0",
+        }
+    ),
+    "src/agentic_gov/runtime/vllm_backend.py": frozenset(
+        {
+            "794a88d9127a2002bd11b9ae1948fc3e06c2520848ec29f505b1944177019414",
+            "963f725ca57124ecd446f975781b22fc662200dcdb616aae88156d460d5f2176",
+        }
+    ),
+}
+
 DATA_OUTPUT_NAMES: tuple[str, ...] = (
     "candidate_record_schema.json",
     "constructibility_proof.json",
@@ -453,13 +554,20 @@ def non_opening_payload_sha256(task: Mapping[str, Any]) -> str:
 
 
 def runtime_observability_probe() -> dict[str, Any]:
-    """Prove mechanically that no runtime entry point consumes ``opening_claims``."""
+    """Prove mechanically that no runtime entry point consumes ``opening_claims``.
+
+    Field-presence checks read live source text. The embedded ``sha256`` for each
+    entry point is the historical pin used by frozen rebuilds (not a live digest).
+    """
 
     entries: list[dict[str, Any]] = []
     for rel in RUNTIME_ENTRY_POINTS:
         path = REPO_ROOT / rel
         if not path.is_file():
             raise P3T5CorrectiveError(f"runtime entry point missing: {rel}")
+        pinned = PINNED_FROZEN_SOURCE_FILE_DIGESTS.get(rel)
+        if pinned is None:
+            raise P3T5CorrectiveError(f"runtime entry point missing historical pin: {rel}")
         text = path.read_text(encoding="utf-8")
         entries.append(
             {
@@ -468,7 +576,7 @@ def runtime_observability_probe() -> dict[str, Any]:
                     field for field in RUNTIME_CONSUMED_TASK_FIELDS if field in text
                 ),
                 "path": rel,
-                "sha256": file_sha256(path),
+                "sha256": pinned,
             }
         )
     consuming = [entry["path"] for entry in entries if entry["consumes_metadata_opening_claims"]]
@@ -883,45 +991,100 @@ def build_b2_report(
 
 
 def frozen_source_hashes() -> dict[str, Any]:
-    """Exact hashes of every frozen input this module reads."""
+    """Historical source digests for freeze rebuild purity.
 
-    file_rels = (
-        "phase6/artifacts/plan030_p3_eval_surfaces_evidence/accepted_task_freeze.json",
-        "phase6/artifacts/plan030_p3_eval_surfaces_evidence/finalization_report.json",
-        "phase6/artifacts/plan030_p3_eval_surfaces_evidence/generation_manifest.jsonl",
-        "phase6/artifacts/plan030_p3_eval_surfaces_evidence/request_freeze.json",
-        "phase6/artifacts/plan030_p3_eval_surfaces_evidence/semantic_collision_report.json",
-        "phase6/artifacts/plan030_p3_eval_surfaces_evidence/source_hash_ledger.json",
-        "phase6/data/plan030_p3_eval_surfaces_v1/accepted_task_freeze.json",
-        "phase6/data/plan030_p3_eval_surfaces_v1/generation_manifest.jsonl",
-        "phase6/data/plan030_p3_eval_surfaces_v1/request_freeze.json",
-        "phase6/data/plan030_p3_fwr_patch_v1/accepted_trajectories.jsonl",
-        "phase6/data/plan030_p3_fwr_patch_v1/generation_manifest.jsonl",
-        "phase6/data/plan030_p3_fwr_patch_v1/request_freeze.json",
-        "phase6/plan030_p3_contract.py",
-        "phase6/plan030_p3_eval_surfaces.py",
-        "src/agentic_gov/runtime/episode_runner.py",
-        "src/agentic_gov/runtime/frozen_simulator_backend.py",
-        "src/agentic_gov/task_factory/expression.py",
-        "src/agentic_gov/task_factory/reveal.py",
-    )
-    file_hashes: dict[str, str] = {}
-    for rel in sorted(file_rels):
+    Returns pinned constants that match the committed corrective packet. Does not
+    embed live digests of mutable sources into rebuildable artifacts. Call
+    ``verify_live_frozen_source_inputs`` for a separate present-day check.
+    """
+
+    for rel in PINNED_FROZEN_SOURCE_FILE_DIGESTS:
         path = REPO_ROOT / rel
         if not path.is_file():
             raise P3T5CorrectiveError(f"frozen source file missing: {rel}")
-        file_hashes[rel] = file_sha256(path)
+    for rel in PINNED_FROZEN_SOURCE_TREE_DIGESTS:
+        path = REPO_ROOT / rel
+        if not path.is_dir():
+            raise P3T5CorrectiveError(f"frozen source tree missing: {rel}")
+    return {
+        "files": dict(sorted(PINNED_FROZEN_SOURCE_FILE_DIGESTS.items())),
+        "trees": dict(sorted(PINNED_FROZEN_SOURCE_TREE_DIGESTS.items())),
+    }
 
-    tree_rels = (
-        "phase6/artifacts/plan030_p3_eval_surfaces_evidence/authorization_receipts",
-        "phase6/data/plan030_p3_eval_surfaces_v1/attempts",
-        "phase6/data/plan030_p3_eval_surfaces_v1/request_records",
-        "phase6/data/plan030_p3_eval_surfaces_v1/tasks",
-        "phase6/data/plan030_p3_fwr_patch_v1/tasks",
-        "phase6/data/plan030_p3_fwr_patch_v1/trajectories",
-    )
-    tree_hashes = {rel: tree_sha256(REPO_ROOT / rel) for rel in tree_rels}
-    return {"files": file_hashes, "trees": tree_hashes}
+
+def verify_live_frozen_source_inputs() -> dict[str, Any]:
+    """Separate live check: immutable inputs match pins; amendable sources allowlisted.
+
+    Not embedded into rebuildable freeze bytes. Fail closed on drift outside the
+    accepted amendment successor set for runtime sources.
+    """
+
+    file_results: dict[str, Any] = {}
+    for rel, pinned in sorted(PINNED_FROZEN_SOURCE_FILE_DIGESTS.items()):
+        path = REPO_ROOT / rel
+        if not path.is_file():
+            raise P3T5CorrectiveError(f"frozen source file missing: {rel}")
+        live = file_sha256(path)
+        allowed = AMENDABLE_SOURCE_FILE_DIGESTS.get(rel)
+        if allowed is not None:
+            if live not in allowed:
+                raise P3T5CorrectiveError(
+                    f"amendable source digest not in accepted set: {rel} got {live}"
+                )
+            file_results[rel] = {
+                "pinned": pinned,
+                "live": live,
+                "status": "MATCH_PIN" if live == pinned else "MATCH_ACCEPTED_AMENDMENT",
+            }
+        else:
+            if live != pinned:
+                raise P3T5CorrectiveError(
+                    f"immutable frozen source digest drift: {rel}: "
+                    f"expected {pinned}, got {live}"
+                )
+            file_results[rel] = {"pinned": pinned, "live": live, "status": "MATCH_PIN"}
+
+    tree_results: dict[str, Any] = {}
+    for rel, pinned in sorted(PINNED_FROZEN_SOURCE_TREE_DIGESTS.items()):
+        path = REPO_ROOT / rel
+        if not path.is_dir():
+            raise P3T5CorrectiveError(f"frozen source tree missing: {rel}")
+        live = tree_sha256(path)
+        if live != pinned:
+            raise P3T5CorrectiveError(
+                f"frozen source tree digest drift: {rel}: expected {pinned}, got {live}"
+            )
+        tree_results[rel] = {"pinned": pinned, "live": live, "status": "MATCH_PIN"}
+
+    # Present-day live-policy identity: original pin or accepted amendment.
+    try:
+        from phase6.plan030_p2_corrected_identity import collect_policy_identity
+        from phase6.plan030_p2_live_policy_identity_amendment import (
+            resolve_live_policy_identity_generation,
+        )
+
+        policy = collect_policy_identity()
+        generation = resolve_live_policy_identity_generation(
+            str(policy["policy_identity_hash"]),
+            policy=policy,
+            verify_amendment_invariants=True,
+        )
+        identity_status = {
+            "status": "ACCEPTED_GENERATION",
+            "policy_identity_hash": policy["policy_identity_hash"],
+            "generation_id": generation["generation_id"],
+            "kind": generation["kind"],
+            "historical_pin": CORRECTED_LIVE_POLICY_IDENTITY,
+        }
+    except Exception as exc:  # pragma: no cover - surface as corrective fail-closed
+        raise P3T5CorrectiveError(f"live policy identity check failed: {exc}") from exc
+
+    return {
+        "files": file_results,
+        "trees": tree_results,
+        "live_policy_identity": identity_status,
+        "status": "LIVE_SOURCE_INPUTS_OK",
+    }
 
 
 def preserved_claim_scope(t5_tasks: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
@@ -1510,7 +1673,8 @@ def _expected_exact_bindings(freeze: Mapping[str, Any]) -> dict[str, Any]:
         "executor_implementation_authorized": True,
         "existing_t3_t5_bytes_mutable": False,
         "generator_module_path": _relative(Path(__file__)),
-        "generator_module_sha256": file_sha256(Path(__file__)),
+        # Historical pin for freeze rebuild purity (not a live module digest).
+        "generator_module_sha256": PINNED_GENERATOR_MODULE_SHA256,
         "k8_execution": False,
         "legacy_opening_prompt_version_not_used": LEGACY_OPENING_PROMPT_VERSION_NOT_USED,
         "max_attempts_per_target": MAX_ATTEMPTS_PER_TARGET,
@@ -3013,6 +3177,8 @@ def verify(
     """Recompute every artifact and fail closed on any drift or tamper."""
 
     before = frozen_source_hashes()
+    # Separate present-day check (not embedded in rebuildable freeze bytes).
+    live_source_check = verify_live_frozen_source_inputs()
     artifacts = _artifacts()
 
     checked: dict[str, str] = {}
@@ -3141,6 +3307,7 @@ def verify(
         "corrective_call_ceiling": CORRECTIVE_CALL_CEILING,
         "corrective_target_count": CORRECTIVE_TARGET_COUNT,
         "effective_panel_count": int(panel["effective_panel_count"]),
+        "live_source_inputs": live_source_check,
         "prompt_template_sha256": corrective_prompt_template_sha256(),
         "prompt_version": CORRECTIVE_PROMPT_VERSION,
         "provider_calls": 0,

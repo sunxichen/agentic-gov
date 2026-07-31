@@ -805,6 +805,58 @@ def test_batched_generate_queue_coalesces_and_serializes_llm_generate() -> None:
     asyncio.run(_run())
 
 
+def test_batched_generate_queue_seeds_optional_legacy_and_seeded_paths() -> None:
+    """Legacy generate_fn(prompts) stays valid; seeds= path works when accepted."""
+
+    async def _legacy() -> None:
+        seen: list[list[str]] = []
+
+        def gen(prompts: list[str]) -> list[str]:
+            seen.append(list(prompts))
+            return [f"L:{p}" for p in prompts]
+
+        q = BatchedGenerateQueue(gen, max_batch_size=4, max_wait_ms=20.0, name="legacy")
+        await q.start()
+        outs = await asyncio.gather(
+            q.submit("a", seed=None),
+            q.submit("b"),
+        )
+        await q.stop()
+        assert outs == ["L:a", "L:b"]
+        assert seen  # at least one batch
+
+    async def _seeded() -> None:
+        captured: list[tuple[list[str], list[int | None]]] = []
+
+        def gen(prompts: list[str], *, seeds: list[int | None] | None = None) -> list[str]:
+            captured.append((list(prompts), list(seeds or [])))
+            return [f"S:{p}:{s}" for p, s in zip(prompts, seeds or [], strict=True)]
+
+        q = BatchedGenerateQueue(gen, max_batch_size=4, max_wait_ms=20.0, name="seeded")
+        await q.start()
+        outs = await asyncio.gather(
+            q.submit("x", seed=7),
+            q.submit("y", seed=8),
+        )
+        await q.stop()
+        assert outs == ["S:x:7", "S:y:8"]
+        assert any(any(s is not None for s in seeds) for _prompts, seeds in captured)
+
+    async def _refuse_drop() -> None:
+        def gen(prompts: list[str]) -> list[str]:
+            return [f"D:{p}" for p in prompts]
+
+        q = BatchedGenerateQueue(gen, max_batch_size=2, max_wait_ms=10.0, name="refuse")
+        await q.start()
+        with pytest.raises(TypeError, match="does not accept seeds"):
+            await q.submit("z", seed=1)
+        await q.stop()
+
+    asyncio.run(_legacy())
+    asyncio.run(_seeded())
+    asyncio.run(_refuse_drop())
+
+
 def _write_stream1_and_manifest(
     tmp_path: Path,
     tasks: list[dict[str, Any]],

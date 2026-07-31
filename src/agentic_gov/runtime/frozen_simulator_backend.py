@@ -94,22 +94,49 @@ class FrozenSimulatorBackend:
         prompts: list[str],
         *,
         generation_config: SimulatorGenerationConfig | None = None,
+        seeds: list[int | None] | None = None,
     ) -> list[str]:
+        from agentic_gov.runtime.vllm_backend import _REQUEST_SEED
+
         cfg = generation_config or self.generation_config
-        params = self._SamplingParams(
-            temperature=cfg.temperature,
-            top_p=cfg.top_p,
-            max_tokens=cfg.max_tokens,
-            stop=cfg.stop,
-        )
-        outputs = self.llm.generate(prompts, params, lora_request=self.lora_request)
+        if seeds is not None and len(seeds) != len(prompts):
+            raise ValueError(
+                f"seeds length {len(seeds)} != prompts length {len(prompts)}"
+            )
+        if seeds is None:
+            seed = _REQUEST_SEED.get()
+            params = self._SamplingParams(
+                temperature=cfg.temperature,
+                top_p=cfg.top_p,
+                max_tokens=cfg.max_tokens,
+                stop=cfg.stop,
+                seed=seed,
+            )
+            outputs = self.llm.generate(prompts, params, lora_request=self.lora_request)
+        else:
+            params_list = [
+                self._SamplingParams(
+                    temperature=cfg.temperature,
+                    top_p=cfg.top_p,
+                    max_tokens=cfg.max_tokens,
+                    stop=cfg.stop,
+                    seed=seed,
+                )
+                for seed in seeds
+            ]
+            outputs = self.llm.generate(
+                prompts, params_list, lora_request=self.lora_request
+            )
         return [_clean_user_reply(out.outputs[0].text) for out in outputs]
 
     async def respond(self, task: Any, history: list[dict[str, str]]) -> str:
+        from agentic_gov.runtime.vllm_backend import _REQUEST_SEED
+
         prompt = self.render_prompt(task, history)
+        seed = _REQUEST_SEED.get()
         if self._batch_queue is not None:
-            return await self._batch_queue.submit(prompt)
-        texts = await asyncio.to_thread(self.generate_batch, [prompt])
+            return await self._batch_queue.submit(prompt, seed=seed)
+        texts = await asyncio.to_thread(self.generate_batch, [prompt], seeds=[seed])
         return texts[0]
 
     async def aclose_batch_queue(self) -> None:
