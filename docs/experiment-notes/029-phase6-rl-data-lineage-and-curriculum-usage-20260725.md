@@ -1120,6 +1120,68 @@ preflight 证明 LLaMAFactory 不在现有 venv，但 owner 决定不安装/不�
 **曝光/停止点**：training/eval/K8 exposure 0；无 CUDA/model load/SFT/K8；无环境 mutation。
 STOP for clean commit + remote re-sync + owner exact receipt/launch acknowledgment。
 
+### 13.12 Plan 030 Stage P3-T8：首次 GPU-A 实执行——训练完成与 runtime 环境发现
+
+§13.11 的包已实际在 2×RTX4090 上执行，ART-native SFT **已完成**：
+
+- 训练产物：`C15-FWRP`，checkpoint tree `bdd777fe390fbf9af37f34b2603d52c05773e0d5d40eb16e84565bf20cb42b40`；
+  run root `plan030-p3-gpua-art-cae1fec-20260731T081806Z`；训练墙钟 0.075h（上限 1.5h）。
+- 合约实测落盘（`train_driver_report.json`，`4b724f2d...`）：`train_sft_calls=1`、`shuffle=false`、
+  288 rows、1 epoch、LR 5e-6、batch 2、144 optimizer steps、LoRA r128/α64/dropout0.05/bias none/
+  七 targets/`load_in_4bit=false`；runtime gate 绑定双 venv identity、ART `e7606bf`、修正版 C15
+  tokenizer/template。
+- **owner fast path**：为控制计费，owner 授权跳过逆向 receipt 仪式，以 rsync 将 post-commit 模块
+  推入 exact-commit checkout 并以 `--skip-git` 启动。因此 commit 指针本身不足以描述被执行代码，
+  改由逐文件 provenance manifest 绑定：训练时刻 `phase6/**`+`src/**` 共 247 个执行 `.py`
+  **全部逐字节等于 commit `cae1fec`**（唯一树差异为不被导入的测试模块）。
+- **9 个 fail-closed 停止点**（tokenizer canonical newline、remote 裸 `python3`、gitignored retention
+  source、ART TypedDict 配置、HF hub 超时、缺 `ninja`、`max_lora_rank=16`、`ulimit -n`、CUDA fork）
+  均已修复并固化；其中 4 项环境修复已写入 `launch_gpua_fwrp.sh`，不再依赖临时脚本。
+- **eval 重构（owner 批准）**：原串行单卡路径投影 ~11h（上限 4h，必定 abort），且两个 arm
+  分别以 LoRA / merged 形式 serving，与 S1 历史的 `enable_lora_agent=false` 不一致。改为：C15-FWRP
+  合并为 merged bf16 树、两 arm 统一 merged + `enable_lora=false`、panel 内 episode 并发、两 arm
+  分卡并行。证据目录：`phase6/artifacts/plan030_p3_gpua_runtime_environment_findings/`。
+
+**语义变更（有意记录，不得隐去）**：并发批处理使采样不再与串行 bit-identical（双 arm 同条件
+测量，对比仍公平）；episode seed 改以 `contextvars` 绑定 `SamplingParams.seed`，而非进程全局
+`torch.manual_seed`；被评估产物为 merged 树，adapter 仍为 provenance 根且 tree hash 保持 pin。
+
+### 13.13 Plan 030 Stage P3-T8R：同条件 C15 probe 补跑（T9 gate 的测量输入）
+
+完整 eval（3520 episodes）+ 同条件 C15 probe 补跑（256，累计 3776 = audit 预写的
+`max_ceiling_if_probe_reuse_failed`）后，FWR patch gate 首次可在**相同 serving/采样条件**下判读。
+补跑必要性来自 reuse 前提失效：我们自己为并发改动了两个 `RUNTIME_SOURCES` 文件。
+
+**FWR 目标能力（24 FWR 任务 × K8 = 192）**：
+
+| arm | FWR strict | per-task 直方图 | in-band 2–6/8 | escalate anchors (64) |
+| --- | --- | --- | --- | --- |
+| C15同条件（本轮补跑） | 14/192 = 7.29% | {0:13, 1:8, 2:3} | 3 | 62/64 = 96.9% |
+| C15-FWRP | 26/192 = 13.54% | {0:9, 1:8, 2:5, 4:2} | **7** | 56/64 = 87.5% |
+| C15（P2 跳条件旧基线，已 supersede） | 20/192 = 10.42% | {0:11, 1:8, 2:3, 3:2} | 5 | 61/64 = 95.3% |
+
+读数（**非** gate 判定；D-P3-6 的四种判定只能由 P3-T9 机械 gate 产出）：in-band 任务 3 → 7，过 P2 预设的
+`threshold_minimum_fwr_tasks = 6`；FWR 绝对量几乎翻倍（14 → 26 episodes）。重要修正：跳条件
+对比（+6）**低估**了补丁效应，因为新采样 regime 本身把 C15 的 FWR 从 20 拉到 14；同条件真实
+差异是 +12 episodes。
+
+**同条件全盘（1632 vs 1888）**：retention（trained 288）28.47% → 33.33%；hard violation
+3.13% → 2.22%；format_ok 96.94% → 98.04%；总体 strict −0.33pp；held_out（304）73.68% → 68.09%；
+`absent_delegation` 语义留出（128）两臂均 0.78%。
+
+**必须同时记录的代价与局限**：
+
+- escalate anchors 62 → 56（−6 episodes，96.9% → 87.5%），同 panel 同条件下的轻度回退；
+- FWR 绝对水平仍仅 13.5%——能力洞**被改善，未被填平**；
+- 效应量处于显著性边缘：14 vs 26 / 192 的两比例检验 z ≈ 2.0，而 K8 同任务内 episode 相关
+  使有效样本小于 192，应当作“方向明确、量级待确认”而非定论；
+- anchors 的 62 vs 56 同样处于 z ≈ 2.0 量级。
+
+证据：`phase6/artifacts/plan030_p3_t8_gpua_execution_evidence/`（3520 episodes 与两臂报告）、
+`phase6/artifacts/plan030_p3_t9_c15_probe_refresh/`（256 episodes、派生 schedule、matched serving 断言）。
+引擎参数已逐项核对一致：`max_model_len=4096`、`gpu_memory_utilization` 0.45/0.30、`enforce_eager`、
+`enable_lora=false`、`episode_concurrency=8`、相同 simulator 与 Reward-v3 绑定。
+
 ## 14. 本文的强制维护规则
 
 以下任一情况发生时，必须更新本文：
@@ -1182,6 +1244,8 @@ STOP for clean commit + remote re-sync + owner exact receipt/launch acknowledgme
 | 2026-07-30 | Stage P3-T6/T7（新增 §13.9）：owner 授权 T6 仅 CPU packet 构建；exact 288-row composition（144 FWR + 144 retention，hash 引用无复制）`6aeb5299...`；one LoRA epoch LR 5e-6；same-policy reuse audit `73eefdee...`——probe C15 **REUSE**（policy `fea82a0b...` 精确 MATCH），hard_val/surface/absdel C15 **REFRESH** 1632；C15-FWRP 1888；冻结 ceiling **3520**；disjoint proof PASS；GPU-A packet bundle `2f803d7f...` fail-closed（exit 4 pre-receipt）。T7 独立 review `READY_WITH_LOW_FINDINGS`（no blocker/high；reuse sound；0 hash mismatch）；medium F-T7-01 remediated（preflight 绑 14 digests，focused 13→16 passed）；review `3fe5755d...` | **training/eval/K8 exposure=0**；provider lifetime 22（new 0）；`execution_authorized=false`；无 CUDA/model load/SFT/K8/eval/commit/push；成员仅冻结引用无新数据；STOP FOR OWNER GPU-A GATE（G-01 clean commit / G-02 owner-measured digests / G-03 exact receipt）；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3` |
 | 2026-07-31 | Stage P3-T8 CPU driver wiring（新增 §13.10）：owner 批准 GPU-A 并选 CPU-side driver first；exact train driver + dedicated T8 live K8 factory 完成，冻结 schedule 逐行 replay；same-policy identity pins `fea82a0b...`/`bfeb2cd7...`/`72b15a81...`/`b8de4fa4...`/`2cae82a5...`/`5482babb...`；LoRA r128/alpha64 lineage pin；wall-clock callback、chat-template fail-closed、真实 execution flags、C15 probe rerun forbidden；31 focused + phase6 1209 passed；14 digests unchanged；receipt `703d985c...`；packet `6f6ff27d...`；re-review `READY_WITH_LOW_FINDINGS` (`ebd4b5eb...`, no blocker/high/medium) | **training/eval/K8 exposure=0**；provider lifetime 22；无 CUDA/model load/SFT/K8/eval；remote 未启动；STOP for clean commit + owner exact receipt + idle host；Bridge/C20/C25/full hard_val_v2 未授权 |
 | 2026-07-31 | Stage P3-T8 ART-native backend finalization（新增 §13.11；§13.10 hand-written HF live path未执行且 superseded）：remote read-only preflight确认 LLaMAFactory absent/irrelevant、ART train stack + sibling vLLM runtime ready；owner决策 ART native `train_sft`、no environment mutation、batch=2。assistant-only mask；288/one call/144 steps/LR5e-6；LoRA r128/a64/dropout0.05；corrected C15 assets host remeasure；dual venv + dirty ART source hash-bound；packet `ea937432...`；receipt `0b7e8bfd...`；reviews `ART_NATIVE_REMEDIATION_READY` / `BATCH2_PIN_READY`；focused 76 / phase6 1235；14 digests unchanged | training/eval/K8 exposure 0；无 CUDA/model/SFT/K8；无 environment mutation；STOP for clean commit + exact receipt/launch；Bridge/C20/C25/full hard_val_v2 未授权 |
+| 2026-07-31 | Stage P3-T8 首次 GPU-A 实执行（新增 §13.12）：ART-native SFT **已完成**——`C15-FWRP` tree `bdd777fe...`，run root `...-cae1fec-20260731T081806Z`，288/1epoch/LR5e-6/batch2/144 steps/`train_sft_calls=1`/`shuffle=false`，训练墙钟 0.075h；9 个 fail-closed 停止点均修复（4 项环境修复固化进 `launch_gpua_fwrp.sh`）；owner fast path 以 rsync + `--skip-git` 执行，执行代码改由逐文件 provenance 绑定（训练时 247/247 等于 `cae1fec`）；eval 因 ~11h 投影与 LoRA/merged 不对称而重构为 merged 双 arm + 并发 + 双卡 | 训练 exposure 已发生（owner 授权）；provider 0；无环境/ART source mutation；语义变更（批处理采样、per-request seed、merged serving）已显式记录；Bridge/C20/C25/full hard_val_v2 仍未授权 |
+| 2026-07-31 | Stage P3-T8R 同条件 C15 probe 补跑（新增 §13.13，T9 gate 的测量输入）：C15 probe 同条件补跑 256（累计 3776 = audit 预写 fallback），FWR 14/192 vs FWRP 26/192、in-band 3 → 7 过阈值 6、anchors 62 → 56；跳条件旧基线 20/192 / in-band 5 已 supersede 且**低估**了效应；retention 28.47% → 33.33%、hard violation 3.13% → 2.22%、format 96.94% → 98.04%、总体 strict −0.33pp、held_out 73.68% → 68.09%；引擎参数逐项核对一致（max_model_len 4096 / gpu_mem 0.45+0.30 / enforce_eager / enable_lora=false / concurrency 8） | 读数（非 gate 判定，正式判定须由 P3-T9 依 D-P3-6 机械产出），但 FWR 绝对水平仍 13.5%（洞被改善未填平）、anchors 轻度回退、效应量处 z≈2.0 边缘且 K8 任务内相关使有效样本更小；provider 0；Bridge/C20/C25/full hard_val_v2 仍未授权 |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

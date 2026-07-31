@@ -94,23 +94,32 @@ remote_preflight() {
   local data_rel="phase6/data/plan030_p3_t6_packet_v1"
   local evidence_hashes_rel="phase6/artifacts/plan030_p3_t6_evidence/hashes.json"
   # Bound ART interpreter only for run_root extraction — remote PATH often has no bare python3.
+  # Rule 3: resolve run_root or run_root_prefix via plan030_receipt_binding (never bare python3).
   [[ -n "${REMOTE_PYTHON_BIN}" ]] || { echo 'REFUSING: REMOTE_PYTHON_BIN empty' >&2; exit 3; }
-  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test -x $(quote "$REMOTE_PYTHON_BIN"); test -f $(quote "$evidence_hashes_rel"); test -d $(quote "$data_rel"); PYTHONPATH=$(quote "$REMOTE_REPO/src:$REMOTE_REPO") $(quote "$REMOTE_PYTHON_BIN") -m phase6.plan030_p3_t6_executor verify-packet-digests --data-dir $(quote "$data_rel") --evidence-hashes $(quote "$evidence_hashes_rel"); PYTHONPATH=$(quote "$REMOTE_REPO/src:$REMOTE_REPO") $(quote "$REMOTE_PYTHON_BIN") -m phase6.plan030_p3_t6_executor cpu-preflight --owner-receipt $(quote "$REMOTE_RECEIPT") --owner-receipt-sha256 $(quote "$OWNER_RECEIPT_SHA256") --run-root \$($(quote "$REMOTE_PYTHON_BIN") -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"run_root\"])' $(quote "$REMOTE_RECEIPT")) --data-dir $(quote "$data_rel") --evidence-hashes $(quote "$evidence_hashes_rel")"
+  local now_utc
+  now_utc="$(date -u +%Y%m%dT%H%M%SZ)"
+  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test -x $(quote "$REMOTE_PYTHON_BIN"); test -f $(quote "$evidence_hashes_rel"); test -d $(quote "$data_rel"); PYTHONPATH=$(quote "$REMOTE_REPO/src:$REMOTE_REPO") $(quote "$REMOTE_PYTHON_BIN") -m phase6.plan030_p3_t6_executor verify-packet-digests --data-dir $(quote "$data_rel") --evidence-hashes $(quote "$evidence_hashes_rel"); RESOLVED=\$(PYTHONPATH=$(quote "$REMOTE_REPO/src:$REMOTE_REPO") $(quote "$REMOTE_PYTHON_BIN") -m phase6.plan030_receipt_binding resolve-run-root --owner-receipt $(quote "$REMOTE_RECEIPT") --owner-receipt-sha256 $(quote "$OWNER_RECEIPT_SHA256") --now-utc $(quote "$now_utc")); printf 'resolved_run_root=%s\\n' \"\$RESOLVED\"; PYTHONPATH=$(quote "$REMOTE_REPO/src:$REMOTE_REPO") $(quote "$REMOTE_PYTHON_BIN") -m phase6.plan030_p3_t6_executor cpu-preflight --owner-receipt $(quote "$REMOTE_RECEIPT") --owner-receipt-sha256 $(quote "$OWNER_RECEIPT_SHA256") --run-root \"\$RESOLVED\" --data-dir $(quote "$data_rel") --evidence-hashes $(quote "$evidence_hashes_rel")"
 }
 
 start_launch() {
-  : "${RUN_ROOT:?REFUSING: run root required}"
-  [[ "$RUN_ROOT" == /* ]] || { echo 'REFUSING: run root must be absolute' >&2; exit 3; }
+  # Rule 3: RUN_ROOT optional when receipt uses run_root_prefix; launcher derives leaf.
+  # When RUN_ROOT is provided it is validated against the receipt (exact or prefix leaf).
+  local log="$REMOTE_INPUT/launch-$OWNER_RECEIPT_SHA256.log" pid="$REMOTE_INPUT/launch-$OWNER_RECEIPT_SHA256.pid"
   # Launch approval must already be set locally; remote child inherits both gates.
   [[ "${PLAN030_P3_GPUA_LAUNCH_APPROVAL:-0}" == 1 ]] || {
     echo 'REFUSING: PLAN030_P3_GPUA_LAUNCH_APPROVAL unset (exit 4 fail-closed)' >&2
     exit 4
   }
-  local log="$REMOTE_INPUT/launch-$OWNER_RECEIPT_SHA256.log" pid="$REMOTE_INPUT/launch-$OWNER_RECEIPT_SHA256.pid"
+  local run_root_env=""
+  if [[ -n "${RUN_ROOT:-}" ]]; then
+    [[ "$RUN_ROOT" == /* ]] || { echo 'REFUSING: run root must be absolute' >&2; exit 3; }
+    run_root_env="RUN_ROOT=$(quote "$RUN_ROOT")"
+  fi
   # Remote sequence (inside launch_gpua_fwrp.sh): receipt+14 digests → GPU idle →
   # ART-venv train_sft → mechanical checkpoint tree handoff → vLLM-venv eval →
   # CPU finalizer → residual GPU check. Not a single-process pipeline.
-  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test ! -e $(quote "$RUN_ROOT"); test ! -e $(quote "$log") && test ! -e $(quote "$pid"); nohup env PLAN030_P3_GPUA_OWNER_APPROVAL=1 PLAN030_P3_GPUA_LAUNCH_APPROVAL=1 REPO_ROOT=$(quote "$REMOTE_REPO") TRAIN_PYTHON_BIN=$(quote "$REMOTE_TRAIN_PYTHON_BIN") EVAL_PYTHON_BIN=$(quote "$REMOTE_EVAL_PYTHON_BIN") PREFLIGHT_PYTHON_BIN=$(quote "$REMOTE_PYTHON_BIN") OWNER_RECEIPT=$(quote "$REMOTE_RECEIPT") OWNER_RECEIPT_SHA256=$(quote "$OWNER_RECEIPT_SHA256") RUN_ROOT=$(quote "$RUN_ROOT") bash phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/launch_gpua_fwrp.sh --i-have-owner-approval > $(quote "$log") 2>&1 < /dev/null & p=\$!; printf '%s\\n' \"\$p\" > $(quote "$pid"); chmod 600 $(quote "$log") $(quote "$pid"); kill -0 \"\$p\""
+  # launch_gpua_fwrp.sh derives/validates RUN_ROOT from the receipt so train+eval share one leaf.
+  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test ! -e $(quote "$log") && test ! -e $(quote "$pid"); nohup env PLAN030_P3_GPUA_OWNER_APPROVAL=1 PLAN030_P3_GPUA_LAUNCH_APPROVAL=1 REPO_ROOT=$(quote "$REMOTE_REPO") TRAIN_PYTHON_BIN=$(quote "$REMOTE_TRAIN_PYTHON_BIN") EVAL_PYTHON_BIN=$(quote "$REMOTE_EVAL_PYTHON_BIN") PREFLIGHT_PYTHON_BIN=$(quote "$REMOTE_PYTHON_BIN") OWNER_RECEIPT=$(quote "$REMOTE_RECEIPT") OWNER_RECEIPT_SHA256=$(quote "$OWNER_RECEIPT_SHA256") ${run_root_env} bash phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/launch_gpua_fwrp.sh --i-have-owner-approval > $(quote "$log") 2>&1 < /dev/null & p=\$!; printf '%s\\n' \"\$p\" > $(quote "$pid"); chmod 600 $(quote "$log") $(quote "$pid"); kill -0 \"\$p\""
 }
 
 case "${1:---sync-only}" in

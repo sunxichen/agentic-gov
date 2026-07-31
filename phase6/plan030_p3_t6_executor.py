@@ -47,6 +47,12 @@ from phase6.plan030_p3_t6_common import (
     sha256_bytes,
     verify_retention_nested_source,
 )
+from phase6.plan030_receipt_binding import (
+    resolve_code_identity,
+    validate_receipt_module_manifest_fields,
+    validate_resolved_run_root,
+    validate_run_root_fields,
+)
 
 # Keep ART identity pins here (not import runtime_identity at module top) to avoid
 # circular import: t6_executor ↔ t8_common ↔ runtime_identity.
@@ -350,9 +356,10 @@ def validate_owner_receipt(receipt: Mapping[str, Any], *, packet_sha: str) -> No
     require(receipt.get("owner_compute_approved") is True, "owner_compute_approved must be true")
     require(receipt.get("execution_authorized") is True, "execution_authorized must be true")
     require(is_commit(receipt.get("implementation_commit")), "implementation_commit must be 40-hex")
-    require(
-        isinstance(receipt.get("run_root"), str) and receipt["run_root"].startswith("/"), "run_root"
-    )
+    # Rule 3: exactly one of run_root / run_root_prefix.
+    validate_run_root_fields(receipt)
+    # Rule 2: optional executed-module content binding (self-consistent when present).
+    validate_receipt_module_manifest_fields(receipt)
     require(receipt.get("packet_sha256") == packet_sha, "packet_sha256 mismatch")
     require(is_sha256(receipt.get("freeze_contract_sha256")), "freeze hash missing")
     require(receipt.get("episode_ceiling") == EPISODE_CEILING_NORMAL, "episode ceiling drift")
@@ -487,19 +494,6 @@ def validate_owner_receipt(receipt: Mapping[str, Any], *, packet_sha: str) -> No
         )
 
 
-def _git_clean_commit() -> str:
-    head = subprocess.check_output(
-        ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], text=True
-    ).strip()
-    require(is_commit(head), "HEAD is not a full commit")
-    status = subprocess.check_output(
-        ["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--untracked-files=all"],
-        text=True,
-    )
-    require(status.strip() == "", "working tree is not clean")
-    return head
-
-
 def assert_gpu_idle() -> dict[str, Any]:
     """Pre-launch / post-exit zero residual GPU compute check (no model import)."""
     try:
@@ -546,7 +540,13 @@ def cpu_preflight(
         receipt["freeze_contract_sha256"] == freeze["freeze_contract_sha256"],
         "receipt freeze hash mismatch",
     )
-    require(receipt["run_root"] == str(expected_run_root), "run_root mismatch")
+    # Rule 3: exact run_root match, or prefix-derived leaf validated against constraints.
+    resolved_run_root = validate_resolved_run_root(
+        receipt,
+        receipt_sha256=receipt_sha256,
+        run_root=expected_run_root,
+    )
+    require(str(resolved_run_root) == str(expected_run_root), "run_root mismatch")
 
     composition = Path(data_dir) / "training_composition_288.jsonl"
     require(composition.is_file(), "composition missing")
@@ -584,8 +584,13 @@ def cpu_preflight(
             "reuse_audit file digest internal inconsistency",
         )
 
-    head = _git_clean_commit() if require_clean_git else receipt["implementation_commit"]
-    require(head == receipt["implementation_commit"], "implementation_commit does not match HEAD")
+    # Rule 2: content manifest is the code-identity authority when present;
+    # otherwise clean-git (or UNVERIFIED under --skip-git) as before.
+    code_identity = resolve_code_identity(
+        receipt,
+        repo_root=REPO_ROOT,
+        require_clean_git=require_clean_git,
+    )
 
     gpu = assert_gpu_idle() if check_gpu else {"status": "GPU_CHECK_SKIPPED"}
 
@@ -615,7 +620,11 @@ def cpu_preflight(
         "schema_version": 1,
         "status": "CPU_PREFLIGHT_PASS_EXECUTION_STILL_OWNER_GATED_BY_LAUNCHER",
         "program": PROGRAM_ID,
-        "implementation_commit": head,
+        "implementation_commit": receipt["implementation_commit"],
+        "git_head": code_identity.get("git_head"),
+        "code_identity_source": code_identity["code_identity_source"],
+        "code_identity": code_identity,
+        "resolved_run_root": str(resolved_run_root),
         "receipt_sha256": receipt_sha256,
         "packet_sha256": pkt,
         "freeze_contract_sha256": freeze["freeze_contract_sha256"],

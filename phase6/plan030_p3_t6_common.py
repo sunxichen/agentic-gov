@@ -262,3 +262,10 @@ def pin_file(path: Path, expected: str, label: str) -> str:
     actual = file_sha256(path)
     require(actual == expected, f"{label} hash drift: expected {expected}, got {actual}")
     return actual
+
+
+# Code-identity status labels (Rule 2). Canonical definitions live in
+# plan030_receipt_binding; re-exported here for report/common consumers.
+CODE_IDENTITY_BY_MANIFEST = "CODE_IDENTITY_BY_MANIFEST"
+CODE_IDENTITY_BY_CLEAN_GIT = "CODE_IDENTITY_BY_CLEAN_GIT"
+CODE_IDENTITY_UNVERIFIED = "CODE_IDENTITY_UNVERIFIED"

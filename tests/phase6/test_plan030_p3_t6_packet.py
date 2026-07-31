@@ -74,9 +74,20 @@ def test_reuse_audit_verdicts_and_ceiling(built: dict[str, Path]) -> None:
     assert audit["panels"]["absent_delegation_16"]["verdict"] == "REFRESH"
     assert audit["episode_ceiling_decision"]["new_episode_ceiling"] == 3520
     assert audit["episode_ceiling_decision"]["max_ceiling_if_probe_reuse_failed"] == 3776
+    # Historical pin stays fea82a0b…; current may be original or an accepted amendment.
     assert (
-        audit["current_corrected_probe_policy_identity"] == common.P2_CORRECTED_LIVE_POLICY_IDENTITY
+        audit["p2_corrected_live_policy_identity_pin"] == common.P2_CORRECTED_LIVE_POLICY_IDENTITY
     )
+    from phase6.plan030_p2_live_policy_identity_amendment import accepted_generations
+
+    assert audit["current_corrected_probe_policy_identity"] in accepted_generations()
+    gen = audit.get("live_policy_identity_generation")
+    assert isinstance(gen, dict)
+    assert gen.get("policy_identity_hash") == audit["current_corrected_probe_policy_identity"]
+    scope = audit["reuse_claim_scope"]["reused_corrected_probe_c15_evidence"]
+    assert scope["corrected_probe_role"] == "diagnostic_fwr"
+    assert scope["measurement_label"] == "CAPABILITY_BRIDGE_DIAGNOSTIC"
+    assert scope["is_formal_baseline"] is False
 
 
 def test_schedule_counts_and_surface_label(built: dict[str, Path]) -> None:

@@ -15,7 +15,8 @@ set -euo pipefail
 }
 : "${OWNER_RECEIPT:?REFUSING: canonical owner receipt path required}"
 : "${OWNER_RECEIPT_SHA256:?REFUSING: exact out-of-band receipt SHA required}"
-: "${RUN_ROOT:?REFUSING: receipt-bound new run root required}"
+# RUN_ROOT is optional when the receipt pins run_root_prefix (Rule 3). The launcher
+# derives a deterministic leaf once and passes the same path to train and eval.
 
 ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 # Dual interpreters — binary SHA alone is insufficient (shared uv CPython).
@@ -29,6 +30,64 @@ EVAL_TIMEOUT_SEC="${EVAL_TIMEOUT_SEC:-14400}"    # 4.0h
 TOTAL_TIMEOUT_SEC="${TOTAL_TIMEOUT_SEC:-19800}"  # 5.5h
 cd "$ROOT"
 export PYTHONPATH="$ROOT/src:$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+
+# Rule 3: resolve or validate RUN_ROOT from receipt (exact leaf or prefix + timestamp).
+NOW_UTC="$(date -u +%Y%m%dT%H%M%SZ)"
+if [[ -n "${RUN_ROOT:-}" ]]; then
+  [[ "$RUN_ROOT" == /* ]] || {
+    echo 'REFUSING: run root must be absolute' >&2
+    exit 3
+  }
+  "$PREFLIGHT_PYTHON_BIN" -m phase6.plan030_receipt_binding validate-run-root \
+    --owner-receipt "$OWNER_RECEIPT" \
+    --owner-receipt-sha256 "$OWNER_RECEIPT_SHA256" \
+    --run-root "$RUN_ROOT" >/dev/null
+else
+  RUN_ROOT="$("$PREFLIGHT_PYTHON_BIN" -m phase6.plan030_receipt_binding resolve-run-root \
+    --owner-receipt "$OWNER_RECEIPT" \
+    --owner-receipt-sha256 "$OWNER_RECEIPT_SHA256" \
+    --now-utc "$NOW_UTC")"
+fi
+export RUN_ROOT
+echo "resolved_run_root=$RUN_ROOT" >&2
+[[ "$RUN_ROOT" == /* ]] || {
+  echo 'REFUSING: resolved run root must be absolute' >&2
+  exit 3
+}
+
+# --- Runtime environment hardening (each item fixes an observed fail-closed stop
+# during the first authorized GPU-A execution on 2026-07-31; see
+# phase6/artifacts/plan030_p3_gpua_runtime_environment_findings/). ---
+
+# 1. vLLM V1 opens many fds per engine/worker; the default soft limit of 1024
+#    aborts engine init with OSError 24.
+if [[ "$(ulimit -Sn)" -lt 65535 ]]; then
+  ulimit -n 65535 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || {
+    echo 'REFUSING: cannot raise open-file soft limit for vLLM engine init' >&2
+    exit 3
+  }
+fi
+
+# 2. torch inductor invokes `ninja` when vLLM compiles; the binary ships only in
+#    the vLLM runtime venv, which is not on PATH. Appended (never prepended) so
+#    the absolute dual-interpreter paths above stay authoritative.
+VLLM_RUNTIME_BIN="${VLLM_RUNTIME_BIN:-$(dirname "$EVAL_PYTHON_BIN")}"
+[[ -x "$VLLM_RUNTIME_BIN/ninja" ]] || {
+  echo "REFUSING: ninja not found under $VLLM_RUNTIME_BIN (vLLM inductor compile needs it)" >&2
+  exit 3
+}
+export PATH="$PATH:$VLLM_RUNTIME_BIN"
+
+# 3. Every asset (C15 merged tree, tokenizer, simulator) is local and pinned.
+#    Without offline mode Unsloth/transformers reach for the HF hub and stall or
+#    fail on a throttled link.
+export HF_HUB_OFFLINE=1
+export TRANSFORMERS_OFFLINE=1
+export HF_HUB_DISABLE_TELEMETRY=1
+
+# 4. vLLM workers must not fork after CUDA init (the eval driver imports torch
+#    first): "Cannot re-initialize CUDA in forked subprocess".
+export VLLM_WORKER_MULTIPROC_METHOD=spawn
 
 run_with_timeout() {
   # Prefer GNU timeout; fail closed if unavailable for live caps.
