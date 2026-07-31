@@ -21,6 +21,15 @@ T3_REQUEST_FREEZE_SHA256 = "1d20dace33f74fcb0ff82abac60f35ca7a20a08eef7cf1ea907e
 T3_GENERATION_MANIFEST_SHA256 = "8231b83f66e93274c7ec71ae1f0610e0c679304caf8b7c2c4b5970835aade908"
 T4_FREEZE_SHA256 = "52ce279b002826c06c4dd790f52b4dca602baa6add2982dd4421d9233de97072"
 T4_MEMBERSHIP_SHA256 = "0f0d862481a797a1f0cf37461634489d92c23fc043f3747a57968c0ccbcc32dd"
+# Nested old-SFT main referenced by all 144 T4 retention membership rows.
+# Gitignored (phase2/releases/*) so exact-commit deploy must transfer + pin-verify.
+RETENTION_NESTED_SOURCE_REL = (
+    "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_main.jsonl"
+)
+RETENTION_NESTED_SOURCE_SHA256 = (
+    "14d29a85de60b45f2794b379bb3d1a2e3acbca7fbe352f57d721ba4ee7c6a724"
+)
+RETENTION_NESTED_SOURCE_SIZE_BYTES = 62081946
 T5C_ACCEPTED_TASK_FREEZE_SHA256 = "61b59f4f6bb6e40a5808bb12a979dc0e2b0cd8e73395b900d11b6e4febe48912"
 T5C_K8_SCHEDULE_FREEZE_SHA256 = "1179f2652b88273ca53ac7f5353a0bc38895c5c63efcf0a8d066fd47b9548087"
 T5C_STYLE_POLICY_IDENTITY = "e42dd3658bb9274a0c61521b2622984135b07d4ec9c2af48144d54aae1803897"
@@ -141,6 +150,43 @@ def sha256_bytes(value: bytes) -> str:
 def file_sha256(path: Path) -> str:
     require(path.is_file() and not path.is_symlink(), f"required regular file missing: {path}")
     return sha256_bytes(path.read_bytes())
+
+
+def verify_retention_nested_source(*, repo_root: Path | None = None) -> dict[str, Any]:
+    """Fail closed unless the gitignored nested retention source matches the pin.
+
+    All 144 T4 retention rows re-resolve into this single whole-file pin. Missing,
+    symlinked, size-drifted, or digest-drifted sources must block before train.
+    """
+    root = Path(repo_root) if repo_root is not None else REPO_ROOT
+    path = root / RETENTION_NESTED_SOURCE_REL
+    require(
+        path.exists() and path.is_file() and not path.is_symlink(),
+        f"retention nested source missing: {RETENTION_NESTED_SOURCE_REL}",
+    )
+    size = path.stat().st_size
+    require(
+        size == RETENTION_NESTED_SOURCE_SIZE_BYTES,
+        (
+            "retention nested source size drift: "
+            f"expected {RETENTION_NESTED_SOURCE_SIZE_BYTES}, got {size}"
+        ),
+    )
+    actual = file_sha256(path)
+    require(
+        actual == RETENTION_NESTED_SOURCE_SHA256,
+        (
+            "retention nested source digest drift: "
+            f"expected {RETENTION_NESTED_SOURCE_SHA256}, got {actual}"
+        ),
+    )
+    return {
+        "status": "RETENTION_NESTED_SOURCE_PIN_MATCH",
+        "path": RETENTION_NESTED_SOURCE_REL,
+        "sha256": actual,
+        "size_bytes": size,
+        "gitignored": True,
+    }
 
 
 def write_json(path: Path, value: Mapping[str, Any]) -> str:

@@ -45,6 +45,7 @@ from phase6.plan030_p3_t6_common import (
     read_json,
     require,
     sha256_bytes,
+    verify_retention_nested_source,
 )
 
 # Keep ART identity pins here (not import runtime_identity at module top) to avoid
@@ -561,6 +562,9 @@ def cpu_preflight(
         data_dir=Path(data_dir),
         expected_digests=expected_digests,
     )
+    # Gitignored nested retention source (all 144 T4 rows): present/size/SHA pin.
+    # Must fail closed here so missing exact-commit deploy assets never reach launch.
+    retention_nested_source = verify_retention_nested_source(repo_root=REPO_ROOT)
     # Cross-check receipt-level composition/reuse pins when present.
     if is_sha256(receipt.get("training_composition_sha256")):
         require(
@@ -619,6 +623,7 @@ def cpu_preflight(
         "packet_data_digest_source": digest_source,
         "packet_data_digests_verified": verified_digests,
         "packet_data_digest_count": len(verified_digests),
+        "retention_nested_source": retention_nested_source,
         "dual_runtime_preflight": dual_runtime,
         "gpu_idle": gpu,
         "backend_import": False,

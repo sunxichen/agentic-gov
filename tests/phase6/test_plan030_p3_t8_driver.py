@@ -102,6 +102,8 @@ def test_composition_source_hash_reresolution_fwr_and_retention() -> None:
     assert ret["content_kind"] == "retention_source_row"
     assert ret["source_line_sha256"] == rows[144]["source"]["line_sha256"]
     assert isinstance(ret["turns"], list) and ret["turns"]
+    assert ret["retention_source_path"] == t6.RETENTION_NESTED_SOURCE_REL
+    assert ret["retention_source_file_sha256"] == t6.RETENTION_NESTED_SOURCE_SHA256
 
 
 def test_source_hash_mismatch_fail_closed(tmp_path: Path) -> None:
@@ -110,6 +112,70 @@ def test_source_hash_mismatch_fail_closed(tmp_path: Path) -> None:
     bad["source"] = dict(bad["source"])
     bad["source"]["line_sha256"] = "a" * 64
     with pytest.raises(t6.P3T6Error, match="source line hash drift"):
+        train_drv.resolve_composition_row(bad, source_cache={})
+
+
+def test_retention_nested_source_pin_matches_local_file() -> None:
+    pin = t6.verify_retention_nested_source()
+    assert pin["status"] == "RETENTION_NESTED_SOURCE_PIN_MATCH"
+    assert pin["path"] == t6.RETENTION_NESTED_SOURCE_REL
+    assert pin["sha256"] == t6.RETENTION_NESTED_SOURCE_SHA256
+    assert pin["size_bytes"] == t6.RETENTION_NESTED_SOURCE_SIZE_BYTES
+
+
+def test_retention_nested_source_missing_fail_closed(tmp_path: Path) -> None:
+    with pytest.raises(t6.P3T6Error, match="retention nested source missing"):
+        t6.verify_retention_nested_source(repo_root=tmp_path)
+
+
+def test_retention_nested_source_digest_drift_fail_closed(tmp_path: Path) -> None:
+    path = tmp_path / t6.RETENTION_NESTED_SOURCE_REL
+    path.parent.mkdir(parents=True)
+    # Wrong content, wrong size → size gate fires first; also cover digest path.
+    path.write_bytes(b"not-the-pinned-retention-source\n")
+    with pytest.raises(t6.P3T6Error, match="retention nested source size drift"):
+        t6.verify_retention_nested_source(repo_root=tmp_path)
+    # Exact size, wrong digest (sparse zeros — fast, not the pinned payload).
+    with path.open("wb") as handle:
+        handle.truncate(t6.RETENTION_NESTED_SOURCE_SIZE_BYTES)
+    with pytest.raises(t6.P3T6Error, match="retention nested source digest drift"):
+        t6.verify_retention_nested_source(repo_root=tmp_path)
+
+
+def test_retention_nested_source_symlink_fail_closed(tmp_path: Path) -> None:
+    target = tmp_path / "real.jsonl"
+    with target.open("wb") as handle:
+        handle.truncate(t6.RETENTION_NESTED_SOURCE_SIZE_BYTES)
+    link = tmp_path / t6.RETENTION_NESTED_SOURCE_REL
+    link.parent.mkdir(parents=True)
+    link.symlink_to(target)
+    with pytest.raises(t6.P3T6Error, match="retention nested source missing"):
+        t6.verify_retention_nested_source(repo_root=tmp_path)
+
+
+def test_materialize_requires_nested_source_pin(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _boom(*, repo_root: Path | None = None) -> dict[str, object]:
+        raise t6.P3T6Error("retention nested source missing: forced")
+
+    monkeypatch.setattr(train_drv, "verify_retention_nested_source", _boom)
+    with pytest.raises(t6.P3T6Error, match="retention nested source missing"):
+        train_drv.load_and_materialize_composition(
+            data_dir=DATA,
+            tokenizer_identity="TEST_TOK",
+            chat_template_identity="TEST_CHAT",
+        )
+
+
+def test_resolve_retention_wrong_nested_path_fail_closed() -> None:
+    rows = t6.read_jsonl(DATA / "training_composition_288.jsonl")
+    bad = dict(rows[144])
+    bad["source"] = dict(bad["source"])
+    bad["source"]["source_path"] = "phase2/releases/wrong/agent_sft_main.jsonl"
+    # Membership line itself still resolves; nested path pin must fail closed.
+    # Rebuild line hash so membership source line check still passes? The nested
+    # path is read from composition source block first, not from membership object
+    # when present on the composition row — so no membership rewrite needed.
+    with pytest.raises(t6.P3T6Error, match="retention nested source path pin"):
         train_drv.resolve_composition_row(bad, source_cache={})
 
 
@@ -401,6 +467,15 @@ def test_launch_script_split_art_vllm_and_finalizer() -> None:
     assert "PLAN030_P3_GPUA_LAUNCH_APPROVAL" in sync
     assert "REMOTE_TRAIN_PYTHON_BIN" in sync
     assert "REMOTE_EVAL_PYTHON_BIN" in sync
+    # Gitignored nested retention source must be transferred + pin-verified on sync.
+    assert "transfer_retention_nested_source" in sync
+    assert t6.RETENTION_NESTED_SOURCE_REL in sync
+    assert t6.RETENTION_NESTED_SOURCE_SHA256 in sync
+    assert "verify_retention_nested_source" in sync
+    assert "REMOTE_PYTHON_BIN" in sync
+    # Never fall back to bare python3 for remote digest verify.
+    assert "python3 -c" not in sync
+    assert "python3 -m" not in sync
 
 
 def test_no_c15_probe_schedule_under_reuse() -> None:

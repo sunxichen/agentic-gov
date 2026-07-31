@@ -18,8 +18,11 @@ from typing import Any
 from phase6.plan030_p3_t6_common import (
     C15_CHECKPOINT_CONTENT_SHA256,
     C15_MERGED_AGENT_PATH,
+    RETENTION_NESTED_SOURCE_REL,
+    RETENTION_NESTED_SOURCE_SHA256,
     T3_ACCEPTED_TRAJECTORIES_SHA256,
     T4_MEMBERSHIP_SHA256,
+    verify_retention_nested_source,
 )
 from phase6.plan030_p3_t8_art_adapter import (
     ART_BACKEND,
@@ -93,6 +96,8 @@ def resolve_composition_row(
     row: Mapping[str, Any],
     *,
     source_cache: dict[str, list[bytes]],
+    nested_line_cache: dict[str, list[bytes]] | None = None,
+    nested_source_verified: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Re-resolve one composition row's hash-referenced source; verify before use."""
     require(row.get("may_enter_gradient") is True, "composition row must enter gradient")
@@ -155,10 +160,31 @@ def resolve_composition_row(
         assert isinstance(nested_num_raw, int)
         nested_num = nested_num_raw
         require(is_sha256(nested_hash), "retention source_row_hash")
+        require(
+            nested_path == RETENTION_NESTED_SOURCE_REL,
+            (
+                "retention nested source path pin: "
+                f"expected {RETENTION_NESTED_SOURCE_REL}, got {nested_path}"
+            ),
+        )
         nested = _repo_path(nested_path)
-        require(nested.is_file() and not nested.is_symlink(), f"retention source missing: {nested}")
+        # Whole-file digest pin before any per-row materialization (gitignored asset).
+        if nested_source_verified is None or nested_path not in nested_source_verified:
+            pin = verify_retention_nested_source(repo_root=REPO_ROOT)
+            if nested_source_verified is not None:
+                nested_source_verified[nested_path] = pin["sha256"]
+        else:
+            require(
+                nested_source_verified[nested_path] == RETENTION_NESTED_SOURCE_SHA256,
+                "retention nested source digest pin cache drift",
+            )
+        if nested_line_cache is not None and nested_path in nested_line_cache:
+            nested_lines = nested_line_cache[nested_path]
+        else:
+            nested_lines = nested.read_bytes().splitlines(keepends=True)
+            if nested_line_cache is not None:
+                nested_line_cache[nested_path] = nested_lines
         # source_row_number is 1-indexed in T4 membership.
-        nested_lines = nested.read_bytes().splitlines(keepends=True)
         idx = nested_num - 1
         require(0 <= idx < len(nested_lines), f"retention source_row_number OOB: {nested_num}")
         nested_raw = nested_lines[idx]
@@ -187,6 +213,7 @@ def resolve_composition_row(
         payload["terminal"] = obj.get("terminal") or row.get("terminal")
         payload["content_kind"] = "retention_source_row"
         payload["retention_source_path"] = nested_path
+        payload["retention_source_file_sha256"] = RETENTION_NESTED_SOURCE_SHA256
         payload["retention_source_row_hash"] = nested_hash
         payload["retention_source_row_number"] = nested_num
     else:
@@ -319,13 +346,25 @@ def load_and_materialize_composition(
     require(int(lora["hyperparameters"]["num_train_epochs"]) == NUM_EPOCHS, "epochs")
     require(float(lora["hyperparameters"]["learning_rate"]) <= LEARNING_RATE_MAX, "LR cap")
 
+    # Fail closed on the gitignored nested retention source *before* any row work.
+    nested_pin = verify_retention_nested_source(repo_root=REPO_ROOT)
+
     source_cache: dict[str, list[bytes]] = {}
+    nested_line_cache: dict[str, list[bytes]] = {}
+    nested_source_verified: dict[str, str] = {
+        nested_pin["path"]: nested_pin["sha256"],
+    }
     examples: list[dict[str, Any]] = []
     for i, row in enumerate(rows):
         if wall_clock is not None and i % 32 == 0:
             wall_clock.check(at=f"materialize_row_{i}")
         require(int(row["sample_order_index"]) == i, f"order drift at {i}")
-        resolved = resolve_composition_row(row, source_cache=source_cache)
+        resolved = resolve_composition_row(
+            row,
+            source_cache=source_cache,
+            nested_line_cache=nested_line_cache,
+            nested_source_verified=nested_source_verified,
+        )
         examples.append(
             materialize_supervised_example(
                 resolved,
@@ -350,6 +389,7 @@ def load_and_materialize_composition(
         "starting_checkpoint_label": CHECKPOINT_START,
         "c15_adapter_content_sha256": C15_CHECKPOINT_CONTENT_SHA256,
         "source_files_verified": sorted(source_cache),
+        "retention_nested_source": nested_pin,
     }
 
 

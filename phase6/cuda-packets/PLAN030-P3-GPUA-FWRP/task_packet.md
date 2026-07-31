@@ -49,6 +49,7 @@ Pinned by `phase6/data/plan030_p3_t6_packet_v1/packet_freeze.json` and `identity
 - T3 generation manifest: `8231b83f66e93274c7ec71ae1f0610e0c679304caf8b7c2c4b5970835aade908`
 - T4 freeze: `52ce279b002826c06c4dd790f52b4dca602baa6add2982dd4421d9233de97072`
 - T4 membership: `0f0d862481a797a1f0cf37461634489d92c23fc043f3747a57968c0ccbcc32dd`
+- T4 nested retention source (gitignored; sync must transfer + pin-verify): `phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_main.jsonl` SHA-256 `14d29a85de60b45f2794b379bb3d1a2e3acbca7fbe352f57d721ba4ee7c6a724` (62081946 bytes)
 - T5C accepted task freeze: `61b59f4f6bb6e40a5808bb12a979dc0e2b0cd8e73395b900d11b6e4febe48912`
 - T5C K8 schedule freeze: `1179f2652b88273ca53ac7f5353a0bc38895c5c63efcf0a8d066fd47b9548087`
 - T5C style policy identity: `e42dd3658bb9274a0c61521b2622984135b07d4ec9c2af48144d54aae1803897`

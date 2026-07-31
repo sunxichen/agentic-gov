@@ -24,6 +24,46 @@ REMOTE_INPUT="$REMOTE_BASE/agentic-gov-p3-gpua-inputs"
 BUNDLE="$(mktemp "${TMPDIR:-/tmp}/agentic-gov-p3-gpua-$SHORT.XXXXXX.bundle")"
 trap 'rm -f "$BUNDLE"' EXIT
 
+# Nested retention source is gitignored (see .gitignore: phase2/releases/*) and
+# therefore absent from the exact-commit git bundle. All 144 T4 retention rows
+# re-resolve into this single whole-file pin; transfer + digest verify is mandatory.
+RETENTION_NESTED_SOURCE_REL="phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_main.jsonl"
+RETENTION_NESTED_SOURCE_SHA256="14d29a85de60b45f2794b379bb3d1a2e3acbca7fbe352f57d721ba4ee7c6a724"
+RETENTION_NESTED_SOURCE_SIZE_BYTES=62081946
+
+transfer_retention_nested_source() {
+  # Local pin gate (regular file, size, SHA) before any remote write.
+  local local_path="$ROOT/$RETENTION_NESTED_SOURCE_REL"
+  [[ -f "$local_path" && ! -L "$local_path" ]] || {
+    echo "REFUSING: retention nested source missing or symlink: $local_path" >&2
+    exit 3
+  }
+  local local_size
+  local_size="$(wc -c < "$local_path" | tr -d '[:space:]')"
+  [[ "$local_size" == "$RETENTION_NESTED_SOURCE_SIZE_BYTES" ]] || {
+    echo "REFUSING: retention nested source size drift: expected $RETENTION_NESTED_SOURCE_SIZE_BYTES got $local_size" >&2
+    exit 3
+  }
+  local local_sha
+  local_sha="$(sha_file "$local_path")"
+  [[ "$local_sha" == "$RETENTION_NESTED_SOURCE_SHA256" ]] || {
+    echo "REFUSING: retention nested source local digest drift: expected $RETENTION_NESTED_SOURCE_SHA256 got $local_sha" >&2
+    exit 3
+  }
+  [[ -n "${REMOTE_PYTHON_BIN}" ]] || { echo 'REFUSING: REMOTE_PYTHON_BIN empty' >&2; exit 3; }
+
+  # Place at the exact relative path inside the detached exact-commit checkout.
+  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); mkdir -p -- $(quote "$(dirname "$RETENTION_NESTED_SOURCE_REL")")"
+  rsync -a --checksum "$local_path" "$REMOTE_HOST:$REMOTE_REPO/$RETENTION_NESTED_SOURCE_REL"
+
+  # Bound remote interpreter only (never bare python3). Fail closed on mismatch.
+  # Soundness of clean-tree gate after transfer: .gitignore phase2/releases/* makes
+  # this path invisible to `git status --porcelain --untracked-files=all`, so the
+  # existing empty-porcelain check remains valid without weakening (file is not
+  # tracked and not reported as untracked). Re-assert porcelain empty below.
+  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -f $(quote "$RETENTION_NESTED_SOURCE_REL"); test ! -L $(quote "$RETENTION_NESTED_SOURCE_REL"); test -x $(quote "$REMOTE_PYTHON_BIN"); PYTHONPATH=$(quote "$REMOTE_REPO/src:$REMOTE_REPO") $(quote "$REMOTE_PYTHON_BIN") -c $(quote "from phase6.plan030_p3_t6_common import RETENTION_NESTED_SOURCE_REL, RETENTION_NESTED_SOURCE_SHA256, RETENTION_NESTED_SOURCE_SIZE_BYTES, verify_retention_nested_source; r=verify_retention_nested_source(); assert r['path']==RETENTION_NESTED_SOURCE_REL and r['sha256']==RETENTION_NESTED_SOURCE_SHA256 and r['size_bytes']==RETENTION_NESTED_SOURCE_SIZE_BYTES, r; print(r['sha256'])"); test -z \"\$(git status --porcelain --untracked-files=all)\""
+}
+
 transfer_commit() {
   git -C "$ROOT" bundle create "$BUNDLE" HEAD
   git bundle verify "$BUNDLE" >/dev/null
@@ -31,6 +71,8 @@ transfer_commit() {
   ssh "$REMOTE_HOST" "mkdir -p -- $(quote "$REMOTE_BASE")"
   rsync -a "$BUNDLE" "$REMOTE_HOST:$REMOTE_BUNDLE"
   ssh "$REMOTE_HOST" "if test -e $(quote "$REMOTE_REPO"); then cd -- $(quote "$REMOTE_REPO") && test \$(git rev-parse HEAD) = $(quote "$COMMIT") && test -z \"\$(git status --porcelain --untracked-files=all)\"; else git clone --no-checkout $(quote "$REMOTE_BUNDLE") $(quote "$REMOTE_REPO") && cd -- $(quote "$REMOTE_REPO") && git checkout --detach $(quote "$COMMIT") && test -z \"\$(git status --porcelain --untracked-files=all)\"; fi"
+  # Exact-commit bundle cannot carry gitignored nested retention source; transfer pin.
+  transfer_retention_nested_source
 }
 
 transfer_receipt() {

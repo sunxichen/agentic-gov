@@ -411,6 +411,9 @@ def test_cpu_preflight_binds_digests_and_stays_execution_unauthorized(
     )
     assert report["packet_data_digest_count"] == 14
     assert report["packet_data_digests_verified"] == expected
+    assert report["retention_nested_source"]["status"] == "RETENTION_NESTED_SOURCE_PIN_MATCH"
+    assert report["retention_nested_source"]["path"] == common.RETENTION_NESTED_SOURCE_REL
+    assert report["retention_nested_source"]["sha256"] == common.RETENTION_NESTED_SOURCE_SHA256
     assert report["execution_authorized"] is False
     assert report["sft"] is False
     assert report["k8"] is False
@@ -426,6 +429,146 @@ def test_cpu_preflight_binds_digests_and_stays_execution_unauthorized(
             receipt_sha256=common.file_sha256(receipt_path),
             expected_run_root=Path("/tmp/plan030-p3-t6-test-run"),
             data_dir=data,
+            packet_dir=packet_dir,
+            evidence_hashes_path=built["evidence"] / "hashes.json",
+            require_clean_git=False,
+            check_gpu=False,
+        )
+
+
+def test_cpu_preflight_requires_retention_nested_source_pin(
+    built: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Missing/digest-drift nested retention source blocks preflight before launch."""
+    packet_dir = tmp_path / "packet"
+    packet_dir.mkdir()
+    for name in ("task_packet.md", "launch_gpua_fwrp.sh", "sync_and_preflight.sh"):
+        (packet_dir / name).write_text(f"test-{name}\n", encoding="utf-8")
+    expected = executor.load_expected_packet_digests(built["evidence"] / "hashes.json")
+    freeze_doc = freeze.read_json(built["data"] / "packet_freeze.json")
+    reuse = freeze.read_json(built["data"] / "reuse_audit.json")
+    receipt = {
+        "status": "OWNER_APPROVED",
+        "owner_compute_approved": True,
+        "execution_authorized": True,
+        "implementation_commit": "a" * 40,
+        "run_root": "/tmp/plan030-p3-t6-test-run",
+        "packet_sha256": executor.packet_sha256(packet_dir=packet_dir),
+        "freeze_contract_sha256": freeze_doc["freeze_contract_sha256"],
+        "reuse_audit_sha256": reuse["audit_sha256"],
+        "training_composition_sha256": expected["training_composition_288.jsonl"],
+        "packet_data_digests": expected,
+        "episode_ceiling": 3520,
+        "training": {
+            "row_count": 288,
+            "num_epochs": 1,
+            "learning_rate": 5e-6,
+            "learning_rate_max": 5e-6,
+            "backend": "art_native_train_sft",
+            "batch_size": 2,
+            "lr_schedule": "constant_no_warmup",
+            "shuffle": False,
+            "lora_rank": 128,
+            "lora_alpha": 64,
+            "lora_dropout": 0.05,
+            "load_in_4bit": False,
+            "target_modules": [
+                "q_proj",
+                "k_proj",
+                "v_proj",
+                "o_proj",
+                "gate_proj",
+                "up_proj",
+                "down_proj",
+            ],
+        },
+        "external_provider_call_budget": 0,
+        "provider_fallback": 0,
+        "c15_identity": {
+            "adapter_content_sha256": common.C15_CHECKPOINT_CONTENT_SHA256,
+            "served_merged_tree_sha256": common.C15_SERVED_MERGED_TREE_SHA256,
+            "tokenizer_identity_sha256": (
+                "bfeb2cd71b29cf06c381c988347a432f56bbae668d8bf8e2b58dec0f4345ae5f"
+            ),
+            "tokenizer_chat_template_sha256": (
+                "72b15a81c6358691d5af5ace9fbe845b5aa33cca921c2449d5f6a83c4ab3f4ee"
+            ),
+        },
+        "simulator_identity": {
+            "base_tree_sha256": (
+                "d44bf03bf44b63381878d6cb20655acab57325d90ab6f311a3226073da086f8a"
+            ),
+            "lora_tree_sha256": (
+                "cc12e71ea834f907070457bbbe6533c74998c2be033cb9b5e3a856a83ca6a95e"
+            ),
+        },
+        "train_interpreter_identity": {
+            "resolved_path": common.FIXED_INTERPRETER,
+            "binary_sha256": "a" * 64,
+            "pyvenv_cfg_sha256": "b" * 64,
+            "package_version_fingerprint_sha256": "c" * 64,
+        },
+        "eval_interpreter_identity": {
+            "resolved_path": (
+                "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python"
+            ),
+            "binary_sha256": "d" * 64,
+            "pyvenv_cfg_sha256": "e" * 64,
+            "package_version_fingerprint_sha256": "f" * 64,
+        },
+        "art_runtime_identity": {
+            "git_head": "e7606bf92e109981d9793c6e592d2c261253f11e",
+            "openpipe_art_version": "0.5.18",
+            "critical_source_hashes": {
+                "src/art/model.py": (
+                    "f2faff7fb5d1e50e86afc04aa9097563d23f8b4a59262604f4ce5a56c599e2ca"
+                ),
+                "src/art/types.py": (
+                    "5156f5ebfea29ff489debc6be87c28b95e8b488e0eb042ff532183fcf4e91e90"
+                ),
+                "src/art/utils/sft.py": (
+                    "1dbf206be1c10656a08f2fc53a9801b15d5625d5fcbab9a7959b6bb1d85d0f07"
+                ),
+                "src/art/local/backend.py": (
+                    "5a2132a672fe8cdfeeb41bd201a719f3d74ea4a28d1eb27ff9e368ac0ebaa29b"
+                ),
+                "src/art/unsloth/service.py": (
+                    "25f9f4166b33bcd2822c52693f64add774d2fd80e39ab8e8a54b306811a17ac1"
+                ),
+                "src/art/unsloth/train.py": (
+                    "633ebccecc29659b671864fa2fb44c21adfbb13880073369e7478098e9a3e88b"
+                ),
+                "src/art/preprocessing/tokenize.py": (
+                    "0cd2538e5c3d23423c28a90875cb79d8938ee96b7e5d9eac4449ed6339944b5f"
+                ),
+                "src/art/preprocessing/response_masking.py": (
+                    "02668318a7d6235d3390e736b7f96b6f2a83016dfea2e8b29800adf2960ab12d"
+                ),
+                "src/art/dev/model.py": (
+                    "3e413819ac8575c1349d250bc9b347e5dd0573c4ac9d817360eb8148937c63d4"
+                ),
+                "src/art/dev/get_model_config.py": (
+                    "1bf8ee590f8a962b28d9f2c46309e20e79d42bdb89ff1c6d5696cf6b6e87a59e"
+                ),
+                "src/art/loss.py": (
+                    "b94553517e765417a9c2667894275d6ba9adaaca8c2b03403287909a64225687"
+                ),
+            },
+        },
+    }
+    receipt_path = tmp_path / "owner_receipt.json"
+    receipt_path.write_bytes(common.canonical(receipt))
+
+    def _missing(*, repo_root: Path | None = None) -> dict[str, object]:
+        raise common.P3T6Error("retention nested source missing: test")
+
+    monkeypatch.setattr(executor, "verify_retention_nested_source", _missing)
+    with pytest.raises(common.P3T6Error, match="retention nested source missing"):
+        executor.cpu_preflight(
+            receipt_path=receipt_path,
+            receipt_sha256=common.file_sha256(receipt_path),
+            expected_run_root=Path("/tmp/plan030-p3-t6-test-run"),
+            data_dir=built["data"],
             packet_dir=packet_dir,
             evidence_hashes_path=built["evidence"] / "hashes.json",
             require_clean_git=False,
