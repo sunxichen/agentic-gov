@@ -619,6 +619,27 @@ def build_internal_model_config(
         "(API-shape incompatibility; refuse silent train with stock template)",
     )
 
+    # vLLM serves the C15 lineage LoRA at rank 128; ART's engine default caps
+    # max_lora_rank at 16, which rejects the adapter at add_lora time. Bind the
+    # exact rank so the runtime matches the frozen LoRA lineage.
+    engine_args = _config_get(internal, "engine_args")
+    if engine_args is _MISSING or engine_args is None:
+        engine_args = {}
+    try:
+        engine_args = _config_set(engine_args, "max_lora_rank", C15_LINEAGE_LORA_RANK)
+        internal = _config_set(internal, "engine_args", engine_args)
+    except Exception as exc:
+        raise P3T8Error(
+            f"cannot bind engine_args.max_lora_rank={C15_LINEAGE_LORA_RANK}: {exc}"
+        ) from exc
+    bound_engine = _config_get(internal, "engine_args")
+    require(
+        bound_engine is not _MISSING
+        and bound_engine is not None
+        and _config_get(bound_engine, "max_lora_rank") == C15_LINEAGE_LORA_RANK,
+        f"engine_args.max_lora_rank must be {C15_LINEAGE_LORA_RANK} (C15 LoRA lineage rank)",
+    )
+
     # Final mechanical read-back (raises P3T8Error if pins missing).
     assert_internal_config_bindings(internal, chat_path=chat_path, chat_text=chat_text)
     return internal
