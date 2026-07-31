@@ -10,9 +10,9 @@ from __future__ import annotations
 import asyncio
 import inspect
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, get_type_hints
 
 from phase6.plan030_p3_t6_common import (
     ART_TRAIN_SFT_BATCH_SIZE,
@@ -33,6 +33,9 @@ from phase6.plan030_p3_t8_common import (
     tree_sha256,
     write_json,
 )
+
+# Sentinel for absent config fields (distinct from legitimate None values).
+_MISSING: Any = object()
 
 # C15 lineage LoRA geometry (must match receipt / adapter_config lineage).
 LORA_DROPOUT = 0.05
@@ -150,44 +153,104 @@ def build_train_sft_config_kwargs(*, learning_rate: float, batch_size: int) -> d
     }
 
 
+def _is_typeddict_type(cls: Any) -> bool:
+    """True when *cls* is a typing.TypedDict class (ART 0.5.18 config shape)."""
+    try:
+        from typing import is_typeddict
+
+        return bool(is_typeddict(cls))
+    except Exception:
+        return False
+
+
+def _typeddict_declared_keys(cls: Any) -> frozenset[str] | None:
+    """Return declared TypedDict keys, or None when *cls* is not a TypedDict."""
+    if not _is_typeddict_type(cls):
+        return None
+    required = getattr(cls, "__required_keys__", None)
+    optional = getattr(cls, "__optional_keys__", None)
+    if isinstance(required, (set, frozenset)) and isinstance(optional, (set, frozenset)):
+        return frozenset(required) | frozenset(optional)
+    try:
+        hints = get_type_hints(cls)
+    except Exception:
+        hints = getattr(cls, "__annotations__", None) or {}
+    if isinstance(hints, Mapping) and hints:
+        return frozenset(str(k) for k in hints)
+    return frozenset()
+
+
+def _config_has(obj: Any, key: str) -> bool:
+    """True when a config field is present as a mapping key or attribute."""
+    if isinstance(obj, Mapping):
+        return key in obj
+    return hasattr(obj, key)
+
+
+def _config_get(obj: Any, key: str, default: Any = _MISSING) -> Any:
+    """Read a config field via mapping access or attribute access (TypedDict-safe)."""
+    if isinstance(obj, Mapping):
+        if key in obj:
+            return obj[key]
+        return default
+    if hasattr(obj, key):
+        return getattr(obj, key)
+    return default
+
+
+def _config_set(obj: Any, key: str, value: Any) -> Any:
+    """Set a config field on a mutable mapping or attribute object.
+
+    Returns the (possibly new) config object. Mapping-shaped TypedDict results are
+    plain dicts; immutables are copied. Fail closed only when the surface rejects
+    the write (caller still does read-back).
+    """
+    if isinstance(obj, MutableMapping):
+        obj[key] = value
+        return obj
+    if isinstance(obj, Mapping):
+        out = dict(obj)
+        out[key] = value
+        return out
+    setattr(obj, key, value)
+    return obj
+
+
 def assert_train_sft_config_bindings(
     config: Any,
     *,
     batch_size: int = ART_TRAIN_SFT_BATCH_SIZE,
     learning_rate: float = LEARNING_RATE,
 ) -> dict[str, Any]:
-    """Fail-closed read-back of TrainSFTConfig after construction."""
+    """Fail-closed read-back of TrainSFTConfig after construction.
+
+    Supports attribute classes and TypedDict/mapping-shaped configs natively.
+    """
     require(
         batch_size == ART_TRAIN_SFT_BATCH_SIZE,
         f"batch_size must be exact owner pin {ART_TRAIN_SFT_BATCH_SIZE}",
     )
-    if isinstance(config, Mapping):
-        observed_batch = config.get("batch_size")
-        observed_lr = config.get("learning_rate")
-    else:
-        observed_batch = getattr(config, "batch_size", None)
-        observed_lr = getattr(config, "learning_rate", None)
+    observed_batch = _config_get(config, "batch_size")
+    observed_lr = _config_get(config, "learning_rate")
     require(
-        observed_batch == ART_TRAIN_SFT_BATCH_SIZE,
+        observed_batch is not _MISSING and observed_batch == ART_TRAIN_SFT_BATCH_SIZE,
         f"TrainSFTConfig.batch_size read-back must be {ART_TRAIN_SFT_BATCH_SIZE}, "
         f"got {observed_batch!r}",
     )
-    require(observed_lr is not None, "TrainSFTConfig.learning_rate missing on read-back")
-    assert observed_batch is not None and observed_lr is not None
+    require(
+        observed_lr is not _MISSING and observed_lr is not None,
+        "TrainSFTConfig.learning_rate missing on read-back",
+    )
+    assert observed_batch is not _MISSING and observed_lr is not _MISSING
     require(
         float(observed_lr) == float(learning_rate),
         f"TrainSFTConfig.learning_rate read-back drift: {observed_lr!r}",
     )
     # Refuse silent gradient accumulation if the config surface exposes it.
     for attr in ("gradient_accumulation_steps", "grad_accum", "accumulate_grad_batches"):
-        if isinstance(config, Mapping):
-            if attr not in config:
-                continue
-            val = config[attr]
-        elif hasattr(config, attr):
-            val = getattr(config, attr)
-        else:
+        if not _config_has(config, attr):
             continue
+        val = _config_get(config, attr)
         require(
             val is None or int(val) == ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS,
             f"gradient accumulation must be {ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS} "
@@ -218,7 +281,14 @@ def _import_art() -> Any:
 
 
 def _callable_accepts_kwarg(fn: Any, name: str) -> bool:
-    """True when *fn* accepts *name* as a keyword (or has VAR_KEYWORD)."""
+    """True when *fn* accepts *name* as a keyword (or has VAR_KEYWORD).
+
+    TypedDict classes have no usable inspect.signature (they are dict factories);
+    declared keys from annotations / ``__optional_keys__`` are the authority.
+    """
+    td_keys = _typeddict_declared_keys(fn)
+    if td_keys is not None:
+        return name in td_keys
     try:
         sig = inspect.signature(fn)
     except (TypeError, ValueError):
@@ -232,7 +302,9 @@ def build_lora_config_for_art(dev: Any | None, lora_map: Mapping[str, Any]) -> A
     """Construct ART LoRA config with explicit bias='none' when field supported.
 
     F-ART-03: no silent default — pass bias and read it back when the API shape
-    supports the field. Dict fallback always includes bias.
+    supports the field. ART 0.5.18 ``LoRAConfig`` is a TypedDict; calling it yields
+    a plain dict, so read-back uses mapping keys as well as attributes.
+    Dict fallback always includes bias.
     """
     bias = lora_map["bias"]
     require(bias == LORA_BIAS, f"lora bias must be {LORA_BIAS!r}")
@@ -247,8 +319,16 @@ def build_lora_config_for_art(dev: Any | None, lora_map: Mapping[str, Any]) -> A
         return dict(base)
 
     cls = dev.LoRAConfig
-    # Prefer constructor with bias= when accepted.
-    if _callable_accepts_kwarg(cls, "bias"):
+    td_keys = _typeddict_declared_keys(cls)
+    is_td = td_keys is not None
+
+    # TypedDict / constructor-with-bias: pin every lineage field including bias.
+    if is_td or _callable_accepts_kwarg(cls, "bias"):
+        if is_td and td_keys is not None and "bias" not in td_keys:
+            raise P3T8Error(
+                "ART LoRAConfig TypedDict does not declare bias; "
+                "cannot pin bias='none' fail-closed"
+            )
         try:
             cfg = cls(
                 rank=base["rank"],
@@ -259,8 +339,11 @@ def build_lora_config_for_art(dev: Any | None, lora_map: Mapping[str, Any]) -> A
             )
         except TypeError as exc:
             raise P3T8Error(
-                f"ART LoRAConfig rejected bias={bias!r} despite signature support: {exc}"
+                f"ART LoRAConfig rejected bias={bias!r} despite schema/signature support: {exc}"
             ) from exc
+        # TypedDict call can drop unknown keys silently in some paths; force pin.
+        if isinstance(cfg, Mapping) and cfg.get("bias") != bias:
+            cfg = _config_set(dict(cfg) if not isinstance(cfg, MutableMapping) else cfg, "bias", bias)
     else:
         try:
             cfg = cls(
@@ -271,36 +354,66 @@ def build_lora_config_for_art(dev: Any | None, lora_map: Mapping[str, Any]) -> A
             )
         except TypeError as exc:
             raise P3T8Error(f"ART LoRAConfig construction failed: {exc}") from exc
-        # Field supported as attribute but not constructor kw — set + require.
-        if hasattr(cfg, "bias"):
-            cfg.bias = bias
+        # Field supported as attribute/key but not constructor kw — set + require.
+        if _config_has(cfg, "bias") or isinstance(cfg, Mapping):
+            try:
+                cfg = _config_set(cfg, "bias", bias)
+            except Exception as exc:
+                raise P3T8Error(
+                    f"ART LoRAConfig rejected bias={bias!r} assignment: {exc}"
+                ) from exc
         else:
             raise P3T8Error(
                 "ART LoRAConfig does not expose bias; cannot pin bias='none' fail-closed"
             )
 
-    # Read-back require.
-    if hasattr(cfg, "bias"):
-        observed = cfg.bias
-        require(
-            observed in (bias, LORA_BIAS),
-            f"LoRAConfig.bias read-back failed: expected {bias!r}, got {observed!r}",
-        )
-    else:
+    # Read-back require (mapping key or attribute — never hasattr-only on dicts).
+    observed = _config_get(cfg, "bias")
+    if observed is _MISSING:
         raise P3T8Error("LoRAConfig.bias unbound after construction")
+    require(
+        observed in (bias, LORA_BIAS),
+        f"LoRAConfig.bias read-back failed: expected {bias!r}, got {observed!r}",
+    )
+    # Lineage pins on the constructed object (TypedDict or class).
+    for key, expected in (
+        ("rank", base["rank"]),
+        ("alpha", base["alpha"]),
+        ("dropout", base["dropout"]),
+    ):
+        got = _config_get(cfg, key)
+        if got is _MISSING:
+            continue
+        require(
+            got == expected or (key == "dropout" and float(got) == float(expected)),
+            f"LoRAConfig.{key} read-back drift: expected {expected!r}, got {got!r}",
+        )
+    mods = _config_get(cfg, "target_modules")
+    if mods is not _MISSING:
+        require(
+            list(mods) == list(base["target_modules"]),
+            f"LoRAConfig.target_modules read-back drift: {mods!r}",
+        )
     return cfg
 
 
 def _get_load_in_4bit(obj: Any) -> Any:
-    """Read load_in_4bit from obj or nested init_args/model_config/engine_args."""
+    """Read load_in_4bit from obj or nested init_args/model_config/engine_args.
+
+    Supports attribute classes and TypedDict/mapping-shaped configs.
+    """
     if obj is None:
         return None
-    if hasattr(obj, "load_in_4bit"):
-        return obj.load_in_4bit
+    direct = _config_get(obj, "load_in_4bit")
+    if direct is not _MISSING:
+        return direct
     for nest_name in ("init_args", "model_config", "engine_args"):
-        nest = getattr(obj, nest_name, None)
-        if nest is not None and hasattr(nest, "load_in_4bit"):
-            return nest.load_in_4bit
+        nest = _config_get(obj, nest_name)
+        if nest is _MISSING or nest is None:
+            continue
+        nested = _config_get(nest, "load_in_4bit")
+        if nested is not _MISSING:
+            return nested
     return None
 
 
@@ -310,7 +423,10 @@ def assert_internal_config_bindings(
     chat_path: Path,
     chat_text: str,
 ) -> dict[str, Any]:
-    """F-ART-02: mechanically require load_in_4bit is False and chat template bound."""
+    """F-ART-02: mechanically require load_in_4bit is False and chat template bound.
+
+    Mapping-shaped TypedDict configs are verified via keys, not hasattr.
+    """
     load_val = _get_load_in_4bit(internal)
     require(
         load_val is False,
@@ -322,12 +438,13 @@ def assert_internal_config_bindings(
         ("chat_template", chat_text),
         ("chat_template_path", str(chat_path)),
     ):
-        if hasattr(internal, key):
-            observed = getattr(internal, key)
-            if observed == expected:
-                bound_key = key
-                bound_value = observed
-                break
+        if not _config_has(internal, key):
+            continue
+        observed = _config_get(internal, key)
+        if observed == expected:
+            bound_key = key
+            bound_value = observed
+            break
     require(
         bound_key is not None,
         "InternalModelConfig chat template unbound "
@@ -349,10 +466,11 @@ def build_internal_model_config(
     """Construct ART InternalModelConfig with fail-closed 4bit + chat template pins.
 
     F-ART-02: no empty InitArgs fallback; API-shape incompatibility raises P3T8Error
-    before model registration. Supported shapes are explicit:
-    - InitArgs(load_in_4bit=False) when InitArgs exists
+    before model registration. ART 0.5.18 shapes are TypedDicts that return plain
+    dicts — mapping access is first-class, not a weak fallback. Supported shapes:
+    - InitArgs(load_in_4bit=False) when InitArgs exists (TypedDict or class)
     - InternalModelConfig(init_args=..., chat_template=... / chat_template_path=...)
-    - Post-construct setattr for the same chat keys when present on the instance
+    - Post-construct key/attr set for the same chat keys when present
     """
     require(
         dev is not None and hasattr(dev, "InternalModelConfig"),
@@ -362,16 +480,31 @@ def build_internal_model_config(
 
     init_args: Any | None = None
     if hasattr(dev, "InitArgs"):
+        init_cls = dev.InitArgs
+        td_init_keys = _typeddict_declared_keys(init_cls)
+        if td_init_keys is not None and "load_in_4bit" not in td_init_keys:
+            raise P3T8Error(
+                "ART InitArgs TypedDict does not declare load_in_4bit; "
+                "API-shape incompatible (no empty InitArgs fallback)"
+            )
         try:
-            init_args = dev.InitArgs(load_in_4bit=False)
+            init_args = init_cls(load_in_4bit=False)
         except TypeError as exc:
             raise P3T8Error(
                 "ART InitArgs does not accept load_in_4bit=False; "
                 f"API-shape incompatible (no empty InitArgs fallback): {exc}"
             ) from exc
-        if hasattr(init_args, "load_in_4bit"):
+        load_on_init = _config_get(init_args, "load_in_4bit")
+        if load_on_init is not _MISSING:
             require(
-                init_args.load_in_4bit is False,
+                load_on_init is False,
+                "InitArgs.load_in_4bit must be False after construction",
+            )
+        elif isinstance(init_args, Mapping):
+            # TypedDict call must retain the pin; re-apply if stripped.
+            init_args = _config_set(init_args, "load_in_4bit", False)
+            require(
+                _config_get(init_args, "load_in_4bit") is False,
                 "InitArgs.load_in_4bit must be False after construction",
             )
 
@@ -392,10 +525,10 @@ def build_internal_model_config(
             internal = cls(**kwargs)
             break
         except TypeError as exc:
-            errors.append(f"{kwargs.keys()}: {exc}")
+            errors.append(f"{list(kwargs.keys())}: {exc}")
 
     if internal is None:
-        # Bare construct only when we can still setattr the required pins.
+        # Bare construct only when we can still set the required pins.
         try:
             internal = cls()
         except TypeError as exc:
@@ -406,52 +539,68 @@ def build_internal_model_config(
 
     # Attach init_args if constructed separately and not already present.
     if init_args is not None:
-        current = getattr(internal, "init_args", None)
-        if current is None and (
-            hasattr(internal, "init_args") or _callable_accepts_kwarg(cls, "init_args")
-        ):
+        current = _config_get(internal, "init_args")
+        can_attach_init = (
+            (current is _MISSING or current is None)
+            and (
+                _config_has(internal, "init_args")
+                or isinstance(internal, Mapping)
+                or _callable_accepts_kwarg(cls, "init_args")
+            )
+        )
+        if can_attach_init:
             try:
-                internal.init_args = init_args
+                internal = _config_set(internal, "init_args", init_args)
             except Exception as exc:
-                raise P3T8Error(f"failed to attach InitArgs(load_in_4bit=False): {exc}") from exc
-        # Nested nests may use different attribute names — force load_in_4bit where present.
+                raise P3T8Error(
+                    f"failed to attach InitArgs(load_in_4bit=False): {exc}"
+                ) from exc
+        # Nested nests — force load_in_4bit where present (mapping or attribute).
         for nest_name in ("init_args", "model_config", "engine_args"):
-            nest = getattr(internal, nest_name, None)
-            if (
-                nest is not None
-                and hasattr(nest, "load_in_4bit")
-                and nest.load_in_4bit is not False
-            ):
+            nest = _config_get(internal, nest_name)
+            if nest is _MISSING or nest is None:
+                continue
+            if _config_has(nest, "load_in_4bit") and _config_get(nest, "load_in_4bit") is not False:
                 try:
-                    nest.load_in_4bit = False
+                    nest = _config_set(nest, "load_in_4bit", False)
+                    if isinstance(internal, Mapping):
+                        internal = _config_set(internal, nest_name, nest)
                 except Exception as exc:
                     raise P3T8Error(f"cannot set {nest_name}.load_in_4bit=False: {exc}") from exc
-        if hasattr(internal, "load_in_4bit") and internal.load_in_4bit is not False:
+        if (
+            _config_has(internal, "load_in_4bit")
+            and _config_get(internal, "load_in_4bit") is not False
+        ):
             try:
-                internal.load_in_4bit = False
+                internal = _config_set(internal, "load_in_4bit", False)
             except Exception as exc:
                 raise P3T8Error(
                     f"cannot set InternalModelConfig.load_in_4bit=False: {exc}"
                 ) from exc
 
-    # Chat template bind — must land on a real attribute (no silent unbound).
+    # Chat template bind — mapping key or attribute (no silent unbound).
     chat_bound = False
     for key, value in (
         ("chat_template", chat_text),
         ("chat_template_path", str(chat_path)),
     ):
-        if getattr(internal, key, None) == value:
+        if _config_get(internal, key) == value:
             chat_bound = True
             break
-        # Set when attribute exists or instance allows dynamic attrs.
-        if hasattr(internal, key) or hasattr(internal, "__dict__"):
-            try:
-                setattr(internal, key, value)
-            except Exception:
-                continue
-            if getattr(internal, key, None) == value:
-                chat_bound = True
-                break
+        can_set = (
+            isinstance(internal, Mapping)
+            or _config_has(internal, key)
+            or hasattr(internal, "__dict__")
+        )
+        if not can_set:
+            continue
+        try:
+            internal = _config_set(internal, key, value)
+        except Exception:
+            continue
+        if _config_get(internal, key) == value:
+            chat_bound = True
+            break
 
     require(
         chat_bound,

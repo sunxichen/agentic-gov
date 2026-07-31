@@ -6,6 +6,7 @@ No CUDA, model load, SFT, K8, provider, or network.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +120,23 @@ def test_train_sft_config_bindings_readback() -> None:
 
     with pytest.raises(t6.P3T6Error, match="accumulation"):
         art_ad.assert_train_sft_config_bindings(_Accum())
+
+    # TypedDict / plain-mapping read-back (ART 0.5.18 shape).
+    map_facts = art_ad.assert_train_sft_config_bindings(
+        {"learning_rate": 5e-6, "batch_size": 2}
+    )
+    assert map_facts["batch_size"] == 2
+    assert map_facts["optimizer_steps"] == 144
+    with pytest.raises(t6.P3T6Error, match="batch_size"):
+        art_ad.assert_train_sft_config_bindings({"learning_rate": 5e-6, "batch_size": 16})
+    with pytest.raises(t6.P3T6Error, match="accumulation"):
+        art_ad.assert_train_sft_config_bindings(
+            {
+                "learning_rate": 5e-6,
+                "batch_size": 2,
+                "gradient_accumulation_steps": 8,
+            }
+        )
 
 
 def test_lora_config_mapping_lineage_pins() -> None:
@@ -770,6 +788,117 @@ def test_f_art_03_lora_bias_explicit_and_readback() -> None:
     dict_cfg = art_ad.build_lora_config_for_art(None, lora_map)
     assert isinstance(dict_cfg, dict)
     assert dict_cfg["bias"] == "none"
+
+
+def test_f_art_03_lora_typeddict_bias_readback() -> None:
+    """ART 0.5.18 LoRAConfig is TypedDict → plain dict; mapping read-back must pass."""
+    from typing import TypedDict
+
+    class _LoRAConfig(TypedDict, total=False):
+        rank: int
+        alpha: int
+        dropout: float
+        target_modules: list[str]
+        bias: str
+
+    class _Dev:
+        LoRAConfig = _LoRAConfig
+
+    lora_map = art_ad.build_lora_config_mapping()
+    cfg = art_ad.build_lora_config_for_art(_Dev(), lora_map)
+    assert isinstance(cfg, dict)
+    assert cfg["bias"] == "none"
+    assert cfg["rank"] == 128
+    assert cfg["alpha"] == 64
+    assert float(cfg["dropout"]) == 0.05
+    assert list(cfg["target_modules"]) == list(art_ad.LORA_TARGET_MODULES)
+    # hasattr-only would falsely fail; ensure we do not regress to that gate.
+    assert not hasattr(cfg, "bias")
+
+    # TypedDict without bias key → fail closed (cannot pin).
+    class _LoRANoBiasTD(TypedDict, total=False):
+        rank: int
+        alpha: int
+        dropout: float
+        target_modules: list[str]
+
+    class _DevNoBiasTD:
+        LoRAConfig = _LoRANoBiasTD
+
+    with pytest.raises((common.P3T8Error, t6.P3T6Error), match="bias"):
+        art_ad.build_lora_config_for_art(_DevNoBiasTD(), lora_map)
+
+    # Wrong bias value after construction fails closed on read-back.
+    class _LoRAWrongBias:
+        def __init__(
+            self,
+            rank: int,
+            alpha: int,
+            dropout: float,
+            target_modules: list[str],
+            bias: str = "none",
+        ) -> None:
+            self.rank = rank
+            self.alpha = alpha
+            self.dropout = dropout
+            self.target_modules = target_modules
+            self.bias = "all"  # silently ignore requested pin
+
+    class _DevWrong:
+        LoRAConfig = _LoRAWrongBias
+
+    with pytest.raises((common.P3T8Error, t6.P3T6Error), match="bias"):
+        art_ad.build_lora_config_for_art(_DevWrong(), lora_map)
+
+
+def test_f_art_02_internal_config_typeddict_shape() -> None:
+    """ART 0.5.18 InitArgs/InternalModelConfig TypedDicts return dicts; pins hold."""
+    from typing import TypedDict
+
+    class _InitArgs(TypedDict, total=False):
+        load_in_4bit: bool
+
+    class _Internal(TypedDict, total=False):
+        init_args: dict[str, Any]
+        chat_template: str
+        chat_template_path: str
+        load_in_4bit: bool
+
+    class _Dev:
+        InitArgs = _InitArgs
+        InternalModelConfig = _Internal
+
+    chat_path = Path("/tmp/fake_c15/chat_template.jinja")
+    chat_text = "{% raw %}corrected-c15-chatml{% endraw %}"
+    internal = art_ad.build_internal_model_config(
+        _Dev(), chat_path=chat_path, chat_text=chat_text
+    )
+    assert isinstance(internal, dict)
+    facts = art_ad.assert_internal_config_bindings(
+        internal, chat_path=chat_path, chat_text=chat_text
+    )
+    assert facts["load_in_4bit"] is False
+    assert facts["chat_bind_key"] in {"chat_template", "chat_template_path"}
+    # Nested init_args pin.
+    init_args = internal.get("init_args")
+    assert isinstance(init_args, Mapping)
+    assert init_args.get("load_in_4bit") is False
+
+    # Mapping-shaped load_in_4bit True → fail closed.
+    with pytest.raises((common.P3T8Error, t6.P3T6Error), match="load_in_4bit"):
+        art_ad.assert_internal_config_bindings(
+            {"load_in_4bit": True, "chat_template": chat_text},
+            chat_path=chat_path,
+            chat_text=chat_text,
+        )
+
+    # Mapping missing chat bind → fail closed.
+    with pytest.raises((common.P3T8Error, t6.P3T6Error), match="chat template"):
+        art_ad.assert_internal_config_bindings(
+            {"load_in_4bit": False, "init_args": {"load_in_4bit": False}},
+            chat_path=chat_path,
+            chat_text=chat_text,
+        )
 
 
 def test_f_art_04_validate_requires_target_modules_and_art_hashes() -> None:
