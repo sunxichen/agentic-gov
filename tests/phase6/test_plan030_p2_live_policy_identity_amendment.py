@@ -1,4 +1,8 @@
-"""CPU-only tests for P2 live-policy identity amendment (Option C)."""
+"""CPU-only tests for P2 live-policy identity amendment (Option C).
+
+After Option C part 2 the live tree is restored to the original pin; amendment
+G1 remains an accepted historical generation for runs that already executed it.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +16,10 @@ from phase6.plan030_p2_live_policy_identity_amendment import (
     FUNCTION_INVARIANTS_G1,
     ORIGINAL_GENERATION_ID,
     ORIGINAL_POLICY_IDENTITY_HASH,
+    RUNTIME_DIGEST_TRANSITIONS_G1,
+    accepted_generations,
     assert_function_invariants,
+    assert_runtime_digest_transitions,
     resolve_live_policy_identity_generation,
 )
 from phase6.plan030_p3_t6_common import P2_CORRECTED_LIVE_POLICY_IDENTITY
@@ -35,30 +42,52 @@ def test_original_pin_accepted_without_amendment_invariants() -> None:
     assert gen["verification"]["status"] == "ORIGINAL_PIN_MATCH"
 
 
-def test_accepted_amendment_accepted_and_reported() -> None:
+def test_live_tree_restored_to_original_pin() -> None:
+    """Option C part 2: live identity is the original pin again."""
     gen = resolve_live_policy_identity_generation(
-        AMENDMENT_G1_POLICY_IDENTITY_HASH,
+        ORIGINAL_POLICY_IDENTITY_HASH,
         verify_amendment_invariants=True,
     )
-    assert gen["generation_id"] == AMENDMENT_G1_ID
-    assert gen["kind"] == "AMENDMENT"
-    assert gen["amends"] == ORIGINAL_POLICY_IDENTITY_HASH
-    assert gen["verification"]["status"] == "AMENDMENT_CONTRACT_MATCH"
-    assert gen["verification"]["invariants_checked"] is True
+    assert gen["generation_id"] == ORIGINAL_GENERATION_ID
+    assert gen["kind"] == "ORIGINAL_PIN"
+    digests = assert_runtime_digest_transitions(expect_new=False)
+    assert digests["vllm_prompt_renderer"]["matched"] == "old_sha256"
+    assert digests["frozen_simulator_runtime"]["matched"] == "old_sha256"
+    assert (
+        digests["vllm_prompt_renderer"]["sha256"]
+        == (RUNTIME_DIGEST_TRANSITIONS_G1["vllm_prompt_renderer"]["old_sha256"])
+    )
+    assert (
+        digests["frozen_simulator_runtime"]["sha256"]
+        == (RUNTIME_DIGEST_TRANSITIONS_G1["frozen_simulator_runtime"]["old_sha256"])
+    )
 
     audit = build_reuse_audit()
-    assert audit["current_corrected_probe_policy_identity"] == AMENDMENT_G1_POLICY_IDENTITY_HASH
+    assert audit["current_corrected_probe_policy_identity"] == ORIGINAL_POLICY_IDENTITY_HASH
     assert audit["p2_corrected_live_policy_identity_pin"] == ORIGINAL_POLICY_IDENTITY_HASH
     gen_block = audit["live_policy_identity_generation"]
-    assert gen_block["generation_id"] == AMENDMENT_G1_ID
-    assert gen_block["kind"] == "AMENDMENT"
-    assert gen_block["amends"] == ORIGINAL_POLICY_IDENTITY_HASH
-    scope = audit["reuse_claim_scope"]["reused_corrected_probe_c15_evidence"]
-    assert scope["corrected_probe_role"] == "diagnostic_fwr"
-    assert scope["measurement_label"] == "CAPABILITY_BRIDGE_DIAGNOSTIC"
-    assert scope["is_formal_baseline"] is False
+    assert gen_block["generation_id"] == ORIGINAL_GENERATION_ID
+    assert gen_block["kind"] == "ORIGINAL_PIN"
     assert audit["panels"]["corrected_capability_probe"]["verdict"] == "REUSE"
     assert audit["episode_ceiling_decision"]["new_episode_ceiling"] == 3520
+
+
+def test_amendment_generation_still_catalogued_as_historical() -> None:
+    """Amendment G1 remains accepted history; live tree is not on it."""
+    gens = accepted_generations()
+    assert AMENDMENT_G1_POLICY_IDENTITY_HASH in gens
+    assert gens[AMENDMENT_G1_POLICY_IDENTITY_HASH]["generation_id"] == AMENDMENT_G1_ID
+    assert gens[AMENDMENT_G1_POLICY_IDENTITY_HASH]["kind"] == "AMENDMENT"
+    assert gens[AMENDMENT_G1_POLICY_IDENTITY_HASH]["amends"] == ORIGINAL_POLICY_IDENTITY_HASH
+    assert gens[AMENDMENT_G1_POLICY_IDENTITY_HASH]["status"] == "ACCEPTED_AMENDMENT"
+
+    # Live digests are at the original (old) pins, so full amendment live-contract
+    # resolve fails closed — history is not reclaimed as current.
+    with pytest.raises(CorrectedIdentityError):
+        resolve_live_policy_identity_generation(
+            AMENDMENT_G1_POLICY_IDENTITY_HASH,
+            verify_amendment_invariants=True,
+        )
 
 
 def test_unknown_identity_fails_closed() -> None:

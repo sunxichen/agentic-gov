@@ -156,8 +156,7 @@ def verify_c15_probe_reuse_invalidation(
     )
     _require(is_sha256(audit.get("audit_sha256")), "reuse_audit_ref.audit_sha256")
     _require(
-        isinstance(record.get("authority"), str)
-        and bool(str(record.get("authority")).strip()),
+        isinstance(record.get("authority"), str) and bool(str(record.get("authority")).strip()),
         "reuse-invalidation must name authority",
     )
     unsigned = {k: v for k, v in dict(record).items() if k != "record_sha256"}
@@ -242,8 +241,7 @@ def resolve_accepted_live_policy_identity(
     if expected_policy_identity is not None:
         _require(
             policy_hash == expected_policy_identity,
-            f"live policy identity drift: expected {expected_policy_identity}, "
-            f"got {policy_hash}",
+            f"live policy identity drift: expected {expected_policy_identity}, got {policy_hash}",
         )
     elif receipt is not None and is_sha256(receipt.get("live_policy_identity")):
         expected = str(receipt["live_policy_identity"])
@@ -615,8 +613,11 @@ def outcome_from_episode_result(
 
 
 def _seed_int_from_sha(episode_seed_sha256: str) -> int:
+    """Delegate to phase6 seeded-runtime contract (T8/T9 sampling identity)."""
+    from phase6.plan030_p3_seeded_runtime import seed_int_from_episode_seed_sha256
+
     _require(is_sha256(episode_seed_sha256), "episode_seed_sha256")
-    return int(episode_seed_sha256[:16], 16) % (2**31 - 1)
+    return seed_int_from_episode_seed_sha256(episode_seed_sha256)
 
 
 def _open_runtime_for_agent(
@@ -673,6 +674,7 @@ def _open_runtime_for_agent(
             "agentic_gov.schemas.task",
             "agentic_gov.task_types.registry",
             "agentic_gov.verifier.nli",
+            "phase6.plan030_p3_seeded_runtime",
         )
     }
     tools_string_for_task_type = modules[
@@ -684,15 +686,18 @@ def _open_runtime_for_agent(
     V3_REWARD_FORMULA_VERSION = binding_module.V3_REWARD_FORMULA_VERSION
     build_v3_config_binding = binding_module.build_v3_config_binding
     MultiTurnEpisodeRunner = modules["agentic_gov.runtime.episode_runner"].MultiTurnEpisodeRunner
+    # Pinned runtime bytes stay at the original P2 pin. Per-request seeding is
+    # re-homed in phase6-owned wrappers so future identity rounds do not amend.
+    seeded = modules["phase6.plan030_p3_seeded_runtime"]
+    SeededFrozenSimulatorBackend = seeded.SeededFrozenSimulatorBackend
+    SeededVllmAgentBackend = seeded.SeededVllmAgentBackend
+    set_request_seed = seeded.set_request_seed
+    reset_request_seed = seeded.reset_request_seed
     simulator_module = modules["agentic_gov.runtime.frozen_simulator_backend"]
-    FrozenSimulatorBackend = simulator_module.FrozenSimulatorBackend
     SimulatorGenerationConfig = simulator_module.SimulatorGenerationConfig
     attach_reward_breakdown = modules["agentic_gov.runtime.reward_glue"].attach_reward_breakdown
     vllm_module = modules["agentic_gov.runtime.vllm_backend"]
-    VllmAgentBackend = vllm_module.VllmAgentBackend
     VllmGenerationConfig = vllm_module.VllmGenerationConfig
-    set_request_seed = vllm_module.set_request_seed
-    reset_request_seed = vllm_module.reset_request_seed
     Sandbox = modules["agentic_gov.sandbox"].Sandbox
     CanonicalTask = modules["agentic_gov.schemas.task"].CanonicalTask
     TaskTypeRegistry = modules["agentic_gov.task_types.registry"].TaskTypeRegistry
@@ -719,8 +724,8 @@ def _open_runtime_for_agent(
     if agent_lora_path is None:
         agent_kwargs["llm_kwargs"]["enable_lora"] = False
 
-    agent = VllmAgentBackend(**agent_kwargs)
-    simulator = FrozenSimulatorBackend(
+    agent = SeededVllmAgentBackend(**agent_kwargs)
+    simulator = SeededFrozenSimulatorBackend(
         model_name_or_path=SIMULATOR_BASE,
         lora_path=SIMULATOR_LORA,
         tokenizer_name_or_path=SIMULATOR_LORA,
@@ -732,6 +737,12 @@ def _open_runtime_for_agent(
             "enforce_eager": True,
         },
     )
+    serving_meta["seed_wrapper"] = {
+        "agent_backend": "phase6.plan030_p3_seeded_runtime.SeededVllmAgentBackend",
+        "simulator_backend": ("phase6.plan030_p3_seeded_runtime.SeededFrozenSimulatorBackend"),
+        "pinned_runtime_sources_restored": True,
+        "process_global_torch_seed": False,
+    }
     config = RewardConfig(
         reward_formula_version=V3_REWARD_FORMULA_VERSION,
         nli_bundle_sha256=frozen_v2_bundle_sha256(),
@@ -887,7 +898,7 @@ def build_live_eval_backend(
             import importlib.util
 
             _require(importlib.util.find_spec("torch") is not None, "torch unavailable")
-            import torch  # type: ignore[import-not-found]
+            import torch
 
             _require(torch.cuda.is_available(), "CUDA unavailable for live K8")
         except Exception as exc:

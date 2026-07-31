@@ -8,7 +8,6 @@ CPU/Mac development machine does not require vLLM.  Instantiate
 from __future__ import annotations
 
 import asyncio
-import contextvars
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -18,20 +17,6 @@ from agentic_gov.runtime.batch_generate_queue import BatchedGenerateQueue
 from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dir
 from agentic_gov.schemas.trajectory import AssistantTurn
 
-# Per-request sampling seed (safe under concurrent episodes; not process-global).
-_REQUEST_SEED: contextvars.ContextVar[int | None] = contextvars.ContextVar(
-    "vllm_request_seed", default=None
-)
-
-
-def set_request_seed(seed: int | None) -> contextvars.Token[int | None]:
-    """Bind SamplingParams.seed for the current async/task context."""
-    return _REQUEST_SEED.set(seed)
-
-
-def reset_request_seed(token: contextvars.Token[int | None]) -> None:
-    _REQUEST_SEED.reset(token)
-
 
 @dataclass(slots=True)
 class VllmGenerationConfig:
@@ -39,7 +24,6 @@ class VllmGenerationConfig:
     top_p: float = 1.0
     max_tokens: int = 1024
     stop: list[str] | None = None
-    seed: int | None = None
 
 
 class VllmAgentBackend:
@@ -169,38 +153,15 @@ class VllmAgentBackend:
         prompts: list[str],
         *,
         generation_config: VllmGenerationConfig | None = None,
-        seeds: list[int | None] | None = None,
     ) -> list[str]:
         cfg = generation_config or self.generation_config
-        if seeds is not None and len(seeds) != len(prompts):
-            raise ValueError(
-                f"seeds length {len(seeds)} != prompts length {len(prompts)}"
-            )
-        if seeds is None:
-            seed = cfg.seed if cfg.seed is not None else _REQUEST_SEED.get()
-            params = self._SamplingParams(
-                temperature=cfg.temperature,
-                top_p=cfg.top_p,
-                max_tokens=cfg.max_tokens,
-                stop=cfg.stop,
-                seed=seed,
-            )
-            outputs = self.llm.generate(prompts, params, lora_request=self.lora_request)
-        else:
-            # Per-prompt SamplingParams so concurrent episodes keep distinct seeds.
-            params_list = [
-                self._SamplingParams(
-                    temperature=cfg.temperature,
-                    top_p=cfg.top_p,
-                    max_tokens=cfg.max_tokens,
-                    stop=cfg.stop,
-                    seed=seed if seed is not None else cfg.seed,
-                )
-                for seed in seeds
-            ]
-            outputs = self.llm.generate(
-                prompts, params_list, lora_request=self.lora_request
-            )
+        params = self._SamplingParams(
+            temperature=cfg.temperature,
+            top_p=cfg.top_p,
+            max_tokens=cfg.max_tokens,
+            stop=cfg.stop,
+        )
+        outputs = self.llm.generate(prompts, params, lora_request=self.lora_request)
         return [out.outputs[0].text for out in outputs]
 
     async def generate(
@@ -209,17 +170,14 @@ class VllmAgentBackend:
         tools: list[dict[str, Any]],
     ) -> AssistantTurn:
         prompt = self.render_prompt(messages, tools)
-        seed = _REQUEST_SEED.get()
         # vLLM offline API is sync.  When request batching is enabled, prompts
         # from concurrent episodes are coalesced into one generate_batch call
         # (single in-flight LLM.generate).  Otherwise keep the historical
         # single-prompt path for default concurrency=1.
         if self._batch_queue is not None:
-            text = await self._batch_queue.submit(prompt, seed=seed)
+            text = await self._batch_queue.submit(prompt)
         else:
-            texts = await asyncio.to_thread(
-                self.generate_batch, [prompt], seeds=[seed]
-            )
+            texts = await asyncio.to_thread(self.generate_batch, [prompt])
             text = texts[0]
         return AssistantTurn(turn_index=len(messages), content=text)
 
@@ -305,9 +263,4 @@ def _render_fallback_prompt(messages: list[dict[str, str]], tools: list[dict[str
     return "\n".join(chunks)
 
 
-__all__ = [
-    "VllmAgentBackend",
-    "VllmGenerationConfig",
-    "reset_request_seed",
-    "set_request_seed",
-]
+__all__ = ["VllmAgentBackend", "VllmGenerationConfig"]
