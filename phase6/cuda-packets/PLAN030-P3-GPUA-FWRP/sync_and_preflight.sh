@@ -55,8 +55,15 @@ remote_preflight() {
 start_launch() {
   : "${RUN_ROOT:?REFUSING: run root required}"
   [[ "$RUN_ROOT" == /* ]] || { echo 'REFUSING: run root must be absolute' >&2; exit 3; }
+  # Launch approval must already be set locally; remote child inherits both gates.
+  [[ "${PLAN030_P3_GPUA_LAUNCH_APPROVAL:-0}" == 1 ]] || {
+    echo 'REFUSING: PLAN030_P3_GPUA_LAUNCH_APPROVAL unset (exit 4 fail-closed)' >&2
+    exit 4
+  }
   local log="$REMOTE_INPUT/launch-$OWNER_RECEIPT_SHA256.log" pid="$REMOTE_INPUT/launch-$OWNER_RECEIPT_SHA256.pid"
-  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test ! -e $(quote "$RUN_ROOT"); test ! -e $(quote "$log") && test ! -e $(quote "$pid"); nohup env PLAN030_P3_GPUA_OWNER_APPROVAL=1 REPO_ROOT=$(quote "$REMOTE_REPO") PYTHON_BIN=$(quote "$REMOTE_PYTHON_BIN") OWNER_RECEIPT=$(quote "$REMOTE_RECEIPT") OWNER_RECEIPT_SHA256=$(quote "$OWNER_RECEIPT_SHA256") RUN_ROOT=$(quote "$RUN_ROOT") bash phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/launch_gpua_fwrp.sh --i-have-owner-approval > $(quote "$log") 2>&1 < /dev/null & p=\$!; printf '%s\\n' \"\$p\" > $(quote "$pid"); chmod 600 $(quote "$log") $(quote "$pid"); kill -0 \"\$p\""
+  # Remote sequence (inside launch_gpua_fwrp.sh): receipt+14 digests → GPU idle →
+  # T8 train → train-output identity hash → T8 eval (both arms) → residual GPU check.
+  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test ! -e $(quote "$RUN_ROOT"); test ! -e $(quote "$log") && test ! -e $(quote "$pid"); nohup env PLAN030_P3_GPUA_OWNER_APPROVAL=1 PLAN030_P3_GPUA_LAUNCH_APPROVAL=1 REPO_ROOT=$(quote "$REMOTE_REPO") PYTHON_BIN=$(quote "$REMOTE_PYTHON_BIN") OWNER_RECEIPT=$(quote "$REMOTE_RECEIPT") OWNER_RECEIPT_SHA256=$(quote "$OWNER_RECEIPT_SHA256") RUN_ROOT=$(quote "$RUN_ROOT") bash phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/launch_gpua_fwrp.sh --i-have-owner-approval > $(quote "$log") 2>&1 < /dev/null & p=\$!; printf '%s\\n' \"\$p\" > $(quote "$pid"); chmod 600 $(quote "$log") $(quote "$pid"); kill -0 \"\$p\""
 }
 
 case "${1:---sync-only}" in

@@ -1075,6 +1075,29 @@ full 72-row hard_val_v2 ── DEFERRED_NOT_AUTHORIZED_UNDER_P3
 provider lifetime 22；training=0；eval/K8=0
 ```
 
+### 13.10 Plan 030 Stage P3-T8：GPU-A driver CPU wiring ready（remote 未启动）
+
+owner 批准 GPU-A（ceiling 3520 / ≤5.5h / ≤2×4090 / provider 0），并选择先在 CPU-side
+完成 driver wiring/review，再开启远端。当前新增的是**执行代码与 receipt 绑定**，不是训练/eval 曝光。
+
+- **train driver**：exact 288 rows hash re-resolution；one LoRA epoch / LR 5e-6；LoRA lineage pin
+  r128/alpha64（receipt 可显式 override）；HF Trainer step/log/epoch wall-clock callback；live chat
+  template error fail-closed；输出 C15-FWRP tree hash。
+- **eval driver + dedicated T8 factory**：逐行消费冻结 P3 schedules，不继承 S1 membership/order/seeds；
+  C15-FWRP 1888 + C15 refresh 1632；C15 probe reuse且禁止 rerun；所有 T9 episode fields 来自真实
+  runtime evidence；same-policy pins 为 policy `fea82a0b...`、tokenizer/chat template
+  `bfeb2cd7...`/`72b15a81...`、C15 `b8de4fa4...`/`2cae82a5...`、simulator、Reward-v3
+  `5482babb...`、fixed interpreter、provider 0。
+- **验证**：31 focused + `tests/phase6` 1209 passed；Ruff/format/mypy PASS；14 frozen packet
+  digests unchanged；driver receipt `703d985c...`；packet bundle `6f6ff27d...`。
+- **review**：remediation re-review `READY_WITH_LOW_FINDINGS`，无 blocker/high/medium；low 仅
+  schedule SHA→int seed conversion 未 receipt-pin（可选）及 model/tokenizer load 黑盒只能前后 cap 检查；
+  review self-hash `ebd4b5eb...`。
+
+**当前曝光/边界**：provider lifetime 22（new 0）；training/eval/K8 exposure 0；无 CUDA/model
+load/SFT/K8/eval；remote 未启动。STOP for clean commit + owner exact receipt + idle remote host；
+Bridge/C20/C25/full `hard_val_v2` 仍未授权。
+
 ## 14. 本文的强制维护规则
 
 以下任一情况发生时，必须更新本文：
@@ -1135,6 +1158,7 @@ provider lifetime 22；training=0；eval/K8=0
 | 2026-07-30 | Stage P3-T5C 校正与 live 结果（新增 §13.7 与 §11 表行；§13.6 formal-use 勘误注记）：commit review 判定原 T5 12+16 freeze **非 formal-use 科学可接纳**（absdel principal/delegation 仅 metadata；5 个与 T3 normalized-opening collision；1 internal duplicate；原字节 immutable）。owner 最小校正 18 openings（16 absdel + surf_010/_011）；CPU packet freeze/template/ledger/module=`355338ba...`/`30431446...`/`f171931d...`/`8a012a30...`；live receipt `bf58dbdb...`；observed `deepseek-v4-flash` only；**22 calls**；journal **17/18**；`p3t5_absdel_009` 3/3 耗尽（95/96/95 vs ≤80）；resume 0 calls；corrected freeze/`candidate_openings.json` **未写入**；stdout live/resume=`729aba29...`/`c009c0e0...` | **provider generation exposure +22**；**training exposure=0**；**eval/K8 exposure=0**；17 journal 成功≠frozen membership；无 corrected membership 变更；formal exact-54 **blocked**；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3`；STOP BEFORE P3-T6；residual `p3t5_absdel_009` 决策未授权；无 CUDA/model load/training/K8/eval；原 T3/T5 字节未改 |
 | 2026-07-30 | Stage P3-T5C dual-ID style finalization（新增 §13.8；§11 当前 formal membership 行）：owner 要求 dual-ID absent 任务同时具备 principal ID（runtime authorization input）与 actor ID（frozen `reveal_in_opening`）；默认 cap 80，语义类 `absent-delegation AND principal_id_required AND actor_id_required_in_opening` 用 cap 100；无 task-ID special case；5 targets `absdel_001/_007/_009/_013/_015`。历史 live 22 calls / 17/18 **保留不抹除**；**new provider 0**；earliest amended-valid **18/18**（`absdel_009` attempt-01 / 95 chars / deepseek-v4-flash）。additive tree `finalized_dual_id_100_v1/` 28=18+10；style/final/accepted/K8-schedule/CPU-receipt=`e42dd365...`/`454088ca...`/`61b59f4f...`/`1179f265...`/`9f4aeb38...`；review `DUAL_ID_100_FINALIZED_READY`；74 focused tests | **当前 formal membership = additive corrected 12+16**；原 historical freeze 仍 superseded。**provider lifetime total 22**；**training/eval/K8 exposure=0**；`execution_authorized=false`；formal exact-54 membership **READY** 但无执行授权；P3-T6/K8/eval/training 仍 NOT AUTHORIZED / NOT EXECUTED；full 72-row hard_val_v2 仍 deferred；原 T3/T5 immutable |
 | 2026-07-30 | Stage P3-T6/T7（新增 §13.9）：owner 授权 T6 仅 CPU packet 构建；exact 288-row composition（144 FWR + 144 retention，hash 引用无复制）`6aeb5299...`；one LoRA epoch LR 5e-6；same-policy reuse audit `73eefdee...`——probe C15 **REUSE**（policy `fea82a0b...` 精确 MATCH），hard_val/surface/absdel C15 **REFRESH** 1632；C15-FWRP 1888；冻结 ceiling **3520**；disjoint proof PASS；GPU-A packet bundle `2f803d7f...` fail-closed（exit 4 pre-receipt）。T7 独立 review `READY_WITH_LOW_FINDINGS`（no blocker/high；reuse sound；0 hash mismatch）；medium F-T7-01 remediated（preflight 绑 14 digests，focused 13→16 passed）；review `3fe5755d...` | **training/eval/K8 exposure=0**；provider lifetime 22（new 0）；`execution_authorized=false`；无 CUDA/model load/SFT/K8/eval/commit/push；成员仅冻结引用无新数据；STOP FOR OWNER GPU-A GATE（G-01 clean commit / G-02 owner-measured digests / G-03 exact receipt）；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3` |
+| 2026-07-31 | Stage P3-T8 CPU driver wiring（新增 §13.10）：owner 批准 GPU-A 并选 CPU-side driver first；exact train driver + dedicated T8 live K8 factory 完成，冻结 schedule 逐行 replay；same-policy identity pins `fea82a0b...`/`bfeb2cd7...`/`72b15a81...`/`b8de4fa4...`/`2cae82a5...`/`5482babb...`；LoRA r128/alpha64 lineage pin；wall-clock callback、chat-template fail-closed、真实 execution flags、C15 probe rerun forbidden；31 focused + phase6 1209 passed；14 digests unchanged；receipt `703d985c...`；packet `6f6ff27d...`；re-review `READY_WITH_LOW_FINDINGS` (`ebd4b5eb...`, no blocker/high/medium) | **training/eval/K8 exposure=0**；provider lifetime 22；无 CUDA/model load/SFT/K8/eval；remote 未启动；STOP for clean commit + owner exact receipt + idle host；Bridge/C20/C25/full hard_val_v2 未授权 |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# PLAN030 P3 GPU-A launcher skeleton.
-# Fails closed unless owner environment gates and receipt pass CPU preflight.
-# Does not import CUDA/model backends until after idle check + receipt validation.
+# PLAN030 P3 GPU-A launcher: receipt + digests → GPU idle → train → eval → residual.
+# Fails closed without owner environment gates. CPU preflight never loads models.
 set -euo pipefail
 
 [[ "${PLAN030_P3_GPUA_OWNER_APPROVAL:-0}" == 1 ]] || {
@@ -68,12 +67,22 @@ test -d "$DATA_DIR" || {
   --data-dir "$DATA_DIR" \
   --evidence-hashes "$EVIDENCE_HASHES"
 
-echo "CPU preflight PASS. GPU-A train/eval runtime is still separately owner-gated." >&2
-echo "This skeleton refuses silent execution without an implemented train/eval driver" >&2
-echo "bound to the frozen composition and schedules under the exact receipt." >&2
+echo "CPU preflight PASS. Starting T8 train + K8 eval pipeline under exact receipt." >&2
 
-# Fail closed: the training/eval driver is intentionally not auto-started from
-# this CPU packet alone. Owner + T8 implementation wire the exact driver after
-# receipt approval. Leaving a clear stop prevents accidental open-ended runs.
-echo 'STOP: train/eval driver invocation requires T8 owner-approved runtime binding' >&2
-exit 4
+# Fail closed without separate launch approval for the train/eval pipeline.
+[[ "${PLAN030_P3_GPUA_LAUNCH_APPROVAL:-0}" == 1 ]] || {
+  echo 'STOP: PLAN030_P3_GPUA_LAUNCH_APPROVAL unset (exit 4 fail-closed pre-launch)' >&2
+  exit 4
+}
+
+# receipt + 14 digests (done) → GPU idle (done) → train → train-output identity →
+# eval both arms → zero-residual (trap) → evidence pack written under RUN_ROOT.
+"$PYTHON_BIN" -m phase6.plan030_p3_t8_pipeline \
+  --owner-receipt "$OWNER_RECEIPT" \
+  --owner-receipt-sha256 "$OWNER_RECEIPT_SHA256" \
+  --run-root "$RUN_ROOT" \
+  --data-dir "$DATA_DIR" \
+  --packet-dir "$ROOT/phase6/cuda-packets/PLAN030-P3-GPUA-FWRP" \
+  --evidence-hashes "$EVIDENCE_HASHES" \
+  --i-have-owner-approval \
+  --i-have-owner-launch-approval
