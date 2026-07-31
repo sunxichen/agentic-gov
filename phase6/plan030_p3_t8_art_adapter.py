@@ -326,8 +326,7 @@ def build_lora_config_for_art(dev: Any | None, lora_map: Mapping[str, Any]) -> A
     if is_td or _callable_accepts_kwarg(cls, "bias"):
         if is_td and td_keys is not None and "bias" not in td_keys:
             raise P3T8Error(
-                "ART LoRAConfig TypedDict does not declare bias; "
-                "cannot pin bias='none' fail-closed"
+                "ART LoRAConfig TypedDict does not declare bias; cannot pin bias='none' fail-closed"
             )
         try:
             cfg = cls(
@@ -343,7 +342,9 @@ def build_lora_config_for_art(dev: Any | None, lora_map: Mapping[str, Any]) -> A
             ) from exc
         # TypedDict call can drop unknown keys silently in some paths; force pin.
         if isinstance(cfg, Mapping) and cfg.get("bias") != bias:
-            cfg = _config_set(dict(cfg) if not isinstance(cfg, MutableMapping) else cfg, "bias", bias)
+            cfg = _config_set(
+                dict(cfg) if not isinstance(cfg, MutableMapping) else cfg, "bias", bias
+            )
     else:
         try:
             cfg = cls(
@@ -359,9 +360,7 @@ def build_lora_config_for_art(dev: Any | None, lora_map: Mapping[str, Any]) -> A
             try:
                 cfg = _config_set(cfg, "bias", bias)
             except Exception as exc:
-                raise P3T8Error(
-                    f"ART LoRAConfig rejected bias={bias!r} assignment: {exc}"
-                ) from exc
+                raise P3T8Error(f"ART LoRAConfig rejected bias={bias!r} assignment: {exc}") from exc
         else:
             raise P3T8Error(
                 "ART LoRAConfig does not expose bias; cannot pin bias='none' fail-closed"
@@ -487,8 +486,16 @@ def build_internal_model_config(
                 "ART InitArgs TypedDict does not declare load_in_4bit; "
                 "API-shape incompatible (no empty InitArgs fallback)"
             )
+        # use_exact_model_name pins the local C15 merged path: without it Unsloth
+        # calls get_model_name(), which hits the HF hub and cannot resolve an
+        # absolute local path (fails closed on hub timeouts).
+        pin_exact_name = td_init_keys is not None and "use_exact_model_name" in td_init_keys
         try:
-            init_args = init_cls(load_in_4bit=False)
+            init_args = (
+                init_cls(load_in_4bit=False, use_exact_model_name=True)
+                if pin_exact_name
+                else init_cls(load_in_4bit=False)
+            )
         except TypeError as exc:
             raise P3T8Error(
                 "ART InitArgs does not accept load_in_4bit=False; "
@@ -506,6 +513,15 @@ def build_internal_model_config(
             require(
                 _config_get(init_args, "load_in_4bit") is False,
                 "InitArgs.load_in_4bit must be False after construction",
+            )
+        if pin_exact_name:
+            if _config_get(init_args, "use_exact_model_name") is not True and isinstance(
+                init_args, Mapping
+            ):
+                init_args = _config_set(init_args, "use_exact_model_name", True)
+            require(
+                _config_get(init_args, "use_exact_model_name") is True,
+                "InitArgs.use_exact_model_name must be True (local C15 path, no hub lookup)",
             )
 
     # Explicit supported construct shapes (first match wins).
@@ -540,21 +556,16 @@ def build_internal_model_config(
     # Attach init_args if constructed separately and not already present.
     if init_args is not None:
         current = _config_get(internal, "init_args")
-        can_attach_init = (
-            (current is _MISSING or current is None)
-            and (
-                _config_has(internal, "init_args")
-                or isinstance(internal, Mapping)
-                or _callable_accepts_kwarg(cls, "init_args")
-            )
+        can_attach_init = (current is _MISSING or current is None) and (
+            _config_has(internal, "init_args")
+            or isinstance(internal, Mapping)
+            or _callable_accepts_kwarg(cls, "init_args")
         )
         if can_attach_init:
             try:
                 internal = _config_set(internal, "init_args", init_args)
             except Exception as exc:
-                raise P3T8Error(
-                    f"failed to attach InitArgs(load_in_4bit=False): {exc}"
-                ) from exc
+                raise P3T8Error(f"failed to attach InitArgs(load_in_4bit=False): {exc}") from exc
         # Nested nests — force load_in_4bit where present (mapping or attribute).
         for nest_name in ("init_args", "model_config", "engine_args"):
             nest = _config_get(internal, nest_name)
