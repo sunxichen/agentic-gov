@@ -384,13 +384,23 @@ def test_cpu_dry_run_pipeline(tmp_path: Path) -> None:
     assert (run_root / "eval" / "eval_driver_report.json").is_file()
 
 
-def test_launch_script_mentions_t8_pipeline() -> None:
+def test_launch_script_split_art_vllm_and_finalizer() -> None:
     text = (PACKET / "launch_gpua_fwrp.sh").read_text(encoding="utf-8")
-    assert "plan030_p3_t8_pipeline" in text
+    assert "plan030_p3_t8_train_driver" in text
+    assert "plan030_p3_t8_eval_driver" in text
+    assert "finalize-split" in text
+    assert "TRAIN_PYTHON_BIN" in text
+    assert "EVAL_PYTHON_BIN" in text
+    assert "vllm_runtime" in text
+    assert "train-checkpoint-tree-sha256" in text
     assert "PLAN030_P3_GPUA_LAUNCH_APPROVAL" in text
     assert "exit 4" in text
+    # Live must not invoke single-process pipeline for train+eval.
+    assert "plan030_p3_t8_pipeline \\\n" not in text or "finalize-split" in text
     sync = (PACKET / "sync_and_preflight.sh").read_text(encoding="utf-8")
     assert "PLAN030_P3_GPUA_LAUNCH_APPROVAL" in sync
+    assert "REMOTE_TRAIN_PYTHON_BIN" in sync
+    assert "REMOTE_EVAL_PYTHON_BIN" in sync
 
 
 def test_no_c15_probe_schedule_under_reuse() -> None:
@@ -406,40 +416,35 @@ def test_no_c15_probe_schedule_under_reuse() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_r1_wall_clock_callback_aborts_mid_train() -> None:
-    """Synthetic trainer: wall-clock breach mid-train aborts and records breach."""
+def test_r1_art_wall_clock_guard_not_hf_callback() -> None:
+    """ART path uses WallClockGuard + asyncio timeout; no HF Trainer callback."""
     ticks = {"t": 0.0}
 
     def clock() -> float:
         return ticks["t"]
 
     guard = common.WallClockGuard(label="train", hours_max=1.5, clock=clock)
-    cb = train_drv.WallClockTrainerCallback(guard)
-
-    class Control:
-        should_training_stop = False
-        should_epoch_stop = False
-
-    control = Control()
-    cb.on_step_end(control=control)  # within budget
-    assert cb.breach is None
-    assert control.should_training_stop is False
-
+    guard.check(at="start")
     ticks["t"] = 1.5 * 3600 + 1.0
     with pytest.raises(common.P3T8Error, match="wall-clock exceeded"):
-        cb.on_step_end(control=control)
-    assert cb.breach is not None
-    assert cb.breach["at"] == "step_end"
-    assert control.should_training_stop is True
-    assert "wall_clock" in cb.breach
-
-
-def test_r3_chat_template_fail_closed_no_fallback() -> None:
-    """Live path must not silently fall back to role:content concatenation."""
+        guard.check(at="over")
     src = Path(train_drv.__file__).read_text(encoding="utf-8")
-    assert "apply_chat_template failed" in src
+    assert "class WallClockTrainerCallback" not in src
+    assert "def _execute_peft_sft" not in src
+    assert "from transformers import" not in src
+
+
+def test_r3_no_hf_chat_template_fallback_live_path() -> None:
+    """Live ART path must not use labels=input_ids HF path or role:content fallback."""
+    src = Path(train_drv.__file__).read_text(encoding="utf-8")
+    assert 'labels": list(input_ids)' not in src
+    assert "Trainer(" not in src
+    assert "TrainingArguments" not in src
     assert "f\"{m['role']}: {m['content']}\"" not in src
-    assert "role:content" not in src.lower() or "fail closed" in src.lower()
+    adapter_src = Path(REPO / "phase6/plan030_p3_t8_art_adapter.py").read_text(encoding="utf-8")
+    assert "response_only_labels" in adapter_src or "assistant_only_masking" in adapter_src
+    assert ".train_sft_from_file(" not in adapter_src
+    assert ".create_sft_dataset_iterator(" not in adapter_src
 
 
 def test_r5_live_train_renamed_honestly() -> None:
@@ -447,7 +452,9 @@ def test_r5_live_train_renamed_honestly() -> None:
     assert not hasattr(train_drv, "_live_train_fail_closed_stub")
     src = Path(train_drv.__file__).read_text(encoding="utf-8")
     assert "_live_train_owner_gated" in src
+    assert "run_art_native_train_sft" in src
     assert "_live_train_fail_closed_stub" not in src
+    assert "def _execute_peft_sft" not in src
 
 
 def test_r4_pipeline_flags_from_execution_facts(tmp_path: Path) -> None:

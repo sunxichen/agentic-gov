@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from phase6.plan030_p3_t6_common import (
+    ART_TRAIN_SFT_BATCH_SIZE,
+    ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS,
+    ART_TRAIN_SFT_OPTIMIZER_STEPS,
     C15_MERGED_AGENT_PATH,
     CHECKPOINT_PATCHED,
     CHECKPOINT_START,
@@ -51,6 +54,9 @@ from phase6.plan030_p3_t6_executor import (
 
 # Re-export T6 primitives under T8 names for driver clarity.
 __all__ = [
+    "ART_TRAIN_SFT_BATCH_SIZE",
+    "ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS",
+    "ART_TRAIN_SFT_OPTIMIZER_STEPS",
     "C15_LINEAGE_LORA_ALPHA",
     "C15_LINEAGE_LORA_RANK",
     "C15_MERGED_AGENT_PATH",

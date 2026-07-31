@@ -6,6 +6,8 @@ ROOT="${REPO_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}"
 REMOTE_HOST="${REMOTE_HOST:-autodl_digitalcnzz}"
 REMOTE_BASE="${REMOTE_BASE:-/root/autodl-tmp}"
 REMOTE_PYTHON_BIN="${REMOTE_PYTHON_BIN:-/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python}"
+REMOTE_TRAIN_PYTHON_BIN="${REMOTE_TRAIN_PYTHON_BIN:-/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python}"
+REMOTE_EVAL_PYTHON_BIN="${REMOTE_EVAL_PYTHON_BIN:-/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python}"
 quote() { printf '%q' "$1"; }
 sha_file() { sha256sum "$1" 2>/dev/null | awk '{print $1}' || shasum -a 256 "$1" | awk '{print $1}'; }
 usage() { cat <<'EOF'
@@ -62,8 +64,9 @@ start_launch() {
   }
   local log="$REMOTE_INPUT/launch-$OWNER_RECEIPT_SHA256.log" pid="$REMOTE_INPUT/launch-$OWNER_RECEIPT_SHA256.pid"
   # Remote sequence (inside launch_gpua_fwrp.sh): receipt+14 digests → GPU idle →
-  # T8 train → train-output identity hash → T8 eval (both arms) → residual GPU check.
-  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test ! -e $(quote "$RUN_ROOT"); test ! -e $(quote "$log") && test ! -e $(quote "$pid"); nohup env PLAN030_P3_GPUA_OWNER_APPROVAL=1 PLAN030_P3_GPUA_LAUNCH_APPROVAL=1 REPO_ROOT=$(quote "$REMOTE_REPO") PYTHON_BIN=$(quote "$REMOTE_PYTHON_BIN") OWNER_RECEIPT=$(quote "$REMOTE_RECEIPT") OWNER_RECEIPT_SHA256=$(quote "$OWNER_RECEIPT_SHA256") RUN_ROOT=$(quote "$RUN_ROOT") bash phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/launch_gpua_fwrp.sh --i-have-owner-approval > $(quote "$log") 2>&1 < /dev/null & p=\$!; printf '%s\\n' \"\$p\" > $(quote "$pid"); chmod 600 $(quote "$log") $(quote "$pid"); kill -0 \"\$p\""
+  # ART-venv train_sft → mechanical checkpoint tree handoff → vLLM-venv eval →
+  # CPU finalizer → residual GPU check. Not a single-process pipeline.
+  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test ! -e $(quote "$RUN_ROOT"); test ! -e $(quote "$log") && test ! -e $(quote "$pid"); nohup env PLAN030_P3_GPUA_OWNER_APPROVAL=1 PLAN030_P3_GPUA_LAUNCH_APPROVAL=1 REPO_ROOT=$(quote "$REMOTE_REPO") TRAIN_PYTHON_BIN=$(quote "$REMOTE_TRAIN_PYTHON_BIN") EVAL_PYTHON_BIN=$(quote "$REMOTE_EVAL_PYTHON_BIN") PREFLIGHT_PYTHON_BIN=$(quote "$REMOTE_PYTHON_BIN") OWNER_RECEIPT=$(quote "$REMOTE_RECEIPT") OWNER_RECEIPT_SHA256=$(quote "$OWNER_RECEIPT_SHA256") RUN_ROOT=$(quote "$RUN_ROOT") bash phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/launch_gpua_fwrp.sh --i-have-owner-approval > $(quote "$log") 2>&1 < /dev/null & p=\$!; printf '%s\\n' \"\$p\" > $(quote "$pid"); chmod 600 $(quote "$log") $(quote "$pid"); kill -0 \"\$p\""
 }
 
 case "${1:---sync-only}" in

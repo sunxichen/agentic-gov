@@ -1,13 +1,17 @@
-"""P3-T8 owner-gated pipeline: preflight → train → eval → residual GPU → evidence.
+"""P3-T8 owner-gated pipeline helpers: dry-run in-process; live is shell-split.
 
-CPU-safe at import. Launch script invokes ``run_pipeline`` after environment gates.
+Live GPU-A must not call train+eval under one Python interpreter. The launch
+script runs ART-venv train, then vLLM-venv eval, then this module's
+``finalize_split_pipeline`` (CPU-safe) to emit PIPELINE_COMPLETE.
+
+``run_pipeline`` remains for CPU dry-run wiring only; live invocation fails closed.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +31,8 @@ from phase6.plan030_p3_t8_common import (
     assert_gpu_idle,
     canonical,
     file_sha256,
+    is_sha256,
+    read_json,
     require,
     sha256_bytes,
     write_json,
@@ -35,84 +41,47 @@ from phase6.plan030_p3_t8_eval_driver import run_eval_driver
 from phase6.plan030_p3_t8_train_driver import run_train_driver
 
 
-def run_pipeline(
+def finalize_split_pipeline(
     *,
-    receipt_path: Path,
-    receipt_sha256: str,
     run_root: Path,
-    data_dir: Path = DEFAULT_DATA_DIR,
-    packet_dir: Path = DEFAULT_PACKET_DIR,
-    evidence_hashes: Path = DEFAULT_EVIDENCE_HASHES,
-    cpu_dry_run: bool = False,
-    skip_git: bool = False,
+    receipt_sha256: str | None = None,
+    train_report_path: Path | None = None,
+    eval_report_path: Path | None = None,
     skip_gpu: bool = False,
-    require_launch_env: bool = True,
+    cpu_dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Full GPU-A sequence under exact owner receipt (or CPU dry-run wiring)."""
-    if not cpu_dry_run:
-        if os.environ.get(OWNER_APPROVAL_ENV) != "1":
-            raise P3T8Error(f"REFUSING: {OWNER_APPROVAL_ENV} unset")
-        if require_launch_env and os.environ.get(OWNER_LAUNCH_ENV) != "1":
-            raise P3T8Error(f"REFUSING: {OWNER_LAUNCH_ENV} unset")
+    """CPU-safe finalizer after split train/eval processes write their reports.
 
+    Emits PIPELINE_COMPLETE only when sft_executed and k8_executed are true,
+    episode count is 3520, and C15 probe was not re-run.
+    """
     run_root = Path(run_root)
-    total = WallClockGuard(label="total", hours_max=TOTAL_WALL_CLOCK_HOURS_MAX)
+    train_path = Path(train_report_path or (run_root / "train" / "train_driver_report.json"))
+    eval_path = Path(eval_report_path or (run_root / "eval" / "eval_driver_report.json"))
+    require(train_path.is_file(), f"train report missing: {train_path}")
+    require(eval_path.is_file(), f"eval report missing: {eval_path}")
+    train_report = read_json(train_path)
+    eval_report = read_json(eval_path)
 
-    if not cpu_dry_run and not skip_gpu:
-        assert_gpu_idle()
-
-    if not run_root.exists():
-        run_root.mkdir(parents=True, mode=0o700)
-    elif not cpu_dry_run:
-        residual = [p for p in run_root.iterdir() if not p.name.startswith(".")]
-        # Fresh run root only (resume requires exact identity re-verify — not implemented as mixed).
-        require(not residual, f"run_root must be empty for fresh pipeline: {run_root}")
-
-    train_report = run_train_driver(
-        data_dir=data_dir,
-        run_root=run_root,
-        cpu_dry_run=cpu_dry_run,
-        receipt_path=receipt_path if not cpu_dry_run else None,
-        receipt_sha256=receipt_sha256 if not cpu_dry_run else None,
-        packet_dir=packet_dir,
-        evidence_hashes=evidence_hashes,
-        total_guard=total,
-        skip_git=skip_git or cpu_dry_run,
-        skip_gpu=skip_gpu or cpu_dry_run,
-    )
-    total.check(at="after_train")
-    train_tree = train_report["train_result"]["checkpoint_tree_sha256"]
-    require(isinstance(train_tree, str) and len(train_tree) == 64, "train tree hash")
-
-    eval_report = run_eval_driver(
-        data_dir=data_dir,
-        run_root=run_root,
-        cpu_dry_run=cpu_dry_run,
-        receipt_path=receipt_path if not cpu_dry_run else None,
-        receipt_sha256=receipt_sha256 if not cpu_dry_run else None,
-        packet_dir=packet_dir,
-        evidence_hashes=evidence_hashes,
-        total_guard=total,
-        skip_git=skip_git or cpu_dry_run,
-        skip_gpu=skip_gpu or cpu_dry_run,
-        train_checkpoint_tree_sha256=train_tree,
-    )
-    total.check(at="after_eval")
+    train_result = train_report.get("train_result") or {}
+    require(isinstance(train_result, Mapping), "train_result missing")
+    assert isinstance(train_result, Mapping)
+    train_tree = train_result.get("checkpoint_tree_sha256")
+    require(is_sha256(train_tree), "train checkpoint_tree_sha256 invalid")
+    # Eval must have been handed the exact train tree (no re-derivation).
+    eval_bound = eval_report.get("train_checkpoint_tree_sha256")
+    if eval_bound is not None:
+        require(
+            eval_bound == train_tree,
+            f"eval train-tree handoff drift: train={train_tree} eval={eval_bound}",
+        )
 
     require(
-        eval_report["episode_counts"]["total"] == EPISODE_CEILING_NORMAL,
+        eval_report.get("episode_counts", {}).get("total") == EPISODE_CEILING_NORMAL,
         "pipeline episode ceiling drift",
     )
     require(eval_report.get("c15_probe_rerun") is False, "C15 probe must not re-run")
 
-    residual_gpu: dict[str, Any]
-    if cpu_dry_run or skip_gpu:
-        residual_gpu = {"status": "GPU_CHECK_SKIPPED_DRY_RUN", "active_pids": []}
-    else:
-        residual_gpu = assert_gpu_idle()
-
-    # R4: derive execution flags from train/eval facts, not merely not-dry-run.
-    train_result = train_report.get("train_result") or {}
     sft_executed = bool(train_result.get("sft_executed"))
     train_model_load = bool(train_result.get("model_load"))
     train_cuda = bool(train_result.get("cuda"))
@@ -120,6 +89,12 @@ def run_pipeline(
     eval_model_load = bool(eval_report.get("model_load"))
     model_load = train_model_load or eval_model_load
     cuda = train_cuda or (k8_executed and not cpu_dry_run)
+
+    residual_gpu: dict[str, Any]
+    if cpu_dry_run or skip_gpu:
+        residual_gpu = {"status": "GPU_CHECK_SKIPPED_DRY_RUN", "active_pids": []}
+    else:
+        residual_gpu = assert_gpu_idle()
 
     if cpu_dry_run:
         status = "CPU_DRY_RUN_PIPELINE_OK"
@@ -139,16 +114,17 @@ def run_pipeline(
         "task_id": T8_TASK_ID,
         "status": status,
         "cpu_dry_run": cpu_dry_run,
+        "execution_mode": "split_process" if not cpu_dry_run else "in_process_dry_run",
         "run_root": str(run_root),
-        "receipt_sha256": receipt_sha256 if not cpu_dry_run else None,
+        "receipt_sha256": receipt_sha256,
         "train_report_sha256": train_report.get("report_sha256"),
         "eval_report_sha256": eval_report.get("report_sha256"),
         "train_checkpoint_tree_sha256": train_tree,
         "eval_result_tree_sha256": eval_report.get("result_tree_sha256"),
         "episode_counts": eval_report.get("episode_counts"),
         "lora_resolution": train_report.get("lora_resolution"),
+        "train_backend": train_result.get("backend"),
         "residual_gpu": residual_gpu,
-        "wall_clock_total": total.snapshot(),
         "provider_calls": 0,
         "cuda": cuda,
         "model_load": model_load,
@@ -157,8 +133,108 @@ def run_pipeline(
         "sft_executed": sft_executed,
         "k8_executed": k8_executed,
         "execution_authorized": bool(sft_executed and k8_executed and not cpu_dry_run),
+        "not_authorized": [
+            "Bridge-32",
+            "GRPO",
+            "C20-FWRP",
+            "C25-FWRP",
+            "full_hard_val_v2",
+        ],
     }
     pack["pipeline_sha256"] = sha256_bytes(canonical(pack))
+    write_json(run_root / "pipeline_report.json", pack)
+    return pack
+
+
+def run_pipeline(
+    *,
+    receipt_path: Path,
+    receipt_sha256: str,
+    run_root: Path,
+    data_dir: Path = DEFAULT_DATA_DIR,
+    packet_dir: Path = DEFAULT_PACKET_DIR,
+    evidence_hashes: Path = DEFAULT_EVIDENCE_HASHES,
+    cpu_dry_run: bool = False,
+    skip_git: bool = False,
+    skip_gpu: bool = False,
+    require_launch_env: bool = True,
+    allow_in_process_live: bool = False,
+) -> dict[str, Any]:
+    """CPU dry-run in-process sequence, or refuse live in-process by default.
+
+    Live scientific execution must use the split shell (ART train python +
+    vLLM eval python). Set ``allow_in_process_live`` only for controlled tests.
+    """
+    if not cpu_dry_run and not allow_in_process_live:
+        raise P3T8Error(
+            "REFUSING: live T8 must use split ART-train / vLLM-eval processes "
+            "(launch_gpua_fwrp.sh). In-process run_pipeline is CPU dry-run only."
+        )
+
+    if not cpu_dry_run:
+        if os.environ.get(OWNER_APPROVAL_ENV) != "1":
+            raise P3T8Error(f"REFUSING: {OWNER_APPROVAL_ENV} unset")
+        if require_launch_env and os.environ.get(OWNER_LAUNCH_ENV) != "1":
+            raise P3T8Error(f"REFUSING: {OWNER_LAUNCH_ENV} unset")
+
+    run_root = Path(run_root)
+    total = WallClockGuard(label="total", hours_max=TOTAL_WALL_CLOCK_HOURS_MAX)
+
+    if not cpu_dry_run and not skip_gpu:
+        assert_gpu_idle()
+
+    if not run_root.exists():
+        run_root.mkdir(parents=True, mode=0o700)
+    elif not cpu_dry_run:
+        residual = [p for p in run_root.iterdir() if not p.name.startswith(".")]
+        require(not residual, f"run_root must be empty for fresh pipeline: {run_root}")
+
+    train_report = run_train_driver(
+        data_dir=data_dir,
+        run_root=run_root,
+        cpu_dry_run=cpu_dry_run,
+        receipt_path=receipt_path if not cpu_dry_run else None,
+        receipt_sha256=receipt_sha256 if not cpu_dry_run else None,
+        packet_dir=packet_dir,
+        evidence_hashes=evidence_hashes,
+        total_guard=total,
+        skip_git=skip_git or cpu_dry_run,
+        skip_gpu=skip_gpu or cpu_dry_run,
+    )
+    total.check(at="after_train")
+    train_tree = train_report["train_result"]["checkpoint_tree_sha256"]
+    require(isinstance(train_tree, str) and len(train_tree) == 64, "train tree hash")
+    write_json(
+        run_root / "train" / "handoff_checkpoint_tree.json",
+        {"train_checkpoint_tree_sha256": train_tree},
+    )
+
+    run_eval_driver(
+        data_dir=data_dir,
+        run_root=run_root,
+        cpu_dry_run=cpu_dry_run,
+        receipt_path=receipt_path if not cpu_dry_run else None,
+        receipt_sha256=receipt_sha256 if not cpu_dry_run else None,
+        packet_dir=packet_dir,
+        evidence_hashes=evidence_hashes,
+        total_guard=total,
+        skip_git=skip_git or cpu_dry_run,
+        skip_gpu=skip_gpu or cpu_dry_run,
+        train_checkpoint_tree_sha256=train_tree,
+    )
+    total.check(at="after_eval")
+
+    pack = finalize_split_pipeline(
+        run_root=run_root,
+        receipt_sha256=receipt_sha256 if not cpu_dry_run else None,
+        skip_gpu=skip_gpu or cpu_dry_run,
+        cpu_dry_run=cpu_dry_run,
+    )
+    pack["wall_clock_total"] = total.snapshot()
+    pack["execution_mode"] = "in_process_dry_run" if cpu_dry_run else "in_process_live_test_only"
+    pack["pipeline_sha256"] = sha256_bytes(
+        canonical({k: v for k, v in pack.items() if k != "pipeline_sha256"})
+    )
     write_json(run_root / "pipeline_report.json", pack)
     return pack
 
@@ -213,8 +289,9 @@ def write_driver_build_evidence(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="P3-T8 train+eval pipeline")
+    parser = argparse.ArgumentParser(description="P3-T8 pipeline / split finalizer")
     parser.add_argument("--cpu-dry-run", action="store_true")
+    parser.add_argument("--finalize-split", action="store_true")
     parser.add_argument("--run-root", type=Path, required=True)
     parser.add_argument("--owner-receipt", type=Path, default=None)
     parser.add_argument("--owner-receipt-sha256", default=None)
@@ -227,11 +304,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--i-have-owner-launch-approval", action="store_true")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
+    if args.finalize_split:
+        pack = finalize_split_pipeline(
+            run_root=args.run_root,
+            receipt_sha256=args.owner_receipt_sha256,
+            skip_gpu=args.skip_gpu or args.cpu_dry_run,
+            cpu_dry_run=args.cpu_dry_run,
+        )
+        print(canonical(pack).decode(), end="")
+        return 0
+
     if not args.cpu_dry_run:
         if not args.i_have_owner_approval or not args.i_have_owner_launch_approval:
             raise SystemExit("REFUSING: live pipeline requires both owner approval flags")
         if not args.owner_receipt or not args.owner_receipt_sha256:
             raise SystemExit("REFUSING: owner receipt required for live pipeline")
+        raise SystemExit(
+            "REFUSING: live T8 must use split shell launch (ART train + vLLM eval); "
+            "use --cpu-dry-run or --finalize-split"
+        )
 
     pack = run_pipeline(
         receipt_path=args.owner_receipt or Path("/dev/null"),

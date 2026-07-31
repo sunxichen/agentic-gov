@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# PLAN030 P3 GPU-A launcher: receipt + digests → GPU idle → train → eval → residual.
-# Fails closed without owner environment gates. CPU preflight never loads models.
+# PLAN030 P3 GPU-A launcher: split ART-train / vLLM-eval runtimes.
+# Preflight (receipt + 14 digests + dual runtime pins) → GPU idle →
+# ART train (≤1.5h) → handoff tree hash → vLLM eval (≤4h) → finalizer → residual.
+# Fails closed without owner environment gates. No single-process live pipeline.
 set -euo pipefail
 
 [[ "${PLAN030_P3_GPUA_OWNER_APPROVAL:-0}" == 1 ]] || {
@@ -16,9 +18,31 @@ set -euo pipefail
 : "${RUN_ROOT:?REFUSING: receipt-bound new run root required}"
 
 ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
-PYTHON_BIN="${PYTHON_BIN:-/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python}"
+# Dual interpreters — binary SHA alone is insufficient (shared uv CPython).
+TRAIN_PYTHON_BIN="${TRAIN_PYTHON_BIN:-/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python}"
+EVAL_PYTHON_BIN="${EVAL_PYTHON_BIN:-/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python}"
+# Preflight may use train python (CPU-only modules).
+PREFLIGHT_PYTHON_BIN="${PREFLIGHT_PYTHON_BIN:-$TRAIN_PYTHON_BIN}"
+# Wall-clock caps (seconds). Overall 5.5h enforced across train+eval+finalizer.
+TRAIN_TIMEOUT_SEC="${TRAIN_TIMEOUT_SEC:-5400}"   # 1.5h
+EVAL_TIMEOUT_SEC="${EVAL_TIMEOUT_SEC:-14400}"    # 4.0h
+TOTAL_TIMEOUT_SEC="${TOTAL_TIMEOUT_SEC:-19800}"  # 5.5h
 cd "$ROOT"
 export PYTHONPATH="$ROOT/src:$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+
+run_with_timeout() {
+  # Prefer GNU timeout; fail closed if unavailable for live caps.
+  local sec="$1"
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --signal=TERM --kill-after=30 "$sec" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then
+    gtimeout --signal=TERM --kill-after=30 "$sec" "$@"
+  else
+    echo 'REFUSING: GNU timeout/gtimeout required for wall-clock fail-closed' >&2
+    return 3
+  fi
+}
 
 check_gpu_cleanup() {
   command -v nvidia-smi >/dev/null 2>&1 || {
@@ -46,9 +70,9 @@ PRE_ACTIVE="$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/n
 
 trap 'status=$?; check_gpu_cleanup || status=$?; exit "$status"' EXIT
 
-# F-T7-01 + CPU preflight only (no model/CUDA import inside these gates).
 DATA_DIR="${DATA_DIR:-$ROOT/phase6/data/plan030_p3_t6_packet_v1}"
 EVIDENCE_HASHES="${EVIDENCE_HASHES:-$ROOT/phase6/artifacts/plan030_p3_t6_evidence/hashes.json}"
+PACKET_DIR="${PACKET_DIR:-$ROOT/phase6/cuda-packets/PLAN030-P3-GPUA-FWRP}"
 test -f "$EVIDENCE_HASHES" || {
   echo "REFUSING: evidence hashes.json missing: $EVIDENCE_HASHES" >&2
   exit 3
@@ -57,17 +81,33 @@ test -d "$DATA_DIR" || {
   echo "REFUSING: packet data dir missing: $DATA_DIR" >&2
   exit 3
 }
-"$PYTHON_BIN" -m phase6.plan030_p3_t6_executor verify-packet-digests \
+test -x "$TRAIN_PYTHON_BIN" || {
+  echo "REFUSING: TRAIN_PYTHON_BIN not executable: $TRAIN_PYTHON_BIN" >&2
+  exit 3
+}
+test -x "$EVAL_PYTHON_BIN" || {
+  echo "REFUSING: EVAL_PYTHON_BIN not executable: $EVAL_PYTHON_BIN" >&2
+  exit 3
+}
+# Dual runtimes must differ (path and/or pyvenv.cfg).
+[[ "$TRAIN_PYTHON_BIN" != "$EVAL_PYTHON_BIN" ]] || {
+  echo 'REFUSING: train and eval interpreters must be distinct paths' >&2
+  exit 3
+}
+
+# F-T7-01 + CPU preflight only (no model/CUDA import inside these gates).
+"$PREFLIGHT_PYTHON_BIN" -m phase6.plan030_p3_t6_executor verify-packet-digests \
   --data-dir "$DATA_DIR" \
   --evidence-hashes "$EVIDENCE_HASHES"
-"$PYTHON_BIN" -m phase6.plan030_p3_t6_executor cpu-preflight \
+"$PREFLIGHT_PYTHON_BIN" -m phase6.plan030_p3_t6_executor cpu-preflight \
   --owner-receipt "$OWNER_RECEIPT" \
   --owner-receipt-sha256 "$OWNER_RECEIPT_SHA256" \
   --run-root "$RUN_ROOT" \
   --data-dir "$DATA_DIR" \
+  --packet-dir "$PACKET_DIR" \
   --evidence-hashes "$EVIDENCE_HASHES"
 
-echo "CPU preflight PASS. Starting T8 train + K8 eval pipeline under exact receipt." >&2
+echo "CPU preflight PASS. Starting split ART-train / vLLM-eval under exact receipt." >&2
 
 # Fail closed without separate launch approval for the train/eval pipeline.
 [[ "${PLAN030_P3_GPUA_LAUNCH_APPROVAL:-0}" == 1 ]] || {
@@ -75,14 +115,75 @@ echo "CPU preflight PASS. Starting T8 train + K8 eval pipeline under exact recei
   exit 4
 }
 
-# receipt + 14 digests (done) → GPU idle (done) → train → train-output identity →
-# eval both arms → zero-residual (trap) → evidence pack written under RUN_ROOT.
-"$PYTHON_BIN" -m phase6.plan030_p3_t8_pipeline \
-  --owner-receipt "$OWNER_RECEIPT" \
-  --owner-receipt-sha256 "$OWNER_RECEIPT_SHA256" \
+mkdir -p -- "$RUN_ROOT"
+chmod 700 "$RUN_ROOT" || true
+OVERALL_START="$(date +%s)"
+
+# --- Train under ART venv (≤1.5h) ---
+echo "T8 ART-native train_sft starting under $TRAIN_PYTHON_BIN" >&2
+run_with_timeout "$TRAIN_TIMEOUT_SEC" \
+  env PLAN030_P3_GPUA_OWNER_APPROVAL=1 \
+  "$TRAIN_PYTHON_BIN" -m phase6.plan030_p3_t8_train_driver \
+    --owner-receipt "$OWNER_RECEIPT" \
+    --owner-receipt-sha256 "$OWNER_RECEIPT_SHA256" \
+    --run-root "$RUN_ROOT" \
+    --data-dir "$DATA_DIR" \
+    --packet-dir "$PACKET_DIR" \
+    --evidence-hashes "$EVIDENCE_HASHES" \
+    --i-have-owner-approval
+
+TRAIN_REPORT="$RUN_ROOT/train/train_driver_report.json"
+test -f "$TRAIN_REPORT" || {
+  echo "REFUSING: train report missing: $TRAIN_REPORT" >&2
+  exit 5
+}
+# Mechanical handoff: read checkpoint tree from train report (no re-derivation).
+TRAIN_TREE="$("$PREFLIGHT_PYTHON_BIN" -c '
+import json, sys
+r = json.load(open(sys.argv[1]))
+t = r["train_result"]["checkpoint_tree_sha256"]
+assert isinstance(t, str) and len(t) == 64 and all(c in "0123456789abcdef" for c in t)
+print(t)
+' "$TRAIN_REPORT")"
+echo "Train complete. checkpoint_tree_sha256=$TRAIN_TREE" >&2
+printf '%s\n' "$TRAIN_TREE" >"$RUN_ROOT/train/handoff_checkpoint_tree_sha256.txt"
+
+NOW="$(date +%s)"
+ELAPSED=$((NOW - OVERALL_START))
+[[ "$ELAPSED" -lt "$TOTAL_TIMEOUT_SEC" ]] || {
+  echo "REFUSING: overall wall-clock already exceeded after train ($ELAPSED s)" >&2
+  exit 7
+}
+REMAINING_TOTAL=$((TOTAL_TIMEOUT_SEC - ELAPSED))
+# Cap eval by both eval budget and remaining total budget.
+EVAL_BUDGET="$EVAL_TIMEOUT_SEC"
+if [[ "$REMAINING_TOTAL" -lt "$EVAL_BUDGET" ]]; then
+  EVAL_BUDGET="$REMAINING_TOTAL"
+fi
+[[ "$EVAL_BUDGET" -gt 0 ]] || {
+  echo 'REFUSING: no remaining wall-clock budget for eval' >&2
+  exit 7
+}
+
+# --- Eval under vLLM venv (≤4h, overall residual) ---
+echo "T8 K8 eval starting under $EVAL_PYTHON_BIN (timeout ${EVAL_BUDGET}s)" >&2
+run_with_timeout "$EVAL_BUDGET" \
+  env PLAN030_P3_GPUA_OWNER_APPROVAL=1 \
+  "$EVAL_PYTHON_BIN" -m phase6.plan030_p3_t8_eval_driver \
+    --owner-receipt "$OWNER_RECEIPT" \
+    --owner-receipt-sha256 "$OWNER_RECEIPT_SHA256" \
+    --run-root "$RUN_ROOT" \
+    --data-dir "$DATA_DIR" \
+    --packet-dir "$PACKET_DIR" \
+    --evidence-hashes "$EVIDENCE_HASHES" \
+    --train-checkpoint-tree-sha256 "$TRAIN_TREE" \
+    --i-have-owner-approval
+
+# --- CPU-safe finalizer (any interpreter with phase6; use preflight python) ---
+echo "Finalizing split pipeline reports under $PREFLIGHT_PYTHON_BIN" >&2
+"$PREFLIGHT_PYTHON_BIN" -m phase6.plan030_p3_t8_pipeline \
+  --finalize-split \
   --run-root "$RUN_ROOT" \
-  --data-dir "$DATA_DIR" \
-  --packet-dir "$ROOT/phase6/cuda-packets/PLAN030-P3-GPUA-FWRP" \
-  --evidence-hashes "$EVIDENCE_HASHES" \
-  --i-have-owner-approval \
-  --i-have-owner-launch-approval
+  --owner-receipt-sha256 "$OWNER_RECEIPT_SHA256"
+
+echo "PIPELINE_COMPLETE (split ART train + vLLM eval). Zero residual GPU check via trap." >&2

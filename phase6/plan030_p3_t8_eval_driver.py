@@ -316,6 +316,7 @@ def run_eval_driver(
     live_factory_meta: dict[str, Any] | None = None
     k8_executed = False
     model_load = False
+    runtime_gate: dict[str, Any] | None = None
 
     if backend is None:
         if cpu_dry_run:
@@ -334,6 +335,13 @@ def run_eval_driver(
                 raw = _json.loads(Path(receipt_path).read_bytes())
                 require(isinstance(raw, dict), "receipt must be object")
                 receipt_obj = raw
+            # Pre-import dual-runtime / host-asset gate (eval interpreter phase).
+            require(receipt_obj is not None, "receipt required for eval runtime gate")
+            assert receipt_obj is not None
+            from phase6.plan030_p3_t8_runtime_identity import gate_runtime_before_phase
+
+            runtime_gate = gate_runtime_before_phase(receipt=receipt_obj, phase="eval")
+            eval_guard.check(at="after_eval_runtime_gate")
             from phase6.plan030_p3_t8_live_eval_factory import build_live_eval_backend
 
             backend, live_factory_meta, close_live = build_live_eval_backend(
@@ -423,6 +431,8 @@ def run_eval_driver(
         "model_load": model_load,
         "k8_executed": k8_executed,
         "live_factory": live_factory_meta,
+        "runtime_gate": runtime_gate,
+        "scientific": bool(k8_executed and not cpu_dry_run),
     }
     report["report_sha256"] = sha256_bytes(canonical(report))
     write_json(eval_root / "eval_driver_report.json", report)

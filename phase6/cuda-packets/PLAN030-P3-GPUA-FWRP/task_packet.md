@@ -12,7 +12,10 @@
 | Out of scope labels | `C20-FWRP`, `C25-FWRP` (T10–T14) |
 | Training rows | exact **288** = 144 FWR (T3) + 144 retention (T4) |
 | Epochs | exact **1** |
-| Learning rate | `5e-6` (cap `<= 5e-6`) |
+| ART `train_sft` batch size | exact **2** (owner pin; not free positive-int choice) |
+| Gradient accumulation | **none** (`gradient_accumulation_steps=1`) |
+| Optimizer steps | exact **144** = 288 rows / batch 2 / 1 epoch / no accumulation |
+| Learning rate | constant `5e-6` (cap `<= 5e-6`; no warmup) |
 | Sample order | `stable_source_order_fwr_then_retention_v1` / seed `PLAN030_P3_T6_TRAINING_ORDER_V1` |
 | Provider budget | **0** during train/eval; fallback **0** |
 
@@ -57,7 +60,14 @@ Pinned by `phase6/data/plan030_p3_t6_packet_v1/packet_freeze.json` and `identity
 - C15 served merged tree (reference): `2cae82a50928eab499b20876e67ab0e0731dded69d5e1ae8b9cc93e69af9927b`
 - Simulator base: `/root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B`
 - Simulator LoRA: `/root/autodl-tmp/checkpoints/simulator_sft/qwen3_4b_lora_r64/checkpoint-2070`
-- Fixed interpreter: `/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python`
+- Train interpreter (ART 0.5.18): `/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python`
+- Eval interpreter (vLLM runtime): `/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python`
+- SFT backend: **ART native `TrainableModel.train_sft`** (not LLaMAFactory, not direct HF Trainer)
+- LoRA lineage: r=128, alpha=64, dropout=0.05, bias=none, targets q/k/v/o/gate/up/down, `load_in_4bit=false`
+- Train order: frozen `sample_order_index` 0..287, one epoch, **batch_size=2**, no gradient accumulation, **144 optimizer steps**, constant LR 5e-6, no shuffle/warmup
+- Assistant-only masking: delegated to ART `response_only_labels` (receipt-bound ART source identity)
+- Corrected C15 tokenizer identity: `bfeb2cd7…` / chat template: `72b15a81…`
+- Simulator base/lora trees: `d44bf03b…` / `cc12e71e…`
 
 ## Resource gates
 
@@ -78,7 +88,7 @@ Pinned by `phase6/data/plan030_p3_t6_packet_v1/packet_freeze.json` and `identity
    PYTHONPATH=src:. python -m phase6.plan030_p3_t6_executor receipt-template --output /secure/OWNER_RECEIPT.json
    ```
 
-   Receipt must bind: packet SHA-256, freeze contract SHA-256, reuse audit SHA-256, composition SHA-256, episode ceiling 3520, C15 tokenizer digests, simulator tree digests, fixed interpreter SHA-256, exact run root.
+   Receipt must bind: packet SHA-256, freeze contract SHA-256, reuse audit SHA-256, composition SHA-256, episode ceiling 3520, C15 tokenizer/chat digests, simulator tree digests, **dual** `train_interpreter_identity` + `eval_interpreter_identity` (path + binary + pyvenv_cfg + package fingerprint), `art_runtime_identity` (git HEAD + critical SFT source hashes), `training.backend=art_native_train_sft`, exact `training.batch_size=2` (owner pin), LoRA pins, exact run root. Legacy single-interpreter-only receipts fail closed. Batch sizes 1/16/auto/missing fail closed.
 
 3. New empty run root (absolute path). Resume only when receipt SHA, run root, freeze, composition, and schedule hashes match exactly; no overwrite/mixed resume.
 
@@ -90,9 +100,15 @@ Pinned by `phase6/data/plan030_p3_t6_packet_v1/packet_freeze.json` and `identity
 | --- | --- |
 | Freeze / schedules / composition | `phase6.plan030_p3_t6_freeze` |
 | Receipt + CPU preflight | `phase6.plan030_p3_t6_executor` |
+| ART-native train driver | `phase6.plan030_p3_t8_train_driver` + `plan030_p3_t8_art_adapter` |
+| Dual runtime / host asset gates | `phase6.plan030_p3_t8_runtime_identity` |
+| K8 eval driver (vLLM process) | `phase6.plan030_p3_t8_eval_driver` |
+| Split finalizer | `phase6.plan030_p3_t8_pipeline --finalize-split` |
 | Patch-gate report scaffolding | `phase6.plan030_p3_t6_report` |
 | Packet data | `phase6/data/plan030_p3_t6_packet_v1/` |
 | CPU evidence | `phase6/artifacts/plan030_p3_t6_evidence/` |
+
+Live launch is **process-split**: ART venv train → mechanical `checkpoint_tree_sha256` handoff → vLLM venv eval → CPU finalizer. In-process single-interpreter live pipeline is refused.
 
 ## Launch sequence (owner-gated only)
 

@@ -1,7 +1,9 @@
 """P3-T8 SFT train driver: C15 → C15-FWRP on the frozen 288-row composition.
 
-CPU-safe at import. Live training imports torch/peft only after owner gates.
-``--cpu-dry-run`` exercises wiring on synthetic/tiny fixtures without model load.
+CPU-safe at import. Live training uses ART native ``TrainableModel.train_sft``
+only after owner gates + dual-runtime/host-asset identity checks.
+``--cpu-dry-run`` exercises wiring on synthetic fixtures without model load.
+No LLaMAFactory. No direct HF Trainer live path.
 """
 
 from __future__ import annotations
@@ -19,7 +21,16 @@ from phase6.plan030_p3_t6_common import (
     T3_ACCEPTED_TRAJECTORIES_SHA256,
     T4_MEMBERSHIP_SHA256,
 )
+from phase6.plan030_p3_t8_art_adapter import (
+    ART_BACKEND,
+    build_lora_config_mapping,
+    run_art_native_train_sft,
+    supervised_examples_to_trajectory_payloads,
+)
 from phase6.plan030_p3_t8_common import (
+    ART_TRAIN_SFT_BATCH_SIZE,
+    ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS,
+    ART_TRAIN_SFT_OPTIMIZER_STEPS,
     CHECKPOINT_PATCHED,
     CHECKPOINT_START,
     DEFAULT_DATA_DIR,
@@ -54,6 +65,11 @@ from phase6.plan030_p3_t8_common import (
     verify_packet_data_digests,
     write_json,
     write_jsonl,
+)
+from phase6.plan030_p3_t8_runtime_identity import (
+    gate_runtime_before_phase,
+    require_art_native_training_block,
+    require_positive_batch_size,
 )
 
 
@@ -384,12 +400,14 @@ def _dry_run_train(
     tree = tree_sha256(ckpt_dir)
     return {
         "status": "CPU_DRY_RUN_TRAIN_OK",
+        "backend": ART_BACKEND,
         "checkpoint_label": CHECKPOINT_PATCHED,
         "checkpoint_dir": str(ckpt_dir),
         "checkpoint_tree_sha256": tree,
         "model_load": False,
         "cuda": False,
         "sft_executed": False,
+        "scientific": False,
         "row_count": len(examples),
         "lora": dict(lora_resolution),
         "wall_clock": wall_clock.snapshot(),
@@ -404,308 +422,88 @@ def _live_train_owner_gated(
     receipt: Mapping[str, Any],
     wall_clock: WallClockGuard,
 ) -> dict[str, Any]:
-    """Owner-gated live SFT: prepare bundle then invoke PEFT when stack is present.
+    """Owner-gated live SFT via ART native train_sft (no HF Trainer / LLaMAFactory).
 
-    On a CUDA host with owner approval, the PEFT path loads C15 and trains one
-    epoch. On hosts without the stack, fail closed after writing the prepared
-    bundle so identity can be audited.
+    Sequence: receipt training-block gate → dual-runtime/host-asset gate →
+    prepare audit bundle → single train_sft call under wall-clock caps.
     """
     wall_clock.check(at="live_train_prepare")
     require(receipt.get("execution_authorized") is True, "receipt not execution_authorized")
     require(receipt.get("owner_compute_approved") is True, "owner_compute_approved required")
 
+    training = require_art_native_training_block(receipt)
+    batch_size = require_positive_batch_size(receipt)
+    require(
+        batch_size == ART_TRAIN_SFT_BATCH_SIZE,
+        f"batch_size must be exact owner pin {ART_TRAIN_SFT_BATCH_SIZE}",
+    )
+
+    # Pre-import gate: assets + train interpreter + ART source identity.
+    runtime_gate = gate_runtime_before_phase(receipt=receipt, phase="train")
+    wall_clock.check(at="live_train_after_runtime_gate")
+
     prep_dir = run_root / "train_prepare"
     prep_dir.mkdir(parents=True, exist_ok=True)
     examples_path = prep_dir / "supervised_examples_288.jsonl"
     write_jsonl(examples_path, list(examples))
+    traj_payloads = supervised_examples_to_trajectory_payloads(examples)
+    write_jsonl(prep_dir / "art_trajectory_payloads.jsonl", traj_payloads)
+    lora_map = build_lora_config_mapping(
+        rank=int(lora_resolution["lora_rank"]),
+        alpha=int(lora_resolution["lora_alpha"]),
+        dropout=float(training.get("lora_dropout", 0.05)),
+    )
     plan = {
         "schema_version": 1,
         "program": T8_PROGRAM_ID,
         "task_id": T8_TASK_ID,
+        "backend": ART_BACKEND,
         "starting_checkpoint_label": CHECKPOINT_START,
         "output_checkpoint_label": CHECKPOINT_PATCHED,
         "c15_merged_agent_path": C15_MERGED_AGENT_PATH,
         "c15_adapter_content_sha256": C15_CHECKPOINT_CONTENT_SHA256,
         "learning_rate": LEARNING_RATE,
         "num_epochs": NUM_EPOCHS,
+        "batch_size": batch_size,
+        "gradient_accumulation_steps": ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS,
+        "optimizer_steps": ART_TRAIN_SFT_OPTIMIZER_STEPS,
+        "shuffle": False,
+        "lr_schedule": "constant_no_warmup",
         "row_count": len(examples),
-        "lora_rank": lora_resolution["lora_rank"],
-        "lora_alpha": lora_resolution["lora_alpha"],
+        "lora": lora_map,
         "lora_resolution": dict(lora_resolution),
         "sample_order_seed": TRAINING_SAMPLE_ORDER_SEED,
         "sample_order_algorithm": TRAINING_SAMPLE_ORDER_ALGORITHM,
         "examples_sha256": file_sha256(examples_path),
         "provider_budget": 0,
         "train_wall_clock_hours_max": TRAIN_WALL_CLOCK_HOURS_MAX,
+        "assistant_only_masking": "delegated_to_art_response_only_labels",
+        "forbidden_helpers": ["train_sft_from_file", "create_sft_dataset_iterator"],
+        "runtime_gate_status": runtime_gate.get("status"),
     }
     write_json(prep_dir / "train_plan.json", plan)
-    wall_clock.check(at="live_train_before_backend")
+    wall_clock.check(at="live_train_before_art_backend")
 
-    # Lazy backend: only on CUDA hosts with peft/transformers.
-    try:
-        import importlib.util
-
-        require(
-            importlib.util.find_spec("torch") is not None,
-            "torch unavailable: live SFT cannot start",
-        )
-        require(
-            importlib.util.find_spec("peft") is not None,
-            "peft unavailable: live SFT cannot start",
-        )
-        require(
-            importlib.util.find_spec("transformers") is not None,
-            "transformers unavailable: live SFT cannot start",
-        )
-        import torch
-
-        require(torch.cuda.is_available(), "CUDA unavailable: live SFT cannot start")
-    except Exception as exc:
-        raise P3T8Error(
-            "live SFT backend unavailable (fail closed). Prepared train bundle at "
-            f"{prep_dir}. Underlying: {exc}"
-        ) from exc
-
-    # Real PEFT loop is owner-gated CUDA work; bind exact hyperparameters then train.
-    return _execute_peft_sft(
+    result = run_art_native_train_sft(
         examples=examples,
-        lora_resolution=lora_resolution,
+        batch_size=batch_size,
         run_root=run_root,
-        plan=plan,
         wall_clock=wall_clock,
-    )
-
-
-class WallClockTrainerCallback:
-    """HF TrainerCallback that aborts when train/total wall-clock caps are hit.
-
-    Compatible with transformers.TrainerCallback interface without importing
-    transformers at module import time. Can also be driven by synthetic trainers
-    in unit tests via on_step_end / on_log.
-    """
-
-    def __init__(self, wall_clock: WallClockGuard) -> None:
-        self.wall_clock = wall_clock
-        self.checks = 0
-        self.breach: dict[str, Any] | None = None
-
-    def on_step_begin(
-        self, args: Any = None, state: Any = None, control: Any = None, **kwargs: Any
-    ) -> Any:
-        return self._tick("step_begin", control)
-
-    def on_step_end(
-        self, args: Any = None, state: Any = None, control: Any = None, **kwargs: Any
-    ) -> Any:
-        return self._tick("step_end", control)
-
-    def on_log(
-        self, args: Any = None, state: Any = None, control: Any = None, **kwargs: Any
-    ) -> Any:
-        return self._tick("log", control)
-
-    def on_epoch_begin(
-        self, args: Any = None, state: Any = None, control: Any = None, **kwargs: Any
-    ) -> Any:
-        return self._tick("epoch_begin", control)
-
-    def _tick(self, at: str, control: Any) -> Any:
-        self.checks += 1
-        try:
-            self.wall_clock.check(at=f"trainer_{at}_{self.checks}")
-        except P3T8Error as exc:
-            self.breach = {
-                "at": at,
-                "checks": self.checks,
-                "message": str(exc),
-                "wall_clock": self.wall_clock.snapshot(),
-            }
-            if control is not None:
-                # transformers.TrainerControl fields when present
-                for field in ("should_training_stop", "should_epoch_stop"):
-                    if hasattr(control, field):
-                        setattr(control, field, True)
-            raise
-        return control
-
-
-def _execute_peft_sft(
-    *,
-    examples: Sequence[Mapping[str, Any]],
-    lora_resolution: Mapping[str, Any],
-    run_root: Path,
-    plan: Mapping[str, Any],
-    wall_clock: WallClockGuard,
-) -> dict[str, Any]:
-    """One-epoch LoRA SFT from C15 merged weights. Imports heavy deps only here."""
-    import torch
-
-    try:
-        from peft import LoraConfig, TaskType, get_peft_model  # type: ignore[import-not-found]
-        from transformers import (
-            AutoModelForCausalLM,
-            AutoTokenizer,
-            Trainer,
-            TrainerCallback,
-            TrainingArguments,
-        )
-    except ImportError as exc:
-        raise P3T8Error(f"peft/transformers import failed: {exc}") from exc
-
-    wall_clock.check(at="peft_load_start")
-    base_path = str(plan["c15_merged_agent_path"])
-    require(Path(base_path).is_dir(), f"C15 merged path missing: {base_path}")
-
-    wall_clock.check(at="peft_before_tokenizer_load")
-    tokenizer = AutoTokenizer.from_pretrained(base_path, trust_remote_code=True)
-    if tokenizer.pad_token is None:
-        tokenizer.pad_token = tokenizer.eos_token
-    wall_clock.check(at="peft_after_tokenizer_load")
-
-    wall_clock.check(at="peft_before_model_load")
-    model = AutoModelForCausalLM.from_pretrained(
-        base_path,
-        torch_dtype=torch.bfloat16,
-        device_map="auto",
-        trust_remote_code=True,
-    )
-    peft_config = LoraConfig(
-        task_type=TaskType.CAUSAL_LM,
-        r=int(lora_resolution["lora_rank"]),
-        lora_alpha=int(lora_resolution["lora_alpha"]),
-        lora_dropout=0.0,
-        target_modules=[
-            "q_proj",
-            "k_proj",
-            "v_proj",
-            "o_proj",
-            "gate_proj",
-            "up_proj",
-            "down_proj",
-        ],
-    )
-    model = get_peft_model(model, peft_config)
-    wall_clock.check(at="peft_after_model_load")
-
-    records: list[dict[str, Any]] = []
-    for example in examples:
-        wall_clock.check(at=f"tokenize_{example['sample_order_index']}")
-        messages = example["messages"]
-        # R3: fail closed on chat-template errors (no silent role:content fallback).
-        try:
-            text_raw = tokenizer.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=False
-            )
-        except Exception as exc:
-            raise P3T8Error(
-                f"apply_chat_template failed for training_row_id="
-                f"{example.get('training_row_id')!r} sample_order_index="
-                f"{example.get('sample_order_index')!r}: {exc}"
-            ) from exc
-        require(isinstance(text_raw, str), "chat template produced non-str text")
-        assert isinstance(text_raw, str)
-        require(bool(text_raw), "chat template produced empty text")
-        text = text_raw
-        encoded = tokenizer(text, truncation=True, max_length=8192)
-        input_ids = encoded["input_ids"]
-        records.append(
-            {
-                "input_ids": input_ids,
-                "labels": list(input_ids),
-                "attention_mask": encoded.get("attention_mask", [1] * len(input_ids)),
-            }
-        )
-
-    class _ListDataset(torch.utils.data.Dataset[dict[str, Any]]):
-        def __init__(self, rows: list[dict[str, Any]]) -> None:
-            self.rows = rows
-
-        def __len__(self) -> int:
-            return len(self.rows)
-
-        def __getitem__(self, idx: int) -> dict[str, Any]:
-            row = self.rows[idx]
-            return {k: torch.tensor(v) for k, v in row.items()}
-
-    class _HfWallClockCallback(TrainerCallback):
-        def __init__(self, guard: WallClockGuard) -> None:
-            super().__init__()
-            self._inner = WallClockTrainerCallback(guard)
-
-        def on_step_begin(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
-            return self._inner.on_step_begin(args, state, control, **kwargs)
-
-        def on_step_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
-            return self._inner.on_step_end(args, state, control, **kwargs)
-
-        def on_log(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
-            return self._inner.on_log(args, state, control, **kwargs)
-
-        def on_epoch_begin(self, args: Any, state: Any, control: Any, **kwargs: Any) -> Any:
-            return self._inner.on_epoch_begin(args, state, control, **kwargs)
-
-    ckpt_dir = run_root / "checkpoints" / CHECKPOINT_PATCHED
-    ckpt_dir.mkdir(parents=True, exist_ok=True)
-    wall_clock.check(at="peft_train_start")
-    wc_cb = _HfWallClockCallback(wall_clock)
-    args = TrainingArguments(
-        output_dir=str(ckpt_dir / "hf_trainer"),
-        num_train_epochs=NUM_EPOCHS,
         learning_rate=LEARNING_RATE,
-        per_device_train_batch_size=1,
-        gradient_accumulation_steps=1,
-        logging_steps=1,
-        save_strategy="no",
-        report_to=[],
-        bf16=True,
-        remove_unused_columns=False,
-        max_steps=-1,
+        lora_rank=int(lora_resolution["lora_rank"]),
+        lora_alpha=int(lora_resolution["lora_alpha"]),
+        lora_dropout=float(training.get("lora_dropout", 0.05)),
+        base_model=C15_MERGED_AGENT_PATH,
+        expected_row_count=PATCH_ROW_COUNT,
     )
-    trainer = Trainer(
-        model=model,
-        args=args,
-        train_dataset=_ListDataset(records),
-        callbacks=[wc_cb],
-    )
-    try:
-        trainer.train()
-    except P3T8Error:
-        write_json(
-            ckpt_dir / "wall_clock_breach.json",
-            wc_cb._inner.breach or {"message": "wall-clock exceeded during train"},
-        )
-        raise
-    wall_clock.check(at="peft_train_end")
-    model.save_pretrained(str(ckpt_dir))
-    tokenizer.save_pretrained(str(ckpt_dir))
-    write_json(
-        ckpt_dir / "train_identity.json",
-        {
-            "label": CHECKPOINT_PATCHED,
-            "plan": dict(plan),
-            "lora_resolution": dict(lora_resolution),
-            "row_count": len(examples),
-            "provider_calls": 0,
-            "chat_template_fallback": False,
-            "chat_template_fail_closed": True,
-            "wall_clock_callback_checks": wc_cb._inner.checks,
-            "wall_clock_breach": wc_cb._inner.breach,
-        },
-    )
-    tree = tree_sha256(ckpt_dir)
-    return {
-        "status": "LIVE_SFT_COMPLETE",
-        "checkpoint_label": CHECKPOINT_PATCHED,
-        "checkpoint_dir": str(ckpt_dir),
-        "checkpoint_tree_sha256": tree,
-        "model_load": True,
-        "cuda": True,
-        "sft_executed": True,
-        "row_count": len(examples),
-        "lora": dict(lora_resolution),
-        "wall_clock": wall_clock.snapshot(),
-        "wall_clock_callback_checks": wc_cb._inner.checks,
-    }
+    result["runtime_gate"] = runtime_gate
+    result["lora_resolution"] = dict(lora_resolution)
+    result["plan"] = plan
+    return result
+
+
+# HF Trainer live path is intentionally unreachable. Wall-clock is enforced by
+# WallClockGuard + asyncio.wait_for around the single ART train_sft call.
 
 
 def run_train_driver(

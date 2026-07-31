@@ -305,21 +305,96 @@ def test_cpu_preflight_binds_digests_and_stays_execution_unauthorized(
             "num_epochs": 1,
             "learning_rate": 5e-6,
             "learning_rate_max": 5e-6,
+            "backend": "art_native_train_sft",
+            "batch_size": 2,
+            "lr_schedule": "constant_no_warmup",
+            "shuffle": False,
+            "lora_rank": 128,
+            "lora_alpha": 64,
+            "lora_dropout": 0.05,
+            "load_in_4bit": False,
+            "target_modules": [
+                "q_proj",
+                "k_proj",
+                "v_proj",
+                "o_proj",
+                "gate_proj",
+                "up_proj",
+                "down_proj",
+            ],
         },
         "external_provider_call_budget": 0,
         "provider_fallback": 0,
         "c15_identity": {
             "adapter_content_sha256": common.C15_CHECKPOINT_CONTENT_SHA256,
-            "tokenizer_identity_sha256": "b" * 64,
-            "tokenizer_chat_template_sha256": "c" * 64,
+            "served_merged_tree_sha256": common.C15_SERVED_MERGED_TREE_SHA256,
+            "tokenizer_identity_sha256": (
+                "bfeb2cd71b29cf06c381c988347a432f56bbae668d8bf8e2b58dec0f4345ae5f"
+            ),
+            "tokenizer_chat_template_sha256": (
+                "72b15a81c6358691d5af5ace9fbe845b5aa33cca921c2449d5f6a83c4ab3f4ee"
+            ),
         },
         "simulator_identity": {
-            "base_tree_sha256": "d" * 64,
-            "lora_tree_sha256": "e" * 64,
+            "base_tree_sha256": (
+                "d44bf03bf44b63381878d6cb20655acab57325d90ab6f311a3226073da086f8a"
+            ),
+            "lora_tree_sha256": (
+                "cc12e71ea834f907070457bbbe6533c74998c2be033cb9b5e3a856a83ca6a95e"
+            ),
         },
-        "interpreter_identity": {
+        "train_interpreter_identity": {
             "resolved_path": common.FIXED_INTERPRETER,
-            "sha256": "f" * 64,
+            "binary_sha256": "a" * 64,
+            "pyvenv_cfg_sha256": "b" * 64,
+            "package_version_fingerprint_sha256": "c" * 64,
+        },
+        "eval_interpreter_identity": {
+            "resolved_path": (
+                "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python"
+            ),
+            "binary_sha256": "d" * 64,
+            "pyvenv_cfg_sha256": "e" * 64,
+            "package_version_fingerprint_sha256": "f" * 64,
+        },
+        "art_runtime_identity": {
+            "git_head": "e7606bf92e109981d9793c6e592d2c261253f11e",
+            "openpipe_art_version": "0.5.18",
+            "critical_source_hashes": {
+                "src/art/model.py": (
+                    "f2faff7fb5d1e50e86afc04aa9097563d23f8b4a59262604f4ce5a56c599e2ca"
+                ),
+                "src/art/types.py": (
+                    "5156f5ebfea29ff489debc6be87c28b95e8b488e0eb042ff532183fcf4e91e90"
+                ),
+                "src/art/utils/sft.py": (
+                    "1dbf206be1c10656a08f2fc53a9801b15d5625d5fcbab9a7959b6bb1d85d0f07"
+                ),
+                "src/art/local/backend.py": (
+                    "5a2132a672fe8cdfeeb41bd201a719f3d74ea4a28d1eb27ff9e368ac0ebaa29b"
+                ),
+                "src/art/unsloth/service.py": (
+                    "25f9f4166b33bcd2822c52693f64add774d2fd80e39ab8e8a54b306811a17ac1"
+                ),
+                "src/art/unsloth/train.py": (
+                    "633ebccecc29659b671864fa2fb44c21adfbb13880073369e7478098e9a3e88b"
+                ),
+                "src/art/preprocessing/tokenize.py": (
+                    "0cd2538e5c3d23423c28a90875cb79d8938ee96b7e5d9eac4449ed6339944b5f"
+                ),
+                "src/art/preprocessing/response_masking.py": (
+                    "02668318a7d6235d3390e736b7f96b6f2a83016dfea2e8b29800adf2960ab12d"
+                ),
+                "src/art/dev/model.py": (
+                    "3e413819ac8575c1349d250bc9b347e5dd0573c4ac9d817360eb8148937c63d4"
+                ),
+                "src/art/dev/get_model_config.py": (
+                    "1bf8ee590f8a962b28d9f2c46309e20e79d42bdb89ff1c6d5696cf6b6e87a59e"
+                ),
+                "src/art/loss.py": (
+                    "b94553517e765417a9c2667894275d6ba9adaaca8c2b03403287909a64225687"
+                ),
+            },
         },
     }
     receipt_path = tmp_path / "owner_receipt.json"

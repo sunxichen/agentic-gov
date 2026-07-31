@@ -14,6 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from phase6.plan030_p3_t6_common import (
+    ART_TRAIN_SFT_BATCH_SIZE,
+    ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS,
+    ART_TRAIN_SFT_OPTIMIZER_STEPS,
     C15_CHECKPOINT_CONTENT_SHA256,
     C15_MERGED_AGENT_PATH,
     C15_SERVED_MERGED_TREE_SHA256,
@@ -43,6 +46,41 @@ from phase6.plan030_p3_t6_common import (
     require,
     sha256_bytes,
 )
+
+# Keep ART identity pins here (not import runtime_identity at module top) to avoid
+# circular import: t6_executor ↔ t8_common ↔ runtime_identity.
+ART_GIT_HEAD = "e7606bf92e109981d9793c6e592d2c261253f11e"
+ART_PACKAGE_VERSION = "0.5.18"
+ART_ROOT_DEFAULT = "/root/autodl-tmp/src/OpenPipe-ART-main"
+ART_CRITICAL_SOURCE_HASHES: dict[str, str] = {
+    "src/art/model.py": "f2faff7fb5d1e50e86afc04aa9097563d23f8b4a59262604f4ce5a56c599e2ca",
+    "src/art/types.py": "5156f5ebfea29ff489debc6be87c28b95e8b488e0eb042ff532183fcf4e91e90",
+    "src/art/utils/sft.py": "1dbf206be1c10656a08f2fc53a9801b15d5625d5fcbab9a7959b6bb1d85d0f07",
+    "src/art/local/backend.py": "5a2132a672fe8cdfeeb41bd201a719f3d74ea4a28d1eb27ff9e368ac0ebaa29b",
+    "src/art/unsloth/service.py": "25f9f4166b33bcd2822c52693f64add774d2fd80e39ab8e8a54b306811a17ac1",
+    "src/art/unsloth/train.py": "633ebccecc29659b671864fa2fb44c21adfbb13880073369e7478098e9a3e88b",
+    "src/art/preprocessing/tokenize.py": (
+        "0cd2538e5c3d23423c28a90875cb79d8938ee96b7e5d9eac4449ed6339944b5f"
+    ),
+    "src/art/preprocessing/response_masking.py": (
+        "02668318a7d6235d3390e736b7f96b6f2a83016dfea2e8b29800adf2960ab12d"
+    ),
+    "src/art/dev/model.py": "3e413819ac8575c1349d250bc9b347e5dd0573c4ac9d817360eb8148937c63d4",
+    "src/art/dev/get_model_config.py": (
+        "1bf8ee590f8a962b28d9f2c46309e20e79d42bdb89ff1c6d5696cf6b6e87a59e"
+    ),
+    "src/art/loss.py": "b94553517e765417a9c2667894275d6ba9adaaca8c2b03403287909a64225687",
+}
+
+EXPECTED_LORA_TARGET_MODULES: list[str] = [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+    "gate_proj",
+    "up_proj",
+    "down_proj",
+]
 
 DEFAULT_EVIDENCE_HASHES = DEFAULT_EVIDENCE_DIR / "hashes.json"
 
@@ -188,6 +226,25 @@ def build_owner_receipt_template(
             "learning_rate_max": LEARNING_RATE_MAX,
             "starting_checkpoint": "C15",
             "output_checkpoint": "C15-FWRP",
+            "backend": "art_native_train_sft",
+            "batch_size": ART_TRAIN_SFT_BATCH_SIZE,
+            "gradient_accumulation_steps": ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS,
+            "optimizer_steps": ART_TRAIN_SFT_OPTIMIZER_STEPS,
+            "lr_schedule": "constant_no_warmup",
+            "shuffle": False,
+            "lora_rank": 128,
+            "lora_alpha": 64,
+            "lora_dropout": 0.05,
+            "lora_bias": "none",
+            "load_in_4bit": False,
+            "target_modules": list(EXPECTED_LORA_TARGET_MODULES),
+            "assistant_only_masking": "art_response_only_labels",
+            "forbidden_helpers": [
+                "train_sft_from_file",
+                "create_sft_dataset_iterator",
+                "transformers.Trainer",
+                "LLaMAFactory",
+            ],
         },
         "eval_budget": {
             "c15_fwrp_episodes": 1888,
@@ -205,22 +262,56 @@ def build_owner_receipt_template(
             "adapter_content_sha256": C15_CHECKPOINT_CONTENT_SHA256,
             "merged_agent_path": C15_MERGED_AGENT_PATH,
             "served_merged_tree_sha256": C15_SERVED_MERGED_TREE_SHA256,
-            "tokenizer_identity_sha256": "TODO_OWNER_MEASURED",
-            "tokenizer_chat_template_sha256": "TODO_OWNER_MEASURED",
+            "tokenizer_identity_sha256": (
+                "bfeb2cd71b29cf06c381c988347a432f56bbae668d8bf8e2b58dec0f4345ae5f"
+            ),
+            "tokenizer_chat_template_sha256": (
+                "72b15a81c6358691d5af5ace9fbe845b5aa33cca921c2449d5f6a83c4ab3f4ee"
+            ),
         },
         "simulator_identity": {
             "base_path": SIMULATOR_BASE,
             "lora_path": SIMULATOR_LORA,
-            "base_tree_sha256": "TODO_OWNER_MEASURED",
-            "lora_tree_sha256": "TODO_OWNER_MEASURED",
+            "base_tree_sha256": (
+                "d44bf03bf44b63381878d6cb20655acab57325d90ab6f311a3226073da086f8a"
+            ),
+            "lora_tree_sha256": (
+                "cc12e71ea834f907070457bbbe6533c74998c2be033cb9b5e3a856a83ca6a95e"
+            ),
         },
         "reward_v3": {
             "binding_id": REWARD_BINDING_ID,
             "config_sha256": REWARD_CONFIG_SHA256,
         },
+        # Legacy single interpreter is deprecated for live T8; dual identities required.
         "interpreter_identity": {
+            "status": "DEPRECATED_USE_TRAIN_AND_EVAL_INTERPRETER_IDENTITY",
             "resolved_path": FIXED_INTERPRETER,
-            "sha256": "TODO_OWNER_MEASURED",
+            "sha256": "TODO_OWNER_MEASURED_LEGACY_ONLY",
+        },
+        "train_interpreter_identity": {
+            "resolved_path": "/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python",
+            "binary_sha256": "TODO_OWNER_MEASURED",
+            "pyvenv_cfg_sha256": "TODO_OWNER_MEASURED",
+            "package_version_fingerprint_sha256": "TODO_OWNER_MEASURED",
+        },
+        "eval_interpreter_identity": {
+            "resolved_path": (
+                "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python"
+            ),
+            "binary_sha256": "TODO_OWNER_MEASURED",
+            "pyvenv_cfg_sha256": "TODO_OWNER_MEASURED",
+            "package_version_fingerprint_sha256": "TODO_OWNER_MEASURED",
+        },
+        "art_runtime_identity": {
+            "git_head": ART_GIT_HEAD,
+            "openpipe_art_version": ART_PACKAGE_VERSION,
+            "art_root": ART_ROOT_DEFAULT,
+            "source_tree_may_be_dirty": True,
+            # F-ART-04: full critical SFT source map required by runtime gate.
+            "critical_source_hashes": dict(ART_CRITICAL_SOURCE_HASHES),
+            "source_hashes_sha256": dict(ART_CRITICAL_SOURCE_HASHES),
+            "note": "Host ART tree may be pre-dirty; fingerprint source hashes not git-clean alone",
         },
         "external_provider_call_budget": 0,
         "provider_fallback": 0,
@@ -271,6 +362,44 @@ def validate_owner_receipt(receipt: Mapping[str, Any], *, packet_sha: str) -> No
     require(training.get("row_count") == PATCH_ROW_COUNT, "row_count must be 288")
     require(training.get("num_epochs") == NUM_EPOCHS, "epochs must be 1")
     require(float(training.get("learning_rate", 99)) <= LEARNING_RATE_MAX, "LR exceeds cap")
+    require(
+        training.get("backend") == "art_native_train_sft",
+        "training.backend must be art_native_train_sft",
+    )
+    batch = training.get("batch_size")
+    require(
+        isinstance(batch, int)
+        and not isinstance(batch, bool)
+        and batch == ART_TRAIN_SFT_BATCH_SIZE,
+        f"training.batch_size must be exact owner pin {ART_TRAIN_SFT_BATCH_SIZE}",
+    )
+    # Optional fields: if present must match owner pin (no accumulation; 144 steps).
+    if "gradient_accumulation_steps" in training:
+        require(
+            int(training["gradient_accumulation_steps"])
+            == ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS,
+            "training.gradient_accumulation_steps must be 1 (no accumulation)",
+        )
+    if "optimizer_steps" in training:
+        require(
+            int(training["optimizer_steps"]) == ART_TRAIN_SFT_OPTIMIZER_STEPS,
+            f"training.optimizer_steps must be {ART_TRAIN_SFT_OPTIMIZER_STEPS}",
+        )
+    require(training.get("shuffle") is False, "training.shuffle must be false")
+    require(
+        training.get("lr_schedule") in {"constant_no_warmup", "constant"},
+        "training.lr_schedule must be constant_no_warmup",
+    )
+    require(training.get("load_in_4bit") is False, "training.load_in_4bit must be false")
+    require(int(training.get("lora_rank", -1)) == 128, "training.lora_rank must be 128")
+    require(int(training.get("lora_alpha", -1)) == 64, "training.lora_alpha must be 64")
+    require(float(training.get("lora_dropout", -1)) == 0.05, "training.lora_dropout must be 0.05")
+    # F-ART-04: exact seven target_modules list required at receipt validate time.
+    targets = training.get("target_modules")
+    require(
+        isinstance(targets, list) and targets == EXPECTED_LORA_TARGET_MODULES,
+        "training.target_modules must be exact seven C15 lineage modules",
+    )
     require(receipt.get("external_provider_call_budget") == 0, "provider budget must be 0")
     require(receipt.get("provider_fallback") == 0, "provider fallback must be 0")
     c15_raw = receipt.get("c15_identity")
@@ -279,18 +408,82 @@ def validate_owner_receipt(receipt: Mapping[str, Any], *, packet_sha: str) -> No
     c15 = dict(c15_raw)
     require(is_sha256(c15.get("tokenizer_identity_sha256")), "tokenizer identity TODO")
     require(c15.get("adapter_content_sha256") == C15_CHECKPOINT_CONTENT_SHA256, "C15 adapter drift")
+    require(
+        c15.get("served_merged_tree_sha256") == C15_SERVED_MERGED_TREE_SHA256
+        or c15.get("tree_sha256") == C15_SERVED_MERGED_TREE_SHA256,
+        "C15 served tree drift",
+    )
+    require(
+        c15.get("tokenizer_identity_sha256")
+        == "bfeb2cd71b29cf06c381c988347a432f56bbae668d8bf8e2b58dec0f4345ae5f",
+        "tokenizer identity must be corrected-C15 pin",
+    )
+    require(
+        c15.get("tokenizer_chat_template_sha256")
+        == "72b15a81c6358691d5af5ace9fbe845b5aa33cca921c2449d5f6a83c4ab3f4ee",
+        "chat template must be corrected-C15 pin",
+    )
     sim_raw = receipt.get("simulator_identity")
     require(isinstance(sim_raw, Mapping), "simulator_identity required")
     assert isinstance(sim_raw, Mapping)
     sim = dict(sim_raw)
     require(is_sha256(sim.get("base_tree_sha256")), "simulator base tree TODO")
     require(is_sha256(sim.get("lora_tree_sha256")), "simulator lora tree TODO")
-    interp_raw = receipt.get("interpreter_identity")
-    require(isinstance(interp_raw, Mapping), "interpreter_identity required")
-    assert isinstance(interp_raw, Mapping)
-    interp = dict(interp_raw)
-    require(interp.get("resolved_path") == FIXED_INTERPRETER, "interpreter path drift")
-    require(is_sha256(interp.get("sha256")), "interpreter sha TODO")
+    require(
+        sim.get("base_tree_sha256")
+        == "d44bf03bf44b63381878d6cb20655acab57325d90ab6f311a3226073da086f8a",
+        "simulator base tree must match corrected pin",
+    )
+    require(
+        sim.get("lora_tree_sha256")
+        == "cc12e71ea834f907070457bbbe6533c74998c2be033cb9b5e3a856a83ca6a95e",
+        "simulator lora tree must match corrected pin",
+    )
+    # Dual interpreter identity required; legacy single-only fails closed for live T8.
+    train_interp = receipt.get("train_interpreter_identity")
+    eval_interp = receipt.get("eval_interpreter_identity")
+    require(
+        isinstance(train_interp, Mapping),
+        "train_interpreter_identity required (legacy single interpreter fails closed)",
+    )
+    require(
+        isinstance(eval_interp, Mapping),
+        "eval_interpreter_identity required (legacy single interpreter fails closed)",
+    )
+    assert isinstance(train_interp, Mapping) and isinstance(eval_interp, Mapping)
+    require(
+        train_interp.get("resolved_path") == FIXED_INTERPRETER,
+        "train interpreter path drift",
+    )
+    require(
+        eval_interp.get("resolved_path")
+        == "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python",
+        "eval interpreter path drift",
+    )
+    for label, block in (("train", train_interp), ("eval", eval_interp)):
+        require(is_sha256(block.get("binary_sha256")), f"{label} binary_sha256 TODO")
+        require(is_sha256(block.get("pyvenv_cfg_sha256")), f"{label} pyvenv_cfg_sha256 TODO")
+        require(
+            is_sha256(block.get("package_version_fingerprint_sha256")),
+            f"{label} package_version_fingerprint_sha256 TODO",
+        )
+    art_id = receipt.get("art_runtime_identity")
+    require(isinstance(art_id, Mapping), "art_runtime_identity required")
+    assert isinstance(art_id, Mapping)
+    require(
+        art_id.get("git_head") == ART_GIT_HEAD,
+        "art_runtime_identity.git_head drift",
+    )
+    # F-ART-04: every ART critical source hash key/value required by runtime gate.
+    hashes = art_id.get("source_hashes_sha256") or art_id.get("critical_source_hashes")
+    require(isinstance(hashes, Mapping), "art_runtime_identity source hashes required")
+    assert isinstance(hashes, Mapping)
+    for rel, expected in ART_CRITICAL_SOURCE_HASHES.items():
+        require(rel in hashes, f"missing ART critical source hash key: {rel}")
+        require(
+            hashes[rel] == expected,
+            f"ART critical source hash drift for {rel}: expected {expected}, got {hashes.get(rel)}",
+        )
 
 
 def _git_clean_commit() -> str:
@@ -392,6 +585,28 @@ def cpu_preflight(
 
     gpu = assert_gpu_idle() if check_gpu else {"status": "GPU_CHECK_SKIPPED"}
 
+    # F-ART-01: early dual-runtime preflight — live-measure BOTH train/eval
+    # interpreter identities (path, binary SHA, pyvenv.cfg, package fingerprint)
+    # and host assets/ART identity against receipt before launch approval is
+    # consumed. Missing host paths stay receipt-pinned (CPU laptop safe).
+    # Later per-phase gates remain defense-in-depth. No ML package/model imports.
+    # Lazy import avoids t6_executor ↔ t8_common circular import at module load.
+    from phase6.plan030_p3_t8_runtime_identity import gate_runtime_before_phase
+
+    dual_runtime: dict[str, Any] = {}
+    for phase in ("train", "eval"):
+        dual_runtime[phase] = gate_runtime_before_phase(
+            receipt=receipt,
+            phase=phase,
+            measure_assets=True,
+            measure_interpreter=True,
+            measure_art=(phase == "train"),
+        )
+        require(
+            dual_runtime[phase].get("status") == "RUNTIME_GATE_PASS",
+            f"early dual-runtime preflight failed for phase={phase}",
+        )
+
     report = {
         "schema_version": 1,
         "status": "CPU_PREFLIGHT_PASS_EXECUTION_STILL_OWNER_GATED_BY_LAUNCHER",
@@ -404,6 +619,7 @@ def cpu_preflight(
         "packet_data_digest_source": digest_source,
         "packet_data_digests_verified": verified_digests,
         "packet_data_digest_count": len(verified_digests),
+        "dual_runtime_preflight": dual_runtime,
         "gpu_idle": gpu,
         "backend_import": False,
         "model_load": False,

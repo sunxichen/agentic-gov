@@ -1098,6 +1098,28 @@ owner 批准 GPU-A（ceiling 3520 / ≤5.5h / ≤2×4090 / provider 0），并�
 load/SFT/K8/eval；remote 未启动。STOP for clean commit + owner exact receipt + idle remote host；
 Bridge/C20/C25/full `hard_val_v2` 仍未授权。
 
+### 13.11 Plan 030 Stage P3-T8：ART-native SFT + split runtime（owner final backend decision）
+
+§13.10 的 hand-written HF/PEFT live train implementation **未执行且被本节 supersede**。remote read-only
+preflight 证明 LLaMAFactory 不在现有 venv，但 owner 决定不安装/不改环境，改用现有 ART native
+`train_sft`；eval 使用独立 vLLM runtime。
+
+- **SFT 科学语义**：ART `response_only_labels` assistant-only masking；exact 288 ordered trajectories；
+  one `train_sft` call；LR 5e-6 constant/no warmup；owner exact batch **2**、no accumulation、144
+  optimizer steps；LoRA r128/a64/dropout0.05/bias none/seven targets/load_in_4bit=false。
+- **corrected tokenizer/template**：train/eval pre-import 均 file-only 重测 C15 tree `2cae82a5...`、
+  tokenizer aggregate `bfeb2cd7...`、chat template `72b15a81...`；不使用 ART/LF 默认模板。
+- **split runtime**：train ART venv；eval vLLM runtime；receipt 分别绑定 venv path/binary/
+  pyvenv/package fingerprint；ART host pre-existing dirty source不清理不修改，以 git HEAD
+  `e7606bf...` + critical source hashes精确绑定。
+- **验证**：ART API/source audit `ART_SFT_SPLIT_RUNTIME_READY_NO_MUTATION`；review
+  `ART_NATIVE_REMEDIATION_READY` + `BATCH2_PIN_READY`（无 finding）；focused 76、phase6 1235
+  （final batch-only pin 前）、Ruff/mypy PASS；14 frozen data digests unchanged；packet
+  `ea937432...`；CPU receipt `0b7e8bfd...`。
+
+**曝光/停止点**：training/eval/K8 exposure 0；无 CUDA/model load/SFT/K8；无环境 mutation。
+STOP for clean commit + remote re-sync + owner exact receipt/launch acknowledgment。
+
 ## 14. 本文的强制维护规则
 
 以下任一情况发生时，必须更新本文：
@@ -1159,6 +1181,7 @@ Bridge/C20/C25/full `hard_val_v2` 仍未授权。
 | 2026-07-30 | Stage P3-T5C dual-ID style finalization（新增 §13.8；§11 当前 formal membership 行）：owner 要求 dual-ID absent 任务同时具备 principal ID（runtime authorization input）与 actor ID（frozen `reveal_in_opening`）；默认 cap 80，语义类 `absent-delegation AND principal_id_required AND actor_id_required_in_opening` 用 cap 100；无 task-ID special case；5 targets `absdel_001/_007/_009/_013/_015`。历史 live 22 calls / 17/18 **保留不抹除**；**new provider 0**；earliest amended-valid **18/18**（`absdel_009` attempt-01 / 95 chars / deepseek-v4-flash）。additive tree `finalized_dual_id_100_v1/` 28=18+10；style/final/accepted/K8-schedule/CPU-receipt=`e42dd365...`/`454088ca...`/`61b59f4f...`/`1179f265...`/`9f4aeb38...`；review `DUAL_ID_100_FINALIZED_READY`；74 focused tests | **当前 formal membership = additive corrected 12+16**；原 historical freeze 仍 superseded。**provider lifetime total 22**；**training/eval/K8 exposure=0**；`execution_authorized=false`；formal exact-54 membership **READY** 但无执行授权；P3-T6/K8/eval/training 仍 NOT AUTHORIZED / NOT EXECUTED；full 72-row hard_val_v2 仍 deferred；原 T3/T5 immutable |
 | 2026-07-30 | Stage P3-T6/T7（新增 §13.9）：owner 授权 T6 仅 CPU packet 构建；exact 288-row composition（144 FWR + 144 retention，hash 引用无复制）`6aeb5299...`；one LoRA epoch LR 5e-6；same-policy reuse audit `73eefdee...`——probe C15 **REUSE**（policy `fea82a0b...` 精确 MATCH），hard_val/surface/absdel C15 **REFRESH** 1632；C15-FWRP 1888；冻结 ceiling **3520**；disjoint proof PASS；GPU-A packet bundle `2f803d7f...` fail-closed（exit 4 pre-receipt）。T7 独立 review `READY_WITH_LOW_FINDINGS`（no blocker/high；reuse sound；0 hash mismatch）；medium F-T7-01 remediated（preflight 绑 14 digests，focused 13→16 passed）；review `3fe5755d...` | **training/eval/K8 exposure=0**；provider lifetime 22（new 0）；`execution_authorized=false`；无 CUDA/model load/SFT/K8/eval/commit/push；成员仅冻结引用无新数据；STOP FOR OWNER GPU-A GATE（G-01 clean commit / G-02 owner-measured digests / G-03 exact receipt）；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3` |
 | 2026-07-31 | Stage P3-T8 CPU driver wiring（新增 §13.10）：owner 批准 GPU-A 并选 CPU-side driver first；exact train driver + dedicated T8 live K8 factory 完成，冻结 schedule 逐行 replay；same-policy identity pins `fea82a0b...`/`bfeb2cd7...`/`72b15a81...`/`b8de4fa4...`/`2cae82a5...`/`5482babb...`；LoRA r128/alpha64 lineage pin；wall-clock callback、chat-template fail-closed、真实 execution flags、C15 probe rerun forbidden；31 focused + phase6 1209 passed；14 digests unchanged；receipt `703d985c...`；packet `6f6ff27d...`；re-review `READY_WITH_LOW_FINDINGS` (`ebd4b5eb...`, no blocker/high/medium) | **training/eval/K8 exposure=0**；provider lifetime 22；无 CUDA/model load/SFT/K8/eval；remote 未启动；STOP for clean commit + owner exact receipt + idle host；Bridge/C20/C25/full hard_val_v2 未授权 |
+| 2026-07-31 | Stage P3-T8 ART-native backend finalization（新增 §13.11；§13.10 hand-written HF live path未执行且 superseded）：remote read-only preflight确认 LLaMAFactory absent/irrelevant、ART train stack + sibling vLLM runtime ready；owner决策 ART native `train_sft`、no environment mutation、batch=2。assistant-only mask；288/one call/144 steps/LR5e-6；LoRA r128/a64/dropout0.05；corrected C15 assets host remeasure；dual venv + dirty ART source hash-bound；packet `ea937432...`；receipt `0b7e8bfd...`；reviews `ART_NATIVE_REMEDIATION_READY` / `BATCH2_PIN_READY`；focused 76 / phase6 1235；14 digests unchanged | training/eval/K8 exposure 0；无 CUDA/model/SFT/K8；无 environment mutation；STOP for clean commit + exact receipt/launch；Bridge/C20/C25/full hard_val_v2 未授权 |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 

@@ -53,6 +53,11 @@ PATCH_ROW_COUNT = 288
 LEARNING_RATE = 5e-6
 LEARNING_RATE_MAX = 5e-6
 NUM_EPOCHS = 1
+# Owner-bound ART native TrainableModel.train_sft pin (P3-T8): exact batch 2,
+# one epoch, no gradient accumulation ⇒ 288/2 = 144 optimizer steps.
+ART_TRAIN_SFT_BATCH_SIZE = 2
+ART_TRAIN_SFT_GRADIENT_ACCUMULATION_STEPS = 1
+ART_TRAIN_SFT_OPTIMIZER_STEPS = PATCH_ROW_COUNT // ART_TRAIN_SFT_BATCH_SIZE  # 144
 K = 8
 
 PROBE_TASKS = 32

@@ -630,6 +630,19 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > - exposure：training/eval/K8 = 0；无 CUDA/model load/SFT/K8/eval；STOP for clean commit + owner
 >   exact receipt + idle remote host。Bridge/C20/C25/full hard_val_v2 仍未授权。
 
+> **【Stage P3-T8 ART-native backend finalization · 2026-07-31 · 追加；上条 direct HF live path 未执行并被 supersede】**
+> remote read-only preflight：2×4090 idle；C15 corrected tokenizer/template 与 simulator pins 全匹配；
+> LLaMAFactory 不存在但本路径不需要。owner 决策 existing ART native `train_sft`、不修改环境、
+> train ART venv / eval sibling vLLM runtime、exact batch 2。
+>
+> - assistant-only `response_only_labels`；ordered 288 / one call / LR5e-6 / batch2 / 144 steps；
+>   LoRA r128/a64/dropout0.05/bias none/seven targets/load_in_4bit=false。
+> - train/eval pre-import 重测 `2cae82a5...`/`bfeb2cd7...`/`72b15a81...`/
+>   `d44bf03...`/`cc12e71...`；双 venv fingerprint + ART dirty source critical hashes receipt-bound。
+> - packet `ea937432...`；CPU receipt `0b7e8bfd...`；reviews `ART_NATIVE_REMEDIATION_READY`、
+>   `BATCH2_PIN_READY`；76 focused、phase6 1235（batch-only final pin前）；14 digests unchanged。
+> - exposure仍为0；无环境 mutation；STOP for clean commit + re-sync + exact receipt/launch。
+
 **对“SFT 增强会不会让 RL 数据全变容易”的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
 2. Range-80 中 SFT 训练集原样复用的 30 条在 SFT 自己身上仅 4.00/8（未见过的 50 条 4.38/8）——**SFT 见过 ≠ 学会，2–6/8 的空间大量存在**；
@@ -856,3 +869,4 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-30 | Stage P3-T5C dual-ID finalization 追加注记:owner dual-ID 决策(principal runtime input + actor reveal_in_opening;class cap 100 for 5 absdel targets;no task-ID special case);historical 17/18 / 22 calls **保留**;new provider 0;earliest amended-valid 18/18;additive tree `finalized_dual_id_100_v1/` 28=18+10;style/final/accepted/K8-schedule/CPU-receipt=`e42dd365...`/`454088ca...`/`61b59f4f...`/`1179f265...`/`9f4aeb38...`;review `DUAL_ID_100_FINALIZED_READY`;74 focused tests | formal exact-54 **membership READY** 但 **无 execution authority**;provider lifetime 22;training/eval/K8 exposure 0;`execution_authorized=false`;P3-T6/K8/eval/training 仍 NOT AUTHORIZED / NOT EXECUTED;full 72-row hard_val_v2 仍 deferred；原 T3/T5 immutable；STOP BEFORE P3-T6 |
 | 2026-07-30 | Stage P3-T6/T7 packet 与 review 追加注记：owner 授权 T6 仅 CPU packet；exact 288 composition `6aeb5299...`（LR 5e-6 / one epoch）；reuse audit `73eefdee...`（probe C15 REUSE；其余 REFRESH 1632；C15-FWRP 1888；ceiling 3520）；disjoint PASS；GPU-A bundle `2f803d7f...` fail-closed；T7 `READY_WITH_LOW_FINDINGS`（no blocker/high）；F-T7-01 remediated（14 digests bound；focused 16 passed）；review `3fe5755d...` | training/eval/K8 exposure 0；provider lifetime 22；`execution_authorized=false`；无 CUDA/model load/SFT/K8/eval/commit/push；STOP FOR OWNER GPU-A GATE（G-01/G-02/G-03）；full 72-row hard_val_v2 仍 `DEFERRED_NOT_AUTHORIZED_UNDER_P3` |
 | 2026-07-31 | Stage P3-T8 CPU driver wiring：owner GPU-A approval + CPU-side driver first；exact train driver + dedicated T8 live K8 factory；same-policy pins `fea82a0b...`/`bfeb2cd7...`/`72b15a81...`/`b8de4fa4...`/`2cae82a5...`/`5482babb...`；LoRA r128/alpha64；wall-clock callback；chat-template fail-closed；真实 execution flags；C15 probe rerun forbidden；31 focused + phase6 1209 passed；14 digests unchanged；receipt `703d985c...`；packet `6f6ff27d...`；re-review `READY_WITH_LOW_FINDINGS` (`ebd4b5eb...`, no blocker/high/medium) | training/eval/K8 exposure 0；provider lifetime 22；无 CUDA/model load/SFT/K8/eval；remote 未启动；STOP for clean commit + owner exact receipt + idle host；Bridge/C20/C25/full hard_val_v2 未授权 |
+| 2026-07-31 | Stage P3-T8 ART-native backend finalization：上条未执行 direct HF live path superseded；remote preflight确认 LLaMAFactory absent/irrelevant、ART+vLLM split ready；owner决策 ART native `train_sft`、no environment mutation、batch2。assistant-only mask；288/one call/144 steps；LoRA r128/a64/dropout0.05；corrected C15 host assets重测；dual venv + dirty ART source hash-bound；packet `ea937432...`；receipt `0b7e8bfd...`；reviews READY；76 focused / phase6 1235；14 digests unchanged | training/eval/K8 exposure 0；无 CUDA/model/SFT/K8/environment mutation；STOP for clean commit + exact receipt/launch；Bridge/C20/C25/full hard_val_v2 未授权 |
