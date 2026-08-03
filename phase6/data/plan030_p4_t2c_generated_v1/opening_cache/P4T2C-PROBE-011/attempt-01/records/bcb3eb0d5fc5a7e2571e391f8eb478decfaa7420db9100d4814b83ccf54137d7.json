@@ -1,0 +1,91 @@
+{
+  "cache_key_hash": "bcb3eb0d5fc5a7e2571e391f8eb478decfaa7420db9100d4814b83ccf54137d7",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-08-03T07:57:34Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "case_context.requested_amount",
+        "user_profile.id_number"
+      ],
+      "persona_cooperation": "compliant",
+      "vague_terms": [
+        "单位给交的那个",
+        "拿出来",
+        "签了合同想取钱"
+      ]
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p4t2c_probe_011",
+    "fact_paths": [
+      "case_context.contract_number"
+    ],
+    "facts_hash": "ca1cacc4df76c07e55818e7703b17c7b4a571f41893a94cf6c249f18fa0be768",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "young_18_30",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "calm",
+      "knowledge_level": "medium",
+      "language_clarity": "clear",
+      "patience_turns": 8,
+      "style": "colloquial",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "a58c6355e539f0f6b9bf9e0f7e75c2eacde9441924f85ad9c74e16e4bc5d70a9",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.contract_number": "reveal_in_opening",
+      "case_context.requested_amount": "reveal_when_requested",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_when_requested",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_purchase"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 29,
+        "latency_ms": 925,
+        "prompt_tokens": 673,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 702,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 29,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "你好，我签了份合同想取公积金，合同号是CONTRACT_2025_6353，麻烦帮我看看怎么弄。",
+    "prompt_hash": "a58c6355e539f0f6b9bf9e0f7e75c2eacde9441924f85ad9c74e16e4bc5d70a9",
+    "prompt_tokens": 673,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 925,
+    "total_tokens": 702
+  },
+  "status": "success",
+  "updated_at": "2026-08-03T07:57:34Z"
+}

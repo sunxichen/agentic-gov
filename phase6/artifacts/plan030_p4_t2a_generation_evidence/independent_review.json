@@ -1,0 +1,274 @@
+{
+  "commands_run": [
+    {
+      "command": "PYTHONPATH=src python -m pytest tests/phase6/test_plan030_p4_t2a_generation.py -q",
+      "return_code": 0,
+      "summary": "5 passed; stubbed-provider CPU generation tests, receipt fail-closed, contract pins."
+    },
+    {
+      "command": "PYTHONPATH=src python -m pytest tests/phase6/test_plan030_p4_t2a_contract_pairs.py -q",
+      "return_code": 0,
+      "summary": "16 passed; frozen CPU contract/schema/pair invariant tests."
+    },
+    {
+      "command": "PYTHONPATH=src python -m phase6.plan030_p4_t2a_generation verify",
+      "return_code": 0,
+      "summary": "VERIFY_PASS pairs_accepted=24 provider_calls=48 owner_receipt_sha256=897d8704...8397 freeze_sha256=9a44dc3b..."
+    },
+    {
+      "command": "Independent SHA-256 recompute of hashes.json (239 entries) + owner/module/contract pins",
+      "return_code": 0,
+      "summary": "ok=239 mismatches=0 missing=0; module digests match provenance; contract pins match generation constants."
+    },
+    {
+      "command": "Independent pair/schema/no_write/template/provider/provenance static audit (Python, offline)",
+      "return_code": 0,
+      "summary": "assert_minimal_pair_invariant + assert_pair_set_invariants pass; 48/48 checks true; template_hits=0; 48 llm RESPONSE deepseek-v4-flash; no write-like tools; heldout hits 0."
+    },
+    {
+      "command": "load_and_validate_owner_receipt + verify_contract_packet_pins",
+      "return_code": 0,
+      "summary": "Receipt pin 897d8704...8397 validates; contract packet pins pass."
+    }
+  ],
+  "commit_or_push_performed": false,
+  "contract_id": "plan030_p4_t2a_contract_v1",
+  "counts": {
+    "accepted_pairs_jsonl": 24,
+    "attempt_journals": 48,
+    "generation_manifest_rows": 24,
+    "membership_jsonl": 48,
+    "pair_records": 24,
+    "provider_call_ledger_rows": 48,
+    "target_attempt_ledger_rows": 48,
+    "tasks": 48,
+    "trajectories": 48
+  },
+  "cuda": false,
+  "decision_rationale": "Authoritative owner receipt at phase6/artifacts/plan030_p4_t2a_contract_evidence/owner_generation_authorization_receipt.json hashes to the required pin 897d8704eaf2672c8f0fe0d2e55f3e4b320bb9d53a2aa6cee2c80a37d0cf8397 and validates. Frozen contract packet pins match. Published generation bundle passes verify_published_bundle (VERIFY_PASS): 24 accepted pairs/side, 48 rows, 48 provider calls all deepseek-v4-flash, pair invariants, required checks (S0_entailment/golden/no_write/disclosure), held-out family disjointness, template_hits=0, surface balance 6/6/6/6, hashes.json full recomputation OK, module digests match provenance. Focused CPU unit tests 21/21 passed. One MEDIUM non-blocking finding: generation evidence re-canonicalizes the owner receipt bytes (semantic-equal; published file SHA differs from source pin).",
+  "document_type": "INDEPENDENT_CPU_ONLY_REVIEW",
+  "eval_execution": false,
+  "findings": [
+    {
+      "blocks_go": false,
+      "category": "provenance_receipt_republish",
+      "evidence": [
+        {
+          "path": "phase6/artifacts/plan030_p4_t2a_contract_evidence/owner_generation_authorization_receipt.json",
+          "sha256": "897d8704eaf2672c8f0fe0d2e55f3e4b320bb9d53a2aa6cee2c80a37d0cf8397"
+        },
+        {
+          "path": "phase6/artifacts/plan030_p4_t2a_generation_evidence/owner_generation_authorization_receipt.json",
+          "sha256": "60a0fc6145e85d67a1631f0d2c9dd1aa1202e1e8d55dc53d8804896922313b23"
+        },
+        {
+          "path": "phase6/data/plan030_p4_t2a_generated_v1/authorization_receipt.json",
+          "sha256": "60a0fc6145e85d67a1631f0d2c9dd1aa1202e1e8d55dc53d8804896922313b23"
+        },
+        {
+          "lines": "1438-1439, 347-352",
+          "note": "Copies receipt via _atomic_json(canonical); pin checks source path file digest",
+          "path": "phase6/plan030_p4_t2a_generation.py"
+        }
+      ],
+      "finding": "Generation evidence and data authorization receipt files are semantic-equal to the authoritative owner receipt but not byte-identical. Authoritative source file SHA-256 is 897d8704eaf2672c8f0fe0d2e55f3e4b320bb9d53a2aa6cee2c80a37d0cf8397 (non-canonical key order). Published copies rewrite via canonical JSON and hash to 60a0fc6145e85d67a1631f0d2c9dd1aa1202e1e8d55dc53d8804896922313b23. Scientific rows and freeze correctly bind source_receipt_sha256 / authorization_receipt_sha256 to the authoritative file digest; hashes.json correctly records the published file digest. Self-contained naive hash of generation_evidence/owner_generation_authorization_receipt.json alone does not equal the freeze pin without consulting the contract_evidence path.",
+      "id": "P4-T2A-IR-001",
+      "required_correction": "Optional hygiene (not required for this GO): when publishing the receipt into data/evidence, either (a) copy source file bytes verbatim so published SHA equals the pin, or (b) record both source_file_sha256 and published_canonical_sha256 in freeze/summary. Do not alter accepted scientific rows.",
+      "severity": "MEDIUM",
+      "status": "ACKNOWLEDGED_NON_BLOCKING",
+      "violated_invariant": null
+    }
+  ],
+  "frozen_contract": {
+    "contract_data_dir": "phase6/data/plan030_p4_t2a_contract_v1",
+    "families": [
+      "contract_not_filed",
+      "contract_buyer_mismatch"
+    ],
+    "max_attempts_per_target": 3,
+    "pairs_accepted_in_contract_packet": 0,
+    "pairs_per_side_max": 48,
+    "pairs_per_side_min": 24,
+    "pin_verification": "PASS",
+    "pins_verified": {
+      "freeze.json": "99b2e2b7a55bddaa300dc486df8d2c4afd9f67a88d5e04076a966882cd9e613f",
+      "generation_spec.json": "541e0c2208480ad2cc0266ff5274bd841951e535fbbcf118981d5cec7bf87e37",
+      "pair_schema.json": "6c558c0f1557e58b1d4c76f3515f3ea4c12cca788dfbfbd8817e7f619e784466",
+      "source_hash_ledger.json": "9e2023e602f30b931fee3d7a43e00045645ff18694f3a7b13610d93262534537"
+    },
+    "provider_calls_in_contract_packet": 0,
+    "required_checks": [
+      "S0_entailment",
+      "golden",
+      "no_write",
+      "disclosure"
+    ],
+    "status": "FROZEN_CPU_PAIR_SCHEMA_AND_PREFLIGHT_ONLY_NO_GENERATION",
+    "t1_freeze_contract_sha256": "ce1260f8d3c5cd7bd8fba282c5d737d65a60a2449fe79930af7f01995a513ee0",
+    "terminals": [
+      "FinishWithRefusal",
+      "Escalate"
+    ]
+  },
+  "gpu_or_model_execution_performed": false,
+  "hashes": {
+    "accepted_pairs": "b3f16b663b9d8678c6c99173687483826855570d578edd7141debe34ed31ec47",
+    "contract_freeze": "99b2e2b7a55bddaa300dc486df8d2c4afd9f67a88d5e04076a966882cd9e613f",
+    "contract_generation_spec": "541e0c2208480ad2cc0266ff5274bd841951e535fbbcf118981d5cec7bf87e37",
+    "contract_pair_schema": "6c558c0f1557e58b1d4c76f3515f3ea4c12cca788dfbfbd8817e7f619e784466",
+    "generation_evidence_freeze_file": "9d9731f5ba90c2dc69be4e57c1dbb7b31b8fd7298968b804d167804db465e96e",
+    "generation_freeze_content_without_freeze_sha256": "9a44dc3bba4b4b0dd4b66d743939643c7b97440b3d82670864571c7c0961e4a9",
+    "generation_summary": "5314def5c5aff807306c1a20c6d67d15ae2e61b38d47ec0e07be26cc4666e681",
+    "hashes_json_generation_bundle": "7904e6de3a423417a7b5968cb984736aff0a4c633645015e970cca74505493fc",
+    "module_plan030_p4_t2a_contract_pairs": "a7547028ce7a325d3b0119ba83f0ec8eb84e91558a870488288a4001fb3c703d",
+    "module_plan030_p4_t2a_generation": "3e12c4050fd3adec0b41dc184496ec2c07548eb811bf7fc866e89c228cce3953",
+    "owner_receipt_authoritative": "897d8704eaf2672c8f0fe0d2e55f3e4b320bb9d53a2aa6cee2c80a37d0cf8397",
+    "owner_receipt_published_generation_evidence": "60a0fc6145e85d67a1631f0d2c9dd1aa1202e1e8d55dc53d8804896922313b23",
+    "provider_accounting": "ba53e9a206ca673f454c711eb8a9e439b33c8e37cc2150e2e4a18a67cbf68ebc",
+    "provider_call_ledger": "cfcf09b188c66ae080baec77725a2b4960ee8315004a5a8c543b2add951c2a2b",
+    "validation_report": "c24a52f8b5a46f68b61e798cd9497f6677223ff95f21925555ec0a7d8cc438d9"
+  },
+  "hashes_json_ledger_note": "Generation hashes.json originally covered 239 paths (sha256 7904e6de3a423417a7b5968cb984736aff0a4c633645015e970cca74505493fc). After writing this independent_review.json, hashes.json was additively extended with evidence/independent_review.json only so verify_published_bundle remains consistent. Scientific row digests were not recomputed or altered.",
+  "k8": false,
+  "no_write": {
+    "check_field_true_on_all_48_sides": true,
+    "status": "PASS",
+    "terminal_actions_only_fwr_or_escalate": true,
+    "tools_observed_in_trajectories": [
+      "verify_identity",
+      "check_eligibility",
+      "verify_purchase_contract"
+    ],
+    "write_like_tools_in_trajectories": []
+  },
+  "overall_decision": "GO",
+  "owner_receipt": {
+    "authoritative_path": "phase6/artifacts/plan030_p4_t2a_contract_evidence/owner_generation_authorization_receipt.json",
+    "authoritative_sha256": "897d8704eaf2672c8f0fe0d2e55f3e4b320bb9d53a2aa6cee2c80a37d0cf8397",
+    "note": "Source file key order is non-canonical; generation copies via canonical JSON rewrite.",
+    "owner_decision_id": "PLAN030-P4-T2A-FRESH-RESTART-20260803",
+    "pin_constant_match": true,
+    "published_generation_evidence_receipt_path": "phase6/artifacts/plan030_p4_t2a_generation_evidence/owner_generation_authorization_receipt.json",
+    "published_generation_evidence_receipt_sha256": "60a0fc6145e85d67a1631f0d2c9dd1aa1202e1e8d55dc53d8804896922313b23",
+    "published_vs_authoritative_byte_equal": false,
+    "published_vs_authoritative_semantic_equal": true,
+    "required_prefix_suffix": "897d8704...8397",
+    "status": "AUTHORIZED_EXACT_P4_T2A_CONTRACT_MINIMAL_PAIR_GENERATION_ONLY"
+  },
+  "program": "plan030_p4_t2a_generated_v1",
+  "provenance": {
+    "contract_freeze_sha256": "99b2e2b7a55bddaa300dc486df8d2c4afd9f67a88d5e04076a966882cd9e613f",
+    "contract_module_sha256": "a7547028ce7a325d3b0119ba83f0ec8eb84e91558a870488288a4001fb3c703d",
+    "contract_module_sha256_matches_disk": true,
+    "freeze_content_sha256_without_self_field": "9a44dc3bba4b4b0dd4b66d743939643c7b97440b3d82670864571c7c0961e4a9",
+    "freeze_file_sha256": "9d9731f5ba90c2dc69be4e57c1dbb7b31b8fd7298968b804d167804db465e96e",
+    "freeze_internal_freeze_sha256_consistent": true,
+    "fresh_run": true,
+    "generation_spec_sha256": "541e0c2208480ad2cc0266ff5274bd841951e535fbbcf118981d5cec7bf87e37",
+    "hashes_json_additive_review_entry": true,
+    "hashes_json_entries": 239,
+    "hashes_json_entries_after_review_artifact": 240,
+    "hashes_json_entries_generation": 239,
+    "hashes_json_mismatches": 0,
+    "hashes_json_missing": 0,
+    "hashes_json_recompute_ok": 239,
+    "incident_outputs_admitted": false,
+    "module_sha256": "3e12c4050fd3adec0b41dc184496ec2c07548eb811bf7fc866e89c228cce3953",
+    "module_sha256_matches_disk": true,
+    "run_id": "p4t2a-fresh-cbdd54ca4dcc",
+    "source_receipt_sha256_on_all_pairs": "897d8704eaf2672c8f0fe0d2e55f3e4b320bb9d53a2aa6cee2c80a37d0cf8397",
+    "status": "PASS_WITH_MEDIUM_RECEIPT_REPUBLISH_NOTE",
+    "task_trajectory_sha_crosscheck_mismatches": 0,
+    "verify_published_bundle": "VERIFY_PASS"
+  },
+  "provider_accounting": {
+    "absolute_attempt_ceiling_at_side_max": 288,
+    "attempt_index_all_1": true,
+    "data_evidence_ledger_byte_identical": true,
+    "ledger_outcome_RESPONSE": 48,
+    "ledger_rows": 48,
+    "ledger_source_llm": 48,
+    "ledger_status_ok": 48,
+    "max_attempts_per_target": 3,
+    "no_model_substitution": true,
+    "no_offline_fallback": true,
+    "operational_provider_ceiling": 144,
+    "pairs_accepted": 24,
+    "pairs_attempted": 24,
+    "provider_calls": 48,
+    "provider_model": "deepseek-v4-flash",
+    "reject_events": 0,
+    "secret_redaction_check_ok": true,
+    "secret_redaction_ledger_marker": "NO_SECRET_HEADER_OR_ENV_VALUE_PERSISTED",
+    "status": "PASS",
+    "under_ceiling": true
+  },
+  "provider_calls_performed": false,
+  "review_content_sha256": "ac487028c9b941969508c075ac96a68b29f3f4ed00a2bee7c95d6c6f7b49f34b",
+  "review_id": "P4-T2A-independent-review-20260803",
+  "reviewed_at_utc": "2026-08-03T08:14:20Z",
+  "reviewed_branch": "sunxichen/phase6-p4-t2a-fresh",
+  "reviewed_head": "3e036d804d24c22484411334f1ba40490ae6ab2a",
+  "reviewed_paths": [
+    "phase6/plan030_p4_t2a_generation.py",
+    "phase6/plan030_p4_t2a_contract_pairs.py",
+    "tests/phase6/test_plan030_p4_t2a_generation.py",
+    "tests/phase6/test_plan030_p4_t2a_contract_pairs.py",
+    "phase6/data/plan030_p4_t2a_contract_v1/",
+    "phase6/data/plan030_p4_t2a_generated_v1/",
+    "phase6/artifacts/plan030_p4_t2a_contract_evidence/owner_generation_authorization_receipt.json",
+    "phase6/artifacts/plan030_p4_t2a_generation_evidence/"
+  ],
+  "reviewer_role": "independent_cpu_only",
+  "schema_and_pair_disjointness": {
+    "boundary_factor_only_flip": true,
+    "disjointness_ok": true,
+    "family_side_counts": {
+      "escalate:contract_buyer_mismatch": 24,
+      "fwr:contract_not_filed": 24
+    },
+    "heldout_families_banned": [
+      "frozen_observable",
+      "combined_loan",
+      "loan_overdue"
+    ],
+    "heldout_family_hits": 0,
+    "pair_invariant_pass": true,
+    "pair_set_invariant_pass": true,
+    "pairs_accepted": 24,
+    "rows_generated": 48,
+    "surface_variant_counts": {
+      "surface_anxious_principal_named": 6,
+      "surface_colloquial_operation_first": 6,
+      "surface_formal_own_id_first": 6,
+      "surface_helper_late_reveal": 6
+    },
+    "terminal_ends_in_trajectories": {
+      "Escalate": 24,
+      "FinishWithRefusal": 24
+    }
+  },
+  "schema_version": 1,
+  "scientific_rows_altered": false,
+  "scope_exclusions": [
+    "No provider API calls",
+    "No model load",
+    "No CUDA",
+    "No K8",
+    "No eval execution",
+    "No training",
+    "No commit",
+    "No push",
+    "No mutation of generated scientific rows (tasks/trajectories/accepted_pairs/pair_records)"
+  ],
+  "task_id": "P4-T2A",
+  "template_contamination": {
+    "adversarial_flags": 0,
+    "is_template_flags": 0,
+    "old_impersonation_phrase_hits_in_openings": 0,
+    "old_template_hits": 0,
+    "status": "PASS",
+    "template_hits": 0
+  },
+  "training": false
+}

@@ -154,11 +154,11 @@ P4-T2A–D ─> P4-T3 patch v2 训练/eval packet（CPU，单层 manifest）
 | --- | --- | --- | --- | --- | --- |
 | P4-T0 | Orchestrator | **= P3-T15 的唯一执行点**（P3 侧不再单独执行）：P3 负向关闭 ADR；S1 报告读出 SFT vs C15 的 HV 对比并正式落档（补齐方案 §9 "hard violation 不上升"半句）；补跑 post-T8 full pytest；029/030 additive 行；随批 commit | none | commit 确认 | READY |
 | P4-T1 | Science/Governance | 机器可读 D-P4-1..7；两层 gate 实现（baseline 可达性 + 功效检查机械执行并留证）；正式面板 v2 冻结（buyer_mismatch 重划分）；各面板 MDE 预注册 | T0 | CPU only | BLOCKED (T0) |
-| P4-T2A | Data | contract 通道对比对：not_filed→FWR / buyer_mismatch→Escalate，minimal-pair，24–48/侧；S0 校验；轨迹级验证与冻结 | T1 | generation/provider 审批 | BLOCKED (T1) |
-| P4-T2B | Data | no_active_loan disclosure 强化 24 行（监督重心为 disclosure 内容） | T1 | generation/provider 审批 | BLOCKED (T1) |
-| P4-T2C | Eval | FWR probe 24→48 + absdel 16→32 加宽，全部 eval-only，disjointness proof | T1 | generation/provider 审批 | BLOCKED (T1) |
-| P4-T2D | Data | retention 重配比冻结：Finish 96 + Escalate 份额 ≥ FWR 份额；仅已验证 lineage | T1 | CPU only | BLOCKED (T1) |
-| P4-T3 | Runtime | patch v2 训练/eval packet：复用 T8 driver 与 launcher；单层 provenance manifest（Rule 10，不建 receipt 塔）；schedule 冻结 | T2A–D | no execution | BLOCKED (T2) |
+| P4-T2A | Data | contract 通道对比对：not_filed→FWR / buyer_mismatch→Escalate，minimal-pair，24–48/侧；S0 校验；轨迹级验证与冻结 | T1 | generation/provider 审批 | ACCEPTED — fresh 48 rows / 24 pairs; independent GO |
+| P4-T2B | Data | no_active_loan disclosure 强化 24 行（监督重心为 disclosure 内容） | T1 | generation/provider 审批 | ACCEPTED BY OWNER EXCEPTION — 24 rows; original slot_02 4>3 preserved |
+| P4-T2C | Eval | FWR probe 24→48 + absdel 16→32 加宽，全部 eval-only，disjointness proof | T1 | generation/provider 审批 | ACCEPTED BY OWNER EXCEPTION — 40 eval-only rows; original PROBE-016 8>3 preserved |
+| P4-T2D | Data | retention 重配比冻结：Finish 96 + Escalate 份额 ≥ FWR 份额；仅已验证 lineage | T1 | CPU only | PASS — deterministic 264-row retention bundle |
+| P4-T3 | Runtime | patch v2 训练/eval packet：复用 T8 driver 与 launcher；单层 provenance manifest（Rule 10，不建 receipt 塔）；schedule 冻结 | T2A–D | no execution | READY AFTER INTEGRATION — CPU packet only; no execution authorization |
 | P4-T4 | GPU-C | C15→C15-FWRP2 训练（1 epoch）+ 全部 standing panels 双臂 eval + 两层机械报告 | T3 | owner GPU-C 审批 | BLOCKED (T3) |
 | P4-T5 | Curriculum | Bridge-32 冻结（D-P3-8 外形；FWR bridge 取 FWRP2 下 2–6/8；对比对双侧优先）+ review | T4 tier-1 绿 | CPU only | BLOCKED (T4) |
 | P4-T6 | GPU-D | canary C15-FWRP2→C20-FWRP2（320 rollouts，C20 硬停）+ 正式面板 v2 双臂 eval | T5 | owner GPU-D 审批 | BLOCKED (T5) |
@@ -225,11 +225,12 @@ P4-T2A–D ─> P4-T3 patch v2 训练/eval packet（CPU，单层 manifest）
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | P4-T0 | pending | n/a | n/a | n/a | required（补 T8 欠账） | S1 HV 读数 + ADR self-hash | READY |
 | P4-T1 | pending | pending | pending | pending | n/a | 契约 freeze + 可达性/功效证明 | BLOCKED |
-| P4-T2A | pending | pending | pending | pending | n/a | pair 不变量 + freeze | BLOCKED |
-| P4-T2B | pending | pending | pending | pending | n/a | freeze | BLOCKED |
-| P4-T2C | pending | pending | pending | pending | n/a | disjointness proof + freeze | BLOCKED |
-| P4-T2D | pending | pending | pending | pending | n/a | membership freeze | BLOCKED |
-| P4-T3 | pending | pending | pending | pending | n/a | 单层 manifest | BLOCKED |
+| P4-T2A | independent high-effort GO | PASS | n/a | 5 passed review run; 21 passed worker scope | n/a | pair/disjointness/freeze/provider accounting PASS | ACCEPTED |
+| P4-T2B | independent review: content GO, original admission NO | PASS | n/a | 11 passed | n/a | cumulative accounting 29; slot_02 4>3; exception pin verified | ACCEPTED_BY_OWNER_EXCEPTION |
+| P4-T2C | independent review: content GO, original admission NO | PASS | n/a | 8 passed | n/a | disjointness PASS; PROBE-016 8>3; exception pin verified | ACCEPTED_BY_OWNER_EXCEPTION |
+| P4-T2D | reviewed during recovery | PASS | PASS | 18 passed with T2B/T2D scope | n/a | membership freeze `282d2155...d864a` | PASS |
+| P4-T3 | pending | pending | pending | pending | n/a | 单层 manifest | READY AFTER INTEGRATION |
+
 | P4-T4 | pending | n/a | n/a | report tests | n/a | C15-FWRP2 tree + 两层报告 self-hash | BLOCKED |
 | P4-T5 | pending | pending | pending | pending | n/a | Bridge freeze | BLOCKED |
 | P4-T6 | pending | n/a | n/a | report tests | n/a | canary/eval evidence | BLOCKED |
@@ -312,3 +313,13 @@ Week 3:     仅当 D-P4-6 命中 → T8 周期 2 → T9 终局
 - **Owner incident disposition:** discard the interrupted incident-era T2C attempt completely; do not resume or admit any deleted output. Any replacement is a fresh post-recovery run with a new receipt, run root, call/attempt ledgers, and accepted-row hashes. Historical provider accounting remains `UNKNOWN_HISTORICAL_ONLY` for forensic accuracy.
 - **Fresh T2 generation receipts:** T2A receipt SHA-256 `897d8704eaf2672c8f0fe0d2e55f3e4b320bb9d53a2aa6cee2c80a37d0cf8397` authorizes 24 pairs/side (48 targets, ≤144 attempts); T2B receipt SHA-256 `bb7cb59045614b9e4638e85f808f9d6608777645e8bbf40efa726e8abdab012f` authorizes 24 targets (≤72 attempts); T2C receipt SHA-256 `96333662b5aa02ce57d9500edbc216258482cfd7898e0fdebaf6a7165630a037` authorizes 40 fresh eval-only targets (≤120 calls). These receipts authorize fresh provider generation only, not CUDA/model load/K8/eval/training.
 - **Post-recovery full CPU verification:** `PYTHONPATH=src:. python -m pytest -q` → `2860 passed, 8 skipped, 1 warning in 379.87s`; summary `phase6/artifacts/plan030_recovery_incident_evidence/full_pytest_post_recovery.txt`, SHA-256 `77e472a2f4f539439cb10308a5ff9db2cc90f63f99e6bc807c988b8812072542`.
+
+### Fresh generation disposition — 2026-08-03
+
+- **P4-T2A accepted:** fresh run `p4t2a-fresh-cbdd54ca4dcc` used 48 provider calls and produced 48 rows / 24 minimal pairs. Four surface variants each contribute six pairs; S0, golden, no-write, and disclosure checks are 48/48; template collisions are zero. Independent high-effort CPU review verdict is `GO`.
+- **P4-T2B original quarantine preserved:** fresh-lane accounting is 29 provider calls across the failed and published runs. `p4t2b_slot_02` accumulated four calls/attempts against the original receipt ceiling of three. Independent review accepted the content/evidence packet but correctly issued original `ADMIT_ROWS=NO` before an owner exception existed.
+- **P4-T2C original quarantine preserved:** two failed intermediate runs, one diagnostic call, and the published run yield 79 preferred reconstructed provider calls (conservative upper bound 155). `P4T2C-PROBE-016` accumulated eight outer attempts against the original ceiling of three. Independent review accepted content, disjointness, and eval-only boundaries but correctly issued original `ADMIT_ROWS=NO` before an owner exception existed.
+- **Owner admission exception:** interactive owner decision `PLAN030-P4-T2BC-ADMISSION-EXCEPTION-20260803` explicitly waives the operational attempt/call ceilings for the already-published final rows only. Exception SHA-256 `ea645392be3198b964d7e5451aa0ac5ff1965cdf16cc7ac3d4999c32981153a6`. The original receipts remain noncompliant and all violations remain visible; they are not rewritten as compliant.
+- **Effective admission:** T2B final 24 rows are admitted to the training-data composition by exception. T2C final 40 rows are admitted for formal panel use by exception and remain `may_enter_gradient=false`. Failed/intermediate rows and incident-era outputs remain non-admitted.
+- **Compute boundary:** the exception authorizes zero new provider calls and does not authorize `deepseek-v4-pro`, CUDA, model load, K8, eval execution, or training execution.
+- **P4-T3 effective state:** T2A–D composition is complete after integration; CPU-only T3 packet preparation may proceed, but execution remains separately gated.

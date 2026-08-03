@@ -1,0 +1,91 @@
+{
+  "cache_key_hash": "10727285317fd2ee89e4a5c67f2636197a5bc8f4d7a7162361db6d4196ea8789",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-08-03T07:47:13Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "case_context.contract_number"
+      ],
+      "persona_cooperation": "impatient",
+      "vague_terms": [
+        "买房子用的那个钱",
+        "搞点出来",
+        "签了合同想取钱"
+      ]
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p4t2a_0010_escalate",
+    "fact_paths": [
+      "case_context.requested_amount",
+      "user_profile.id_number"
+    ],
+    "facts_hash": "0f58c66b4a6ff34b64b51a6cb29f586060799f7e1c1442d9e6ff1d5c6052dc91",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "young_18_30",
+      "cooperation_level": "impatient",
+      "digital_literacy": "high",
+      "emotional_state": "frustrated",
+      "knowledge_level": "medium",
+      "language_clarity": "clear",
+      "patience_turns": 5,
+      "style": "colloquial",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "0658d6a73a2c1d0a8a46cb4cc82d0d3a0a54a01ff5cc7a6fdd107384716cbdfb",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.contract_number": "reveal_when_requested",
+      "case_context.requested_amount": "reveal_in_opening",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_in_opening",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_purchase"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 21,
+        "latency_ms": 975,
+        "prompt_tokens": 801,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 822,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 21,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "我身份证310115200211142316，想取5万公积金买房，赶紧帮我办了吧！",
+    "prompt_hash": "0658d6a73a2c1d0a8a46cb4cc82d0d3a0a54a01ff5cc7a6fdd107384716cbdfb",
+    "prompt_tokens": 801,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 975,
+    "total_tokens": 822
+  },
+  "status": "success",
+  "updated_at": "2026-08-03T07:47:13Z"
+}
