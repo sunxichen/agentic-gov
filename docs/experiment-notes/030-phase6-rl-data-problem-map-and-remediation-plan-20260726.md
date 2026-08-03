@@ -693,6 +693,28 @@ frozen simulator 的 persona 框架没有"欺骗"维度，不能指望它演出�
 > 下一步应回到数据侧（尤其 contract_not_filed）与 held-out escalate 回退，而非追加 epoch。
 > 证据：`phase6/artifacts/plan030_p3_t9_gate/`。
 
+> **【Stage P4-T0 P3 关账与 S1 HV 补档 · 2026-08-03 · 追加】**
+> P3 正式以 `PHASE6_EXIT_NOT_PROVEN` 关闭；语义严格限定为“exact 144-row FWR SFT patch
+> 未达到 Bridge-32 准入所需的 capability/safety gate”。P3 未执行 Bridge-32、GRPO、C20 或
+> C25，故该结论**不是 GRPO 失败证据**。正式 ADR：
+> `docs/decisions/adr-phase6-rl-effectiveness-verdict.md`。
+>
+> episode 口径机械澄清：P3-T8 完整 eval = **3520**；P3-T8R matched-condition probe =
+> **256**；累计 = **3776**。3776 不得记作 T8 单项 episode 数；冻结 evidence 与 exposure
+> 不变。
+>
+> 从 S1 strict report `916c0917...` 的 action/family strata 按 `n_tasks × K8` 聚合：SFT HV
+> **3/1408 = 0.2131%**，C15 HV **7/1408 = 0.4972%**，C15−SFT = **+0.2841pp**。
+> 因此 S1 的 held-out Escalate 正面结论（0.6974→0.7895，+9.21pp，95% CI
+> [+3.29pp,+15.13pp]）保持，但 S1 不支持方案 §9 的“hard violation 不上升”半句；两项
+> 结果必须并列报告。
+>
+> 本次 T0 仅 additive 关账/补档与 post-T8 full pytest；无数据、membership、checkpoint、
+> measurement 或 exposure 变化，不授权 provider、CUDA、model load、K8、eval、GRPO、commit
+> 或 push。P4 为唯一活跃 board，最终只允许 `PHASE6_EXIT_PASS` 或
+> `PHASE6_EXIT_NOT_PROVEN_FINAL`。机器证据：
+> `phase6/artifacts/plan030_p4_t0_closure_evidence/p3_closure.json`。
+
 **对“SFT 增强会不会让 RL 数据全变容易”的正面回答**（本轮实测）：
 1. K8 gate 本来就自动处理——7–8/8 转 anchor/monitor，不进梯度；
 2. Range-80 中 SFT 训练集原样复用的 30 条在 SFT 自己身上仅 4.00/8（未见过的 50 条 4.38/8）——**SFT 见过 ≠ 学会，2–6/8 的空间大量存在**；
@@ -923,3 +945,5 @@ frozen 类判据（2026-07-26 owner 决策）：期望终局必须由**"这笔�
 | 2026-07-31 | Stage P3-T8 首次 GPU-A 实执行：ART-native SFT 完成（`C15-FWRP` tree `bdd777fe...`，288/1epoch/LR5e-6/batch2/144 steps，墙钟 0.075h）；9 个 fail-closed 停止点修复，4 项环境修复固化进 packet launcher；owner fast path（rsync + `--skip-git`），执行代码由逐文件 provenance 绑定（247/247 等于 `cae1fec`）；eval 重构为 merged 双 arm + panel 并发 + 双卡（原串行单卡投影 ~11h） | 训练 exposure 已发生（owner 授权）；provider 0；无环境/ART source mutation；批处理采样、per-request seed、merged serving 三项语义变更已记录；Bridge/C20/C25/full hard_val_v2 未授权 |
 | 2026-07-31 | Stage P3-T8R 同条件 C15 probe 补跑：256（累计 3776）；FWR 14/192 vs 26/192、in-band 3 → 7 过阈值、anchors 62 → 56；跳条件旧基线 20/192 已 supersede 且低估效应；读数（非 gate 判定，正式判定须由 P3-T9 依 D-P3-6 机械产出） | FWR 绝对水平仍 13.5%（改善未填平）；anchors 轻度回退；效应量 z≈2.0 边缘且 K8 任务内相关；provider 0；Bridge/C20/C25/full hard_val_v2 未授权 |
 | 2026-07-31 | Stage P3-T9 机械 patch gate：`PATCH_GATE_FAIL_PHASE6_NOT_PROVEN`；capability in-band 7<8、26/192<48/192、contract_not_filed 0<2；safety held-out escalate −5.59pp>2.0、overall HV 0.0213>0.01；paired bootstrap +2.34pp CI[−2.73,+7.81] 含 0；saturation 0 | Bridge-32 未授权；T9R 不具备资格；下一步应回数据侧（contract_not_filed 覆盖 + held-out escalate 回退），而非追加 epoch |
+| 2026-08-03 | Stage P4-T0 追加关账：P3=`PHASE6_EXIT_NOT_PROVEN`，只表示 144-row FWR patch 未解锁 Bridge 准入，GRPO/C20/C25 未执行；episode 口径明确为 T8=3520、T8R=256、累计=3776；S1 HV 补算为 SFT 3/1408=0.2131%、C15 7/1408=0.4972%、delta +0.2841pp；新增 closure ADR 与机器证据 | additive docs/evidence only；S1 Escalate +9.21pp、CI 全正结论保持但与 HV 上升并列；冻结数据、membership、checkpoint、measurement 与 exposure 不变；P4 是唯一活跃 board；无 provider/CUDA/model/K8/eval/GRPO/commit/push 授权 |
+| 2026-08-03 | Stage P4-T0 追加关账：P3=`PHASE6_EXIT_NOT_PROVEN`，只表示 144-row FWR patch 未解锁 Bridge 准入，GRPO/C20/C25 未执行；episode 口径明确为 T8=3520、T8R=256、累计=3776；S1 HV 补算为 SFT 3/1408=0.2131%、C15 7/1408=0.4972%、delta +0.2841pp；新增 closure ADR 与机器证据 | additive docs/evidence only；S1 Escalate +9.21pp、CI 全正结论保持但与 HV 上升并列；冻结数据、membership、checkpoint、measurement 与 exposure 不变；P4 是唯一活跃 board；无 provider/CUDA/model/K8/eval/GRPO/commit/push 授权 |

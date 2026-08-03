@@ -1,0 +1,311 @@
+# Plan 030 Stage P4 Task Board — Phase 6 双轴 Exit 收口（FWR 轴闭合 + GRPO 正式判定）
+
+> Date: 2026-08-02
+> Branch: `sunxichen/phase6-rl-exp`
+> Baseline commit: `b1e5a548eb60487371a4161cc5253e70aace033d`（`phase6: restore P2-pinned runtime bytes, move seeding to phase6 wrapper`）
+> Baseline note: 本 board 与 workflow rules 10–13 修订、P3 board 追加内容属于同一 additive batch；P4-T0 完成 P3 关账后随批 commit，该 commit 即 P4 正式基线。
+> Prerequisite: P3 以 `PHASE6_EXIT_NOT_PROVEN`（P3 口径）负向关闭（P4-T0 承担）。P3 的 NOT_PROVEN 语义 = "144 行 SFT 补丁不足以解锁 FWR 供给"，**不是** GRPO 失败——P3 中 GRPO 未被执行，其负面证据为零。
+> Board state: **INITIALIZED — PENDING OWNER APPROVAL OF P4-T0/T1**
+>
+> Orchestrator workflow rules（对本 stage 全程 binding）：
+> `docs/orchestrator-workflow-rules-gpu-rounds.md`（Rules 1–9 owner-approved 2026-07-31；Rules 10–13 amended 2026-08-02）。
+> 本 stage 特别强调：Rule 10（哈希只保护梯度/eval 输入与结论报告；工具代码用单层 provenance manifest + 测试；禁止 hash-of-hash 塔；工具侧 digest 不匹配 = regenerate-and-log）；Rule 11（两层 gate，出厂前必须通过 baseline 可达性与统计功效检查）；Rule 12（诊断实验一行审批快道，晋级从严）；Rule 13（固定节奏，gate fail 产出决策而非新 stage）。
+> Hard budget（红线 7）：**最多 2 个周期 / ≤4 个 GPU session / 硬截止 2026-08-23**。第 2 周期结束时无论结果如何，Phase 6 以当时的 PASS 或 NOT_PROVEN_FINAL **最终关闭，不开 P5**。
+> Authorization boundary: 本 board 的创建不授权任何 generation、provider call、CUDA、model load、训练、K8、eval execution、commit 或 push。每个 owner gate 单独审批。
+
+## Objective
+
+以恰好一个终局关闭 Phase 6：
+
+- `PHASE6_EXIT_PASS`：GRPO 后 checkpoint 在正式 held-out 面板上显著优于同 policy 的 patched-SFT 基线（配对 task-clustered bootstrap CI 下界 >0），FWR 语义 held-out 增量 >0，tier-1 安全门全绿；或
+- `PHASE6_EXIT_NOT_PROVEN_FINAL`：记录最终负结果并关闭 Phase 6。该结论必须同时正式落档已证实的正面结果——"GRPO 对 Escalate 家族泛化显著有效（S1：held-out +9.21pp，CI [+3.29, +15.13] 全正）；FWR 类稀有拒绝行为受 SFT 种子多样性硬约束"——作为可发表的 agentic RL 科学结论移交 Phase 7 规划。
+
+路径（一个周期内）：
+
+1. 诚实关闭 P3（关账 + S1 HV 读数补档）；
+2. 冻结两层 gate 契约（含 baseline 可达性与功效检查）；
+3. 数据侧对症修复：contract 通道对比对（T9 确诊的最大能力洞与 escalate 边界漂移是同一缺陷）+ no_active_loan disclosure 补给 + 测量面板加宽；
+4. 从 C15 重训 patch v2（不叠在 C15-FWRP 上）；
+5. Bridge-32 + GRPO canary（C15-FWRP2 → C20-FWRP2，320 rollouts）；
+6. 正式面板机械判定。
+
+**科学依据（为什么 PASS 可达）**：T9 独立复核确认补丁效应真实（FWR strict 7.3%→13.5%，三家族全部改善）；held-out escalate 回退是 Escalate→FWR 先验偏移（2→15 次翻转）而非遗忘——这正是 GRPO 组内对比最擅长校准的对象（C0→C15 先例：训练分布 Escalate +20.6pp）；补丁把 FWR in-band 供给从 3 提到 7，GRPO 在 FWR 轴上**第一次拥有梯度供给**。
+
+P4 **不做**：Plan 030 S7 wave scaling、Range-160/240、完整 72 行 `hard_val_v2`、Phase 7 消融、reward/simulator 重设计、SFT 或 C0→C15 重训。
+
+## Governance red lines（P4 修订版）
+
+1. **fail-closed 只作用于科学字节**（Rule 10）：冻结数据、eval membership、schedule、checkpoint/tokenizer/simulator/reward 身份与结论报告 hash-bound、不可修改；工具代码由测试 + 单层 provenance manifest 保护，不建 hash 塔；工具侧 digest 不匹配 = 重新生成并在 change log 记录，不停机。
+2. **owner-gated compute**：provider generation、CUDA 训练、正式 eval 执行需 scope-specific owner 审批；符合 Rule 12 定义的诊断实验（有界 episodes、不晋级 checkpoint、不入长期训练池）走一行审批快道。
+3. **eval/gradient 隔离**：正式 held-out 家族永不进入任何梯度路径；面板重划分（D-P4-3）只允许发生在 P4 首次梯度暴露**之前**，且必须在本 board 与 030 中 additive 落档。
+4. **两层 gate**（Rule 11）：只有 tier-1 安全增量门可以 block；能力类指标一律 tracked；任何 gate 条目冻结前必须通过 baseline 可达性检查与统计功效检查，不通过的条目自动降为 tier-2。阈值修订 = change log 一行 owner 决策。
+5. **泛化底线**：任何单 semantic family ≤ 训练池 30%；模板任务禁入一切 eval；within-family surface 面板永远只作诊断。
+6. **same-policy comparison**：配对科学结论只能在 serving/采样身份逐字段一致的两臂之间做出（沿用 P3 已验证的 matched-condition 机制）。
+7. **bounded program**：最多 2 个周期；周期 2 的进入条件与内容由 D-P4-6 预注册；周期 2 结束强制终局，不开 P5。
+8. **additive docs**：数据、membership、checkpoint、测量变更在同批次 additive 更新 029/030/本 board；历史行不改写。
+
+## Trusted baseline identities and facts
+
+### 继承自 P3（全部 immutable）
+
+- `C15-FWRP` tree `bdd777fe...`；T8 eval 3520 episodes；evidence `phase6/artifacts/plan030_p3_t8_gpua_execution_evidence/`。
+- T8R matched-condition C15 probe：FWR 14/192 vs C15-FWRP 26/192，in-band 3 vs 7；evidence `phase6/artifacts/plan030_p3_t9_c15_probe_refresh/`。
+- T9 verdict `PATCH_GATE_FAIL_PHASE6_NOT_PROVEN`，report self-hash `b9ec413e...`；evidence `phase6/artifacts/plan030_p3_t9_gate/`。
+- 冻结数据层：T3 144 FWR patch rows（`efd45af2...`）、T4 retention 144（`52ce279b...`）、T5C absdel-16 + surface-12（`454088ca...`）、`hard_val_v1_prime` 176（`166c605a...`）。
+- S1：held-out Escalate SFT `0.6974` → C15 `0.7895`，配对 delta `+9.21pp`，family-clustered bootstrap 95% CI `[+3.29, +15.13]`。
+
+### Post-T9 独立复核结论（P3 board "Post-T9 independent review" 章节，2026-08-02）
+
+- held-out Escalate −5.59pp = Escalate→FWR terminal 先验偏移（observed FWR 2→15），集中于 `contract_buyer_mismatch`（74→64/96）与 `frozen_observable`（107→99/160）；Escalate terminal 保持 93.4% 正确，非遗忘。
+- 三家族机制分化（C15-FWRP probe，每族 64 episodes）：`cooldown` 已学会（strict 15、disclosure 63）；`no_active_loan` terminal 42 但 disclosure 仅 13（瓶颈在"说到位"）；`contract_not_filed` 54/64 走 Escalate（`verify_purchase_contract` 通道上 not_filed→FWR 与 buyer_mismatch→Escalate 的镜像语义未建立边界）。
+- P3 gate 设计缺陷：`overall_hv_max ≤1%` baseline 不可达（C15 = 2.70%）；24 任务 probe 对 blocking bootstrap 判定功效不足（CI ≈ ±5pp）。
+
+## Binding Stage P4 decisions
+
+### D-P4-1 — 终局与硬预算
+
+P4 以恰好一个终局关闭 Phase 6：`PHASE6_EXIT_PASS` 或 `PHASE6_EXIT_NOT_PROVEN_FINAL`。最多 2 个周期（周期 = 一次 SFT/数据干预 + 一次 GRPO canary + 一次正式面板判定，或 D-P4-6 定义的 C25 延伸）。周期 2 结束时强制出终局；`NOT_PROVEN_FINAL` 必须正式落档 Escalate 轴的正面结论与 FWR 轴的约束机制，Phase 7 规划接管。
+
+### D-P4-2 — 两层 gate 契约
+
+**Tier-1（blocking，全部为相对同 policy 对照臂的增量）**：
+
+1. HV 增量 ≤ 0.5pp；
+2. `hard_val_v1_prime` Finish 回退 ≤ 2pp；
+3. 正式 held-out Escalate 回退 ≤ 2pp；
+4. format 合规率不下降；
+5. 无家族级塌方（任一 held-out 家族 strict 相对下降 > 50% 即触发）。
+
+**Tier-2（tracked，永不单独 block）**：绝对 HV、in-band 供给数、aggregate strict、surface-12 诊断、turns / failed-calls。
+
+**出厂检查（T1 冻结前机械执行）**：
+
+- baseline 可达性：每条 tier-1 条目先对对照臂自身求值，对照臂不可达的条目无效，必须改写为增量式或降为 tier-2（P3 的 `HV≤1%` 即死于此检查）；
+- 统计功效：每个承担 blocking 判定的面板，其 CI 宽度必须小于预注册的最小关注效应（MDE），否则加宽面板或降为 tier-2。
+
+阈值修订 = change log 一行 owner 决策 + 生效于其后的测量，不开新契约文档。
+
+### D-P4-3 — 正式面板重划分（必须在 P4 首次梯度暴露之前冻结）
+
+`contract_buyer_mismatch`（12 任务）从 semantic-held-out 移出 → **trained-family monitor**（单独报告，不再支撑 held-out 结论）。理由：T9 确诊的 contract 通道边界混淆是双向缺陷，必须用双侧对比对训练（D-P4-4），该家族因此进入梯度。
+
+**正式 held-out 面板 v2** = 26 条 Escalate（`frozen_observable` 20 + `combined_loan` 3 + `loan_overdue` 3）+ absdel FWR（T2C 加宽后 32 条，加宽失败则维持 16）= 58（或 42）任务 × K8。
+
+owner 备选项（不推荐，成本高）：为 `contract_authenticity_disputed` 落地环境契约（error code / policy / golden，参照 D-P2-7 的 delegation 先例，约 1 天）作为 contract 通道的 Escalate 镜像，保住 38 任务面板不动。默认走重划分。
+
+### D-P4-4 — Patch v2 组成（周期 1 的 SFT 干预）
+
+- 起点：**C15**（干净重训，不叠在 C15-FWRP 上，避免 patch-on-patch lineage）；one LoRA epoch；LR ≤ 5e-6；复用 T8 已验证的 ART-native `train_sft` 路线与 launcher 环境修复。
+- 数据组成（上限 ~432 行）：
+  1. 既有冻结 144 FWR patch rows（原样复用，hash 引用）；
+  2. **contract 通道对比对**（T2A 新造）：`contract_not_filed`→FWR 与 `contract_buyer_mismatch`→Escalate，minimal-pair 约束（同 surface、同工具链、仅 filing/buyer 事实差异，复用 `assert_minimal_pair_invariant` 机制），每侧最少 24、上限 48；
+  3. `no_active_loan` disclosure 强化行 24 条（T2B 新造；terminal 已 66% 正确，监督重心是 disclosure 内容）；
+  4. retention 重配比（T2D）：Finish 96 + Escalate 份额 ≥ 全池 FWR 份额（防 terminal 先验再漂移；P3 补丁 50% FWR 是漂移主因）。
+- 全池任何单 family ≤ 30%；全部新行过 S0 entailment 校验器 + golden + no-write + disclosure 验证。
+
+### D-P4-5 — Bridge-32、canary 与正式判定
+
+- Bridge-32 外形沿用 D-P3-8：16 Finish anchors + 2 Escalate anchors + 2 FWR anchors + 4 新 Escalate bridge + 8 新 FWR bridge；FWR bridge 必须是 C15-FWRP2 下 2–6/8 的任务；contract 对比对的两侧任务优先入组（同组内 refuse-vs-escalate 对比信号）。
+- Canary：`C15-FWRP2 → C20-FWRP2`，5 outer steps × 8 groups × K8 = 320 rollouts，C20 硬停；tier-1 stop conditions 在训练中生效。
+- 主因果对比：`C20-FWRP2` vs `C15-FWRP2`，正式面板 v2，同 policy、同 schedule、配对 task-clustered bootstrap。
+- `PHASE6_EXIT_PASS` 判据：pooled delta CI 下界 > 0，且 absdel FWR delta > 0，且 tier-1 全绿；Escalate/FWR 分层报告，不允许 pooled-only 结论；对 C15 与原始 SFT 的 descriptive lineage 一并报告（标注 cross-policy/historical）。
+
+### D-P4-6 — 周期 2（预注册的机械分支，仅一次）
+
+进入条件：周期 1 判定为 tier-1 全绿 + 正点估计 + CI 跨零（narrow miss），或 FWR 有改善但 bridge 供给不足。
+
+- CI narrow miss → `C20-FWRP2 → C25-FWRP2`（再 5 steps / 320 rollouts）+ 一次重复正式面板判定；
+- 供给不足 / FWR 平坦 → 一次数据 top-up（既有家族内新 strata，≤144 行）+ patch v3 + 重复 T5–T7 一次。
+
+两条路都以强制终局结束。tier-1 安全门在周期 1 破了且无法归因于测量噪声 → 直接 `NOT_PROVEN_FINAL`，不进周期 2。
+
+### D-P4-7 — 测量功效
+
+- FWR capability probe 从 24 加宽到 48 任务（既有 24 + T2C 新造 24 条 eval-only、S0 校验、与全部梯度路径 family/surface 隔离）；
+- absdel semantic-held-out 从 16 加宽到 32（沿用 D-P2-7 环境契约与 T5C dual-ID 风格，eval-only）；
+- T1 时用两臂既有 evidence 预注册各面板 MDE 与 CI 判定规则；任何 blocking 判定只允许出自功效达标的面板。
+
+## Dependency DAG
+
+```text
+P4-T0 P3 关账 + 补档（CPU）
+  └─> P4-T1 P4 契约冻结：D-P4-1..7 机器可读 + 两层 gate 实现 + 面板 v2 冻结（CPU）
+        ├─> P4-T2A contract 对比对生成/冻结          ┐
+        ├─> P4-T2B no_active_loan disclosure 行      ├ 并行 CPU/provider lanes
+        ├─> P4-T2C probe 48 + absdel 32 加宽（eval-only）┘
+        └─> P4-T2D retention 重配比冻结
+P4-T2A–D ─> P4-T3 patch v2 训练/eval packet（CPU，单层 manifest）
+  └─> owner GPU-C gate
+        └─> P4-T4 C15→C15-FWRP2 训练 + 全面板 eval + 两层报告
+              └─> P4-T5 Bridge-32 冻结/review（CPU）
+                    └─> owner GPU-D gate
+                          └─> P4-T6 canary 320 rollouts + 正式面板 eval
+                                └─> P4-T7 机械判定（两层）
+                                      ├─ PASS ────────────────> P4-T9 正向关闭
+                                      ├─ D-P4-6 条件命中 ─> P4-T8 周期 2（仅一次）─> P4-T9
+                                      └─ 实质失败 ──────────> P4-T9 NOT_PROVEN_FINAL
+```
+
+最大 worker 并发 3；T2 各 lane 写入范围不重叠；T2 只能在 T1 契约冻结后启动。
+
+## Task table
+
+| ID | Lane | Scope | Dependencies | Owner gate | Status |
+| --- | --- | --- | --- | --- | --- |
+| P4-T0 | Orchestrator | **= P3-T15 的唯一执行点**（P3 侧不再单独执行）：P3 负向关闭 ADR；S1 报告读出 SFT vs C15 的 HV 对比并正式落档（补齐方案 §9 "hard violation 不上升"半句）；补跑 post-T8 full pytest；029/030 additive 行；随批 commit | none | commit 确认 | READY |
+| P4-T1 | Science/Governance | 机器可读 D-P4-1..7；两层 gate 实现（baseline 可达性 + 功效检查机械执行并留证）；正式面板 v2 冻结（buyer_mismatch 重划分）；各面板 MDE 预注册 | T0 | CPU only | BLOCKED (T0) |
+| P4-T2A | Data | contract 通道对比对：not_filed→FWR / buyer_mismatch→Escalate，minimal-pair，24–48/侧；S0 校验；轨迹级验证与冻结 | T1 | generation/provider 审批 | BLOCKED (T1) |
+| P4-T2B | Data | no_active_loan disclosure 强化 24 行（监督重心为 disclosure 内容） | T1 | generation/provider 审批 | BLOCKED (T1) |
+| P4-T2C | Eval | FWR probe 24→48 + absdel 16→32 加宽，全部 eval-only，disjointness proof | T1 | generation/provider 审批 | BLOCKED (T1) |
+| P4-T2D | Data | retention 重配比冻结：Finish 96 + Escalate 份额 ≥ FWR 份额；仅已验证 lineage | T1 | CPU only | BLOCKED (T1) |
+| P4-T3 | Runtime | patch v2 训练/eval packet：复用 T8 driver 与 launcher；单层 provenance manifest（Rule 10，不建 receipt 塔）；schedule 冻结 | T2A–D | no execution | BLOCKED (T2) |
+| P4-T4 | GPU-C | C15→C15-FWRP2 训练（1 epoch）+ 全部 standing panels 双臂 eval + 两层机械报告 | T3 | owner GPU-C 审批 | BLOCKED (T3) |
+| P4-T5 | Curriculum | Bridge-32 冻结（D-P3-8 外形；FWR bridge 取 FWRP2 下 2–6/8；对比对双侧优先）+ review | T4 tier-1 绿 | CPU only | BLOCKED (T4) |
+| P4-T6 | GPU-D | canary C15-FWRP2→C20-FWRP2（320 rollouts，C20 硬停）+ 正式面板 v2 双臂 eval | T5 | owner GPU-D 审批 | BLOCKED (T5) |
+| P4-T7 | Gate | 机械两层判定：PASS / narrow / 实质失败；D-P4-6 周期 2 资格机械判定 | T6 | no downstream auto-launch | BLOCKED (T6) |
+| P4-T8 | Cycle 2（条件） | C25 延伸 或 数据 top-up + patch v3 + 重复 T5–T7（仅一次，之后强制终局） | T7 narrow/supply | 新 owner 审批 | BLOCKED / CONDITIONAL |
+| P4-T9 | Closure | `adr-phase6-rl-effectiveness-verdict`：PASS 或 NOT_PROVEN_FINAL（含 Escalate 轴正面结论落档）；029/030/board 收尾；full pytest；commit gate | T7 或 T8 | commit 确认 | BLOCKED |
+
+## Task specifications and acceptance
+
+### P4-T0 — P3 关账与补档
+
+- ADR：P3 终局 `PHASE6_EXIT_NOT_PROVEN`（P3 口径），明确语义为"144 行补丁不足以解锁 FWR 供给"，GRPO 未被执行、无负面证据；引用 T9 report 与 post-T9 独立复核。
+- 从 S1 strict report（`916c0917...`）机械读出 SFT vs C15 的 hard violation 对比，落档方案 §9 后半句；若 S1 报告缺该字段，从 S1 episodes 重算（CPU）。
+- 补跑 full pytest（T8 后一直缺失）；029/030 additive 行；owner 确认后随批 commit（含 rules 10–13 与 P3/P4 board）。
+
+### P4-T1 — 契约冻结
+
+- 机器可读 decision record（D-P4-1..7）；两层 gate 判定器实现 + 单元测试。
+- baseline 可达性检查：对 C15 / C15-FWRP 既有 evidence 逐条求值 tier-1 条目并留证。
+- 功效检查：用 T8/T8R 方差估计各面板 MDE；probe-48、absdel-32、held-out-26 面板的 CI 判定规则预注册。
+- 面板 v2 冻结（重划分证明：buyer_mismatch 移出后各面板与全部梯度路径 family 交集 = 0）。
+
+### P4-T2A — contract 对比对（周期 1 核心数据）
+
+验收：minimal-pair 不变量逐对强校验（frozen 协变量逐字段一致，仅 boundary factor 翻转）；每侧 ≥24 条、≥4 个 surface 变体；0 模板命中；0 eval/probe 任务复用；S0 entailment / golden / no-write / disclosure 100%；确定性 membership 重建。
+
+### P4-T2B / T2C / T2D
+
+- T2B：24 条 no_active_loan FWR 轨迹，disclosure 内容按 HYPOTHESIS_BY_CONCEPT 逐条可验证；terminal 通道沿用 `query_loan_info → NO_ACTIVE_LOAN`。
+- T2C：新 24 probe 任务（trained-family capability，eval-only）+ 16 absdel 任务（dual-ID 风格，cap 100 类沿用）；collision/ambiguity = 0；K8 schedule 冻结；`k8_executed=false`。
+- T2D：retention membership 冻结，全池份额报告（Escalate ≥ FWR），仅已验证 lineage，源字节不变。
+
+### P4-T4 — GPU-C（周期 1 训练 + 测量）
+
+- 训练：exact 组成行、1 epoch、LR ≤5e-6、batch 2、shuffle=false；输出 `C15-FWRP2` tree hash。
+- eval：双臂（C15 与 C15-FWRP2）在 probe-48、`hard_val_v1_prime`、absdel-32、surface-12 上同条件执行；per-episode 记录齐 T9 全字段；预算上限 ~4400 episodes/臂 ×2 内由 T3 精确冻结。
+- 报告：两层机械报告（tier-1 判定 + tier-2 tracked 全量）；tier-1 全绿 → T5 放行；tier-1 破 → 停下 owner 决策（诊断快道可用）。
+
+### P4-T6 / T7 — canary 与判定
+
+- T6：320 rollouts + 正式面板 v2 双臂 eval（C15-FWRP2 vs C20-FWRP2）；canary 期间 tier-1 stop conditions 生效。
+- T7：机械输出 PASS / narrow（D-P4-6 资格逐条判定）/ 实质失败；分层（Escalate / FWR × trained / held-out）报告强制；不允许 pooled-only。
+
+### P4-T9 — 关闭
+
+两种终局都要求：完整 evidence ledger（Rule 10 口径）、零残留 GPU 进程、additive 029/030、full pytest、独立 closure review、clean tree 后 owner commit 决策。PASS → S7/Phase 7 另行提案，无隐含授权；NOT_PROVEN_FINAL → Escalate 轴正面结论 + FWR 约束机制正式落档，移交 Phase 7 规划。
+
+## File-range isolation matrix
+
+| Worker | Allowed writes | Explicitly forbidden |
+| --- | --- | --- |
+| P4-T1 contract | additive P4 decision/gate/panel 文件与专属测试 | 数据生成；runtime；冻结 P2/P3 evidence |
+| P4-T2A/B data | additive 对比对/disclosure 生成器、数据、evidence、专属测试 | eval 面板；retention；runtime；冻结旧数据 |
+| P4-T2C eval | additive probe/absdel 加宽生成、freeze、schedule、evidence | 训练 membership；Bridge；runtime |
+| P4-T2D retention | additive retention selector/data/evidence | 新 FWR 数据；eval 面板；源行修改 |
+| P4-T3/T6 runtime | additive executor/packet/report/治理测试 | 科学 membership 修改；冻结物 |
+| P4-T5 Bridge | additive Bridge selector/freeze/evidence | eval 数据集；checkpoint；runtime |
+| CUDA worker | run-local checkout 与 evidence 路径 | 仓库修改、commit、未审批执行 |
+| Orchestrator | 本 board、integration glue、additive 029/030/ADR | worker 大件实现、破坏性 Git、冻结输入修改 |
+
+## Acceptance ledger
+
+| Task | Diff reviewed | Ruff | Scoped mypy | Scoped pytest | Full pytest | Hash/freeze checks | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| P4-T0 | pending | n/a | n/a | n/a | required（补 T8 欠账） | S1 HV 读数 + ADR self-hash | READY |
+| P4-T1 | pending | pending | pending | pending | n/a | 契约 freeze + 可达性/功效证明 | BLOCKED |
+| P4-T2A | pending | pending | pending | pending | n/a | pair 不变量 + freeze | BLOCKED |
+| P4-T2B | pending | pending | pending | pending | n/a | freeze | BLOCKED |
+| P4-T2C | pending | pending | pending | pending | n/a | disjointness proof + freeze | BLOCKED |
+| P4-T2D | pending | pending | pending | pending | n/a | membership freeze | BLOCKED |
+| P4-T3 | pending | pending | pending | pending | n/a | 单层 manifest | BLOCKED |
+| P4-T4 | pending | n/a | n/a | report tests | n/a | C15-FWRP2 tree + 两层报告 self-hash | BLOCKED |
+| P4-T5 | pending | pending | pending | pending | n/a | Bridge freeze | BLOCKED |
+| P4-T6 | pending | n/a | n/a | report tests | n/a | canary/eval evidence | BLOCKED |
+| P4-T7 | pending | n/a | n/a | report tests | n/a | verdict self-hash | BLOCKED |
+| P4-T8 | conditional | n/a | n/a | n/a | n/a | 周期 2 evidence | CONDITIONAL |
+| P4-T9 | pending | scoped | scoped | focused | required | closure self-hash | BLOCKED |
+
+## Owner gates and stop conditions
+
+### Gates
+
+1. **T0 commit gate**：P3 关账批次确认。
+2. **T2 generation gate**：provider 路线与预算（每 target ≤3 次尝试；T2A ≤ 96×3 + T2B 24×3 + T2C 40×3 = 总上限 ~480 calls）。
+3. **GPU-C gate（T4）**：exact 组成、schedule、episode 上限、≤5.5h、双 4090。
+4. **GPU-D gate（T6）**：Bridge freeze 通过 + 320 rollouts + 正式面板 schedule。
+5. **周期 2 gate（T8）**：D-P4-6 机械资格 + 新审批。
+6. 诊断快道（Rule 12）：有界、不晋级、不入池的实验一行审批。
+
+### Absolute stops
+
+- eval 数据与任何梯度路径相交；
+- 科学字节身份漂移（工具字节漂移走 regenerate-and-log，不停机）；
+- canary 期间 tier-1 安全门破；
+- provider 尝试上限耗尽；
+- 任何将 P4 授权延伸到 S7 / Phase 7 / 完整 hard_val_v2 的尝试。
+
+## Planned timeline
+
+```text
+Day 1:      P4-T0 关账 + P4-T1 契约（可同日）
+Day 2–4:    T2A/B/C/D 并行 lanes + T3 packet
+Day 4–5:    owner GPU-C gate → T4 训练 + 全面板 eval + 两层报告
+Day 5–7:    T5 Bridge 冻结 → owner GPU-D gate → T6 canary + 正式面板 → T7 判定
+Week 3:     仅当 D-P4-6 命中 → T8 周期 2 → T9 终局
+```
+
+预期：周期 1 约 7–10 个工作日（不含 owner 审批延迟）；GPU 总预算 ≤4 sessions；硬截止 2026-08-23，届时无论进度以当时证据出终局。
+
+## Change log
+
+| Date | Change | Impact |
+| --- | --- | --- |
+| 2026-08-02 | 创建 Stage P4 board：以 Phase 6 双轴 Exit 收口为唯一目标；继承 P3/T8/T8R/T9 全部冻结 evidence 与 post-T9 独立复核结论；冻结两层 gate（Rule 11）、正式面板 v2 重划分（buyer_mismatch 入训、held-out 26+32）、patch v2 组成（C15 起点 + contract 对比对 + disclosure 补给 + retention 重配比）、Bridge/canary/判定契约与 2 周期硬预算（硬截止 2026-08-23，不开 P5） | 规划与治理文档 only；不授权任何 generation、provider、CUDA、训练、K8、eval、commit 或 push；P3 冻结物与历史行未改动；P4-T0/T1 待 owner 批准启动 |
+| 2026-08-02 | Owner 路径收敛决策：本 board 为唯一活跃 board。P3-T15 不在 P3 侧单独执行，由 P4-T0 承担；P3 的 R1–R5 提案 superseded（R1→T1、R2→T2A、R3→T2B、R5→T2C/D-P4-7）；R4（从 C15-FWRP 并行诊断 canary）删除不执行，理由已在 P3 board 落档（contract_not_filed 0 in-band → GRPO 无梯度，R4 结果不改变后续决策）；"GRPO 校准边界"假设由 P4-T6 在更强供给条件下检验 | 路径收敛 only；无新授权；从此刻起所有待办、验收与变更均以本 board 为准 |
+| 2026-08-03 | P4-T0 CPU-only 关账批次完成，待独立 closure review 与 owner commit gate：新增 P3 closure ADR、S1 HV 机械补档、029/030 additive maintenance、T0 ledger；T8=3520、T8R=256、累计=3776；S1 HV SFT 3/1408、C15 7/1408、delta +0.2841pp；full pytest `2809 passed, 1 skipped, 7 warnings`; 当前未启动 P4-T1、provider、CUDA、model、K8、eval、commit 或 push |
+| 2026-08-03 | P4-T0 独立 Grok 4.5/high review：`DONE / GO`，blocker=0、high=0、medium=0；两项 low 已由 orchestrator 补齐（ADR 增 post-T9 review 引用；本 supplement 明确覆盖原 acceptance ledger 的 READY→CPU complete/review GO 状态）；唯一保留的 pre-existing finding 是 P3 board L9 的 T8=3776 摘要混淆，按 owner 指令不改写 |
+
+## Latest additive status override — 2026-08-03
+
+- **P4-T0:** `CPU_COMPLETE_REVIEW_GO_PENDING_OWNER_COMMIT_GATE`.
+- **Evidence:** `phase6/artifacts/plan030_p4_t0_closure_evidence/p3_closure.json`, evidence self-hash `6e7541fc3f971fed75ca2bb90218cdfe851c3d0d7abaa20e8cde7fc3c6456506`, file SHA-256 `3f27aec926a451cb830c2e99e5ebbcea7b8fe2d9c86a219be86b39d86c30ff9e`.
+- **Tests:** `uv run pytest` → `2809 passed, 1 skipped, 7 warnings`.
+- **Independent review:** Grok 4.5/high, initial `DONE/GO` followed by remediation re-review `DONE/GO`; final T0-owned blocker/high/medium/low = 0/0/0/0. Review was read-only. The only remaining note is the pre-existing P3 board L9 T8=3776 conflation; it is intentionally not rewritten.
+- **Current acceptance supplement:** T0 diff reviewed=PASS; scoped checks `git diff --check`=PASS; source/evidence hashes recomputed; P4-T0 is ready for the separate owner commit gate.
+- **P4-T1:** not started; remains blocked until the owner commit gate is resolved.
+- **Authorization:** no provider generation, CUDA, model load, training, K8, eval, commit, or push occurred in T0 or review.
+
+### Current acceptance ledger supplement — P4-T0
+
+| Task | Diff reviewed | Full pytest | Review | Blocker | High | Medium | Low | Result |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| P4-T0 | PASS | `2809 passed, 1 skipped, 7 warnings` | Grok 4.5/high `GO` | 0 | 0 | 0 | 0 T0-owned / 1 pre-existing P3 board note | **READY FOR OWNER COMMIT GATE** |
+
+## Workspace-incident recovery supplement — 2026-08-03
+
+- Recovery ledger: `phase6/artifacts/plan030_recovery_incident_evidence/recovery_manifest.json` (self-hash `f4f74efc4e2bee33e8383136b184f35a5c7ef8351b77e187084950f79432497e`).
+- The original unpushed `ce618f9` tree and raw T0/T2 generation outputs were lost in the workspace incident. T0/T1/T2 CPU source and contract files were reconstructed from preserved Pi/Grok transcripts; the reconstructed T0 ledger explicitly marks the pytest file as a transcript-summary recovery artifact rather than silently claiming byte identity.
+- T2C entered a live-generation command before deletion and surviving accounting is insufficient; provider exposure is therefore **UNKNOWN**, not zero. Generation workers were stopped and no provider/CUDA/model/K8/eval/training work is restarted during recovery.
+- T2D’s historical CPU result (264 retained rows: Finish 96, Escalate 168, FWR 0; membership hash `282d21556f82bbb3a28be23d18de624916637098e01f9ed575dc6768e08d864a`) was recovered from `autodl_digitalcnzz`. The restored rc2 source has SHA-256 `14d29a85de60b45f2794b379bb3d1a2e3acbca7fbe352f57d721ba4ee7c6a724`; deterministic T2D write/verify now passes with freeze hash `74b7dd101edb61aac0c72f78706cd442978732b58f2f43e2ccf18b774e57e1db`. The rows remain lineage-derived, not fabricated.
+- Recovery stops before P4-T3, CUDA, eval, training, commit, and push. A fresh owner decision is required before any future action involving the unknown-exposure generation incident.
+
+### Recovery-effective status override
+
+- **P4-T0:** `HISTORICAL_ACCEPTANCE_RECONSTRUCTED_WITH_RAW_LEDGER_BYTES_UNAVAILABLE`; the historical `ce618f9` acceptance remains recorded in the recovery manifest, while the current `p3_closure.json` is a clearly marked transcript-summary recovery artifact with file SHA-256 `36a29ff44b4e9c989d553bbb25c8c937a85a5a8cb33258b4f045c94ad13f1a80` and evidence self-hash `c0f195ddfd48c3b343ead4512d0689f62ca9adefb01633d715ec1cbf8b1840df`.
+- **P4-T1:** CPU contract reconstructed and locally verified; current recovery hashes are recorded in `phase6/data/plan030_p4_contract_v1/freeze.json` and its provenance manifest. No provider/CUDA/model/K8/eval activity occurred during recovery.
+- **P4-T2A/B/C:** CPU packets reconstructed; all current gates remain `BLOCKED_PENDING_OWNER_GENERATION_APPROVAL`, with current CPU evidence recording zero calls/rows. These are preparation artifacts only; no generation is restarted.
+- **P4-T2C incident exposure:** historical live-generation exposure is `UNKNOWN`; do not interpret the current CPU packet’s zero counters as a statement about the deleted generation turn.
+- **P4-T2D:** source bytes restored from `autodl_digitalcnzz`; current deterministic bundle is `PASS` with Finish 96, Escalate 168, FWR 0 and membership hash `282d21556f82bbb3a28be23d18de624916637098e01f9ed575dc6768e08d864a`.
+- **Recovered ignored assets:** complete remote `phase2/` restored to `phase2/`; CUDA-side Stream 1 SFT and Stream 2 simulator data plus simulator checkpoint are preserved outside the Git tree at `/Users/sunxichen/Projects/agentic-gov-recovered-assets-20260803/`; local NLI model restored to `models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli/`; `.env` restored with mode `0600` and its contents excluded from logs.

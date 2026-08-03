@@ -1,0 +1,9 @@
+# Phase 6 P3 closure: FWR supply not proven, GRPO not evaluated
+
+**Status:** accepted for Stage P3 closure; Stage P4 remains the only active Phase 6 board.
+
+Stage P3 closes as `PHASE6_EXIT_NOT_PROVEN`. This means the exact 144-row FWR SFT patch did not meet the preregistered capability and safety gate needed to admit Bridge-32: under matched conditions C15 scored 14/192 strict FWR episodes with 3 in-band tasks, while C15-FWRP scored 26/192 with 7 in-band tasks; the mechanical T9 verdict was `PATCH_GATE_FAIL_PHASE6_NOT_PROVEN` (`b9ec413e56080dc9f13c10239cac39cca8a2af574fce2664d1472591cfc390e4`). P3 did not execute Bridge-32, GRPO, C20, or C25, so this closure is not evidence that GRPO failed. The independent post-T9 review recorded in `phase6/tickets/tickets-phase6-plan030-stage-p3-20260729.md` (section “Post-T9 independent review and recommended path”, 2026-08-02) confirms the patch effect was real, attributes the held-out Escalate regression to an Escalate→FWR terminal-prior shift, and identifies the baseline-attainability and probe-power defects that P4-T1 must address.
+
+The episode accounting is T8 = 3520 episodes and T8R = 256 matched-condition probe episodes, for 3776 cumulative episodes. The S1 held-out Escalate result remains positive and immutable: SFT 0.6974 to C15 0.7895, delta +9.21pp, family-clustered bootstrap 95% CI [+3.29pp, +15.13pp]. The same S1 report (`916c0917...`) gives descriptive aggregate hard violations of 3/1408 (0.2131%) for SFT and 7/1408 (0.4972%) for C15, an increase of 4/1408 or +0.2841pp; therefore S1 does not establish the Phase 6 requirement that hard violations did not rise.
+
+P4 is the only authorized continuation path and must end in exactly `PHASE6_EXIT_PASS` or `PHASE6_EXIT_NOT_PROVEN_FINAL`. This decision authorizes no provider generation, CUDA, model load, K8, eval execution, Bridge-32, GRPO, S7, Phase 7 work, commit, or push.

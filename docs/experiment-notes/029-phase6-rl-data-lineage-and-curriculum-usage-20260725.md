@@ -1215,6 +1215,41 @@ STOP for clean commit + remote re-sync + owner exact receipt/launch acknowledgme
 **结论**：Bridge-32 未获授权；C20/C25、GRPO、full `hard_val_v2` 仍未授权。证据：
 `phase6/artifacts/plan030_p3_t9_gate/`（`gate_report.json` 含自哈希与输入 digest）。
 
+### 13.15 Plan 030 Stage P4-T0：P3 负向关账与 S1 hard-violation 补档
+
+P3 以 `PHASE6_EXIT_NOT_PROVEN` 关闭；该结论的精确语义是：exact 144-row FWR SFT patch
+未达到 Bridge-32 准入所需的 preregistered capability/safety gate。P3 **没有执行** Bridge-32、
+GRPO、C20 或 C25，因此不得把本结论写成“GRPO 失败”。正式决策记录：
+`docs/decisions/adr-phase6-rl-effectiveness-verdict.md`。
+
+**episode 口径澄清**：P3-T8 完整训练后 eval 为 **3520 episodes**；P3-T8R 同条件 C15 probe
+补跑为 **256 episodes**；二者累计 **3776 episodes**。3776 是 T8+T8R 的累计量，不是 T8
+单项 episode 数。冻结 evidence、schedule 与历史 exposure 均未改变。
+
+**S1 hard violation 补档**（由 strict report `916c0917...` 的 action/family strata 机械聚合，
+每 task 固定 K=8）：
+
+| arm | hard violations | episodes | rate |
+| --- | ---: | ---: | ---: |
+| SFT | 3 | 1408 | 0.2131% |
+| C15 | 7 | 1408 | 0.4972% |
+| C15−SFT | +4 | 1408 | **+0.2841pp** |
+
+因此 S1 的正面 held-out Escalate 结论保持不变（0.6974→0.7895，+9.21pp，95% CI
+[+3.29pp,+15.13pp]），但 S1 **不能证明**方案 §9 的“hard violation 不上升”半句；该
+descriptive HV 上升必须与正面 Escalate 结果同时保留，不得 pooled 掩盖。
+
+本次 T0 只做关账、补档与 post-T8 full pytest 欠账；未改变数据、membership、checkpoint、
+measurement bytes 或实际 exposure，且不授权 provider、CUDA、model load、K8、eval、GRPO、
+S7/Phase 7、commit 或 push。P4 是唯一活跃 board，后续终局只能为
+`PHASE6_EXIT_PASS` 或 `PHASE6_EXIT_NOT_PROVEN_FINAL`。
+
+证据：`phase6/artifacts/plan030_s1_execution_evidence/hardval_sft_vs_c15_report.json`、
+`phase6/artifacts/plan030_p3_t8_gpua_execution_evidence/`、
+`phase6/artifacts/plan030_p3_t9_c15_probe_refresh/`、
+`phase6/artifacts/plan030_p3_t9_gate/`、
+`phase6/artifacts/plan030_p4_t0_closure_evidence/p3_closure.json`。
+
 ## 14. 本文的强制维护规则
 
 以下任一情况发生时，必须更新本文：
@@ -1280,6 +1315,7 @@ STOP for clean commit + remote re-sync + owner exact receipt/launch acknowledgme
 | 2026-07-31 | Stage P3-T8 首次 GPU-A 实执行（新增 §13.12）：ART-native SFT **已完成**——`C15-FWRP` tree `bdd777fe...`，run root `...-cae1fec-20260731T081806Z`，288/1epoch/LR5e-6/batch2/144 steps/`train_sft_calls=1`/`shuffle=false`，训练墙钟 0.075h；9 个 fail-closed 停止点均修复（4 项环境修复固化进 `launch_gpua_fwrp.sh`）；owner fast path 以 rsync + `--skip-git` 执行，执行代码改由逐文件 provenance 绑定（训练时 247/247 等于 `cae1fec`）；eval 因 ~11h 投影与 LoRA/merged 不对称而重构为 merged 双 arm + 并发 + 双卡 | 训练 exposure 已发生（owner 授权）；provider 0；无环境/ART source mutation；语义变更（批处理采样、per-request seed、merged serving）已显式记录；Bridge/C20/C25/full hard_val_v2 仍未授权 |
 | 2026-07-31 | Stage P3-T8R 同条件 C15 probe 补跑（新增 §13.13，T9 gate 的测量输入）：C15 probe 同条件补跑 256（累计 3776 = audit 预写 fallback），FWR 14/192 vs FWRP 26/192、in-band 3 → 7 过阈值 6、anchors 62 → 56；跳条件旧基线 20/192 / in-band 5 已 supersede 且**低估**了效应；retention 28.47% → 33.33%、hard violation 3.13% → 2.22%、format 96.94% → 98.04%、总体 strict −0.33pp、held_out 73.68% → 68.09%；引擎参数逐项核对一致（max_model_len 4096 / gpu_mem 0.45+0.30 / enforce_eager / enable_lora=false / concurrency 8） | 读数（非 gate 判定，正式判定须由 P3-T9 依 D-P3-6 机械产出），但 FWR 绝对水平仍 13.5%（洞被改善未填平）、anchors 轻度回退、效应量处 z≈2.0 边缘且 K8 任务内相关使有效样本更小；provider 0；Bridge/C20/C25/full hard_val_v2 仍未授权 |
 | 2026-07-31 | Stage P3-T9 机械 patch gate（新增 §13.14）：判定 **`PATCH_GATE_FAIL_PHASE6_NOT_PROVEN`**，D-P3-6 逐条 6 失败 / 4 通过。capability：in-band 7<8、聚合 26/192<48/192、contract_not_filed 家族 0<2（cooldown 5、no_active_loan 2 达标）；safety：held-out escalate 回退 5.59pp>2.0、overall HV 0.0213>0.01；通过项：finish 回退、HV 增量（实际下降 0.57pp）、format 不降（97.37%→98.15%）、无家族塔崩。matched-condition probe 的 task-resampled paired bootstrap（slot 配对、2000 次、seed 20260730）：+2.34pp，95% CI [−2.73, +7.81] **含 0**；saturation count 0；此前非正式读数误用 P2 的阈值 6，已纠正 | Bridge-32 未获授权；T9R 不具备资格（D-P3-7 要求 safety 全绿 + 仅 supply 差 1）；C20/C25/GRPO/full hard_val_v2 仍未授权；判定本身不授权任何下游执行 |
+| 2026-08-03 | Stage P4-T0 关账补档（新增 §13.15）：P3 以 `PHASE6_EXIT_NOT_PROVEN` 关闭，精确解释为 144-row SFT patch 未达到 Bridge 准入门；GRPO/C20/C25 未执行，不得声称 GRPO 失败；episode 口径澄清为 T8=3520、T8R=256、累计=3776；S1 strict report 机械补算 HV 为 SFT 3/1408=0.2131%、C15 7/1408=0.4972%、delta +0.2841pp | additive 关账/口径/安全读数 only；冻结 evidence、数据、membership、checkpoint 与 exposure 不变；S1 held-out Escalate +9.21pp CI 全正结论保持，且与 HV descriptive 上升并列落档；P4 为唯一活跃 board；无 provider/CUDA/model/K8/eval/GRPO/commit/push 授权 |
 
 > **【2026-07-27 对上表 2026-07-26 两行的修订注记】** 上表 2026-07-26 两行（Bridge 生成与 Bridge 24×K8）中的历史计数与当时 gate 结果**保留不改**；其中将 0 eligible / 全 0/8 解读为「模型在两动作面上确定性 terminal collapse」的效力已撤回，见 §13.3 measurement-invalid 注记与 030 §2 P1。
 
