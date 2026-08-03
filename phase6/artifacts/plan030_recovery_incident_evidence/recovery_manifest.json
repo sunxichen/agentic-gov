@@ -52,7 +52,7 @@
     }
   },
   "incident_id": "PLAN030-P4-WORKSPACE-WIPE-20260803T1255",
-  "manifest_sha256": "02ff8f6ccc6b72c48caca967ffd5e34e752276e65c5621ebf732c9a0da22aa18",
+  "manifest_sha256": "ba39227464de9f17a012f14c9876766934828c99659d1b60cd03776228a0f994",
   "post_recovery_cpu_verification": {
     "command": "PYTHONPATH=src:. python -m pytest -q",
     "result": "2860 passed, 8 skipped, 1 warning in 379.87s (0:06:19)",
@@ -70,6 +70,29 @@
     "incident_outputs_resumed": false,
     "incident_provider_accounting": "UNKNOWN_HISTORICAL_ONLY",
     "new_run_requirement": "fresh post-recovery receipt, run root, call ledger, attempt ledger, and accepted-row hashes"
+  },
+  "fresh_t2_authorizations": {
+    "t2a": {
+      "receipt_path": "phase6/artifacts/plan030_p4_t2a_contract_evidence/owner_generation_authorization_receipt.json",
+      "receipt_sha256": "897d8704eaf2672c8f0fe0d2e55f3e4b320bb9d53a2aa6cee2c80a37d0cf8397",
+      "targets": 48,
+      "pairs_per_side": 24,
+      "max_attempts": 144
+    },
+    "t2b": {
+      "receipt_path": "phase6/artifacts/plan030_p4_t2b_evidence/owner_generation_receipt.json",
+      "receipt_sha256": "bb7cb59045614b9e4638e85f808f9d6608777645e8bbf40efa726e8abdab012f",
+      "targets": 24,
+      "max_attempts": 72
+    },
+    "t2c": {
+      "receipt_path": "phase6/artifacts/plan030_p4_t2c_evidence/owner_provider_authorization_receipt.json",
+      "receipt_sha256": "96333662b5aa02ce57d9500edbc216258482cfd7898e0fdebaf6a7165630a037",
+      "targets": 40,
+      "max_attempts": 120,
+      "eval_only": true
+    },
+    "not_authorized": ["CUDA", "model_load", "K8", "eval", "training"]
   },
   "provider_exposure": {
     "cuda": "NOT_EXECUTED_BY_RECOVERY",

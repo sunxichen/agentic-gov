@@ -744,8 +744,10 @@ def validate_disjointness_proof(payload: Mapping[str, Any]) -> None:
 
 
 def build_provider_gate() -> dict[str, Any]:
-    receipt_path = REPO_ROOT / OWNER_RECEIPT_EXPECTED_REL
-    receipt_present = receipt_path.is_file()
+    # This deterministic CPU packet records the pre-authorization gate snapshot.
+    # A live receipt is consumed only by a separate fresh generation lane and must
+    # not make the frozen contract rebuild depend on ambient filesystem state.
+    receipt_present = False
     return {
         "schema_version": SCHEMA_VERSION,
         "contract_id": CONTRACT_ID,

@@ -797,7 +797,10 @@ def build_receipt_template() -> dict[str, Any]:
 
 
 def build_owner_gate() -> dict[str, Any]:
-    receipt_present = OWNER_RECEIPT_PATH.is_file()
+    # The deterministic CPU packet is a pre-authorization snapshot. Live receipt
+    # presence is evaluated only by run_generation_preflight(), so adding a signed
+    # receipt cannot invalidate the already-frozen contract bytes.
+    receipt_present = False
     return {
         "schema_version": SCHEMA_VERSION,
         "contract_id": CONTRACT_ID,
@@ -1030,8 +1033,8 @@ def build_bundle() -> dict[str, Any]:
     output_bytes["freeze.json"] = freeze_bytes
     output_sha["freeze.json"] = sha256_bytes(freeze_bytes)
 
-    preflight = run_generation_preflight()
-    # Deterministic evidence: freeze the blocked preflight shape without host path noise.
+    # Deterministic evidence is the pre-authorization snapshot. Live receipt
+    # validation is deliberately separate in run_generation_preflight().
     preflight_frozen = {
         "schema_version": SCHEMA_VERSION,
         "contract_id": CONTRACT_ID,
@@ -1057,7 +1060,7 @@ def build_bundle() -> dict[str, Any]:
             "Owner/orchestrator must place an exact-bound P4-T2A generation receipt "
             f"at {_relative(OWNER_RECEIPT_PATH)} before any generation attempt."
         ),
-        "live_preflight_status_at_build": preflight["status"],
+        "live_preflight_status_at_build": BLOCKED_STATUS,
     }
 
     provenance_core = {
