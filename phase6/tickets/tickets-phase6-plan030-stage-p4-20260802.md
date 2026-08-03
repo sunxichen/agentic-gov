@@ -159,7 +159,7 @@ P4-T2A–D ─> P4-T3 patch v2 训练/eval packet（CPU，单层 manifest）
 | P4-T2C | Eval | FWR probe 24→48 + absdel 16→32 加宽，全部 eval-only，disjointness proof | T1 | generation/provider 审批 | ACCEPTED BY OWNER EXCEPTION — 40 eval-only rows; original PROBE-016 8>3 preserved |
 | P4-T2D | Data | retention 重配比冻结：Finish 96 + Escalate 份额 ≥ FWR 份额；仅已验证 lineage | T1 | CPU only | PASS — deterministic 264-row retention bundle |
 | P4-T3 | Runtime | patch v2 训练/eval packet：复用 T8 driver 与 launcher；单层 provenance manifest（Rule 10，不建 receipt 塔）；schedule 冻结 | T2A–D | no execution | **ACCEPTED — CPU packet frozen; GPU-C gate request ready; live execution still blocked pending signed owner receipt** |
-| P4-T4 | GPU-C | C15→C15-FWRP2 训练（1 epoch）+ 全部 standing panels 双臂 eval + 两层机械报告 | T3 | owner GPU-C 审批 | BLOCKED (T3) |
+| P4-T4 | GPU-C | C15→C15-FWRP2 训练（1 epoch）+ 全部 standing panels 双臂 eval + 两层机械报告 | T3 | owner GPU-C 审批 | **ATTEMPT 1 FAILED FAIL-CLOSED — 240/240 train loop completed; exact-label hotfix pending; merge/eval not run** |
 | P4-T5 | Curriculum | Bridge-32 冻结（D-P3-8 外形；FWR bridge 取 FWRP2 下 2–6/8；对比对双侧优先）+ review | T4 tier-1 绿 | CPU only | BLOCKED (T4) |
 | P4-T6 | GPU-D | canary C15-FWRP2→C20-FWRP2（320 rollouts，C20 硬停）+ 正式面板 v2 双臂 eval | T5 | owner GPU-D 审批 | BLOCKED (T5) |
 | P4-T7 | Gate | 机械两层判定：PASS / narrow / 实质失败；D-P4-6 周期 2 资格机械判定 | T6 | no downstream auto-launch | BLOCKED (T6) |
@@ -231,7 +231,7 @@ P4-T2A–D ─> P4-T3 patch v2 训练/eval packet（CPU，单层 manifest）
 | P4-T2D | reviewed during recovery | PASS | PASS | 18 passed with T2B/T2D scope | n/a | membership freeze `282d2155...d864a` | PASS |
 | P4-T3 | final independent high-effort `GO` | PASS | PASS (scoped command) | 27 passed | n/a | freeze `0e9a1d21…753d`; composition `dc1f87bf…a6f2`; Rule-10 PASS | **ACCEPTED / GPU-C GATE REQUEST READY** |
 
-| P4-T4 | pending | n/a | n/a | report tests | n/a | C15-FWRP2 tree + 两层报告 self-hash | BLOCKED |
+| P4-T4 | attempt 1 fail-closed | n/a | n/a | hotfix regression + focused suite PASS locally | n/a | attempt log `5f82a521…03c`; quarantined tree `f45e4936…084c` | **HOTFIX REVIEW / NEW RECEIPT REQUIRED** |
 | P4-T5 | pending | pending | pending | pending | n/a | Bridge freeze | BLOCKED |
 | P4-T6 | pending | n/a | n/a | report tests | n/a | canary/eval evidence | BLOCKED |
 | P4-T7 | pending | n/a | n/a | report tests | n/a | verdict self-hash | BLOCKED |
@@ -373,3 +373,15 @@ Week 3:     仅当 D-P4-6 命中 → T8 周期 2 → T9 终局
 - **Validation:** 27 focused tests passed; Ruff passed; scoped mypy passed; launcher `bash -n` passed; deterministic packet rebuild and `--verify` passed; fake-backend traversal produced exactly 4288 unique episodes; `git diff --check` passed.
 - **Forensic review-chain note:** the earlier `independent_rereview.json` existed transiently and reported `CPU_PACKET_FREEZE=GO` / `GPU_C_GATE_REQUEST_READINESS=NO_GO`; its final observed SHA-256 was `306962f253e53b396416a4b4bee62afe9332d9ba94dcf3463ac8d2d29720e897`. A later deterministic evidence rebuild removed the untracked file before commit. It is **not** claimed as byte-recovered or included as original evidence. The preserved initial `independent_review.json` and additive final review remain available, and the final review explicitly records the missing intermediate rereview.
 - **Live block:** the only owner artifact present is a non-authorizing template (`execution_authorized=false`). Live train/merge/eval requires a separately signed receipt bound to the exact freeze/composition, Rule-3 run root, runtime identities, 480/240 training contract, 2144/4288 eval budget, and dual environment gates.
+
+### P4-T4 GPU-C attempt 1 fail-closed — 2026-08-03
+
+- **Authorization:** owner decision `PLAN030-P4-GPUC-EXACT-EXECUTION-AUTHORIZATION-20260803`; receipt SHA-256 `4ecdd403a2ef8389847c7a7d1e7da47cbb241181f366742b9a82640f16aba3a4`; implementation commit `c5f0abddbbed963e0ddaa839b416aad161105272`.
+- **Preflight:** exact clean source, T2D private source SHA, packet/train/eval CPU preflight, 27 focused tests, C15/simulator/ART/interpreter identities, 2×4090 idle gate, Rule-3 run-root binding, and receipt validation all passed before launch.
+- **Observed execution:** one ART-native SFT call ran the frozen 480 rows for exactly 240 optimizer steps. The train loop reached 240/240. No provider calls occurred.
+- **Fail-closed error:** after promotion to the valid directory `checkpoints/C15-FWRP2`, `plan030_p4_t3_art_native_train.py` evaluated `_FORBIDDEN_LABEL not in promoted.name`. Because `C15-FWRP` is a substring of `C15-FWRP2`, the valid output was rejected with `P4T3Error: path must not be bare C15-FWRP`.
+- **No downstream execution:** live train report was not completed; merge and eval were not started. GPUs returned to 0 MiB / zero active compute processes.
+- **Quarantine:** attempt-1 checkpoint tree `f45e493601ab0845c1ab5ae531cbab3978935bf703e5643fbb9eb33408a2084c` is not admitted for merge, eval, or scientific claims. Run root remains preserved at `/root/autodl-tmp/runs/plan030_p4_gpuc/4ecdd403a2ef-20260803T130332Z`.
+- **Physical exposure:** one GPU launch occurred and remains recorded. The failed run is not silently resumed.
+- **Owner session-accounting exception:** decision `PLAN030-P4-GPUC-ATTEMPT1-SESSION-ACCOUNTING-EXCEPTION-20260803` declares this program-bug failure **not charged** against the owner-referenced session-count limit. Quota consumption is zero; the exception applies to attempt 1 only. It does not admit the checkpoint or authorize another launch.
+- **CPU hotfix:** extracted an exact promotion-path regression seam, reproduced red deterministically, then changed the forbidden-label condition from substring rejection to exact equality rejection. The valid `C15-FWRP2` path passes; bare `C15-FWRP` fails. Focused suite is 28 passed. A fresh independent review, commit/push, and new session-specific owner receipt are required before another GPU launch.

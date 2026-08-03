@@ -191,14 +191,25 @@ def test_p4_config_bindings_report_240_not_144() -> None:
             {"row_count": 288, "label": "C15-FWRP2", "program": packet.PROGRAM_ID}
         )
     with pytest.raises(packet.P4T3Error):
-        p4_art.assert_no_p3_scientific_contamination(
-            {"optimizer_steps": 144, "label": "C15-FWRP2"}
-        )
+        p4_art.assert_no_p3_scientific_contamination({"optimizer_steps": 144, "label": "C15-FWRP2"})
     with pytest.raises(packet.P4T3Error):
         p4_art.assert_no_p3_scientific_contamination({"label": "C15-FWRP"})
     p4_art.assert_no_p3_scientific_contamination(
-        {"row_count": 480, "optimizer_steps": 240, "label": "C15-FWRP2", "program": packet.PROGRAM_ID}
+        {
+            "row_count": 480,
+            "optimizer_steps": 240,
+            "label": "C15-FWRP2",
+            "program": packet.PROGRAM_ID,
+        }
     )
+
+
+def test_promoted_checkpoint_guard_accepts_fwrp2_and_rejects_bare_fwrp(
+    tmp_path: Path,
+) -> None:
+    p4_art.assert_p4_promoted_checkpoint_path(tmp_path / "checkpoints" / "C15-FWRP2")
+    with pytest.raises(packet.P4T3Error, match="C15-FWRP2"):
+        p4_art.assert_p4_promoted_checkpoint_path(tmp_path / "checkpoints" / "C15-FWRP")
 
 
 def test_default_train_impl_promotes_c15_fwrp2_via_monkeypatch(
@@ -408,7 +419,10 @@ def test_pipeline_requires_merge_and_4288(
         run_root / "merged" / "merge_report.json",
         {
             "merge_executed": True,
-            "adapter": {"tree_sha256": "b" * 64, "path": str(run_root / "checkpoints" / "C15-FWRP2")},
+            "adapter": {
+                "tree_sha256": "b" * 64,
+                "path": str(run_root / "checkpoints" / "C15-FWRP2"),
+            },
             "merged": {
                 "path": str(run_root / "merged" / "C15-FWRP2"),
                 "tree_sha256": "d" * 64,

@@ -115,16 +115,26 @@ def assert_no_p3_scientific_contamination(obj: Any, *, path: str = "$") -> None:
             # Key-level semantic contamination.
             if key_s in {"row_count", "expected_row_count"} and value == _FORBIDDEN_ROWS:
                 raise P4T3Error(f"P3 contamination at {path}.{key_s}=288")
-            if key_s in {"optimizer_steps", "expected_optimizer_steps"} and value == _FORBIDDEN_STEPS:
+            if (
+                key_s in {"optimizer_steps", "expected_optimizer_steps"}
+                and value == _FORBIDDEN_STEPS
+            ):
                 raise P4T3Error(f"P3 contamination at {path}.{key_s}=144")
-            if key_s in {
-                "label",
-                "checkpoint_label",
-                "output_checkpoint_label",
-                "art_model_name",
-            } and value == _FORBIDDEN_LABEL:
+            if (
+                key_s
+                in {
+                    "label",
+                    "checkpoint_label",
+                    "output_checkpoint_label",
+                    "art_model_name",
+                }
+                and value == _FORBIDDEN_LABEL
+            ):
                 raise P4T3Error(f"P3 contamination at {path}.{key_s}=C15-FWRP")
-            if key_s in {"program", "composition_program", "packet_program"} and value == _FORBIDDEN_PROGRAM:
+            if (
+                key_s in {"program", "composition_program", "packet_program"}
+                and value == _FORBIDDEN_PROGRAM
+            ):
                 raise P4T3Error(f"P3 program contamination at {path}.{key_s}")
             assert_no_p3_scientific_contamination(value, path=f"{path}.{key_s}")
         return
@@ -140,6 +150,14 @@ def _tree_sha256(root: Path) -> str:
     from phase6.plan030_p3_t6_common import tree_sha256
 
     return str(tree_sha256(root))
+
+
+def assert_p4_promoted_checkpoint_path(promoted: Path) -> None:
+    """Require the exact P4 adapter destination and reject the bare P3 label."""
+    require(promoted.name == CHECKPOINT_PATCHED, "promoted dir must be named C15-FWRP2")
+    require(promoted.parent.name == "checkpoints", "under checkpoints/")
+    require(CHECKPOINT_PATCHED in str(promoted), "path must contain C15-FWRP2")
+    require(promoted.name != _FORBIDDEN_LABEL, "path must not be bare C15-FWRP")
 
 
 def run_p4_art_native_train_sft(
@@ -278,10 +296,7 @@ def run_p4_art_native_train_sft(
         run_root=run_root,
         label=CHECKPOINT_PATCHED,  # C15-FWRP2
     )
-    require(promoted.name == "C15-FWRP2", "promoted dir must be named C15-FWRP2")
-    require(promoted.parent.name == "checkpoints", "under checkpoints/")
-    require("C15-FWRP2" in str(promoted), "path must contain C15-FWRP2")
-    require(_FORBIDDEN_LABEL not in promoted.name, "path must not be bare C15-FWRP")
+    assert_p4_promoted_checkpoint_path(promoted)
 
     identity = {
         "schema_version": SCHEMA_VERSION,
