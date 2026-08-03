@@ -52,7 +52,25 @@
     }
   },
   "incident_id": "PLAN030-P4-WORKSPACE-WIPE-20260803T1255",
-  "manifest_sha256": "f4f74efc4e2bee33e8383136b184f35a5c7ef8351b77e187084950f79432497e",
+  "manifest_sha256": "02ff8f6ccc6b72c48caca967ffd5e34e752276e65c5621ebf732c9a0da22aa18",
+  "post_recovery_cpu_verification": {
+    "command": "PYTHONPATH=src:. python -m pytest -q",
+    "result": "2860 passed, 8 skipped, 1 warning in 379.87s (0:06:19)",
+    "status": "PASS",
+    "summary_path": "phase6/artifacts/plan030_recovery_incident_evidence/full_pytest_post_recovery.txt",
+    "summary_sha256": "77e472a2f4f539439cb10308a5ff9db2cc90f63f99e6bc807c988b8812072542",
+    "provider_calls": 0,
+    "cuda_or_model_load": false,
+    "training": false,
+    "k8_or_eval": false
+  },
+  "incident_turn_disposition": {
+    "owner_decision": "DISCARD_PREVIOUS_T2C_ATTEMPT_AND_RESTART_FRESH",
+    "incident_outputs_admitted": false,
+    "incident_outputs_resumed": false,
+    "incident_provider_accounting": "UNKNOWN_HISTORICAL_ONLY",
+    "new_run_requirement": "fresh post-recovery receipt, run root, call ledger, attempt ledger, and accepted-row hashes"
+  },
   "provider_exposure": {
     "cuda": "NOT_EXECUTED_BY_RECOVERY",
     "eval": "NOT_EXECUTED_BY_RECOVERY",
