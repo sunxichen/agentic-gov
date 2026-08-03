@@ -271,6 +271,29 @@ def test_code_identity_unverified_skip_git() -> None:
     assert out["code_identity_source"] == CODE_IDENTITY_UNVERIFIED
 
 
+def test_validate_resolved_run_root_allows_nonempty_shared_phase_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from phase6 import plan030_receipt_binding as binding
+
+    monkeypatch.setattr(binding, "_AUTODL_TMP_PREFIX", str(tmp_path))
+    sha = "2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99"
+    now = "20260803T133152Z"
+    prefix = tmp_path / "runs"
+    leaf = prefix / f"{sha[:12]}-{now}"
+    leaf.mkdir(parents=True)
+    (leaf / "train").mkdir()
+    (leaf / "train" / "train_driver_report.json").write_text("{}", encoding="utf-8")
+    receipt = {"run_root_prefix": str(prefix)}
+
+    # Fresh resolution must still reject a stale/non-empty leaf.
+    with pytest.raises(P3T6Error, match="non-empty"):
+        binding.resolve_run_root(receipt, receipt_sha256=sha, now_utc=now)
+
+    # Later split phases must be able to validate the same now-populated root.
+    assert binding.validate_resolved_run_root(receipt, receipt_sha256=sha, run_root=leaf) == leaf
+
+
 def test_validate_resolved_run_root_prefix_leaf() -> None:
     sha = "897f1085f93d8fb415871d99462c0ed93cb52300a639ef04e01d625da47a7bc4"
     now = "20260731T081806Z"

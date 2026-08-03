@@ -380,12 +380,21 @@ def validate_resolved_run_root(
     receipt_sha256: str,
     run_root: Path | str,
 ) -> Path:
-    """Validate a concrete run root against receipt constraints (no re-timestamp)."""
+    """Validate a concrete shared run root without reapplying launch freshness.
+
+    ``resolve_run_root`` owns the absent-or-empty gate at launch. Later split
+    processes must validate the same root after train/merge artifacts exist.
+    """
     require(is_sha256(receipt_sha256), "receipt_sha256 must be 64-hex")
     validate_run_root_fields(receipt)
     path = Path(run_root)
     require(str(path).startswith("/"), "run_root must be absolute")
     require(".." not in path.parts, "run_root must not contain ..")
+    if path.exists():
+        require(
+            path.is_dir() and not path.is_symlink(),
+            f"resolved run_root exists but is not a regular directory: {path}",
+        )
     if _has_nonempty_run_root(receipt):
         require(str(path) == str(receipt["run_root"]), "run_root mismatch vs receipt")
         return path
@@ -398,7 +407,6 @@ def validate_resolved_run_root(
         match.group(1) == receipt_sha256[:12],
         "run_root leaf receipt-sha prefix mismatch",
     )
-    _path_absent_or_empty(path)
     return path
 
 

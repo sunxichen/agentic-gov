@@ -159,7 +159,7 @@ P4-T2A–D ─> P4-T3 patch v2 训练/eval packet（CPU，单层 manifest）
 | P4-T2C | Eval | FWR probe 24→48 + absdel 16→32 加宽，全部 eval-only，disjointness proof | T1 | generation/provider 审批 | ACCEPTED BY OWNER EXCEPTION — 40 eval-only rows; original PROBE-016 8>3 preserved |
 | P4-T2D | Data | retention 重配比冻结：Finish 96 + Escalate 份额 ≥ FWR 份额；仅已验证 lineage | T1 | CPU only | PASS — deterministic 264-row retention bundle |
 | P4-T3 | Runtime | patch v2 训练/eval packet：复用 T8 driver 与 launcher；单层 provenance manifest（Rule 10，不建 receipt 塔）；schedule 冻结 | T2A–D | no execution | **ACCEPTED — CPU packet frozen; GPU-C gate request ready; live execution still blocked pending signed owner receipt** |
-| P4-T4 | GPU-C | C15→C15-FWRP2 训练（1 epoch）+ 全部 standing panels 双臂 eval + 两层机械报告 | T3 | owner GPU-C 审批 | **ATTEMPT 1 FAILED FAIL-CLOSED — 240/240 train loop completed; exact-label hotfix pending; merge/eval not run** |
+| P4-T4 | GPU-C | C15→C15-FWRP2 训练（1 epoch）+ 全部 standing panels 双臂 eval + 两层机械报告 | T3 | owner GPU-C 审批 | **RETRY 1 FAILED FAIL-CLOSED AFTER VALID TRAIN — tree `29c63bf7…1a99`; merge/eval not run; shared run-root fix pending** |
 | P4-T5 | Curriculum | Bridge-32 冻结（D-P3-8 外形；FWR bridge 取 FWRP2 下 2–6/8；对比对双侧优先）+ review | T4 tier-1 绿 | CPU only | BLOCKED (T4) |
 | P4-T6 | GPU-D | canary C15-FWRP2→C20-FWRP2（320 rollouts，C20 硬停）+ 正式面板 v2 双臂 eval | T5 | owner GPU-D 审批 | BLOCKED (T5) |
 | P4-T7 | Gate | 机械两层判定：PASS / narrow / 实质失败；D-P4-6 周期 2 资格机械判定 | T6 | no downstream auto-launch | BLOCKED (T6) |
@@ -231,7 +231,7 @@ P4-T2A–D ─> P4-T3 patch v2 训练/eval packet（CPU，单层 manifest）
 | P4-T2D | reviewed during recovery | PASS | PASS | 18 passed with T2B/T2D scope | n/a | membership freeze `282d2155...d864a` | PASS |
 | P4-T3 | final independent high-effort `GO` | PASS | PASS (scoped command) | 27 passed | n/a | freeze `0e9a1d21…753d`; composition `dc1f87bf…a6f2`; Rule-10 PASS | **ACCEPTED / GPU-C GATE REQUEST READY** |
 
-| P4-T4 | attempt 1 fail-closed | n/a | n/a | hotfix regression + focused suite PASS locally | n/a | attempt log `5f82a521…03c`; quarantined tree `f45e4936…084c` | **HOTFIX REVIEW / NEW RECEIPT REQUIRED** |
+| P4-T4 | attempt 1 + retry 1 fail-closed | n/a | n/a | exact-label hotfix 28 PASS; Rule-3 fix suite 47 PASS/1 skip locally | n/a | retry log `139ffb9a…089`; valid train tree `29c63bf7…1a99`; no merge report | **RULE-3 FIX REVIEW / OWNER DISPOSITION REQUIRED** |
 | P4-T5 | pending | pending | pending | pending | n/a | Bridge freeze | BLOCKED |
 | P4-T6 | pending | n/a | n/a | report tests | n/a | canary/eval evidence | BLOCKED |
 | P4-T7 | pending | n/a | n/a | report tests | n/a | verdict self-hash | BLOCKED |
@@ -385,3 +385,14 @@ Week 3:     仅当 D-P4-6 命中 → T8 周期 2 → T9 终局
 - **Physical exposure:** one GPU launch occurred and remains recorded. The failed run is not silently resumed.
 - **Owner session-accounting exception:** decision `PLAN030-P4-GPUC-ATTEMPT1-SESSION-ACCOUNTING-EXCEPTION-20260803` declares this program-bug failure **not charged** against the owner-referenced session-count limit. Quota consumption is zero; the exception applies to attempt 1 only. It does not admit the checkpoint or authorize another launch.
 - **CPU hotfix:** extracted an exact promotion-path regression seam, reproduced red deterministically, then changed the forbidden-label condition from substring rejection to exact equality rejection. The valid `C15-FWRP2` path passes; bare `C15-FWRP` fails. Focused suite is 28 passed. A fresh independent review, commit/push, and new session-specific owner receipt are required before another GPU launch.
+
+### P4-T4 GPU-C hotfix retry 1 fail-closed — 2026-08-03
+
+- **Authorization:** owner decision `PLAN030-P4-GPUC-HOTFIX-RETRY1-EXECUTION-AUTHORIZATION-20260803`; receipt SHA-256 `2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99`; implementation commit `4399e3d1879591fa3d452d516ce5f51f72149791`.
+- **Fresh execution:** retry used a new Rule-3 root and did not reuse attempt-1 checkpoint. Exact 480-row ART SFT completed 240/240 and emitted a complete live train report.
+- **Valid train output:** `C15-FWRP2` checkpoint tree `29c63bf70549f9709e382ef7e560853ce512afa2a7b05094904c67404e241a99`; train report file SHA-256 `0187b86947d414651da741e5183cb4894ec906c324b803aa0b61d0820fa44c0f`; report self-hash `913fc8192d5aa8826073c4b21be1d0a2610d98b71697f3e295b030ad2c819af4`.
+- **Second fail-closed program bug:** merge entrypoint called `validate_resolved_run_root` after training. That validator incorrectly reapplied the launch-only absent-or-empty check, so the legitimately populated shared run root failed with `P3T6Error: resolved run_root is non-empty`.
+- **No merge/eval:** failure occurred before PEFT/torch merge model loading; no merge report exists and eval did not start. GPUs returned idle with no active compute process.
+- **Output disposition:** the completed train output is real and hash-bound, but the retry receipt explicitly had `resume_authorized=false`. It is not admitted for merge/eval until an explicit owner decision and new receipt; no silent continuation is allowed.
+- **Accounting before owner disposition:** physical launch number 2; charged session 1 under the retry receipt. This remains subject to an explicit owner accounting decision and is not silently waived.
+- **Rule-3 CPU fix:** launch-time `resolve_run_root` retains the absent-or-empty freshness gate. Later `validate_resolved_run_root` now validates receipt SHA leaf, prefix, absolute path, and non-symlink directory identity without requiring the shared root to remain empty. Deterministic regression was red before and green after; combined Rule-3/P4 suites are 47 passed, 1 environment skip.
