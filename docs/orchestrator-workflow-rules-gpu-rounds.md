@@ -108,3 +108,18 @@ measured, and a failure forces a full restart instead of a resume.
   memory. The judgement of a clean teardown is an empty compute-apps list.
 - Give each worker a self-contained brief, and when several workers touch the same tree, hand
   each an explicit file-avoidance list.
+
+## Rule 14 — Commit immediately publishes to remote
+
+Every authorized commit must be followed immediately by `git push` to the corresponding remote
+branch before any further implementation, worker dispatch, provider call, CUDA action, or context
+switch. The post-commit sequence is fixed:
+
+1. capture the commit SHA;
+2. push the exact branch;
+3. verify the remote ref with `git ls-remote`;
+4. record the local/remote SHA in the handoff or board.
+
+If push fails, stop work and preserve the local commit plus a recovery pointer; do not create
+additional commits or start compute until the remote ref is confirmed. This rule does not
+implicitly authorize commit or push: the existing scope-specific owner gate is still required.
