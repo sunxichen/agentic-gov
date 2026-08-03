@@ -461,6 +461,116 @@ def test_pipeline_requires_merge_and_4288(
     assert pack["composition_sha256"] == freeze_pins["comp"]
 
 
+def test_pipeline_accepts_exact_owner_authorized_continuation_receipt_chain(
+    freeze_pins: dict[str, str], tmp_path: Path
+) -> None:
+    run_root = tmp_path / "continuation"
+    old_receipt_sha = "a" * 64
+    adapter_tree = "b" * 64
+    merged_tree = "d" * 64
+    adapter_path = run_root / "checkpoints" / "C15-FWRP2"
+    merged_path = run_root / "merged" / "C15-FWRP2"
+    train_path = run_root / "train" / "train_driver_report.json"
+    merge_path = run_root / "merged" / "merge_report.json"
+    eval_path = run_root / "eval" / "eval_driver_report.json"
+
+    packet.write_json(
+        train_path,
+        {
+            "program": packet.PROGRAM_ID,
+            "freeze_contract_sha256": freeze_pins["freeze"],
+            "composition_sha256": freeze_pins["comp"],
+            "receipt_sha256": old_receipt_sha,
+            "report_sha256": "e" * 64,
+            "train_result": {
+                "checkpoint_label": "C15-FWRP2",
+                "checkpoint_tree_sha256": adapter_tree,
+                "adapter_tree_sha256": adapter_tree,
+                "adapter_path": str(adapter_path),
+                "checkpoint_dir": str(adapter_path),
+                "row_count": 480,
+                "optimizer_steps": 240,
+                "sft_executed": True,
+                "model_load": True,
+            },
+        },
+    )
+    train_file_sha = packet.file_sha256(train_path)
+    owner_receipt_path = tmp_path / "continuation_owner_receipt.json"
+    packet.write_json(
+        owner_receipt_path,
+        {
+            "document_type": "ORCHESTRATOR_RECORDED_OWNER_P4_T3_GPU_C_EXECUTION_AUTHORIZATION_RECEIPT",
+            "execution_authorized": True,
+            "continuation_authorized": True,
+            "fresh_retraining_authorized": False,
+            "merge_eval_finalize_only": True,
+            "attempt1_output_admitted": False,
+            "run_root": str(run_root),
+            "continuation_from_train_receipt_sha256": old_receipt_sha,
+            "admitted_train_output": {
+                "run_root": str(run_root),
+                "checkpoint_tree_sha256": adapter_tree,
+                "train_driver_report_file_sha256": train_file_sha,
+                "train_driver_report_self_sha256": "e" * 64,
+                "original_train_receipt_sha256": old_receipt_sha,
+            },
+        },
+    )
+    current_receipt_sha = packet.file_sha256(owner_receipt_path)
+    packet.write_json(
+        merge_path,
+        {
+            "merge_executed": True,
+            "adapter": {"tree_sha256": adapter_tree, "path": str(adapter_path)},
+            "merged": {"tree_sha256": merged_tree, "path": str(merged_path)},
+            "freeze_contract_sha256": freeze_pins["freeze"],
+            "composition_sha256": freeze_pins["comp"],
+            "receipt_sha256": current_receipt_sha,
+            "report_sha256": "f" * 64,
+        },
+    )
+    packet.write_json(
+        eval_path,
+        {
+            "program": packet.PROGRAM_ID,
+            "freeze_contract_sha256": freeze_pins["freeze"],
+            "composition_sha256": freeze_pins["comp"],
+            "receipt_sha256": current_receipt_sha,
+            "train_adapter_tree_sha256": adapter_tree,
+            "adapter_path": str(adapter_path),
+            "merged_tree_sha256": merged_tree,
+            "merged_path": str(merged_path),
+            "episode_counts": {"total": 4288, "per_arm": 2144, "unique_episode_ids": 4288},
+            "formal_heldout_escalate_v2": {
+                "execution_mode": packet.FORMAL_HELDOUT_EXECUTION_MODE,
+                "additional_executions": 0,
+            },
+            "k8_executed": True,
+            "model_load": True,
+            "report_sha256": "1" * 64,
+        },
+    )
+
+    with pytest.raises(packet.P4T3Error, match="owner receipt required"):
+        pipeline.finalize_split_pipeline(
+            run_root=run_root,
+            receipt_sha256=current_receipt_sha,
+            skip_gpu=True,
+        )
+
+    pack = pipeline.finalize_split_pipeline(
+        run_root=run_root,
+        receipt_sha256=current_receipt_sha,
+        owner_receipt_path=owner_receipt_path,
+        skip_gpu=True,
+    )
+    assert pack["status"] == "PIPELINE_COMPLETE"
+    assert pack["receipt_sha256"] == current_receipt_sha
+    assert pack["train_receipt_sha256"] == old_receipt_sha
+    assert pack["receipt_chain"]["status"] == "AUTHORIZED_CONTINUATION_RECEIPT_CHAIN"
+
+
 def test_task_catalog_exact_268_and_p4_additions() -> None:
     from phase6.plan030_p4_t3_eval_driver import load_executable_schedules
 

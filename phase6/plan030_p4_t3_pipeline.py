@@ -22,6 +22,7 @@ from phase6.plan030_p4_t3_packet import (
     TWO_ARM_EPISODES,
     P4T3Error,
     canonical,
+    file_sha256,
     read_json,
     require,
     sha256_bytes,
@@ -38,10 +39,80 @@ def _is_sha256(value: Any) -> bool:
     )
 
 
+def _validate_receipt_chain(
+    *,
+    bound_receipt: str,
+    owner_receipt_path: Path | None,
+    run_root: Path,
+    train_path: Path,
+    train_report: Mapping[str, Any],
+    eval_report: Mapping[str, Any],
+    merge_report: Mapping[str, Any],
+    train_tree: str,
+) -> dict[str, Any]:
+    train_receipt = train_report.get("receipt_sha256")
+    eval_receipt = eval_report.get("receipt_sha256")
+    merge_receipt = merge_report.get("receipt_sha256")
+    if all(value in {None, bound_receipt} for value in (train_receipt, eval_receipt, merge_receipt)):
+        return {
+            "status": "SAME_RECEIPT_CHAIN",
+            "train_receipt_sha256": train_receipt or bound_receipt,
+            "continuation_authorized": False,
+        }
+
+    require(owner_receipt_path is not None, "owner receipt required for continuation chain")
+    assert owner_receipt_path is not None
+    require(file_sha256(owner_receipt_path) == bound_receipt, "owner receipt file sha mismatch")
+    receipt = read_json(owner_receipt_path)
+    require(
+        receipt.get("document_type")
+        == "ORCHESTRATOR_RECORDED_OWNER_P4_T3_GPU_C_EXECUTION_AUTHORIZATION_RECEIPT",
+        "continuation receipt document_type",
+    )
+    require(receipt.get("execution_authorized") is True, "continuation receipt not authorized")
+    require(receipt.get("continuation_authorized") is True, "continuation not authorized")
+    require(receipt.get("fresh_retraining_authorized") is False, "retraining must be forbidden")
+    require(receipt.get("merge_eval_finalize_only") is True, "continuation scope must be merge/eval")
+    require(receipt.get("attempt1_output_admitted") is False, "attempt1 must remain unadmitted")
+    require(str(receipt.get("run_root")) == str(run_root), "continuation run_root mismatch")
+
+    original = receipt.get("continuation_from_train_receipt_sha256")
+    require(_is_sha256(original) and original != bound_receipt, "original train receipt sha")
+    require(train_receipt == original, "train report original receipt mismatch")
+    require(eval_receipt == bound_receipt, "eval continuation receipt mismatch")
+    require(merge_receipt == bound_receipt, "merge continuation receipt mismatch")
+
+    admitted = receipt.get("admitted_train_output")
+    require(isinstance(admitted, Mapping), "admitted_train_output missing")
+    assert isinstance(admitted, Mapping)
+    require(str(admitted.get("run_root")) == str(run_root), "admitted train run_root mismatch")
+    require(admitted.get("checkpoint_tree_sha256") == train_tree, "admitted train tree mismatch")
+    require(
+        admitted.get("train_driver_report_file_sha256") == file_sha256(train_path),
+        "admitted train report file sha mismatch",
+    )
+    require(
+        admitted.get("train_driver_report_self_sha256") == train_report.get("report_sha256"),
+        "admitted train report self-hash mismatch",
+    )
+    require(
+        admitted.get("original_train_receipt_sha256") == original,
+        "admitted original train receipt mismatch",
+    )
+    return {
+        "status": "AUTHORIZED_CONTINUATION_RECEIPT_CHAIN",
+        "train_receipt_sha256": original,
+        "continuation_receipt_sha256": bound_receipt,
+        "continuation_authorized": True,
+        "fresh_retraining_authorized": False,
+    }
+
+
 def finalize_split_pipeline(
     *,
     run_root: Path,
     receipt_sha256: str | None = None,
+    owner_receipt_path: Path | None = None,
     train_report_path: Path | None = None,
     eval_report_path: Path | None = None,
     merge_report_path: Path | None = None,
@@ -180,19 +251,25 @@ def finalize_split_pipeline(
             or eval_report.get("receipt_sha256")
             or (merge_report or {}).get("receipt_sha256")
         )
+    receipt_chain: dict[str, Any] = {
+        "status": "NOT_EVALUATED",
+        "train_receipt_sha256": train_report.get("receipt_sha256"),
+        "continuation_authorized": False,
+    }
     if not cpu_dry_run and sft_executed and merge_executed and k8_executed:
         require(_is_sha256(bound_receipt), "receipt_sha256 must be actual 64-hex for PIPELINE_COMPLETE")
-        # All three reports bind the same receipt SHA when present.
-        for label, rep in (
-            ("train", train_report),
-            ("eval", eval_report),
-            ("merge", merge_report or {}),
-        ):
-            if rep.get("receipt_sha256") is not None:
-                require(
-                    rep["receipt_sha256"] == bound_receipt,
-                    f"{label} receipt_sha256 mismatch",
-                )
+        assert isinstance(bound_receipt, str)
+        assert merge_report is not None
+        receipt_chain = _validate_receipt_chain(
+            bound_receipt=bound_receipt,
+            owner_receipt_path=owner_receipt_path,
+            run_root=run_root,
+            train_path=train_path,
+            train_report=train_report,
+            eval_report=eval_report,
+            merge_report=merge_report,
+            train_tree=str(train_tree),
+        )
         # freeze/composition already matched train↔eval; merge checked above when present.
 
     residual_gpu: dict[str, Any]
@@ -232,6 +309,8 @@ def finalize_split_pipeline(
         "execution_mode": "split_process" if not cpu_dry_run else "in_process_dry_run",
         "run_root": str(run_root),
         "receipt_sha256": bound_receipt,
+        "train_receipt_sha256": receipt_chain.get("train_receipt_sha256"),
+        "receipt_chain": receipt_chain,
         "freeze_contract_sha256": train_freeze,
         "composition_sha256": train_comp,
         "train_report_sha256": train_report.get("report_sha256"),
@@ -287,6 +366,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="P4-T3 pipeline finalizer")
     parser.add_argument("--finalize-split", action="store_true")
     parser.add_argument("--run-root", type=Path, required=True)
+    parser.add_argument("--owner-receipt", type=Path, default=None)
     parser.add_argument("--owner-receipt-sha256", default=None)
     parser.add_argument("--skip-gpu", action="store_true")
     parser.add_argument("--cpu-dry-run", action="store_true")
@@ -297,6 +377,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     pack = finalize_split_pipeline(
         run_root=args.run_root,
         receipt_sha256=args.owner_receipt_sha256,
+        owner_receipt_path=args.owner_receipt,
         skip_gpu=args.skip_gpu or args.cpu_dry_run,
         cpu_dry_run=args.cpu_dry_run,
     )
