@@ -13,6 +13,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from phase6.plan030_p4_t3_live_eval import (
+    ARM_PHYSICAL_GPU_MAP,
+    DUAL_GPU_EXECUTION_MODE,
+    EVAL_WALL_CLOCK_HOURS_MAX,
+)
+from phase6.plan030_p4_t3_live_train import DEFAULT_EPISODE_CONCURRENCY
 from phase6.plan030_p4_t3_packet import (
     CHECKPOINT_PATCHED,
     FORMAL_HELDOUT_EXECUTION_MODE,
@@ -45,15 +51,19 @@ def _validate_receipt_chain(
     owner_receipt_path: Path | None,
     run_root: Path,
     train_path: Path,
+    merge_path: Path,
     train_report: Mapping[str, Any],
     eval_report: Mapping[str, Any],
     merge_report: Mapping[str, Any],
     train_tree: str,
+    merged_tree: str | None,
 ) -> dict[str, Any]:
     train_receipt = train_report.get("receipt_sha256")
     eval_receipt = eval_report.get("receipt_sha256")
     merge_receipt = merge_report.get("receipt_sha256")
-    if all(value in {None, bound_receipt} for value in (train_receipt, eval_receipt, merge_receipt)):
+    if all(
+        value in {None, bound_receipt} for value in (train_receipt, eval_receipt, merge_receipt)
+    ):
         return {
             "status": "SAME_RECEIPT_CHAIN",
             "train_receipt_sha256": train_receipt or bound_receipt,
@@ -72,7 +82,6 @@ def _validate_receipt_chain(
     require(receipt.get("execution_authorized") is True, "continuation receipt not authorized")
     require(receipt.get("continuation_authorized") is True, "continuation not authorized")
     require(receipt.get("fresh_retraining_authorized") is False, "retraining must be forbidden")
-    require(receipt.get("merge_eval_finalize_only") is True, "continuation scope must be merge/eval")
     require(receipt.get("attempt1_output_admitted") is False, "attempt1 must remain unadmitted")
     require(str(receipt.get("run_root")) == str(run_root), "continuation run_root mismatch")
 
@@ -80,7 +89,6 @@ def _validate_receipt_chain(
     require(_is_sha256(original) and original != bound_receipt, "original train receipt sha")
     require(train_receipt == original, "train report original receipt mismatch")
     require(eval_receipt == bound_receipt, "eval continuation receipt mismatch")
-    require(merge_receipt == bound_receipt, "merge continuation receipt mismatch")
 
     admitted = receipt.get("admitted_train_output")
     require(isinstance(admitted, Mapping), "admitted_train_output missing")
@@ -99,12 +107,108 @@ def _validate_receipt_chain(
         admitted.get("original_train_receipt_sha256") == original,
         "admitted original train receipt mismatch",
     )
+
+    middle = receipt.get("continuation_from_merge_receipt_sha256")
+    if middle is None and receipt.get("admitted_merge_output") is None:
+        # Two-stage continuation (train-old + merge/eval-new): unchanged semantics.
+        require(
+            receipt.get("merge_eval_finalize_only") is True, "continuation scope must be merge/eval"
+        )
+        require(merge_receipt == bound_receipt, "merge continuation receipt mismatch")
+        return {
+            "status": "AUTHORIZED_CONTINUATION_RECEIPT_CHAIN",
+            "train_receipt_sha256": original,
+            "continuation_receipt_sha256": bound_receipt,
+            "continuation_authorized": True,
+            "fresh_retraining_authorized": False,
+        }
+
+    # Exact three-stage chain: old train receipt/report/tree + middle merge
+    # receipt/report/tree + new eval/finalize receipt.
+    require(receipt.get("eval_finalize_only") is True, "three-stage scope must be eval/finalize")
+    require(receipt.get("fresh_remerge_authorized") is False, "remerge must be forbidden")
+    require(receipt.get("remerge_authorized") is not True, "remerge must not be authorized")
+    require(
+        _is_sha256(middle) and middle != bound_receipt and middle != original,
+        "middle merge receipt sha",
+    )
+    require(merge_receipt == middle, "merge report middle receipt mismatch")
+    admitted_merge = receipt.get("admitted_merge_output")
+    require(isinstance(admitted_merge, Mapping), "admitted_merge_output missing")
+    assert isinstance(admitted_merge, Mapping)
+    require(
+        str(admitted_merge.get("run_root")) == str(run_root),
+        "admitted merge run_root mismatch",
+    )
+    require(
+        admitted_merge.get("merged_tree_sha256") == merged_tree,
+        "admitted merged tree mismatch",
+    )
+    require(
+        admitted_merge.get("merge_report_file_sha256") == file_sha256(merge_path),
+        "admitted merge report file sha mismatch",
+    )
+    require(
+        admitted_merge.get("merge_report_self_sha256") == merge_report.get("report_sha256"),
+        "admitted merge report self-hash mismatch",
+    )
+    require(
+        admitted_merge.get("merge_receipt_sha256") == middle,
+        "admitted merge receipt mismatch",
+    )
+    dual = eval_report.get("dual_gpu_execution")
+    require(isinstance(dual, Mapping), "dual_gpu_execution block required on eval report")
+    assert isinstance(dual, Mapping)
+    require(
+        dual.get("execution_mode") == DUAL_GPU_EXECUTION_MODE,
+        "eval report dual-GPU execution mode",
+    )
+    require(
+        dual.get("arm_physical_gpu_mapping") == dict(ARM_PHYSICAL_GPU_MAP),
+        "eval report arm→GPU mapping must be exactly C15→0, C15-FWRP2→1",
+    )
+    require(dual.get("workers") == 2, "eval report must record two arm workers")
+    eval_scope = receipt.get("eval")
+    require(isinstance(eval_scope, Mapping), "owner receipt eval block required")
+    assert isinstance(eval_scope, Mapping)
+    require(
+        eval_scope.get("execution_mode") == DUAL_GPU_EXECUTION_MODE,
+        "owner receipt dual-GPU execution mode",
+    )
+    require(
+        eval_scope.get("arm_physical_gpu_mapping") == dict(ARM_PHYSICAL_GPU_MAP),
+        "owner receipt arm→GPU mapping",
+    )
+    require(
+        dual.get("per_arm_episode_concurrency")
+        == eval_scope.get("episode_concurrency")
+        == DEFAULT_EPISODE_CONCURRENCY,
+        "eval report per-arm concurrency must equal owner-pinned 8",
+    )
+    require(
+        dual.get("per_arm_episodes") == eval_scope.get("per_arm_episodes") == PER_ARM_EPISODES,
+        "eval report per-arm episode count must equal owner-pinned 2144",
+    )
+    require(
+        dual.get("implementation_commit") == receipt.get("implementation_commit"),
+        "eval report implementation commit must equal owner receipt",
+    )
+    require(
+        dual.get("wall_clock_seconds_budget")
+        == float(receipt.get("eval_wall_clock_hours_max", 0)) * 3600
+        == EVAL_WALL_CLOCK_HOURS_MAX * 3600,
+        "eval report wall-clock budget must equal owner-pinned 4.0h",
+    )
+    require(dual.get("retrain") is False, "eval report retrain flag")
+    require(dual.get("remerge") is False, "eval report remerge flag")
     return {
-        "status": "AUTHORIZED_CONTINUATION_RECEIPT_CHAIN",
+        "status": "AUTHORIZED_THREE_STAGE_RECEIPT_CHAIN",
         "train_receipt_sha256": original,
+        "merge_receipt_sha256": middle,
         "continuation_receipt_sha256": bound_receipt,
         "continuation_authorized": True,
         "fresh_retraining_authorized": False,
+        "fresh_remerge_authorized": False,
     }
 
 
@@ -193,9 +297,8 @@ def finalize_split_pipeline(
             )
 
     # Eval must bind adapter path/tree and merged path/tree.
-    eval_adapter_tree = (
-        eval_report.get("train_adapter_tree_sha256")
-        or eval_report.get("train_checkpoint_tree_sha256")
+    eval_adapter_tree = eval_report.get("train_adapter_tree_sha256") or eval_report.get(
+        "train_checkpoint_tree_sha256"
     )
     require(
         eval_adapter_tree is not None and eval_adapter_tree == train_tree,
@@ -215,8 +318,7 @@ def finalize_split_pipeline(
     eval_merged_path = eval_report.get("merged_path")
     if merged_path_s and eval_merged_path is not None:
         require(
-            Path(str(eval_merged_path)).name == "C15-FWRP2"
-            or "C15-FWRP2" in str(eval_merged_path),
+            Path(str(eval_merged_path)).name == "C15-FWRP2" or "C15-FWRP2" in str(eval_merged_path),
             "eval merged path label",
         )
         if not cpu_dry_run:
@@ -257,7 +359,9 @@ def finalize_split_pipeline(
         "continuation_authorized": False,
     }
     if not cpu_dry_run and sft_executed and merge_executed and k8_executed:
-        require(_is_sha256(bound_receipt), "receipt_sha256 must be actual 64-hex for PIPELINE_COMPLETE")
+        require(
+            _is_sha256(bound_receipt), "receipt_sha256 must be actual 64-hex for PIPELINE_COMPLETE"
+        )
         assert isinstance(bound_receipt, str)
         assert merge_report is not None
         receipt_chain = _validate_receipt_chain(
@@ -265,10 +369,12 @@ def finalize_split_pipeline(
             owner_receipt_path=owner_receipt_path,
             run_root=run_root,
             train_path=train_path,
+            merge_path=merge_path,
             train_report=train_report,
             eval_report=eval_report,
             merge_report=merge_report,
             train_tree=str(train_tree),
+            merged_tree=merged_tree,
         )
         # freeze/composition already matched train↔eval; merge checked above when present.
 
@@ -310,6 +416,7 @@ def finalize_split_pipeline(
         "run_root": str(run_root),
         "receipt_sha256": bound_receipt,
         "train_receipt_sha256": receipt_chain.get("train_receipt_sha256"),
+        "merge_receipt_sha256": receipt_chain.get("merge_receipt_sha256"),
         "receipt_chain": receipt_chain,
         "freeze_contract_sha256": train_freeze,
         "composition_sha256": train_comp,
