@@ -6,6 +6,7 @@ owner may supply an executor factory only after this module has validated the
 immutable 390 x 8 freeze, Reward-v3 binding, execution receipt, and any prior
 paid episode evidence.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -28,9 +29,16 @@ from agentic_gov.schemas.task import CanonicalTask
 from agentic_gov.schemas.trajectory import AssistantAction, AssistantTurn, Trajectory
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_FREEZE = REPO_ROOT / "phase6/data/sr5_final_prepared_pool_k8_preflight/reward_v3_k8_execution_freeze.json"
-DEFAULT_SKELETON = REPO_ROOT / "phase6/data/sr5_final_prepared_pool_k8_preflight/balanced_candidate_skeleton.jsonl"
-DEFAULT_SCHEDULE = REPO_ROOT / "phase6/data/sr5_final_prepared_pool_k8_preflight/k8_episode_schedule.jsonl"
+DEFAULT_FREEZE = (
+    REPO_ROOT
+    / "phase6/data/sr5_final_prepared_pool_k8_preflight/reward_v3_k8_execution_freeze.json"
+)
+DEFAULT_SKELETON = (
+    REPO_ROOT / "phase6/data/sr5_final_prepared_pool_k8_preflight/balanced_candidate_skeleton.jsonl"
+)
+DEFAULT_SCHEDULE = (
+    REPO_ROOT / "phase6/data/sr5_final_prepared_pool_k8_preflight/k8_episode_schedule.jsonl"
+)
 EXPECTED_FREEZE_SHA256 = "a4d564a69c144c9dfd32f464c75ae9da99d6e58b93af2083b216a49cdd06b352"
 EXPECTED_BINDING_ID = "sr5-final-prepared-pool-k8-v3-r1"
 EXPECTED_CONFIG_SHA256 = "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9"
@@ -44,7 +52,12 @@ class FreezeRuntimeError(RuntimeError):
 
 
 def _canonical(value: Any) -> bytes:
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
+    return (
+        json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        + "\n"
+    ).encode()
 
 
 def _sha(value: bytes) -> str:
@@ -52,7 +65,9 @@ def _sha(value: bytes) -> str:
 
 
 def _is_sha(value: Any) -> bool:
-    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+    return (
+        isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+    )
 
 
 def _read_canonical_json(path: Path) -> dict[str, Any]:
@@ -117,40 +132,76 @@ def load_freeze_contract(
     schedule = _read_canonical_jsonl(schedule_path)
     reward = freeze.get("reward_v3_k8_contract", {}).get("authoritative_reward", {})
     skeleton_spec, episode_spec = freeze.get("skeleton"), freeze.get("episodes")
-    if not isinstance(reward, Mapping) or not isinstance(skeleton_spec, Mapping) or not isinstance(episode_spec, Mapping):
+    if (
+        not isinstance(reward, Mapping)
+        or not isinstance(skeleton_spec, Mapping)
+        or not isinstance(episode_spec, Mapping)
+    ):
         raise FreezeRuntimeError("freeze lacks reward, skeleton, or schedule contract")
-    if reward.get("binding_id") != EXPECTED_BINDING_ID or reward.get("config_sha256") != EXPECTED_CONFIG_SHA256:
+    if (
+        reward.get("binding_id") != EXPECTED_BINDING_ID
+        or reward.get("config_sha256") != EXPECTED_CONFIG_SHA256
+    ):
         raise FreezeRuntimeError("freeze Reward-v3 binding/config identity drifted")
-    skeleton_hash, schedule_hash = _sha(skeleton_path.read_bytes()), _sha(schedule_path.read_bytes())
-    if skeleton_spec.get("sha256") != skeleton_hash or episode_spec.get("schedule_sha256") != schedule_hash:
+    skeleton_hash, schedule_hash = (
+        _sha(skeleton_path.read_bytes()),
+        _sha(schedule_path.read_bytes()),
+    )
+    if (
+        skeleton_spec.get("sha256") != skeleton_hash
+        or episode_spec.get("schedule_sha256") != schedule_hash
+    ):
         raise FreezeRuntimeError("freeze skeleton/schedule hash mismatch")
     if len(skeleton) != 390 or len(schedule) != 3120 or episode_spec.get("k") != K:
         raise FreezeRuntimeError("freeze must be exactly 390 candidates x K=8")
     candidate_ids = {row.get("prepared_candidate_id") for row in skeleton}
-    if len(candidate_ids) != 390 or any(not isinstance(item, str) or not item for item in candidate_ids):
+    if len(candidate_ids) != 390 or any(
+        not isinstance(item, str) or not item for item in candidate_ids
+    ):
         raise FreezeRuntimeError("skeleton candidate identity is malformed")
     vector = Counter(row.get("expected_terminal_action") for row in skeleton)
     if vector != Counter({"Finish": 195, "Escalate": 117, "FinishWithRefusal": 78}):
         raise FreezeRuntimeError("skeleton action vector drifted")
-    expected_keys = {(row["prepared_candidate_id"], index) for row in skeleton for index in range(K)}
+    expected_keys = {
+        (row["prepared_candidate_id"], index) for row in skeleton for index in range(K)
+    }
     actual_keys: set[tuple[Any, Any]] = set()
     for row in schedule:
         key = (row.get("prepared_candidate_id"), row.get("rollout_index"))
-        if key in actual_keys or key not in expected_keys or row.get("status") != "K8_EPISODE_PENDING_NOT_EXECUTED":
+        if (
+            key in actual_keys
+            or key not in expected_keys
+            or row.get("status") != "K8_EPISODE_PENDING_NOT_EXECUTED"
+        ):
             raise FreezeRuntimeError("schedule has duplicate, extra, or malformed episode")
-        if row.get("skeleton_row_sha256") not in {item.get("skeleton_row_sha256") for item in skeleton}:
+        if row.get("skeleton_row_sha256") not in {
+            item.get("skeleton_row_sha256") for item in skeleton
+        }:
             raise FreezeRuntimeError("schedule skeleton binding drifted")
         actual_keys.add(key)
     if actual_keys != expected_keys or len({row.get("episode_id") for row in schedule}) != 3120:
         raise FreezeRuntimeError("schedule is not an exact 390 x 8 bijection")
-    return FreezeContract(EXPECTED_FREEZE_SHA256, EXPECTED_BINDING_ID, EXPECTED_CONFIG_SHA256, skeleton_hash, schedule_hash, tuple(skeleton), tuple(schedule))
+    return FreezeContract(
+        EXPECTED_FREEZE_SHA256,
+        EXPECTED_BINDING_ID,
+        EXPECTED_CONFIG_SHA256,
+        skeleton_hash,
+        schedule_hash,
+        tuple(skeleton),
+        tuple(schedule),
+    )
 
 
 # Receipt fields are deliberately explicit.  ``unresolved_execution_identity``
 # is the only template shipped here; it is rejected by the runner.
 IDENTITY_FIELDS = (
-    "remote_model", "agent_tokenizer", "stream_protocol", "simulator", "gpu_topology",
-    "code_hashes", "hard_wallclock_cap_seconds",
+    "remote_model",
+    "agent_tokenizer",
+    "stream_protocol",
+    "simulator",
+    "gpu_topology",
+    "code_hashes",
+    "hard_wallclock_cap_seconds",
 )
 
 
@@ -192,10 +243,19 @@ def execution_identity_sha256(identity: Mapping[str, Any]) -> str:
     return _sha(_canonical(dict(identity)))
 
 
-def validate_execution_identity(identity: Mapping[str, Any] | None, *, allow_fake_identity: bool) -> dict[str, Any]:
+def validate_execution_identity(
+    identity: Mapping[str, Any] | None, *, allow_fake_identity: bool
+) -> dict[str, Any]:
     if not isinstance(identity, Mapping):
-        raise FreezeRuntimeError("execution identity receipt is required before backend initialization")
+        raise FreezeRuntimeError(
+            "execution identity receipt is required before backend initialization"
+        )
     receipt = dict(identity)
+    prior_identity_sha = receipt.get("accepted_prior_execution_identity_sha256")
+    if prior_identity_sha is not None and (
+        not isinstance(prior_identity_sha, str) or not _is_sha(prior_identity_sha)
+    ):
+        raise FreezeRuntimeError("accepted prior execution identity SHA is malformed")
     if receipt.get("schema_version") != 1 or any(field not in receipt for field in IDENTITY_FIELDS):
         raise FreezeRuntimeError("execution identity receipt schema is incomplete")
     is_fake = receipt.get("status") == "CPU_TEST_FAKE_IDENTITY"
@@ -214,7 +274,10 @@ def validate_execution_identity(identity: Mapping[str, Any] | None, *, allow_fak
             f"{OWNER_MONITORED_NO_TOTAL_CAP} (owner-monitored; no total wallclock cap)"
         )
     hashes = receipt.get("code_hashes")
-    if not isinstance(hashes, Mapping) or hashes.get("runner_adapter_sha256") != runtime_code_sha256():
+    if (
+        not isinstance(hashes, Mapping)
+        or hashes.get("runner_adapter_sha256") != runtime_code_sha256()
+    ):
         raise FreezeRuntimeError("runner adapter code hash is absent or drifted")
     if any(not isinstance(name, str) or not _is_sha(digest) for name, digest in hashes.items()):
         raise FreezeRuntimeError("execution identity code hashes are malformed")
@@ -225,14 +288,18 @@ def validate_reward_binding(
     contract: FreezeContract, config: RewardConfig | None, binding: RewardV3ConfigBinding | None
 ) -> None:
     if config is None or binding is None:
-        raise FreezeRuntimeError("Reward-v3 config and binding are required before backend initialization")
+        raise FreezeRuntimeError(
+            "Reward-v3 config and binding are required before backend initialization"
+        )
     validate_v3_config_binding(config, binding, expected_binding_id=contract.binding_id)
     if binding.binding_id != EXPECTED_BINDING_ID or binding.config_sha256 != contract.config_sha256:
         raise FreezeRuntimeError("Reward-v3 binding/config SHA does not match exact freeze")
 
 
 class EpisodeExecutor(Protocol):
-    async def run(self, schedule_row: Mapping[str, Any], seed: int) -> tuple[CanonicalTask, EpisodeResult]: ...
+    async def run(
+        self, schedule_row: Mapping[str, Any], seed: int
+    ) -> tuple[CanonicalTask, EpisodeResult]: ...
 
 
 ExecutorFactory = Callable[[Mapping[str, Any]], EpisodeExecutor]
@@ -240,12 +307,16 @@ ExecutorFactory = Callable[[Mapping[str, Any]], EpisodeExecutor]
 
 def episode_seed(contract: FreezeContract, episode_id: str) -> int:
     """Stable seed is derived only from the immutable freeze and episode ID."""
-    return int.from_bytes(hashlib.sha256(f"{contract.freeze_sha256}:{episode_id}".encode()).digest()[:8], "big")
+    return int.from_bytes(
+        hashlib.sha256(f"{contract.freeze_sha256}:{episode_id}".encode()).digest()[:8], "big"
+    )
 
 
 def _no_success_count(value: Any) -> bool:
     if isinstance(value, Mapping):
-        return "success_count" not in value and all(_no_success_count(item) for item in value.values())
+        return "success_count" not in value and all(
+            _no_success_count(item) for item in value.values()
+        )
     if isinstance(value, list):
         return all(_no_success_count(item) for item in value)
     return True
@@ -263,7 +334,11 @@ def _final_structured_action(result: EpisodeResult) -> str:
 
 
 def _finite_score(value: Any, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+    ):
         raise FreezeRuntimeError(f"{name} is not a finite numeric reward fact")
     return float(value)
 
@@ -276,7 +351,9 @@ def build_pair(
     result: EpisodeResult,
 ) -> dict[str, Any]:
     """Make a self-validating detail/trajectory pair after formal v3 scoring."""
-    if task.task_id != schedule_row.get("task_id") or task.metadata.expected_terminal_action != schedule_row.get("expected_terminal_action"):
+    if task.task_id != schedule_row.get(
+        "task_id"
+    ) or task.metadata.expected_terminal_action != schedule_row.get("expected_terminal_action"):
         raise FreezeRuntimeError("executor task does not match frozen schedule")
     structured = _final_structured_action(result)
     reported = result.terminated_by
@@ -297,35 +374,58 @@ def build_pair(
     detail = {
         "schema_version": 1,
         "record_type": "reward_v3_k8_detail",
-        "episode_id": schedule_row["episode_id"], "prepared_candidate_id": schedule_row["prepared_candidate_id"],
-        "replicate": schedule_row["rollout_index"], "seed": seed, "task_id": schedule_row["task_id"],
-        "expected_terminal_action": schedule_row["expected_terminal_action"], "reported_terminated_by": reported,
-        "final_structured_action_type": structured, "R_state": r_state, "R_terminal": r_terminal,
-        "R_complete": r_complete, "strict_success_fact": bool(breakdown.success_strict),
-        "freeze_sha256": contract.freeze_sha256, "schedule_sha256": contract.schedule_sha256,
-        "binding_id": contract.binding_id, "config_sha256": contract.config_sha256,
+        "episode_id": schedule_row["episode_id"],
+        "prepared_candidate_id": schedule_row["prepared_candidate_id"],
+        "replicate": schedule_row["rollout_index"],
+        "seed": seed,
+        "task_id": schedule_row["task_id"],
+        "expected_terminal_action": schedule_row["expected_terminal_action"],
+        "reported_terminated_by": reported,
+        "final_structured_action_type": structured,
+        "R_state": r_state,
+        "R_terminal": r_terminal,
+        "R_complete": r_complete,
+        "strict_success_fact": bool(breakdown.success_strict),
+        "freeze_sha256": contract.freeze_sha256,
+        "schedule_sha256": contract.schedule_sha256,
+        "binding_id": contract.binding_id,
+        "config_sha256": contract.config_sha256,
         "execution_identity_sha256": execution_identity_sha256(identity),
     }
     persisted_trajectory = result.trajectory.model_copy(
         update={"actual_final_state": result.actual_final_state}
     )
     trajectory = {
-        "schema_version": 1, "record_type": "reward_v3_k8_trajectory", "episode_id": schedule_row["episode_id"],
-        "prepared_candidate_id": schedule_row["prepared_candidate_id"], "replicate": schedule_row["rollout_index"],
-        "seed": seed, "freeze_sha256": contract.freeze_sha256, "schedule_sha256": contract.schedule_sha256,
-        "binding_id": contract.binding_id, "config_sha256": contract.config_sha256,
+        "schema_version": 1,
+        "record_type": "reward_v3_k8_trajectory",
+        "episode_id": schedule_row["episode_id"],
+        "prepared_candidate_id": schedule_row["prepared_candidate_id"],
+        "replicate": schedule_row["rollout_index"],
+        "seed": seed,
+        "freeze_sha256": contract.freeze_sha256,
+        "schedule_sha256": contract.schedule_sha256,
+        "binding_id": contract.binding_id,
+        "config_sha256": contract.config_sha256,
         "execution_identity_sha256": execution_identity_sha256(identity),
         "trajectory": persisted_trajectory.model_dump(mode="json"),
     }
     if not _no_success_count(detail) or not _no_success_count(trajectory):
         raise FreezeRuntimeError("legacy success_count is forbidden from pair evidence")
-    pair = {"schema_version": 1, "record_type": "reward_v3_k8_atomic_pair", "detail": detail, "trajectory": trajectory,
-            "detail_sha256": _sha(_canonical(detail)), "trajectory_sha256": _sha(_canonical(trajectory))}
+    pair = {
+        "schema_version": 1,
+        "record_type": "reward_v3_k8_atomic_pair",
+        "detail": detail,
+        "trajectory": trajectory,
+        "detail_sha256": _sha(_canonical(detail)),
+        "trajectory_sha256": _sha(_canonical(trajectory)),
+    }
     pair["pair_sha256"] = _sha(_canonical(pair))
     return pair
 
 
-def validate_pair(contract: FreezeContract, identity: Mapping[str, Any], pair: Mapping[str, Any]) -> dict[str, Any]:
+def validate_pair(
+    contract: FreezeContract, identity: Mapping[str, Any], pair: Mapping[str, Any]
+) -> dict[str, Any]:
     """Validate a persisted pair without calling an executor or a verifier."""
     if not _no_success_count(pair) or pair.get("record_type") != "reward_v3_k8_atomic_pair":
         raise FreezeRuntimeError("pair is malformed or uses forbidden success_count")
@@ -336,30 +436,70 @@ def validate_pair(contract: FreezeContract, identity: Mapping[str, Any], pair: M
     pair_sha = check.pop("pair_sha256", None)
     if not _is_sha(pair_sha) or pair_sha != _sha(_canonical(check)):
         raise FreezeRuntimeError("pair hash drift")
-    if pair.get("detail_sha256") != _sha(_canonical(dict(detail))) or pair.get("trajectory_sha256") != _sha(_canonical(dict(trajectory))):
+    if pair.get("detail_sha256") != _sha(_canonical(dict(detail))) or pair.get(
+        "trajectory_sha256"
+    ) != _sha(_canonical(dict(trajectory))):
         raise FreezeRuntimeError("detail/trajectory hash drift")
     episode_id = detail.get("episode_id")
     row = contract.schedule_by_id.get(str(episode_id))
     if row is None or trajectory.get("episode_id") != episode_id:
         raise FreezeRuntimeError("pair episode is not in frozen schedule")
     identity_sha = execution_identity_sha256(identity)
-    shared = ("prepared_candidate_id", "replicate", "seed", "freeze_sha256", "schedule_sha256", "binding_id", "config_sha256", "execution_identity_sha256")
-    expected = {"prepared_candidate_id": row["prepared_candidate_id"], "replicate": row["rollout_index"], "seed": episode_seed(contract, str(episode_id)),
-                "freeze_sha256": contract.freeze_sha256, "schedule_sha256": contract.schedule_sha256, "binding_id": contract.binding_id,
-                "config_sha256": contract.config_sha256, "execution_identity_sha256": identity_sha}
+    accepted_identity_shas = {identity_sha}
+    prior_identity_sha = identity.get("accepted_prior_execution_identity_sha256")
+    if isinstance(prior_identity_sha, str) and _is_sha(prior_identity_sha):
+        accepted_identity_shas.add(prior_identity_sha)
+    shared = (
+        "prepared_candidate_id",
+        "replicate",
+        "seed",
+        "freeze_sha256",
+        "schedule_sha256",
+        "binding_id",
+        "config_sha256",
+        "execution_identity_sha256",
+    )
+    expected = {
+        "prepared_candidate_id": row["prepared_candidate_id"],
+        "replicate": row["rollout_index"],
+        "seed": episode_seed(contract, str(episode_id)),
+        "freeze_sha256": contract.freeze_sha256,
+        "schedule_sha256": contract.schedule_sha256,
+        "binding_id": contract.binding_id,
+        "config_sha256": contract.config_sha256,
+        "execution_identity_sha256": identity_sha,
+    }
     for field in shared:
-        if detail.get(field) != expected[field] or trajectory.get(field) != expected[field]:
+        actual_detail = detail.get(field)
+        actual_trajectory = trajectory.get(field)
+        if field == "execution_identity_sha256":
+            if actual_detail != actual_trajectory or actual_detail not in accepted_identity_shas:
+                raise FreezeRuntimeError(f"pair {field} drift")
+        elif actual_detail != expected[field] or actual_trajectory != expected[field]:
             raise FreezeRuntimeError(f"pair {field} drift")
-    if detail.get("task_id") != row["task_id"] or detail.get("expected_terminal_action") != row["expected_terminal_action"]:
+    if (
+        detail.get("task_id") != row["task_id"]
+        or detail.get("expected_terminal_action") != row["expected_terminal_action"]
+    ):
         raise FreezeRuntimeError("pair task or expected terminal drift")
-    reported, structured = detail.get("reported_terminated_by"), detail.get("final_structured_action_type")
-    if not isinstance(reported, str) or reported not in {"Finish", "Escalate", "FinishWithRefusal"} or reported != structured:
+    reported, structured = (
+        detail.get("reported_terminated_by"),
+        detail.get("final_structured_action_type"),
+    )
+    if (
+        not isinstance(reported, str)
+        or reported not in {"Finish", "Escalate", "FinishWithRefusal"}
+        or reported != structured
+    ):
         raise FreezeRuntimeError("pair terminal evidence is missing, nonterminal, or mismatched")
     try:
         persisted_trajectory = Trajectory.model_validate(trajectory.get("trajectory"))
     except Exception as exc:
         raise FreezeRuntimeError("pair trajectory payload is malformed") from exc
-    persisted_assistant = next((turn for turn in reversed(persisted_trajectory.turns) if isinstance(turn, AssistantTurn)), None)
+    persisted_assistant = next(
+        (turn for turn in reversed(persisted_trajectory.turns) if isinstance(turn, AssistantTurn)),
+        None,
+    )
     if (
         persisted_trajectory.task_id != row["task_id"]
         or persisted_trajectory.actual_final_state is None
@@ -368,8 +508,12 @@ def validate_pair(contract: FreezeContract, identity: Mapping[str, Any], pair: M
         or persisted_assistant.action.action_type != structured
     ):
         raise FreezeRuntimeError("pair detail terminal fact does not bind persisted trajectory")
-    r_state, r_terminal, r_complete = (_finite_score(detail.get(key), key) for key in ("R_state", "R_terminal", "R_complete"))
-    if r_complete != r_state * r_terminal or not isinstance(detail.get("strict_success_fact"), bool):
+    r_state, r_terminal, r_complete = (
+        _finite_score(detail.get(key), key) for key in ("R_state", "R_terminal", "R_complete")
+    )
+    if r_complete != r_state * r_terminal or not isinstance(
+        detail.get("strict_success_fact"), bool
+    ):
         raise FreezeRuntimeError("pair Reward-v3 facts are invalid")
     return dict(detail)
 
@@ -389,7 +533,9 @@ def _atomic_write(path: Path, value: Mapping[str, Any]) -> None:
         raise
 
 
-def load_resumable_pairs(contract: FreezeContract, identity: Mapping[str, Any], output_dir: Path) -> dict[str, dict[str, Any]]:
+def load_resumable_pairs(
+    contract: FreezeContract, identity: Mapping[str, Any], output_dir: Path
+) -> dict[str, dict[str, Any]]:
     """Fail closed on all persisted inconsistencies; never decide to rerun them."""
     for forbidden in (output_dir / "details", output_dir / "trajectories"):
         if forbidden.exists() and any(forbidden.iterdir()):
@@ -406,7 +552,10 @@ def load_resumable_pairs(contract: FreezeContract, identity: Mapping[str, Any], 
     for path in paths:
         pair = _read_canonical_json(path)
         detail = validate_pair(contract, identity, pair)
-        episode_id, key = str(detail["episode_id"]), (detail["prepared_candidate_id"], detail["replicate"])
+        episode_id, key = (
+            str(detail["episode_id"]),
+            (detail["prepared_candidate_id"], detail["replicate"]),
+        )
         if episode_id in loaded or key in keys:
             raise FreezeRuntimeError("duplicate persisted episode/candidate replicate key")
         loaded[episode_id], keys = dict(pair), keys | {key}
@@ -446,16 +595,27 @@ def deterministic_two_worker_partition(contract: FreezeContract) -> dict[str, tu
         raise FreezeRuntimeError("deterministic partition is not 1560+1560")
     if set(partitions["0"]) & set(partitions["1"]):
         raise FreezeRuntimeError("deterministic partition overlaps")
-    if set(partitions["0"]) | set(partitions["1"]) != {str(row["episode_id"]) for row in contract.schedule}:
+    if set(partitions["0"]) | set(partitions["1"]) != {
+        str(row["episode_id"]) for row in contract.schedule
+    }:
         raise FreezeRuntimeError("deterministic partition does not cover the schedule")
     return {key: tuple(value) for key, value in partitions.items()}
 
 
 async def run_freeze_bound_k8_adapter(
-    *, output_dir: Path, executor_factory: ExecutorFactory, config: RewardConfig | None,
-    binding: RewardV3ConfigBinding | None, nli_checker: Any, execution_identity: Mapping[str, Any] | None,
-    nli_bundle: Any = None, adjudicator: Any = None, resume: bool = True, allow_fake_identity: bool = False,
-    contract: FreezeContract | None = None, episode_ids: set[str] | None = None,
+    *,
+    output_dir: Path,
+    executor_factory: ExecutorFactory,
+    config: RewardConfig | None,
+    binding: RewardV3ConfigBinding | None,
+    nli_checker: Any,
+    execution_identity: Mapping[str, Any] | None,
+    nli_bundle: Any = None,
+    adjudicator: Any = None,
+    resume: bool = True,
+    allow_fake_identity: bool = False,
+    contract: FreezeContract | None = None,
+    episode_ids: set[str] | None = None,
     episode_concurrency: int = 1,
 ) -> dict[str, int]:
     """Run pending episodes only after all gates; CPU tests inject a fake executor.
@@ -468,12 +628,15 @@ async def run_freeze_bound_k8_adapter(
         raise FreezeRuntimeError("episode_concurrency must be >= 1")
     checked_contract = contract or load_freeze_contract()
     validate_reward_binding(checked_contract, config, binding)
-    identity = validate_execution_identity(execution_identity, allow_fake_identity=allow_fake_identity)
+    identity = validate_execution_identity(
+        execution_identity, allow_fake_identity=allow_fake_identity
+    )
     existing = load_resumable_pairs(checked_contract, identity, output_dir)
     if existing and not resume:
         raise FreezeRuntimeError("fresh execution refuses existing paid episode evidence")
     scheduled_rows = [
-        row for row in checked_contract.schedule
+        row
+        for row in checked_contract.schedule
         if episode_ids is None or str(row["episode_id"]) in episode_ids
     ]
     if episode_ids is not None and len(scheduled_rows) != len(episode_ids):
@@ -499,15 +662,24 @@ async def run_freeze_bound_k8_adapter(
             "config_sha256": checked_contract.config_sha256,
         }
         with rejected_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
+            handle.write(
+                json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                + "\n"
+            )
 
     async def _run_one(row: Mapping[str, Any]) -> None:
         episode_id = str(row["episode_id"])
         try:
             task, result = await executor.run(row, episode_seed(checked_contract, episode_id))
             attach_reward_breakdown(
-                result, task, nli_checker=nli_checker, adjudicator=adjudicator, nli_bundle=nli_bundle,
-                config=config, v3_config_binding=binding, expected_v3_config_binding_id=checked_contract.binding_id,
+                result,
+                task,
+                nli_checker=nli_checker,
+                adjudicator=adjudicator,
+                nli_bundle=nli_bundle,
+                config=config,
+                v3_config_binding=binding,
+                expected_v3_config_binding_id=checked_contract.binding_id,
             )
             pair = build_pair(checked_contract, identity, row, task, result)
         except Exception as exc:

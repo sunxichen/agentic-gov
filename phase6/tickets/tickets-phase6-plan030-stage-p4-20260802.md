@@ -455,3 +455,64 @@ The eight-findings Luna xhigh remediation is mechanically implemented and rebuil
 Admission is still blocked. Every machine-readable admission gate requires ≥8 gradient-authorized FWR groups with actual frozen-reward variance, strict 2–6/8 targeting, explicit owner decision for the <8-strict/≥8-variable case, ≥4 new gradient-authorized Escalate groups with actual variance, completed format/HV root-cause audit, frozen Bridge-32 composition, independent review, exact owner receipt, and no held-out/eval-gradient rows. The exact train-side format/HV stop rule uses the baseline supplied by the future owner-admitted C15-FWRP2 Bridge-L1 diagnostic K8 (24×8=192): the baseline is a one-sided exact-binomial 95% Clopper–Pearson UCB, the canary uses a one-sided exact-binomial LCB, and predeclared cumulative looks occur after outer steps 2..15 with per-look α = 0.01/14; stop only when `LCB_canary > min(1, 2 * UCB_baseline)`. No numeric threshold is frozen before the diagnostic artifact is owner-admitted and hash-bound. The formal 38/1408 baseline and raw 2× point estimate are forbidden.
 
 Current disposition is unchanged: `PROMOTION_BLOCKED_CONDITIONAL_REPAIR_CANARY_ADMISSION`, `OWNER_APPROVAL_REQUIRED_BEFORE_ANY_CUDA`, `accepted_terminal=null`, Bridge-32 unfrozen, T5 status `T5_BRIDGE32_NOT_YET_FREEZABLE_C15_FWRP2_DIAGNOSTIC_K8_REQUIRED`, and remaining gate `company/k3` high independent review followed by owner commit decision.
+
+### P4-T5 diagnostic authorization + exact CPU preflight — additive status override, 2026-08-05
+
+This section supersedes only the earlier live-authorization status; it does not rewrite the historical CPU-only record above. In original orchestrator session `019fc585-af22-7370-b89b-97809a197006`, the owner authorized the exact frozen diagnostic scope at `2026-08-05T06:08:37Z` with **“授权 diagnostic K8”** and reaffirmed at `2026-08-05T06:09:45Z` with **“我授权了，你直接做不就行了？”**. The owner then reported the CUDA server powered on. The decision source is the owner conversation recorded by the orchestrator; no cryptographic owner signature or owner-supplied timestamp is claimed.
+
+Authorization is limited to the frozen C15-FWRP2 Bridge-L1 diagnostic K8: 24 gradient-authorized candidates × K8 = 192 new treatment rollouts, frozen schedule/simulator/reward/evaluator, zero providers, and at most one CUDA session. It does **not** authorize GRPO, SFT/training, merge, formal evaluation, checkpoint promotion, Bridge-32 freeze, commit, push, deployment, P4-T6, or any cycle-2 action.
+
+The isolated measurement worktree completed a new CPU/file/network-static preflight without modifying the accepted runtime lane:
+
+- remote alias/host: `autodl_digitalcnzz` / `autodl-container-7a464891ed-4ec95147`;
+- exact source root: `/root/autodl-tmp/agentic-gov-p4-gpuc-source-c5f0abd`, clean Git HEAD `0632e4282d50bf60155dfac98cf9b6af0068d6a9`, accepted source-tree SHA-256 `9645bbc28b8a5594cef4cb14e5a46ba255e2b8884bc1b2f221a85a555d2775bb`;
+- exact treatment: `/root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z/merged/C15-FWRP2`, tree SHA-256 `a3079a2100ccec2b1ae5e6f5231a529ea4212d9814af5c6df1a28e5d3d9c1f55`;
+- runtime manifest SHA-256 `341a8c6eb4d904be10ba66986e5c2434fe75568b2299204dffb3052b5598f3c8`;
+- orchestrator-recorded owner receipt SHA-256 `35241ed0349b7f9815b2d80f8ae4c553e41e4cd5e72437f5a32c19abeef86202`;
+- static runtime handoff SHA-256 `a1c15b5adc3c4fa18331e59d5b50ba4e5677fb7e9dc68b90288a7a5ad7c1bf65`;
+- preflight source/test SHA-256: `a0798778a23ac70640f40aad7ba251752241a3d3c58a8e716c7301d89c482fe0` / `d613b2c6027f63ed4293a85f92da111657309fbf5af5ffdc9bdd772f44d1ced9`;
+- focused validation: 29 tests PASS; Ruff check/format PASS; scoped mypy PASS; existing T5 audit verifier PASS; `git diff --check` PASS.
+
+The diagnostic purpose is exclusively `MEASURE_ACTUAL_FROZEN_REWARD_WITHIN_GROUP_VARIANCE` on the 24 gradient-authorized Bridge-L1 candidates. `probe48`, `absdel32`, all held-out/eval-only rows, approximate canary thresholds, and automatic Bridge-32 freeze remain forbidden. Admission after the diagnostic still requires ≥8 FWR groups with actual frozen-reward variance, ≥4 new Escalate groups with actual variance, strict 2–6/8 targeting, and an explicit new owner decision if strict candidates are `<8` while reward-variable FWR candidates are `≥8`.
+
+Current execution status is `DIAGNOSTIC_AUTHORIZED_CPU_PREFLIGHT_COMPLETE_RUNTIME_LANE_REVIEW_PENDING`. No CUDA API, `nvidia-smi`, model load, inference, diagnostic rollout, provider call, training, formal eval, Bridge-32 freeze, commit, or push occurred in this preflight. P4-T5 remains scientifically unfinished until the 192 treatment records are produced and admitted; P4-T6 remains blocked behind diagnostic results, Bridge-32 freeze/review, and a separate exact GPU-D owner receipt.
+
+### Orchestrator task-board update cadence — standing practice
+
+From this point forward, the orchestrator updates this board additively at every owner-gate decision, task status transition, GPU launch/fail-closed stop/completion, independent-review verdict, publication boundary, and final mechanical disposition. Historical rows remain immutable; later sections explicitly supersede only the status fields they name. Commit/push of board updates remains subject to the applicable owner gate.
+
+### P4-T5 runtime-lane independent review — fail closed, 2026-08-05
+
+A fresh read-only independent review of the additive FWRP2 runtime authority returned `NO_GO`; no CUDA, `nvidia-smi`, model load, inference, provider call, or diagnostic rollout was started. The review found and the orchestrator independently reproduced the following blockers:
+
+- the newly added live source-concordance helper initially used a non-canonical separator and was corrected; current source-tree/manifest rebinding is still required after each runtime-byte change;
+- the frozen simulator base at `/root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B` does not match the frozen identity pin `d44bf03bf44b63381878d6cb20655acab57325d90ab6f311a3226073da086f8a`; the current measured tree is `ea24c4bbfd4aa465e33f77512691b9673b123b317247ef02425dffcaf2a986c7` under the executor's canonical tree measurement;
+- simulator LoRA and Stream-1 currently match their frozen pins (`cc12e71e…ca6a95e` and `40a57331…da7ed6`), but this does not waive the simulator-base mismatch;
+- the reviewed implementation also required explicit completion/failure and process-group lifecycle hardening, which was added CPU-only but has not yet received a second independent verdict.
+
+The review's exact remediation requests are preserved in the reviewer pane/session output and are not treated as owner authorization. Effective status is superseded to `DIAGNOSTIC_AUTHORIZED_RUNTIME_REVIEW_NO_GO_FROZEN_SIMULATOR_ASSET_DRIFT`; `bridge32_frozen=false`, `grpo_authorized=false`, `training_authorized=false`, and `formal_eval_authorized=false` remain unchanged. The exact authorized diagnostic is blocked until the frozen simulator bytes are restored/rebound by an applicable owner decision and a fresh independent runtime-lane review returns GO/CONDITIONAL_GO. No artifact is committed or pushed.
+
+### Owner-authorized simulator-base rebind — additive, 2026-08-05
+
+The owner explicitly authorized **“授权重新绑定”** after confirming that the simulator contract is base plus an independent simulator LoRA, not an agent-style merged checkpoint. The original frozen T5 manifest and owner receipt remain byte-immutable. A separate rebind receipt and manifest now bind only the simulator base identity:
+
+- effective simulator base: `/root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B`, measured tree SHA-256 `ea24c4bbfd4aa465e33f77512691b9673b123b317247ef02425dffcaf2a986c7`;
+- simulator LoRA remains independent and unchanged: `cc12e71e…ca6a95e`;
+- Stream-1 remains unchanged: `40a57331…da7ed6`;
+- additive rebind receipt SHA-256: `14f2023bac536f80041bf278722068bbb36b967c9ca6702118c09689c634d1dc`;
+- rebound runtime manifest SHA-256: `596f687c3cb4e1858fae7c0d012648cf96dabc21fc6267aa40b882d97a4164a6`;
+- rebound runtime handoff SHA-256: `54c2939c2b3d6fedd8475d0149045b1ad117d210e502407d6bd3f052c92d449c`;
+- remote source-tree SHA-256: `761f6c2c865320bd8b230e85705651e4480a2c21521f7cf876afd0fbec7b9192`.
+
+CPU-only remote validation now passes source-file concordance, actual simulator-base/LoRA/Stream-1 remeasurement, and the exact 192-row dry-run command construction. This rebind changes the runtime simulator identity and therefore requires a fresh independent runtime review before CUDA/model load. Current status remains `SIMULATOR_REBOUND_CPU_PREFLIGHT_COMPLETE_RUNTIME_REVIEW_PENDING`; no live compute, commit, or push occurred.
+
+### P4-T5 exact diagnostic K8 — completed, Bridge-32 remains blocked, 2026-08-05
+
+The fresh independent runtime review returned `GO`, and the exact owner-gated C15-FWRP2 diagnostic K8 was executed in the isolated runtime lane. The first pass produced 189 valid pairs and 3 fail-closed nonterminal rejections; the resumability alias was then independently reviewed and the exact three missing rows were retried. Final additive result evidence is `phase6/artifacts/plan030_p4_t5_diagnostic_k8_evidence/diagnostic_k8_live_result_summary.json` with SHA-256 `770ac7489040aaba07d3455d96128ad0b3ed051dcd83ae06833241b6242676c8`.
+
+- **Completeness:** 192/192 unique pair records; worker0 96/96 and worker1 96/96; pair validation PASS.
+- **Terminal supply:** Finish 186, Escalate 4, FinishWithRefusal 2.
+- **Actual frozen-reward variance:** present; `R_complete` population variance `0.015380859375`, sample variance `0.015461387434554974`.
+- **Strict 2–6/8 groups:** 0/24 candidates; distribution is 24 candidates at 0 strict successes. This does not satisfy the required ≥8 strict groups.
+- **Mechanical disposition:** Bridge-32 remains unfrozen. The diagnostic is complete, but the strict-supply gate fails; any further diagnostic/selection or exception path requires a fresh owner decision. No automatic freeze, promotion, GRPO, training, formal evaluation, deployment, commit, or push is authorized.
+- **Execution boundary:** provider calls 0; training false; formal evaluation false; `bridge32_frozen=false`; all CUDA/model processes were torn down after completion.
