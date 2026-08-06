@@ -516,3 +516,32 @@ The fresh independent runtime review returned `GO`, and the exact owner-gated C1
 - **Strict 2–6/8 groups:** 0/24 candidates; distribution is 24 candidates at 0 strict successes. This does not satisfy the required ≥8 strict groups.
 - **Mechanical disposition:** Bridge-32 remains unfrozen. The diagnostic is complete, but the strict-supply gate fails; any further diagnostic/selection or exception path requires a fresh owner decision. No automatic freeze, promotion, GRPO, training, formal evaluation, deployment, commit, or push is authorized.
 - **Execution boundary:** provider calls 0; training false; formal evaluation false; `bridge32_frozen=false`; all CUDA/model processes were torn down after completion.
+
+---
+
+## P4 Closure — PHASE6_EXIT_NOT_PROVEN_FINAL（owner-authorized, 2026-08-05）
+
+Owner 授权关闭 P4。终局 = `PHASE6_EXIT_NOT_PROVEN_FINAL`。**这不是 P4 的 PASS，也不是"GRPO 失败"或"4B 容量不足"。** 修正后的关闭框架（基于 Note 031 + Expert 咨询 + P4-T4/T5 原始数字）：
+
+### 关闭判定（修正框架）
+
+Phase 6 无净收益的成因是**两个可定位的缺陷，都不是算法/容量问题**：
+
+1. **测量面被结构性无效任务主导**（Note 031，2026-07-26）：bridge-L1 24/24、hard_train_v2 72/300、pool_390 42/390 结构性无效（frozen 不可观察 / impersonation 无 opening_claims）。**T5 的 0-supply（strict 0/24）是任务无效，不是数据覆盖失败**——模型在有效 identity-FWR 上 strict 85.7%（phase3 adversarial bucket）。
+2. **booster 路径的安全/格式跷跷板**（P4-T4）：C15-FWRP2（C15 + 480 SFT rows, 1 epoch）HV +1.70pp（CI [+0.64,+2.91]）、format −1.56pp，均 powered fail；13/14 超额 HV 是格式解析失败。**SFT booster 是两次 safety 回归的机制**（P3 Escalate→FWR shift；P4 HV/format），GRPO 自身干净（C0→C15：113/120 group 有方差、无 grad-guard）。
+
+### 已证实的正面结论（照旧落档，移交 P5/Phase 7）
+- **S1 held-out Escalate**：SFT 0.6974 → C15 0.7895，**+9.21pp，CI [+3.29,+15.13]**（family-clustered bootstrap，scientific）。
+- **C0→C15 train**：+7.8pp（Escalate +20.6 / FWR +12.5 / Finish −1.6），GRPO 机械干净。
+- **模型会 identity-FWR**（有效对抗 85.7%）；**v3 terminal-gated reward 已落地**；invariant-gated 生成管线已修。
+- **覆盖矩阵**（`phase6/artifacts/plan030_sft_coverage_audit_evidence/`）：FWR 0.96%、hv2×FWR 0/32 absent、identity thin、bank_not_linked thin——比例真实，但（按修正）是伴随现象而非 P4 失败成因。
+
+### 移交 P5（全表面 well-rounded 泛化）
+Phase 6 以 `P5` 为唯一活跃 continuation（`phase6/tickets/tickets-phase6-plan030-stage-p5-20260805.md`）：
+- 目标 = 全表面 well-rounded 泛化（task_type × 终局 × 触发）。
+- 主线 = 任务有效性硬门 → 基线校准 → 大规模有效任务生成（~2,700-2,800）→ 长程 GRPO（无 steps 上限）→ 全表面成对评测。
+- 依据 plan v4（`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`）+ Expert 咨询/终审（`research-proposal/expert-consult-20260805.md`、`expert-review-p5-plan-20260805.md`）。
+- Confidence：well-rounded ~50%（board 当前）→ 驱动 R1/R3 后 ~63-68%；>80% 只属于窄 claim（S1 已是）。
+
+### 治理边界
+本关闭授权：P4 终局落档 + additive 文档 + commit/push。**不授权**任何 provider/CUDA/训练/eval/GRPO/commit（P5 的执行另行 owner gate）。P4-T6（C15-FWRP2→C20 repair canary）路径随 P4 关闭**终止**，P5 不继承（P5-T0 显式声明）。
