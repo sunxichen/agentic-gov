@@ -3,7 +3,7 @@
 > 日期：2026-08-05
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · Note 031
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**IN PROGRESS — CPU lanes running（T0 落档完成；T1 已重范围；T2 power 计算 + T6 verdict 提前并行）；T2 probe 起的全部 GPU 阶段等 owner 开机 + 授权**
+> Board state：**IN PROGRESS — CPU 前置全部完成并发布（`0a894c9`）：T0 / T1 / T6-verdict / T2-CPU 已 ACCEPTED。当前唯一阻塞 = owner 开 GPU 主机 + 批 T2 probe。下一个动作：T2 pilot 生成（12 cell × 15 ≈ 150–180 任务）+ K8 probe ≈ 1,200–1,500 episodes。**
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 ## Owner 关键决定（本 board 的授权前提，必须体现在全程）
@@ -217,12 +217,12 @@ P5-T0 关账 + 计划采纳（CPU）
 | ID | Lane | Scope | Dependencies | Owner gate | Status |
 | --- | --- | --- | --- | --- | --- |
 | P5-T0 | Orchestrator | P4 关闭（口吻：无效任务 + 格式跷跷板）；采纳 plan v4；记录 gate/steps 放宽；hv2 范围决策；canary 终止 | none | commit 确认 | DONE（2026-08-06，ADR 落档，见 §P5 执行记录 1） |
-| P5-T1 | Science/Data | **已重范围**（Step 1 主体由 2026-07-27 remediation 板交付并已复验）：剩余 = pool 级 fail-closed gate 模块 + negative-example 集 + 无旁路测试 + 用新 gate 自身口径重出五池证据 | T0 | CPU only | IN PROGRESS（worker `w1_validity`） |
-| P5-T2 | Eval | 基线重锚 & 难度校准（Step 2a）：ckpt720 + judge parity 上 K8 probe 小网格；per-cell baseline + headroom 图。**CPU 前置（power/precision 计算）已拆出并提前执行** | T1 | probe GPU 审批 | SPLIT：CPU 前置 IN PROGRESS（worker `w3_precision`）；GPU probe BLOCKED（主机未开机 + 未授权） |
+| P5-T1 | Science/Data | **已重范围**（Step 1 主体由 2026-07-27 remediation 板交付并已复验）：剩余 = pool 级 fail-closed gate 模块 + negative-example 集 + 无旁路测试 + 用新 gate 自身口径重出五池证据 | T0 | CPU only | **DONE**（2026-08-06，`2e1a6f4`；独立 review 两项 finding 已修，18 项测试，五池数字复现） |
+| P5-T2 | Eval | 基线重锚 & 难度校准（Step 2a）：ckpt720 + judge parity 上 K8 probe 小网格；per-cell baseline + headroom 图。**CPU 前置（power/precision 计算）已拆出并提前执行** | T1 | probe GPU 审批 | SPLIT：**CPU 前置 DONE**（2026-08-06，`2e1a6f4`，23 项测试；产出 realized-precision + 功效 + 预注册再定 n 规则，并推翻 D-P5-5）；**GPU probe BLOCKED**（主机未开机 + 未授权） |
 | P5-T3 | Data | 大规模有效任务生成（Step 2）：**~3,100–3,200** 有效任务（D-P5-7），覆盖 4×3×L1-3，train/dev/final-holdout（**1,000**）分区，family-disjoint，有效性+多样性 gated | T1+T2 headroom | generation/provider 审批 | BLOCKED (T2) |
 | P5-T4 | GPU-E | 长程 GRPO（Step 3）：ckpt720 起点，分层批，无 steps 上限（随数据集），R3/R4 审计 + entropy/dev-pass@8 监控 | T3 pool + owner GPU-E | exact owner receipt | BLOCKED (T3) |
 | P5-T5 | GPU-E | 全表面成对评测（Step 4）：一次预指定 look 于 final holdout，aggregate + per-stratum CI，v4 §1 判定 | T4 | owner GPU-E 审批 | BLOCKED (T4) |
-| P5-T6 | Gate | 机械判定（v4 §1）：PASS / NOT_PROVEN_FINAL；R1–R4 逐项 audit | T5 | no auto-launch | verdict 函数 + 契约模块 IN PROGRESS（worker `w2_contract`，board 要求 T5 前实现并 hash 冻结）；判定执行 BLOCKED (T5) |
+| P5-T6 | Gate | 机械判定（D-P5-7）：PASS / NOT_PROVEN_FINAL；R1–R4 逐项 audit | T5 | no auto-launch | **verdict 函数 + 契约模块 DONE**（2026-08-06，`2e1a6f4`，G1–G10 全实现、30 项合成 fixture 测试、hash 冻结 `plan030_p5_contract_v2`）；**判定执行 BLOCKED (T5)** |
 | P5-T7 | Eval | 可选 arm C：rejection-sampling SFT 对照（测 RL 是否加数据之外的东西） | T4 并行 | 低成本 | CONDITIONAL |
 | P5-T8 | Closure | 终局：additive 029/030/board、full pytest、独立 review、commit gate | T6 | commit 确认 | BLOCKED (T6) |
 
@@ -285,13 +285,13 @@ ckpt720 + judge parity on 上 K8 probe；per-cell baseline + headroom 图；暴�
 
 | Task | Diff reviewed | Ruff | mypy | pytest | Hash/freeze | Result |
 | --- | --- | --- | --- | --- | --- | --- |
-| P5-T0 | pending | n/a | n/a | required | ADR + 计划 self-hash | READY |
-| P5-T1 | pending | pending | pending | pending | 有效性 gate + 存款退休 | BLOCKED |
-| P5-T2 | pending | pending | n/a | pending | headroom 图 + probe | BLOCKED |
+| P5-T0 | orchestrator 亲验 | pass | pass | 30 passed | ADR + 契约 `plan030_p5_contract_v2`（freeze `2d3c22ba…` / thresholds `bfb81c79…`） | **ACCEPTED** |
+| P5-T1 | 独立 reviewer（max effort）→ 需改后合并；B-1 / R-1 均已修并复验 | pass | pass | 18 passed | gate summary self-hash `c3e12004…`；`verify` 在两种环境状态下字节一致 | **ACCEPTED** |
+| P5-T2 | CPU 前置：orchestrator 亲验（数字独立复算）| pass | pass | 23 passed | precision manifest self-hash `04f4770f…` | **CPU 前置 ACCEPTED；GPU probe 未开始** |
 | P5-T3 | pending | pending | n/a | pending | 池 freeze + disjointness | BLOCKED |
 | P5-T4 | pending | n/a | n/a | pending | 暴露审计 + 起点绑定 | BLOCKED |
 | P5-T5 | pending | n/a | n/a | pending | 评测报告 self-hash | BLOCKED |
-| P5-T6 | pending | n/a | n/a | pending | verdict self-hash | BLOCKED |
+| P5-T6 | verdict 实现：orchestrator 亲验（bootstrap 为 cluster 级、单双侧取自同一批重采样）| pass | pass | 30 passed | verdict self-hash + 契约 freeze `2d3c22ba…` | **实现 ACCEPTED；判定执行 BLOCKED (T5)** |
 | P5-T8 | pending | scoped | scoped | required | closure self-hash | BLOCKED |
 
 ## Owner gates and stop conditions
@@ -409,3 +409,4 @@ board 要求的“廉价重验证”由 orchestrator 亲自完成（重跑 `phas
 | 2026-08-06 | **precision 模块绑定契约为唯一事实来源**：NI margin、三个 z 值、四层地板、配额、K、悲观 SD、目标效应全部从 `plan030_p5_contract.py` 读取，不再写死；新增 `resolve_contract_constants()` 供断言与敏感性分析；契约结构若被改会显式抛错而非静默漂移 | 消除两套数字并存的漂移风险 |
 | 2026-08-06 | **P5 CPU 前置全部完成并集成**：主树全量 pytest **3136 passed / 8 skipped**（基线 3065/8，+71 项新测试，零回归）；ruff + mypy strict 对四个新模块全过；三个模块的 `verify` 均 PASS。交付 = `plan030_p5_validity_gate.py`（T1）+ `plan030_p5_contract.py` / `plan030_p5_verdict.py`（T0/T6）+ `plan030_p5_precision.py`（T2 CPU 前置）+ 6 个 data/evidence 目录 + 3 份测试 + ADR + expert 咨询记录。**尚未 commit，等 owner 授权** | 0 provider / 0 CUDA / 0 训练 / 0 正式评测；GPU 主机仍未开机 |
 | 2026-08-06 | **owner 授权 commit + push**（规则 14）：`2e1a6f4ff7a6d9b3ec6bc7bca43c8d7034e8774c`，31 files changed / 8,632 insertions。本地与远端 SHA 一致，`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = `2e1a6f4f…` 已验证 | P5 CPU 前置发布完毕；下一个动作是 owner 开 GPU 主机 + 批 T2 probe |
+| 2026-08-06 | **board 簿记补齐**（owner 指出 task table 与 acceptance ledger 落后于实际状态）：P5-T1 → DONE/ACCEPTED；P5-T2 → CPU 前置 ACCEPTED、GPU probe BLOCKED；P5-T6 → verdict 实现 ACCEPTED、判定执行 BLOCKED；acceptance ledger 四行填入真实 ruff/mypy/pytest 结果与 self-hash；board state 改为"CPU 前置全部完成，唯一阻塞是 owner 开机 + 批 T2 probe" | 仅簿记；无阈值/范围/授权变化 |
