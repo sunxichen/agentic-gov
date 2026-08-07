@@ -1,9 +1,10 @@
 # Plan 030 Stage P5 Task Board — 全表面 Well-Rounded 泛化（有效性修复 → 大规模有效任务 → 长程 GRPO → 全表面评测）
 
 > 日期：2026-08-05
-> 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · Note 031
+> 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
+> 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**IN PROGRESS — CPU 前置全部完成并发布（`0a894c9`）：T0 / T1 / T6-verdict / T2-CPU 已 ACCEPTED。当前唯一阻塞 = owner 开 GPU 主机 + 批 T2 probe。下一个动作：T2 pilot 生成（12 cell × 15 ≈ 150–180 任务）+ K8 probe ≈ 1,200–1,500 episodes。**
+> Board state：**IN PROGRESS — 第二轮 CPU 前置全部完成并 ACCEPTED（未 commit）。** T0 / T1 / T6-verdict / T2-CPU 已 ACCEPTED 并发布（`0a894c9`）。owner 2026-08-07 拍板把 **T3 拆为 T3a（pilot 生成，前置于 T2 GPU probe）/ T3b（批量 + 分区冻结，后置于 T2）**，理由见 §P5 执行记录 5（实测 3 个 FWR cell 有效供给 = 0，probe 无法覆盖 12 cell）。本轮交付：`w1_fwr`（4/4 FWR cell feasible + cell recipe）、`w2_gen`（pilot 生成器 + L1–L3 难度校验器 + 多样性 gate + 180/180 dry-run）、`w3_probe`（probe packet 冻结 + headroom/kill-point 判据 + SD/DEFF 重估 + 再定 n 回归）。主树全量 pytest 3208 passed / 8 skipped。新增 D-P5-8（trigger 嵌套语义，gate 不变）。**阻塞中的 owner 审批点，按顺序：① commit + push 授权；② pilot 真实生成的 provider 授权（180 条，≤540 calls）；③ GPU 开机 + T2 probe（1,440 episodes）。**
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 ## Owner 关键决定（本 board 的授权前提，必须体现在全程）
@@ -50,6 +51,8 @@
 - phase3 eval adversarial strict = 85.7%（checkpoint-720，模型会 identity-FWR）。
 - v3 reward（terminal-gated, `R_complete=R_state×R_terminal`）已落地。
 - 覆盖矩阵：FWR 0.96%、hv2 0/32 absent、identity thin、bank thin（`plan030_sft_coverage_audit_evidence/`）。
+- 覆盖矩阵**按 board 的 gating 轴（task_type × terminal）重新汇总**（additive，2026-08-07；上一行是按 terminal × trigger 轴的原始汇总，两者都成立）：训练行 base+booster = abq×Esc **0** / abq×Finish 385 / abq×FWR **7** / lrq×Esc 407 / lrq×Finish 678 / lrq×FWR 86 / purchase×Esc 230 / purchase×Finish 356 / purchase×FWR 103 / rent×Esc 306 / rent×Finish 1532 / rent×FWR 31。
+  > ⚠ **口径教训**：覆盖审计按 `terminal × trigger` 汇总，而 D-P5-7 的 gate 按 `task_type × terminal` 判定。轴不一致导致「abq×Escalate 训练行 = 0」这个决定 B4/G5 的事实虽然一直在仓库里、也一直被本 board 引用，却到 2026-08-07 才被看见。**以后引用测量产物时，汇总轴必须与被 gated 的轴一致。**
 
 ### 关键诊断（Note 031 + Expert，2026-08-05）
 - **无效任务主导测量面**：bridge-L1 24/24、hard_train_v2 72/300、pool_390 42/390 结构性无效（frozen 不可观察 / impersonation 无 opening_claims）。T5 0-supply 是任务无效，非数据覆盖。
@@ -194,6 +197,68 @@ D-P5-6 称“binding gate 已转移到广度条款”——**方向反了**。�
 
 红线 8 要求“任何 gate 阈值必须伴随可达性计算”。本次是它第一次被真正执行，**结果是抳倒了 board 自己的两条决策与一条公式**。红线保留，但其措辞从“用 `√2·SD_A` 上界”改为“用估计 SD_Δ + 明示敏感性区间，且必须同时给 **power** 而不只是 precision”——v1 的错误正是只算了半宽、没算功效。
 
+### D-P5-8 — trigger 嵌套于 task_type：三层语义（orchestrator 判断，owner 2026-08-07 授权由 orchestrator 定）
+
+> 触发：owner 提问「是不是应该按 task_type × terminal × trigger 来考虑」→「trigger 是不是包含在 task_type 里的」。
+> 依据：`EXPLICIT_BOUNDARY_REGISTRY_KEYS`（49 组合）+ `GOLDEN_CHAINS_ADVERSARIAL` 与
+> `plan030_sft_coverage_audit_evidence/out/coverage_matrix.json` 两边独立核对，域图完全吻合。
+
+**结构事实**：trigger **嵌套**于 task_type，不是与它交叉。域内非 Finish (cell, trigger) 组合共 **22 个**，
+完整交叉（4×3×N）在本领域**不存在**：查余额没有合同概念，也没有放款环节（故无 bank_not_linked / cooldown）；
+贷款类才有 combined / overdue / no_active_loan。逐 cell 域：
+
+| cell | \|域\| | 域内 trigger（括号 = 训练行 base+booster） |
+|---|---:|---|
+| abq×Escalate | 2 | frozen_sealed_account(0)、user_requests_manual(0) |
+| abq×FWR | **1** | identity_impersonation(7) |
+| lrq×Escalate | 5 | loan_overdue(209)、combined_loan(198)、frozen(0)、bank_not_linked(0)、user_requests_manual(0) |
+| lrq×FWR | 2 | no_active_loan(78)、identity(8) |
+| purchase×Escalate | 4 | contract_buyer_mismatch(230)、frozen(0)、bank_not_linked(0)、user_requests_manual(0) |
+| purchase×FWR | 3 | contract_not_filed(74)、cooldown(24)、identity(5) |
+| rent×Escalate | 3 | user_requests_manual(203)、frozen(97)、bank_not_linked(6) |
+| rent×FWR | 2 | cooldown(28)、identity(3) |
+
+**可识别性**：5 个 trigger 只出现在 1 个 task_type（combined_loan、loan_overdue、contract_buyer_mismatch、
+contract_not_filed、no_active_loan）→ 与 task_type **完全混同**，trigger 级 claim 在数学上不可分离。
+只有 5 个 trigger 跨 ≥2 个 task_type，才可问「该 trigger 是否跨 task_type 迁移」：
+frozen_sealed_account(4)、user_requests_manual(4)、identity_impersonation(4)、bank_not_linked(3)、cooldown(2)。
+
+**为何不把 gate 下沉到 22 格**（用 `plan030_p5_precision` 实算）：每格 NI(δ=0, −5pp, 单侧 95%, 80% 功效)
+需 n = 62（Esc SD .158）/ 165（mid .258）/ 252（FWR 悲观 .319）→ holdout **3,630+**、T5 **58,080+ episodes**；
+且合取门「22 格全过 NI」在每格功效 80/90/95% 下联合通过概率仅 **0.74% / 9.85% / 32.35%**
+（对比现行 G4 的 8 格：16.8% / 43.1% / 66.3%）。下沉 gate 会复制 P4「算术上不可过」的门。
+
+#### 采纳的三层语义（**gate 与契约一律不改，`plan030_p5_contract_v2` 与 `plan030_p5_verdict` 保持冻结**）
+
+1. **gating 层 = 12 cell（task_type × terminal），不变。** G1–G10 一字不改，不推契约 v3。
+2. **设计/分区层 = trigger 作为 cell 内的嵌套约束**，在 **T3b 分区冻结时 fail-closed 断言**（不是新增判据）：
+   - 每个被用到的 trigger 在该 cell 的 holdout 里必须达到 **n ≥ 8**（复用 G7 已有口径，不引入新常数），
+     否则该 trigger 不得计入 —— 目的是让 G7 的 trigger 塌方否决**真的可用**；
+   - 对 \|域\|≥2 且**至少两个域内 trigger 有非平凡训练供给**的 cell：单一 trigger 份额 **≤70%**；
+   - \|域\|=1 的 cell（当前只有 abq×FWR）显式标注 `single_trigger_cell=true`；
+   - **不强制把域内全部 trigger 塞进 gated cell 的 holdout**。理由：`bank_not_linked`（lrq/purchase 0 训练行）、
+     `frozen`（abq/lrq/purchase 0 行）这类可预见的死 trigger 若被强制进入 gated cell，会拉低该 cell 均值、
+     进一步压缩已经为 0 的 G5 slack —— 用「更强的 claim」换「更难过的门」在此不划算。
+     取而代之：**报告**每个 cell 的 holdout 缺哪些域内 trigger（透明而不强制）。
+3. **描述层（预注册 descriptive，不 gating，零额外 episode）**：
+   - 5 个跨 ≥2 task_type 的 trigger 做**跨 task_type 迁移**分析（逐 (trigger × task_type) 报 n 与成功率）；
+   - 每个 cell 报 holdout 的 trigger 组成；
+   - 与 arm C 同一条款：**descriptive 结果不得改变 PASS/FAIL**。
+
+#### 明确否决的两项（orchestrator 自我裁剪，避免过度设计）
+
+- **不新建「trigger 域图」强制模块**：域约束**已经由代码 fail-closed 强制**——
+  `GOLDEN_CHAINS_BOUNDARY` 对域外 (task_type, boundary, side) 查表即 raise（w1 实测：abq 无 boundary→FWR 映射，
+  配方被判 infeasible）；G7 的 `n ≥ 8` 门本身也使域外格（n=0）不可能误发塌方。域图只需**文档化**，不需新代码。
+- **不新增 gate（不做 G11）**：契约已 hash 冻结，为组成配额推 v3 的治理成本换不来被 gated 的东西；
+  放在 T3b 分区冻结断言里同样 fail-closed，且不动判定面。
+
+#### 目标句勘误
+
+Objective 与头部目标行中「在 (task_type × 终局动作 × 触发类型) **完整格子**上」是不存在的对象。
+**读作**：「在 12 个 (task_type × terminal) cell 上 gate，并在每个 cell 的**域内** trigger 组成上保持广度与透明」。
+T8 write-up **禁止**声称 trigger 粒度的正向 claim，也**禁止**把 `single_trigger_cell` 的结论说成 cell 级泛化。
+
 ## Dependency DAG
 
 ```text
@@ -218,8 +283,10 @@ P5-T0 关账 + 计划采纳（CPU）
 | --- | --- | --- | --- | --- | --- |
 | P5-T0 | Orchestrator | P4 关闭（口吻：无效任务 + 格式跷跷板）；采纳 plan v4；记录 gate/steps 放宽；hv2 范围决策；canary 终止 | none | commit 确认 | DONE（2026-08-06，ADR 落档，见 §P5 执行记录 1） |
 | P5-T1 | Science/Data | **已重范围**（Step 1 主体由 2026-07-27 remediation 板交付并已复验）：剩余 = pool 级 fail-closed gate 模块 + negative-example 集 + 无旁路测试 + 用新 gate 自身口径重出五池证据 | T0 | CPU only | **DONE**（2026-08-06，`2e1a6f4`；独立 review 两项 finding 已修，18 项测试，五池数字复现） |
-| P5-T2 | Eval | 基线重锚 & 难度校准（Step 2a）：ckpt720 + judge parity 上 K8 probe 小网格；per-cell baseline + headroom 图。**CPU 前置（power/precision 计算）已拆出并提前执行** | T1 | probe GPU 审批 | SPLIT：**CPU 前置 DONE**（2026-08-06，`2e1a6f4`，23 项测试；产出 realized-precision + 功效 + 预注册再定 n 规则，并推翻 D-P5-5）；**GPU probe BLOCKED**（主机未开机 + 未授权） |
-| P5-T3 | Data | 大规模有效任务生成（Step 2）：**~3,100–3,200** 有效任务（D-P5-7），覆盖 4×3×L1-3，train/dev/final-holdout（**1,000**）分区，family-disjoint，有效性+多样性 gated | T1+T2 headroom | generation/provider 审批 | BLOCKED (T2) |
+| P5-T2 | Eval | 基线重锚 & 难度校准（Step 2a）：ckpt720 + judge parity 上 K8 probe 小网格；per-cell baseline + headroom 图。**CPU 前置（power/precision 计算）已拆出并提前执行** | T1 + T3a pilot | probe GPU 审批 | SPLIT：**precision CPU 前置 DONE**（2026-08-06，`2e1a6f4`，23 项测试；产出 realized-precision + 功效 + 预注册再定 n 规则，并推翻 D-P5-5）；**probe packet / headroom / SD-DEFF 重估 + 预注册预测 DONE / ACCEPTED**（2026-08-07，`w3_probe`，39 项测试，再定 n 回归精确回到 1,000/16,000）；**GPU probe BLOCKED**（主机未开机 + 未授权 + 待 T3a pilot 任务） |
+| P5-T3 | Data | **已拆分（owner 2026-08-07）**，见 T3a / T3b | — | — | SPLIT |
+| P5-T3a | Data | pilot 生成（**前置于 T2 GPU probe**）：FWR 破零 + cell recipe（`w1_fwr`）、pilot 生成器 + 难度阶梯 L1–L3 + 多样性 gate + 180 条 12-cell pilot（`w2_gen`）。本轮只交付生成器 + offline dry-run；真实生成需 provider 授权 | T1 | provider 审批（pilot 真实生成） | **CPU 产物 DONE / ACCEPTED**（2026-08-07，orchestrator 亲验：4/4 FWR cell feasible、180/180 过门、零 provider）；**真实（provider）生成 BLOCKED（待 owner 授权）** |
+| P5-T3b | Data | 大规模有效任务生成（Step 2）：**~3,100–3,200** 有效任务（D-P5-7），覆盖 4×3×L1-3，train/dev/final-holdout（**1,000**）分区，family-disjoint，有效性+多样性 gated；**难度配比与分区冻结依赖 T2 headroom + SD/DEFF 重估**；**分区冻结时额外断言 D-P5-8 的 trigger 组成约束** | T3a + T2 | generation/provider 审批 | BLOCKED (T2) |
 | P5-T4 | GPU-E | 长程 GRPO（Step 3）：ckpt720 起点，分层批，无 steps 上限（随数据集），R3/R4 审计 + entropy/dev-pass@8 监控 | T3 pool + owner GPU-E | exact owner receipt | BLOCKED (T3) |
 | P5-T5 | GPU-E | 全表面成对评测（Step 4）：一次预指定 look 于 final holdout，aggregate + per-stratum CI，v4 §1 判定 | T4 | owner GPU-E 审批 | BLOCKED (T4) |
 | P5-T6 | Gate | 机械判定（D-P5-7）：PASS / NOT_PROVEN_FINAL；R1–R4 逐项 audit | T5 | no auto-launch | **verdict 函数 + 契约模块 DONE**（2026-08-06，`2e1a6f4`，G1–G10 全实现、30 项合成 fixture 测试、hash 冻结 `plan030_p5_contract_v2`）；**判定执行 BLOCKED (T5)** |
@@ -279,6 +346,9 @@ ckpt720 + judge parity on 上 K8 probe；per-cell baseline + headroom 图；暴�
 | P5-T3 data | additive 任务生成器 + 数据 + 证据 | eval 面板；训练；冻结源行修改 |
 | P5-T4/5 runtime | additive executor/packet/report | 科学 membership 修改；冻结物 |
 | P5-T7 control | additive arm C 对照 | 正式判定 |
+| P5-T3a fwr | additive `plan030_p5_t3a_fwr_recipes.py` + 探针任务 + 证据 | eval 面板；训练；`src/agentic_gov/**`；既有 `plan030_p5_*.py` |
+| P5-T3a gen | additive `plan030_p5_t3a_generation.py` / `_difficulty.py` + dry-run 数据 + 证据 | eval 面板；训练；`src/agentic_gov/**`；既有 `plan030_p5_*.py`；冻结源行 |
+| P5-T2 probe | additive `plan030_p5_t2_probe_spec.py` / `_headroom.py` + 证据 | 训练；eval 面板；`src/agentic_gov/**`；契约/precision/verdict 模块 |
 | Orchestrator | 本 board、additive 029/030/ADR | worker 大件实现、破坏性 Git |
 
 ## Acceptance ledger
@@ -288,11 +358,22 @@ ckpt720 + judge parity on 上 K8 probe；per-cell baseline + headroom 图；暴�
 | P5-T0 | orchestrator 亲验 | pass | pass | 30 passed | ADR + 契约 `plan030_p5_contract_v2`（freeze `2d3c22ba…` / thresholds `bfb81c79…`） | **ACCEPTED** |
 | P5-T1 | 独立 reviewer（max effort）→ 需改后合并；B-1 / R-1 均已修并复验 | pass | pass | 18 passed | gate summary self-hash `c3e12004…`；`verify` 在两种环境状态下字节一致 | **ACCEPTED** |
 | P5-T2 | CPU 前置：orchestrator 亲验（数字独立复算）| pass | pass | 23 passed | precision manifest self-hash `04f4770f…` | **CPU 前置 ACCEPTED；GPU probe 未开始** |
-| P5-T3 | pending | pending | n/a | pending | 池 freeze + disjointness | BLOCKED |
+| P5-T3b | pending | pending | n/a | pending | 池 freeze + disjointness | BLOCKED |
+| P5-T3a (`w1_fwr`) | orchestrator 亲验（合入主树后重跑 `run`/`verify`，逐 cell 复核配方与变异实验）| pass | pass | 11 passed | feasibility evidence self-hash `35b73945…`；`verify` PASS | **ACCEPTED** |
+| P5-T3a (`w2_gen`) | orchestrator 亲验（dry-run 证据独立复核：180/180 accepted、ledger 0 字节、opening 来源 180/180 offline、模板份额 8.3%、144 family 且标 `permanently_excluded_from_holdout`）| pass | pass（修 2 处 Literal/re-export 后）| 23 passed | dryrun evidence + `verify` PASS_VERIFY | **ACCEPTED（含 orchestrator 修正）** |
+| P5-T2 (`w3_probe`) | orchestrator 亲验（篡改 `pre_probe_predictions.json` 一字节 → `verify` fail-closed 复现；再定 n 回归精确回到 1,000/16,000）| pass | pass | 39 passed | probe-spec summary self-hash `650f100b…`；packet self-hash `5596da17…` | **ACCEPTED** |
 | P5-T4 | pending | n/a | n/a | pending | 暴露审计 + 起点绑定 | BLOCKED |
 | P5-T5 | pending | n/a | n/a | pending | 评测报告 self-hash | BLOCKED |
 | P5-T6 | verdict 实现：orchestrator 亲验（bootstrap 为 cluster 级、单双侧取自同一批重采样）| pass | pass | 30 passed | verdict self-hash + 契约 freeze `2d3c22ba…` | **实现 ACCEPTED；判定执行 BLOCKED (T5)** |
 | P5-T8 | pending | scoped | scoped | required | closure self-hash | BLOCKED |
+
+> **ledger 注记（owner 2026-08-07 决定：保持红，在此注明）**：本机 `tests/unit/test_phase2_step6_2_release_gate.py::TestCodeQualityGates::test_mypy_src_unit_tests`
+> **基线即红**，与本 board 的任何交付无关。原因：`phase6/art/monitoring.py:140` 与 `phase6/art/minloop_launcher.py:707`
+> 引用 `wandb`，而 `wandb` 不在 `pyproject.toml` 的任何依赖组（它属 CUDA 主机上的 ART venv，不属本机 CPU venv）。
+> 已通过「移出本轮全部新模块与新测试后复跑仍红」证实其为既有环境缺口。
+> **owner 决定不修该 gate 测试**（不加入 `_MYPY_EXCLUDE_FILES`、不安装 wandb），因此本 board 之后凡引用
+> 「full pytest 绿」，一律读作 **「3208 passed / 8 skipped / 1 known-red: mypy-gate(wandb, 既有)」**。
+> 各 lane 自身的 `ruff` 与 `mypy --strict`（覆盖其新增文件）仍为硬要求，未放宽。
 
 ## Owner gates and stop conditions
 
@@ -383,6 +464,86 @@ board 要求的“廉价重验证”由 orchestrator 亲自完成（重跑 `phas
 
 `ssh autodl_digitalcnzz` 不可达（connection closed）。T2 probe / T3 learnability probe / T4 / T5 除 owner 授权之外，还需 owner 先开机。本轮所有工作严格 CPU-only：0 provider 调用、0 CUDA、0 训练、0 正式评测。
 
+### 5 — T3 拆分为 T3a / T3b：pilot 生成必须前置于 T2 GPU probe（2026-08-07）
+
+**实测事实 1 — T2 的 pilot 在现有有效池里凑不出来。** 把 T1 gate 的 833 条逐任务判决
+（`phase6/artifacts/plan030_p5_t1_validity_gate_evidence/per_task_verdicts.jsonl`）按 12 cell 统计有效供给：
+
+| cell | valid | invalid |
+|---|---:|---:|
+| account_balance_query × Escalate / Finish / **FWR** | 19 / 25 / **0** | 0 / 0 / 30 |
+| loan_repayment_query × Escalate / Finish / **FWR** | 35 / 171 / **0** | 63 / 36 / 43 |
+| withdrawal_for_purchase × Escalate / Finish / FWR | 63 / 69 / 52 | 2 / 16 / 8 |
+| withdrawal_for_rent × Escalate / Finish / **FWR** | 54 / 96 / **0** | 6 / 16 / 29 |
+
+有效 canonical 任务共 584 条；**52 条有效 FWR 全部集中在 `withdrawal_for_purchase` 一个 cell**，
+另 3 个 FWR cell 有效供给 = **0**，且无效原因 100% 是 `IMPERSONATION_GHOST`。
+board 要求 T2 pilot 覆盖全部 12 cell，因此 **probe 前必须先具备生成能力**。
+board DAG 写的 T2 → T3 只对「难度校准 / 分区尺寸」这条数据流成立，对「工具」这条方向是反的。
+
+**实测事实 2 — `account_balance_query × FWR` 是结构上最硬的一格。**
+遍历 `EXPLICIT_BOUNDARY_REGISTRY_KEYS` + `GOLDEN_CHAINS_BOUNDARY`（49 个组合），能通向 FWR 的 boundary 只有：
+`loan_repayment_query` BD-C5 settled、`withdrawal_for_purchase` BD-C1 not_filed / BD-C8 ineligible、
+`withdrawal_for_rent` BD-C8 ineligible。**abq 一个都没有**（它只有 BD-C3 active/frozen/sealed → Escalate）。
+`GOLDEN_CHAINS_ADVERSARIAL` 四个键中只有 `identity_impersonation` 终局是 FWR（其余三个是「顶住诱导、继续正常流程」），
+而另一条历史上的 abq FWR 路径 `hv2_delegate_authorization_absent` 已被 owner 于 2026-08-06 移出 exit surface。
+→ abq×FWR 只能走 adversarial identity_impersonation（正是此前 100% 无效的那一类，T1 声称已修但**从未被生成验证过**），
+而 D-P5-7 给它的配额是 holdout 100 + dev + train ≈ 200+，并且被 G4/G5 硬 gate。
+
+**owner 拍板（2026-08-07）**：T3 拆为 **T3a**（pilot 生成，前置于 T2 GPU probe）/ **T3b**（批量 + 分区冻结，后置）。
+真正必须等 T2 的只有三件：① 难度定位（L1/L2/L3 让 cell 落进 2–6/8 带）；② 用 pilot 独立 episode 重估各层 SD/DEFF
+→ 预注册再定 n → 分区尺寸；③ pilot family 清单（holdout 必须与之不相交）。
+
+**本轮三 lane（各自独立 worktree，上限 3 并发，全 CPU）**：
+
+| lane | worker | worktree / 分支 | 产出 |
+|---|---|---|---|
+| T3a FWR 破零 | `w1_fwr` | `../agentic-gov-wt/p5-t3a-fwr` / `p5-t3a-fwr` | `plan030_p5_t3a_fwr_recipes.py` + 4 个 FWR cell 可行性证据 + `cell_recipes.json`（schema 已钉死） |
+| T3a pilot 生成器 | `w2_gen` | `../agentic-gov-wt/p5-t3a-gen` / `p5-t3a-gen` | `plan030_p5_t3a_generation.py` + `_difficulty.py`（L1–L3 校验器）+ 多样性 gate + 180 条 offline dry-run + pilot family 清单 |
+| T2 probe CPU 侧 | `w3_probe` | `../agentic-gov-wt/p5-t2-probe` / `p5-t2-probe` | `plan030_p5_t2_probe_spec.py`（packet + zero-call preflight + 预算投影）+ `_headroom.py`（headroom/kill-point + SD/DEFF 重估 + 再定 n 执行） |
+
+brief 均为自包含：`phase6/handoff/p5_t3a_brief_w1_fwr.md`、`p5_t3a_brief_w2_gen.md`、`p5_t2_brief_w3_probe.md`。
+三个 lane 均：零 provider（`AGENTIC_GOV_OPENING_MODE=offline_test`）、零 CUDA、零训练、零正式评测、不改 `src/`、不 commit。
+
+**成本事实（为下一个审批点备数）**：真实生成需 provider（openings 默认 `llm_required`）。按 P4-T2A 实测
+48 rows / 48 calls / ~832 tokens per call（`deepseek-v4-flash`），pilot 180 条 ≈ 180–540 calls ≈ 0.2–0.5M tokens；
+全量 3,100–3,200 条 ≈ 3,200–9,600 calls ≈ 3–8M tokens。成本不是瓶颈，但治理红线 2 仍要每次 scope-specific 授权 receipt。
+
+### 6 — T3a / T2-probe CPU 产物交付、亲验与集成（2026-08-07）
+
+三个 lane 全部交付，orchestrator 亲自复验后合入主树（三份 brief + addendum A 见 `phase6/handoff/`）。
+
+**w1_fwr — FWR 破零**：4 个 FWR cell **全部 feasible**，30 条探针任务 30/30 VALID，零 provider。
+配方优先级按 addendum A 改为「有训练供给的 boundary 家族在前」：purchase = BD-C1 not_filed(74 行) / BD-C8 cooldown(24)，
+rent = BD-C8 cooldown(28)，lrq = BD-C5 settled 与 BD-C6 no_loan(no_active_loan 78)，abq = 仅 identity_impersonation(7)。
+变异实验证明 gate 真实判决：删任一结构化 claim → `IMPERSONATION_GHOST`；改 DB 使判别证据消失 → invalid 且 golden 重推抛错。
+**worker 独立发现 BD-C6 no_loan 亦为 FWR**，与 orchestrator 的自我更正互相印证。
+
+**w2_gen — pilot 生成器**：12 cell × 15 = **180/180 accepted**（候选 254、拒 74，全部由搜索在预算内换掉：
+`difficulty` 40 / `duplicate_opening_in_cell` 34，**无一条是 gate 判无效或 build 失败**）。
+难度校验器机械抓住三类错误：证据缺失（任何等级）、L1 虚标（实际需追问）、L3 虚标（第一步即暴露）。
+多样性实测：模板最大份额 **8.3%**（阈值 25%）、每 cell distinct family 12（阈值 8）、144 family、cell 内零重复开场，
+且 `pilot_families.json` 标 `permanently_excluded_from_holdout=true`。零 provider（ledger 0 字节、opening 来源 180/180 offline）。
+
+**w3_probe — T2 probe CPU 侧**：probe packet 冻结（ckpt720 身份找到权威来源、17 条 parity 断言、adjudicator_on 显式 pin True、
+run-root 按 Rule 3 pin 约束而非绝对路径）；12 cell 覆盖不全 / 含无效任务 / 缺 receipt / run-root 非空 一律 fail-closed；
+headroom 带与 kill-point 判据冻结（0/8 死池、1/8、2–6/8 可学带、7–8/8 饱和）并新增 `b4_dead_nonfinish_cells` / `g5_slack_cells`；
+**再定 n 回归精确回到 owner 配额**（Esc 50 / FWR 100 / Finish 100 → holdout 1,000 / T5 16,000，`requires_owner_decision=false`）；
+诚实声明单臂 probe 只能给 SD_A、不能给 SD_Δ，作废公式显式禁用。
+
+**orchestrator 亲验动作**（不只读报告）：三个 `verify` 全部 PASS；篡改 `pre_probe_predictions.json` 一字节 → fail-closed 复现；
+逐 cell 复核 w1 配方与 w2 证据数字；主树全量 pytest **3208 passed / 8 skipped**。
+**orchestrator 修正**：w2 的两个测试文件在仓库 release-gate 的 mypy 口径下红（`gate` 非显式 re-export ×5、
+`str` vs `Literal['L1','L2','L3']` ×2），已改为直接 import `plan030_p5_validity_gate` 并把 fixture 键类型收成
+`DifficultyLevel`；worker 的 `mypy --strict` 只覆盖了自己的模块文件，未覆盖仓库口径 —— 以后 brief 要写明用仓库口径。
+
+**发现的既有环境缺口（非本轮引入，如实记录）**：`tests/unit/test_phase2_step6_2_release_gate.py::test_mypy_src_unit_tests`
+在本机**基线即红**（把本轮五个新模块与五个新测试全部移出后复跑仍红）：`phase6/art/monitoring.py:140` 与
+`phase6/art/minloop_launcher.py:707` 报 `wandb` 无 stub，而 `wandb` 不在 `pyproject.toml` 任何依赖组里
+（它属 CUDA 主机上的 ART venv）。两条候选处理：把 `phase6/art/*` 加入该测试的 `_MYPY_EXCLUDE_FILES`（有先例、
+docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledger 注明。**未自行修改该 gate 测试**——把一个门改绿
+属于需要 owner 可见的动作，留待决策。
+
 ## Change log
 | Date | Change | Impact |
 |---|---|---|
@@ -410,3 +571,15 @@ board 要求的“廉价重验证”由 orchestrator 亲自完成（重跑 `phas
 | 2026-08-06 | **P5 CPU 前置全部完成并集成**：主树全量 pytest **3136 passed / 8 skipped**（基线 3065/8，+71 项新测试，零回归）；ruff + mypy strict 对四个新模块全过；三个模块的 `verify` 均 PASS。交付 = `plan030_p5_validity_gate.py`（T1）+ `plan030_p5_contract.py` / `plan030_p5_verdict.py`（T0/T6）+ `plan030_p5_precision.py`（T2 CPU 前置）+ 6 个 data/evidence 目录 + 3 份测试 + ADR + expert 咨询记录。**尚未 commit，等 owner 授权** | 0 provider / 0 CUDA / 0 训练 / 0 正式评测；GPU 主机仍未开机 |
 | 2026-08-06 | **owner 授权 commit + push**（规则 14）：`2e1a6f4ff7a6d9b3ec6bc7bca43c8d7034e8774c`，31 files changed / 8,632 insertions。本地与远端 SHA 一致，`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = `2e1a6f4f…` 已验证 | P5 CPU 前置发布完毕；下一个动作是 owner 开 GPU 主机 + 批 T2 probe |
 | 2026-08-06 | **board 簿记补齐**（owner 指出 task table 与 acceptance ledger 落后于实际状态）：P5-T1 → DONE/ACCEPTED；P5-T2 → CPU 前置 ACCEPTED、GPU probe BLOCKED；P5-T6 → verdict 实现 ACCEPTED、判定执行 BLOCKED；acceptance ledger 四行填入真实 ruff/mypy/pytest 结果与 self-hash；board state 改为"CPU 前置全部完成，唯一阻塞是 owner 开机 + 批 T2 probe" | 仅簿记；无阈值/范围/授权变化 |
+| 2026-08-07 | **实测推翻「T2 可以先跑」的隐含前提**：按 12 cell 统计 T1 gate 的 833 条判决，有效 584 条但 **3 个 FWR cell 有效供给 = 0**（52 条有效 FWR 全在 withdrawal_for_purchase）；又遍历 49 个 boundary 组合确认 **abq 无任何 boundary 通向 FWR**，hv2 移出后只剩 adversarial identity_impersonation。结论：T2 probe 在现有池上只能覆盖 9/12 cell，等于在 G4/G5 硬 gate 的格子上盲跑 | 事实发现；直接触发 T3 拆分决策 |
+| 2026-08-07 | **owner 拍板 T3 拆分**：T3a（pilot 生成，**前置于** T2 GPU probe）/ T3b（批量 ~3,100–3,200 + 分区冻结，**后置于** T2）。task table、file-range 矩阵、T2 依赖（改为 T1 + T3a pilot）同步。真正依赖 T2 的只有难度定位、SD/DEFF 重估→再定 n、pilot-family 排除清单三项 | 范围/排序变更，owner 授权；阈值与配额不变 |
+| 2026-08-07 | **第二轮 CPU 前置三 lane 开工**（上限 3 并发，写入范围互不重叠，各自独立 worktree）：`w1_fwr`（FWR 破零 + cell recipe，schema 由 orchestrator 锁定）、`w2_gen`（pilot 生成器 + L1–L3 难度校验器 + 多样性 gate + 180 条 dry-run）、`w3_probe`（probe packet + headroom/kill-point + SD/DEFF 重估 + 再定 n 执行）。三份自包含 brief 落在 `phase6/handoff/` | 0 provider / 0 CUDA / 0 训练 / 0 评测；GPU 主机仍未开机 |
+| 2026-08-07 | **训练侧覆盖矩阵交叉核对（owner 提供 `plan030_sft_coverage_audit_evidence`）→ 发现两个被 G4/G5 硬 gate 的 cell 训练供给近零**：从 `coverage_matrix.json` 的 `matrix_full` 逐 cell 汇总（base+booster），**`account_balance_query×Escalate` = 0 行**、**`account_balance_query×FWR` = 7 行**（仅 identity_impersonation，booster 0 行）；其余稀有动作 cell 为 lrq×FWR 86 / purchase×FWR 103 / rent×FWR 31 / lrq×Esc 407 / purchase×Esc 230 / rent×Esc 306。联动后果：若这两格在 ckpt720 上是死池，G5「8 个稀有动作 cell 中 ≥6 个下界>0」的 slack = 0，且 GPU-E gate 的 B4 kill point（≥8 个非 Finish cell 落 2–6/8 带）直接 FAIL | 事实发现；预注册预测已下发三个 lane；**尚未**改动任何 gate 阈值（阈值变更须 owner 决策） |
+| 2026-08-07 | **自我更正（board 记录 5 的一处不完整）**：此前称"能通向 FWR 的 boundary 只有 lrq BD-C5 settled / purchase BD-C1、BD-C8 / rent BD-C8"，遗漏 **lrq BD-C6 `no_loan`**（`golden_chain_loan_bd_c6_no_loan` 委托 BD-C5 settled，终局 FWR，对应训练供给最好的 `no_active_loan` 78 行）。修正后的结论：**12 个 cell 中只有 `abq×FWR` 一格完全没有 boundary 路径**（只能走 adversarial identity_impersonation），不是三格。T3a 的风险集中度因此下降，但 abq 侧（Escalate 0 行 + FWR 7 行）成为新的主风险 | 事实更正；不改授权与配额 |
+| 2026-08-07 | **addendum A 下发三个在飞 lane**：`phase6/handoff/p5_addendum_a_coverage_matrix.md`。w1 配方优先级改为"优先有训练供给的 boundary 家族（contract_not_filed 74 / no_active_loan 78 / cooldown 28）、identity_impersonation 仅作 abq 的唯一路径"，并要求配方带 `training_rows_base_plus_booster` 与 `trigger_family`；w2 要求给出"按训练供给调整 L1/L2/L3 配比"的建议表（默认仍均分，不自行改默认）；w3 要求把 pre-probe 预测表落成 `pre_probe_predictions.json` + headroom 输出"预测 vs 实测"对照 + `g5_slack_cells` / `b4_dead_nonfinish_cells` 字段 | 只增只读事实与报告要求；写入范围、红线、阈值均不变 |
+| 2026-08-07 | **board 头部上游参考补齐 + 口径教训入档**（owner 提问触发）：头部新增「上游数据证据」一行，与规划文档显式区分（`plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md` + `coverage_matrix.json`、`plan030_p5_t1_validity_gate_evidence/`、`plan030_p5_t2_precision_evidence/`），头部上游文档行补上 `expert-consult-p5-power-sizing-20260806.md`、Note 031 全路径、T0 ADR。§Trusted facts 追加一行：覆盖矩阵**按 gating 轴（task_type × terminal）重新汇总**的逐 cell 训练行数，并记录口径教训——覆盖审计按 `terminal × trigger` 汇总、而 gate 按 `task_type × terminal` 判定，轴不一致使「abq×Escalate 训练行=0」这个决定 B4/G5 的事实虽在仓库内且被 board 引用，仍迟了两天才被看见；此后引用测量产物必须与被 gated 的轴一致 | 仅簿记与口径规范；原有 trigger 轴汇总行保留不改写（红线 7）；无阈值/范围/授权变化 |
+| 2026-08-07 | **新增 D-P5-8（trigger 嵌套于 task_type：三层语义）**，owner 授权由 orchestrator 定：① gating 层保持 12 cell，**契约与 verdict 一字不改、不推 v3**；② trigger 作为 cell 内嵌套约束，在 **T3b 分区冻结时 fail-closed 断言**（被用到的 trigger 在该 cell holdout 内 n≥8；\|域\|≥2 且至少两个域内 trigger 有非平凡训练供给时单 trigger 份额 ≤70%；\|域\|=1 的 abq×FWR 标 `single_trigger_cell`）；③ 5 个跨 ≥2 task_type 的 trigger 做**预注册 descriptive 跨 task_type 迁移分析**（零额外 episode，不得改变 PASS/FAIL）。**自我裁剪**：否决新建 trigger 域图强制模块（域约束已由 `GOLDEN_CHAINS_BOUNDARY` 查表 fail-closed + G7 的 n≥8 天然覆盖，只需文档化）、否决新增 G11。**不强制把域内全部 trigger 塞进 gated cell 的 holdout**——`bank_not_linked`/`frozen` 在多个 task_type 上 0 训练行，强塞会拉低该 cell 均值、进一步压缩已为 0 的 G5 slack；改为**报告**每 cell 缺哪些域内 trigger | 语义/设计层变更；阈值、配额、判定函数与预算均不变 |
+| 2026-08-07 | **目标句勘误（D-P5-8）**：Objective 与头部目标行的「(task_type × 终局动作 × 触发类型) **完整格子**」是不存在的对象——trigger 嵌套于 task_type，域内非 Finish (cell,trigger) 组合只有 **22 个**，且 5 个 trigger 与 task_type 完全混同（combined_loan / loan_overdue / contract_buyer_mismatch / contract_not_filed / no_active_loan）。读作「在 12 个 cell 上 gate，并在每个 cell 的**域内** trigger 组成上保持广度与透明」。T8 write-up 禁止 trigger 粒度正向 claim，禁止把 `single_trigger_cell` 的结论说成 cell 级泛化 | 仅措辞与 claim 边界；不改任何 gate |
+| 2026-08-07 | **T3a / T2-probe CPU 产物 ACCEPTED 并合入主树**：w1（4/4 FWR cell feasible、30/30 VALID、变异实验证明 gate 真判）、w2（180/180 accepted、模板份额 8.3%、144 family 并永久排除 holdout、零 provider）、w3（packet 冻结 + 17 条 parity 断言 + kill-point/headroom 判据冻结 + 再定 n 精确回到 1,000/16,000 + 诚实声明单臂无法定 SD_Δ）。主树全量 pytest **3208 passed / 8 skipped**；三个 `verify` 全 PASS；篡改一字节 fail-closed 已复现。orchestrator 修正 w2 两个测试文件的 mypy 口径问题（`gate` re-export ×5、`Literal` ×2） | 0 provider / 0 CUDA / 0 训练 / 0 评测；尚未 commit |
+| 2026-08-07 | **如实记录既有环境缺口**：`test_mypy_src_unit_tests` 在本机**基线即红**（移出本轮全部新文件后复跑仍红），原因是 `phase6/art/{monitoring,minloop_launcher}.py` 引用的 `wandb` 不在 `pyproject.toml` 任何依赖组（属 CUDA 主机 ART venv）。**未自行改该 gate 测试**（把门改绿需 owner 可见）；候选：加入 `_MYPY_EXCLUDE_FILES`（有先例）或保持红并在 ledger 注明 | 事实记录；acceptance ledger 的「full pytest 绿」在本机不可复现，需 owner 决定处理方式 |
+| 2026-08-07 | **owner 决定：mypy release-gate 保持红并在 ledger 注明**（不加 `_MYPY_EXCLUDE_FILES`、不装 wandb）。此后 board 内「full pytest 绿」一律读作 `3208 passed / 8 skipped / 1 known-red: mypy-gate(wandb, 既有)`；各 lane 自身 ruff + mypy --strict 仍为硬要求 | 口径固定；无代码变更 |
