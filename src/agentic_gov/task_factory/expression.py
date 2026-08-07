@@ -21,6 +21,7 @@ Design references:
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 import os
@@ -994,6 +995,32 @@ def _build_llm_prompt(
     )
 
 
+# P5-T3A live pilot (owner-authorized sampling-diversity knob): per-task
+# sampling seed and temperature override, injected from the live lane via
+# context (defaults None → current behaviour, temperature 0.2, no seed).
+# Seed/temperature never touch the system prompt, max_tokens, the opening
+# contract, or any judge.
+_OPENING_TEMPERATURE: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "p5_t3a_opening_temperature", default=None
+)
+_OPENING_SEED: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "p5_t3a_opening_seed", default=None
+)
+
+
+def set_opening_temperature(temperature: float | None) -> None:
+    """Override the opening-sampling temperature for the current task (None =
+    default 0.2)."""
+
+    _OPENING_TEMPERATURE.set(temperature)
+
+
+def set_opening_seed(seed: int | None) -> None:
+    """Set the sampling seed for the current task (None = unseeded)."""
+
+    _OPENING_SEED.set(seed)
+
+
 def _llm_generate_opening(prompt: str) -> LlmOpeningResponse:
     """Call the OpenAI-compatible chat endpoint once.
 
@@ -1036,15 +1063,19 @@ def _llm_generate_opening(prompt: str) -> LlmOpeningResponse:
         max_retries=0,
     )
     model = _resolve_env_model()
+    temperature = _OPENING_TEMPERATURE.get()
+    seed = _OPENING_SEED.get()
     create_kwargs: dict[str, Any] = {
         "model": model,
         "messages": [
             {"role": "system", "content": _OPENING_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
-        "temperature": 0.2,
+        "temperature": temperature if temperature is not None else 0.2,
         "max_tokens": 200,
     }
+    if seed is not None:
+        create_kwargs["seed"] = seed
     # DeepSeek defaults to thinking ON for v4 models, which slows opening
     # generation ~3x with no quality gain. Default-off, env-toggleable.
     base_url = _resolve_env_base_url() or ""

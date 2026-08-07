@@ -1,0 +1,46 @@
+{
+ "authorization_boundaries": {
+  "bulk_t3b_generation_authorized": false,
+  "cuda_authorized": false,
+  "formal_eval_authorized": false,
+  "gpu_power_on_authorized": false,
+  "holdout_entry_authorized": false,
+  "k8_authorized": false,
+  "pilot_families_barred_from_final_holdout": true,
+  "training_authorized": false
+ },
+ "decision_recorded_by": "orchestrator",
+ "decision_source": "owner message: 批准 commit + push, pilot provider 授权，api key 在.env 里。GPU 开机需要时再要。",
+ "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T3A_PROVIDER_AUTHORIZATION_RECEIPT",
+ "exact_bindings": {
+  "contract_id": "plan030_p5_contract_v2",
+  "fwr_cell_recipes_sha256": "affe11733e5d326a548d8a8efcff2fc6c35ca94de8f73cb0a623abb02b1050b9",
+  "max_attempts_per_target": 3,
+  "opening_mode": "llm_required",
+  "per_cell_per_level": 5,
+  "provider_call_budget_cap": 540,
+  "provider_model": "deepseek-v4-flash",
+  "published_commit": "3e794ec4fa33fd26736e3e0814371c87b64b038b",
+  "scope": "pilot opening generation for exactly 12 cells x 15 targets",
+  "target_count": 180,
+  "task_id": "P5-T3A"
+ },
+ "fresh_run_boundary": {
+  "dryrun_outputs_admitted": false,
+  "new_attempt_ledger_required": true,
+  "new_call_ledger_required": true,
+  "new_run_root_required": true,
+  "refuse_nonempty_live_destination": true,
+  "resume_forbidden": true
+ },
+ "owner_decision_id": "PLAN030-P5-T3-LIVE-GENERATION-AUTHORIZATION",
+ "schema_version": 1,
+ "self_authorization_forbidden": true,
+ "staged_spend_requirement": {
+  "bounded_smoke_first": true,
+  "orchestrator_review_between_stages": true,
+  "smoke_provider_call_cap": 6,
+  "smoke_targets": 2
+ },
+ "status": "AUTHORIZED_P5_T3_LIVE_GENERATION_ONLY"
+}
