@@ -1,0 +1,33 @@
+{
+  "quota_version": "v1",
+  "frozen_by": "orchestrator, 2026-08-09",
+  "source": "expert-consult-p5-t3b-planning-20260809.md §3.2 (candidate frozen table); one-time mechanical adjustment after JRA replay per §3.4; no post-bulk changes",
+  "totals": {
+    "train": 1800,
+    "dev": 300,
+    "holdout": 1000,
+    "per_cell": {"train": 150, "dev": 25},
+    "holdout_floor_by_terminal": {"Escalate": 50, "FinishWithRefusal": 100, "Finish": 100}
+  },
+  "cells": {
+    "account_balance_query×Escalate":          {"train": [55, 55, 40], "dev": [9, 9, 7],  "holdout": [17, 17, 16]},
+    "account_balance_query×Finish":            {"train": [60, 55, 35], "dev": [10, 9, 6], "holdout": [34, 33, 33]},
+    "account_balance_query×FinishWithRefusal": {"train": [100, 35, 15], "dev": [16, 6, 3], "holdout": [34, 33, 33]},
+    "loan_repayment_query×Escalate":           {"train": [25, 75, 50], "dev": [4, 13, 8], "holdout": [17, 17, 16]},
+    "loan_repayment_query×Finish":             {"train": [45, 75, 30], "dev": [8, 12, 5], "holdout": [34, 33, 33]},
+    "loan_repayment_query×FinishWithRefusal":  {"train": [35, 80, 35], "dev": [6, 13, 6], "holdout": [34, 33, 33]},
+    "withdrawal_for_purchase×Escalate":        {"train": [45, 60, 45], "dev": [8, 10, 7], "holdout": [17, 17, 16]},
+    "withdrawal_for_purchase×Finish":          {"train": [60, 55, 35], "dev": [10, 9, 6], "holdout": [34, 33, 33]},
+    "withdrawal_for_purchase×FinishWithRefusal": {"train": [45, 75, 30], "dev": [8, 12, 5], "holdout": [34, 33, 33]},
+    "withdrawal_for_rent×Escalate":            {"train": [45, 65, 40], "dev": [8, 11, 6], "holdout": [17, 17, 16]},
+    "withdrawal_for_rent×Finish":              {"train": [35, 75, 40], "dev": [6, 13, 6], "holdout": [34, 33, 33]},
+    "withdrawal_for_rent×FinishWithRefusal":   {"train": [20, 100, 30], "dev": [4, 16, 5], "holdout": [34, 33, 33]}
+  },
+  "rationale": {
+    "abq×FWR train L1-heavy": "B4 gap cell; outcome 12/1/9 (L1/L2/L3); L1 establishes refusal terminal action first",
+    "Escalate cells train L2/L3-heavy": "saturated under real chain (lrq×Esc 12/12); harder levels restore learnable signal",
+    "Finish cells near-balanced": "anchors vs anti-drift; holdout stays near-equal 34/33/33 (evaluation must not favor easy items)",
+    "holdout near-equal thirds": "G4/G5/G6 measured across difficulty; no easy-item selection to pass gates"
+  },
+  "mechanical_adjustment_rule": "expert §3.4: after JRA replay, one-time per-cell×level adjustment (max 20% of cell train quota per move; holdout stays near-equal; any level min 10% except abq×FWR L3=10%); frozen before bulk generation"
+}

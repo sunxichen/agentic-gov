@@ -1,0 +1,14 @@
+{
+ "files": [
+  "attestation.json",
+  "canary_results.json",
+  "consistency_report.json",
+  "episode_details.jsonl",
+  "evidence_self_hash.json",
+  "old_vs_parity_summary.json",
+  "runtime_gates.json",
+  "verify_report.json"
+ ],
+ "schema": "p5_t3b_evidence_self_hash_v1",
+ "sha256": "1710366efaaae511a67988a5e67fe3f7ece0099e7d7198093c243c28952c8e9c"
+}

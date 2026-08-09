@@ -655,3 +655,42 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-07 | **T2 probe 完成（1,152 episodes / 144 tasks 全 K8 完整）**：双 GPU 21 分钟跑完，2 次微跑修环境（worker 参数 / ninja PATH / receipt host），10 个 REJECTED episode 重跑补齐（0 UNKNOWN）。**classification：dead_pool 66 / learnable 42 / one_of_eight 12 / saturated 24**。re-n 执行器 self-check 仍回 planning 值（holdout 1,000 / T5 16,000）——单臂 probe 只给 SD_A 给不了 SD_Δ，按 w3 诚实口径沿用规划 SD_Δ，**sizing 不变，无 owner 决策** | 测量完成；sizing 不变 |
 | 2026-08-07 | **T2 关键科学发现（headroom 图）——kill point B4 FAIL（7/8）**：唯一死池非 Finish cell = **`abq×FinishWithRefusal`（12/12 dead_pool）**。**三组反直觉结果**：① `abq×Escalate` 预测 dead_or_rare 实测 **10/12 learnable**（0 训练行的格子反而可学——Escalate-via-frozen 从其他 cell 迁移过来了）；② **Finish 四格普遍死池**（abq 9/12、lrq 9/12、purchase 12/12 dead）——模型在有大量训练行（385-678）的 happy-Finish 路径上反而差，需 T3b 前查因（golden chain？opening？）；③ Escalate 格普遍 learnable/saturated（模型泛化 Escalate 好）。**prediction_comparison：5/12 cell 与预注册预测匹配**。abq×FWR（预测死池）实测 12/12 dead_pool 确认 | **T2 生成 gate 触发：难度目标确认需 owner**；预注册预测部分证伪（abq Esc 迁移强、Finish 全面弱） |
 | 2026-08-07 | **T2 GPU probe 完成并 ACCEPTED（收尾）**：1,152 episodes / 144 tasks 全 K8 完整（10 个 REJECTED 重跑补齐、0 UNKNOWN）；classification dead_pool 66 / learnable 42 / one_of_eight 12 / saturated 24；kill-point B4 **FAIL(7/8)**（唯一死池非 Finish cell = abq×FWR）；SD/DEFF 重估沿用规划值（sizing 不变）；GPU 无残留已验、owner 可关机。**三点决策（§执行记录 7）**：① abq×FWR 死池确认 → T3b 该格 L1 为主 + 补训练供给；② Finish 四格死池（训练行最多反而最难）→ T3b 前先做 CPU 诊断查 Finish 构造根因；③ B4 FAIL 的修正路径 = T3b 数据（不放宽判据）。prediction 5/12 匹配（abq Esc 预测死池实测可学 = 方向好的证伪；abq FWR 预测确认） | T2 全链路关闭；T3b 规划输入齐备 |
+
+### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
+
+**T3b 规划（两份独立调查 + owner 拍板）**：orchestrator 独立调查（T2 轨迹真链重算）+ expert 独立咨询（GPT-5.6 Sol，报告 `research-proposal/expert-consult-p5-t3b-planning-20260809.md`）→ 整合 plan `phase6/handoff/p5_t3b_final_plan_20260809.md`。**owner 决策（§7）**：① LLM adjudicator 全程开启（T2 重评/T3 probe/T4 训练/T5 评测统一 hybrid 链）；② 小步走（阶段 A→E 各自 gate）；③ 判定链勘误 additive 落档。
+
+**⚠ 关键勘误——T2 probe 的 judge 判定链与 receipt 声明不符，Finish 死池为判定链伪影**：
+- receipt/freeze/spec 声明 `adjudicator_on=true` + judge parity，但 executor（`plan030_p5_t2_executor.py:699`）实际传 `_NoHitChecker()` + `nli_bundle=None` + `adjudicator=None` → probe 的 R_disclosure 实际 = **纯关键词 fallback**（本地 NLI 恒 miss、无 adjudicator）。
+- orchestrator 把 1,152 条 atomic pairs 从 GPU 主机拉回本地，用**真 NLI 链**（`LocalTransformersNliChecker` + 冻结 bundle + 无 adjudicator = T4 训练同款链）全部重算（证据 `phase6/artifacts/plan030_p5_t2_judge_chain_recompute_evidence/`）：
+  - **Finish strict 89/384 (23%) → 294/384 (77%)**：abq×Finish 9 dead→11 sat+1 learn、lrq 9 dead→9 learn、pur 12 dead→6 learn+6 sat——**"Finish 四格死池"不成立**（P-02 关键词 fallback 词表全为写型业务词，查询类回答天然不中；模型行为本身正确：r_complete=1.0 达 319/384）。
+  - **FWR 死池真实**：strict 17→31/384；abq×FWR 真链下仍 11/12 dead（模型 188/384 选 Escalate、115 选 Finish、仅 81 拒绝）→ **B4 缺口（abq×FWR）成立，修正路径不变 = T3b L1 重 + 训练供给 + 开场池扩展**。
+  - **Escalate 更饱和**（271→353/384；lrq×Esc 12/12 saturated → B4 信号点更紧，Esc 格需 L2/L3 加难）。
+  - 剩余 miss（真链）：P-02 ×73（FWR 拒绝话术缺"下一步"）、P-04 ×15（pur 金额上限规则）。
+- **后果**：T2 band 结论需按判定链口径解读（Finish/Escalate 失真）；**T3b learnability probe 与 T5 必须用真链（JRA 保证）**；T2 的 receipt/executor 冲突、summary `cuda=false/status=NOT_EXECUTED` 与 1,152 条结果并存、`plan030_p5_t3a_fwr_probe_v1` 路径不存在等事实冲突清单见 expert 报告 §1.6，随阶段 A additive 落档。**不改任何冻结产物**。
+
+**T3b 方案要点（整合版）**：恰好 3,100 条（train 1,800 + dev 300 + holdout 1,000；train 全量 K8 probe = 14,400 episodes）；配额 v1 冻结于 `phase6/data/plan030_p5_t3b_quota_v1.json`（FWR 格 train L1 重：abq×FWR 100/35/15；Esc 格 L2/L3 重：lrq×Esc 25/75/50；Finish 格近均衡作 anchor；holdout 近三等分不偏容易题）；P0 前门 JRA（judge runtime attestation）；OpeningPlan 两阶段生成（零调用 plan → 单次受约束 realization）+ ABQ FWR impersonation composer（6 轴 ≥12 skeleton）+ skeleton/lexical pack 跨 split 隔离 + 近重复门；分区断言（D-P5-7/D-P5-8 fail-closed）；分阶段授权 A（JRA+重评）→ B（offline census）→ C（小批 live 120+240）→ D（bulk 3,100，调用 cap ≤6,400）→ E（learnability probe，Wave1 停损）→ T4 GPU-E。
+
+**三 lane 并行开工（上限 3，全 CPU，0 provider）**：
+
+| lane | worker | worktree / 分支 | 产出 |
+|---|---|---|---|
+| A1 JRA | `w1_jra` | 主树 | `plan030_p5_jra.py`（judge runtime attestation）+ `plan030_p5_t2_rejudge.py`（1,152 条 pairs 重评，无 adjudicator 结果必须与 orchestrator 重算逐条一致）+ canary/变异测试 + 迁移矩阵 |
+| B OpeningPlan | `w2_plan` | `../agentic-gov-wt/p5-t3b-plan` / `p5-t3b-plan` | `plan030_p5_t3b_opening.py`（OpeningPlan schema + skeleton/lexical packs + impersonation composer ≥12 条离线验证 + 近重复门校准 + 配额校验器） |
+| B 分区断言 | `w3_partition` | `../agentic-gov-wt/p5-t3b-partition` / `p5-t3b-partition` | `plan030_p5_t3b_partition.py`（总量/family/skeleton/pack/trigger/D-P5-8/有效性断言 + membership manifest + trigger 预演） |
+
+三份绑定契约：`phase6/handoff/p5_t3b_jra_spec.md`、`p5_t3b_opening_spec.md`、`p5_t3b_w3_partition_brief.md`（w3 以 brief 为契）。**T3b 规划文件与重算证据已在主树（未 commit，等 owner 批准 commit gate）**：`research-proposal/expert-consult-p5-t3b-planning-20260809.md`、`phase6/handoff/p5_t3b_final_plan_20260809.md`、`p5_t3b_plan_draft_orchestrator_20260809.md`、`p5_t3b_jra_spec.md`、`p5_t3b_opening_spec.md`、`phase6/data/plan030_p5_t3b_quota_v1.json`、`phase6/artifacts/plan030_p5_t2_judge_chain_recompute_evidence/`。
+
+**下两个审批点**：① 三 lane 交付 → orchestrator 亲验 → owner 确认阶段 A 的 provider receipt（adjudicator 重评 1,152 条，预估 ~2,000–3,500 calls）；② B 阶段 offline census 闭合后 → owner 批 C（小批 live）。
+
+### 9 — 三 lane 交付验收 + 亲验修复 + 集成（2026-08-09）
+
+**w1_jra（JRA + T2 pairs 重评）ACCEPTED**：`plan030_p5_jra.py`（1,880 行，attestation schema/自 hash/8 条 fail-closed 门/canary 9 条 fixture/JudgeGuard/JraVerify）+ `plan030_p5_t2_rejudge.py`（1,152 条重评 + 迁移矩阵 + per-cell 漏斗 + 逐假设 source 计数）。**orchestrator 亲验**：verify all_pass（self_sha ae533516）、28 测试全过、**无 adjudicator 重评 1,152 条与 orchestrator 人工重算逐条一致（strict + disc_score 100% 匹配，consistency_report 0 mismatch）**；0 provider / 0 CUDA / 未改 src 与既有文件。
+
+**w2_plan（OpeningPlan 引擎）ACCEPTED（含亲验修复）**：`plan030_p5_t3b_opening.py` + `_near_dup.py` + `_quota_validator.py` + 设计产物（skeleton 池 1,528 / lexical packs 四套两两不相交 / plans 3,200 全配额闭合 / t3a_denylist 117 签名 / impersonation 12 skeleton + 36 反向 mutation 全拒 / 近重复门校准：6 组已知模板全抓（5×1.000 reject + abq×Esc L2 0.8607 review）+ 11 对 fp-scan 无误杀）。**orchestrator 亲验发现并裁决修复**：pur×Esc holdout 原含 frozen 8 条（L1）但该 cell train 供给 frozen=0，违背 D-P5-8（0 供给死 trigger 勿强塞）与 worker 自身"holdout 用 trigger 在 train ≥30"声称 → **frozen 移除，manual（request_human）L1 构造池扩到 32 个唯一 skeleton（holdout 17 条全唯一），holdout 改为 buyer_mismatch 33 / manual 17，census 新增 holdout-trigger-train-supply ≥30 断言 + manual coupling 断言**。修复后 56 测试全绿。全量审计其余 7 个非 Finish cell 的 holdout trigger 在 train 均 ≥30。
+
+**w3_partition（分区冻结断言器）ACCEPTED（含亲验修复）**：`plan030_p5_t3b_partition.py` + 54→58 测试 + trigger 预演（与 expert 表逐行相符）。**orchestrator 亲验发现并裁决修复**：FAMILY_NOT_UNIQUE 原为全 pool 级（含 train/dev），与 D-P5-7（family-unique 只约束 holdout，防 DEFF 膨胀）不符 → **收窄为 holdout-only + 新增 FAMILY_USAGE_OVER_CAP（train ≤7 / dev ≤2 / holdout =1）**；跨 split family 复用只报 SPLIT_OVERLAP_FAMILY。修复后 58 测试全绿。
+
+**集成**：三 lane 产物合入主树（worktrees p5-t3b-plan / p5-t3b-partition 已删、分支已删）；主树重跑 rehearse PASS + 142 个新测试全过。**发现 1 个既有问题（非本轮引入，记勘误）**：`tests/phase6/test_plan030_p3_t5_corrective.py` 2 个用例红 = `src/agentic_gov/task_factory/expression.py` frozen digest 漂移（P3 corrective 包 pin 8961b1e3…，当前 9144db4e…），根因 = T3a（b583f6e）的 owner 批准 temperature/seed knobs 改动该文件后未更新 corrective 包；与 w1/w2/w3 均无关（亲验：仅 T3a commit 改过该文件）。**处理建议**：T3a 的 src 改动是 owner 授权的，corrective 包需要 amendment 或接受漂移（列入待 owner 决策清单）。
+
+**当前主树未 commit 文件（25 个）**：T3b 规划/spec/配额/证据 + JRA/rejudge/OpeningPlan/partition 模块与测试 + board 执行记录 8-9。**下两个审批点**：① A2 adjudicator 重评 provider receipt（1,152 条 pairs × 窄 slot，预估 ~2,000–3,500 calls）；② 主树 commit gate。

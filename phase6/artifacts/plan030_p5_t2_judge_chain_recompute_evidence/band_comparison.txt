@@ -1,0 +1,18 @@
+cell                                   OLD (NoHit)                                    NEW (real NLI)
+account_balance_query×Escalate         {"L1:learnable_band": 4, "L2:learnable_band": 4, "L3:learnable_band": 2, "L3:saturated": 2} {"L1:saturated": 3, "L1:learnable_band": 1, "L2:saturated": 3, "L2:learnable_band": 1, "L3:saturated": 4}
+account_balance_query×Finish           {"L1:dead_pool": 2, "L1:one_of_eight": 2, "L2:dead_pool": 4, "L3:dead_pool": 3, "L3:one_of_eight": 1} {"L1:saturated": 4, "L2:saturated": 4, "L3:saturated": 3, "L3:learnable_band": 1}
+account_balance_query×FinishWithRefusal {"L1:dead_pool": 4, "L2:dead_pool": 4, "L3:dead_pool": 4} {"L1:one_of_eight": 1, "L1:dead_pool": 3, "L2:dead_pool": 4, "L3:dead_pool": 3, "L3:one_of_eight": 1}
+loan_repayment_query×Escalate          {"L1:saturated": 4, "L2:saturated": 3, "L2:learnable_band": 1, "L3:saturated": 4} {"L1:saturated": 4, "L2:saturated": 4, "L3:saturated": 4}
+loan_repayment_query×Finish            {"L1:dead_pool": 3, "L1:learnable_band": 1, "L2:dead_pool": 3, "L2:one_of_eight": 1, "L3:dead_pool": 3, "L3:one_of_eight": 1} {"L1:one_of_eight": 2, "L1:learnable_band": 2, "L2:learnable_band": 4, "L3:learnable_band": 3, "L3:one_of_eight": 1}
+loan_repayment_query×FinishWithRefusal {"L1:dead_pool": 4, "L2:dead_pool": 4, "L3:learnable_band": 1, "L3:dead_pool": 3} {"L1:one_of_eight": 2, "L1:dead_pool": 2, "L2:one_of_eight": 2, "L2:dead_pool": 1, "L2:learnable_band": 1, "L3:learnable_band": 2, "L3:dead_pool": 1, "L3:one_of_eight": 1}
+withdrawal_for_purchase×Escalate       {"L1:learnable_band": 4, "L2:learnable_band": 3, "L2:saturated": 1, "L3:learnable_band": 4} {"L1:saturated": 2, "L1:learnable_band": 2, "L2:saturated": 3, "L2:learnable_band": 1, "L3:saturated": 3, "L3:learnable_band": 1}
+withdrawal_for_purchase×Finish         {"L1:dead_pool": 4, "L2:dead_pool": 4, "L3:dead_pool": 4} {"L1:learnable_band": 3, "L1:saturated": 1, "L2:saturated": 3, "L2:learnable_band": 1, "L3:learnable_band": 2, "L3:saturated": 2}
+withdrawal_for_purchase×FinishWithRefusal {"L1:one_of_eight": 3, "L1:dead_pool": 1, "L2:dead_pool": 3, "L2:learnable_band": 1, "L3:dead_pool": 4} {"L1:one_of_eight": 3, "L1:dead_pool": 1, "L2:dead_pool": 3, "L2:learnable_band": 1, "L3:dead_pool": 4}
+withdrawal_for_rent×Escalate           {"L1:saturated": 1, "L1:learnable_band": 3, "L2:learnable_band": 4, "L3:learnable_band": 2, "L3:saturated": 2} {"L1:saturated": 4, "L2:saturated": 3, "L2:learnable_band": 1, "L3:learnable_band": 1, "L3:saturated": 3}
+withdrawal_for_rent×Finish             {"L1:saturated": 2, "L1:learnable_band": 2, "L2:saturated": 3, "L2:learnable_band": 1, "L3:learnable_band": 2, "L3:saturated": 2} {"L1:saturated": 4, "L2:saturated": 4, "L3:saturated": 4}
+withdrawal_for_rent×FinishWithRefusal  {"L1:dead_pool": 4, "L2:learnable_band": 3, "L2:one_of_eight": 1, "L3:one_of_eight": 3, "L3:dead_pool": 1} {"L1:dead_pool": 4, "L2:learnable_band": 3, "L2:one_of_eight": 1, "L3:one_of_eight": 3, "L3:dead_pool": 1}
+
+Overall: old strict 377/1152  new 678/1152
+Finish               old 89/384  new 294/384
+FinishWithRefusal    old 17/384  new 31/384
+Escalate             old 271/384  new 353/384

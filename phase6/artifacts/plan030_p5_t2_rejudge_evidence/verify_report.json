@@ -1,0 +1,86 @@
+{
+ "checks": [
+  {
+   "check": "attestation_consistent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "self_hash_deterministic",
+   "ok": true,
+   "detail": "ae53351618aad28fd1f5cdb1d2986775c9d5a5d6fdc9a105e59e307a1b986db7"
+  },
+  {
+   "check": "rule7_self_hash_payload",
+   "ok": true,
+   "detail": "no absolute paths / timestamps in self-hash payload"
+  },
+  {
+   "check": "canary_off_full_pass",
+   "ok": true,
+   "detail": "canary off: 9 scenarios passed"
+  },
+  {
+   "check": "canary_on_full_pass",
+   "ok": true,
+   "detail": "canary on: 9 scenarios passed"
+  },
+  {
+   "check": "mutation_gate1_nohit_checker",
+   "ok": true,
+   "detail": "gate1 rejected: class name '_NoHitChecker' matches dummy/fake pattern"
+  },
+  {
+   "check": "mutation_gate1_fake_runner_kind",
+   "ok": true,
+   "detail": "gate1 rejected: class name 'FakeChecker' matches dummy/fake pattern"
+  },
+  {
+   "check": "mutation_gate2_none_adjudicator",
+   "ok": true,
+   "detail": "gate2 rejected: adjudicator=None on formal path"
+  },
+  {
+   "check": "mutation_gate2_off_for_eval",
+   "ok": true,
+   "detail": "gate2 rejected: adjudicator_on=false for eval mode"
+  },
+  {
+   "check": "mutation_gate3_snapshot_hash_drift",
+   "ok": true,
+   "detail": "gate3 rejected: snapshot tree hash drift"
+  },
+  {
+   "check": "mutation_gate4_http_health_fail",
+   "ok": true,
+   "detail": "gate4 rejected: http health check failed"
+  },
+  {
+   "check": "mutation_gate5_adjudicator_drift",
+   "ok": true,
+   "detail": "gate5 rejected: adjudicator model env drift"
+  },
+  {
+   "check": "mutation_gate6_adjudicator_error",
+   "ok": true,
+   "detail": "gate6 enforced: P-02:adjudicator_error:RuntimeError"
+  },
+  {
+   "check": "mutation_gate6_infra_budget",
+   "ok": true,
+   "detail": "gate6 enforced: infra budget exceeded -> run fail-closed"
+  },
+  {
+   "check": "mutation_gate7_diagnostics_missing",
+   "ok": true,
+   "detail": "gate7 rejected: 2 diagnostics violations"
+  },
+  {
+   "check": "mutation_gate8_canary_mismatch",
+   "ok": true,
+   "detail": "gate8 rejected: tampered canary expectation detected"
+  }
+ ],
+ "all_pass": true,
+ "attestation_self_sha256": "ae53351618aad28fd1f5cdb1d2986775c9d5a5d6fdc9a105e59e307a1b986db7"
+}
