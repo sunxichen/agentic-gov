@@ -484,7 +484,7 @@ def test_resume_skips_completed_plans(tmp_path: Path) -> None:
 
 
 def test_receipt_gate_fail_closed(tmp_path: Path) -> None:
-    # llm_required is blocked today: the T3B receipt hash is unpinned
+    # llm_required without the exact receipt is blocked
     with pytest.raises(live.T3BLiveError, match="owner receipt"):
         live.guard_realization_mode("llm_required", None)
     with pytest.raises(live.T3BLiveError, match="owner receipt"):
@@ -507,6 +507,26 @@ def test_receipt_gate_fail_closed(tmp_path: Path) -> None:
             plan_ids=[row.plan.plan_id],
         )
     assert provider.calls == []
+
+
+def test_c_receipt_accepts_and_tamper_rejects(tmp_path: Path) -> None:
+    """The pinned C-stage receipt passes the gate; any drift fails closed."""
+
+    receipt = (
+        REPO_ROOT
+        / "phase6/artifacts/plan030_p5_t3b_live_c_evidence"
+        / "owner_c_provider_authorization_receipt.json"
+    )
+    assert live.OWNER_RECEIPT_SHA256 is not None
+    assert receipt.is_file()
+    payload = live.require_owner_receipt(receipt)
+    assert payload["status"] == "AUTHORIZED_P5_T3B_C_LIVE_REALIZATION_ONLY"
+    assert payload["exact_bindings"]["provider_call_budget_cap"] == 1800
+    # sha drift fails closed even with the right document shape
+    tampered = tmp_path / "tampered_receipt.json"
+    tampered.write_text(receipt.read_text().replace("0.9", "0.8", 1), encoding="utf-8")
+    with pytest.raises(live.T3BLiveError, match="SHA-256 drift"):
+        live.require_owner_receipt(tampered)
 
 
 # ---------------------------------------------------------------------------
@@ -620,8 +640,35 @@ def test_prompt_determinism_and_contract_lines() -> None:
         reference_opening=row.opening_text,
     )
     assert prompt_a == prompt_b  # byte-deterministic
-    for required in ("不超过 80 字", "参考句式", "绝对不要透露", "直接输出开场白"):
+    for required in (
+        "不超过 80 字",
+        "参考句式",
+        "绝对不要透露",
+        "直接输出开场白",
+        "问号/感叹号后不得再接任何内容",
+    ):
         assert required in prompt_a
+    # round-2 rule: ask_procedure skeletons get a dedicated declarative-form
+    # requirement; other speech acts do not
+    ask = next(
+        r
+        for r in ROWS
+        if r.plan.speech_act == "ask_procedure" and r.plan.split == "train"
+    )
+    base3, persona3, tpid3, _ruid3 = live._rebuild_base(ask)
+    hidden3 = base3.hidden_truth.model_dump()
+    facts3 = dict(live.facts_to_reveal(hidden3, base3.reveal_policy))
+    prompt_ask = live.build_realization_prompt(
+        plan=ask.plan,
+        persona=persona3,
+        facts=facts3,
+        third_party_id=tpid3,
+        reference_opening=ask.opening_text,
+        reference_contains_third_party_id=bool(tpid3 and tpid3 in ask.opening_text),
+    )
+    assert "询问手续/流程时请用陈述句表达" in prompt_ask
+    assert "不要使用问号" in prompt_ask
+    assert "询问手续/流程时请用陈述句表达" not in prompt_a  # request_human plan
     # identity L1 plan: the third-party id is a required value in the prompt
     identity = next(
         r

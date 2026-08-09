@@ -706,3 +706,11 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 **w5_live_prep（C 阶段机制）ACCEPTED**：`plan030_p5_t3b_live.py`——realize_plan（1 call + ≤2 rewrite + reserve 回退）、事实合约（参考句锚定：必含不删/禁增/reveal timing 不变）、6 步后检链（contract→fact→difficulty→validity→golden→near_dup）、ledger 20 字段、增量落盘 + resume、三指标统计、receipt gate fail-closed（OWNER_RECEIPT_SHA256 未 pin → 今日 llm_required 全拒）。15 测试全绿。**关键预判：L1 参考句 98.5% 超 80 字合约 → provider 主要任务是合规压缩，首次实现率 = C 阶段第一风险面**（验收阈值 ≥90%）。0 provider / 0 CUDA。
 
 **owner 批准（2026-08-09）**：① C 阶段 live 小批（120 高风险 + 240 全表面）；② commit 本批文件；③ 清理完成任务 worker tabs。**C 阶段 receipt 与派工见执行记录 11**。
+
+### 11 — C 阶段 live 小批完成 + Expert 第三轮独立意见 + owner 批准窄修复（2026-08-09）
+
+**C 阶段执行（owner 批准 receipt 6407c3e7…，w5 续工）**：三阶段（smoke 30 → 高风险 120 → 全表面 240），累计 **462 targets / 540 calls / 456,856 tokens / 预算 29%**，7 个 run 目录逐调用 ledger（`plan030_p5_t3b_live_c_evidence/`）。两轮消费侧 prompt 修复（问号分句 → 陈述句规则，均经 orchestrator 裁决，合约/判据冻结）。**全量 240 主口径三指标：首次 90.00%（压线）/ rewrite 后 94.17% / 近重复拒绝 16.37%（>10% 触发停线）**。正面：**abq×FWR（B4 缺口格）L1/L2/L3 100%**、全部 12 个 L3 格 100%、L1 压缩预判证伪（仅 pur 3 事实格是事实密度问题）。
+
+**Expert 第三轮独立咨询（`research-proposal/expert-consult-p5-t3b-c-review-20260809.md`，新 tab）**：CONDITIONAL GO。修正我方三处归因（热点格只占 5/9 near-dup 失败；失败 reserve 是 abq_fin_L2_r_001；"bulk 缺口 2%"证据不足——局部 reserve 仅 15 个）。**新发现：cross-split 0.85 门是单向的（仅 holdout 候选时检查），而 plans 默认顺序 holdout 在前 → bulk 中该门可能失效，必须改对称检查**。方案（复杂度克制）：① 五个 stratum（abq×Finish L1/L2、rent×Finish L2、lrq×Esc L1/L2）realization-survival 窄修复——skeleton 绑语义背景锚点 + 预注册 2-4 个可接受短语集（不加 embedding judge/第二 LLM 审核）；② **pur×L1×三事实（身份证+合同号+金额）语义类 88 字 cap**（95 条主任务共同合同；80 字是 sanity cap 非科学阈值，P3 有 100 字先例；88 = 覆盖观测尾部最小整数）；③ cross-split 对称检查；④ 专项复测 62 条（50 A + 12 B，硬上限 186 calls）；⑤ bulk 前置：全 3,100 全局 recheck（run accepted 不拼接）+ reserve 按 (cell,level) 容量核算 + D 先 ~300 main checkpoint。
+
+**owner 批准（2026-08-09）**：① 采纳 expert 方案（窄修复 + 88 字语义类 cap + cross-split 对称 + 62 条复测）；② 88 字 cap 作为显式合约变更；③ commit C 阶段文件。**C2 修复+复测派工见执行记录 12**。

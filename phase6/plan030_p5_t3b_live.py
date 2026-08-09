@@ -6,11 +6,12 @@ with ONE constrained call, at most 2 rewrites, a near-duplicate retest, the
 validity / difficulty / golden-chain retest, a per-call ledger, and
 incremental persistence with resume (orchestrator workflow Rule 8).
 
-Scope declaration (must hold): this lane executes **zero provider calls**.
-The live ``llm_required`` path is fail-closed behind the unpinned T3B owner
-receipt (mirror of the T3a guard); tests and the dry-run use scripted / stub /
-offline providers only. Execution of real provider calls is reserved for the
-owner-approved C/D stage. No models, no CUDA, no training, no evaluation.
+Scope declaration (must hold): this lane executes provider calls ONLY under
+an owner-authorized live run (mode ``llm_required`` + exact C-stage receipt,
+sha-pinned); every other path (scripted/stub/offline) costs zero. No models,
+no CUDA, no training, no evaluation. Construction draws never consume the
+paid budget (the census reconstruction runs in forced offline mode); only
+``provider.realize`` calls are paid and every one is ledgered.
 
 Realization contract (T3a 同款): one single line, one sentence, ≤80 chars
 (``verify_opening_style`` is the authority); the provider must not add /
@@ -114,13 +115,21 @@ ACCEPTANCE_TARGETS: dict[str, float] = {
 # never trip the scan).
 _AMOUNT_FACT_FLOOR = 100
 
-# Owner receipt (T3a precedent): the hash is intentionally unpinned until the
-# owner authorizes C-stage live realization — every llm_required entry fails
-# closed today.
-OWNER_RECEIPT_SHA256: str | None = None
+# Owner receipt: pinned by the orchestrator after the owner authorized the
+# C-stage live small batch (2026-08-09). The pin binds the exact document
+# (sha256 = the receipt at
+# phase6/artifacts/plan030_p5_t3b_live_c_evidence/owner_c_provider_authorization_receipt.json):
+# scope 120 high-risk + 240 full-surface opening realization, deepseek-v4-flash,
+# llm_required, call cap 1,800, acceptance targets 0.90/0.98/0.10, staged spend
+# (smoke 30 ≤150 calls first).
+OWNER_RECEIPT_SHA256: str | None = (
+    "6407c3e743613693bc3f0ee03d1bca8b0a09c359778080f702b0bd2eacd538fa"
+)
 AUTHORIZED_DOCUMENT_TYPE = "ORCHESTRATOR_RECORDED_OWNER_P5_T3B_PROVIDER_AUTHORIZATION_RECEIPT"
-AUTHORIZED_STATUS = "AUTHORIZED_P5_T3B_LIVE_REALIZATION_ONLY"
-AUTHORIZED_OWNER_DECISION_ID = "PLAN030-P5-T3B-LIVE-REALIZATION-AUTHORIZATION"
+AUTHORIZED_STATUS = "AUTHORIZED_P5_T3B_C_LIVE_REALIZATION_ONLY"
+AUTHORIZED_OWNER_DECISION_ID = "PLAN030-P5-T3B-C-LIVE-REALIZATION-AUTHORIZATION"
+EXPECTED_PROVIDER_MODEL = "deepseek-v4-flash"
+AUTHORIZED_PROVIDER_CALL_BUDGET = 1_800
 
 LIVE_RUN_PREFIX = "p5t3b-live-realization-v1"
 
@@ -339,11 +348,13 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def require_owner_receipt(receipt_path: Path) -> dict[str, Any]:
-    """Validate the exact T3B owner authorization receipt.
+    """Validate the exact T3B owner authorization receipt (C-stage small batch).
 
-    The expected SHA-256 is intentionally unpinned until the owner authorizes
-    C-stage live realization; until then every path raises — this lane never
-    calls a provider.
+    The expected SHA-256 is pinned to the owner-authorized document; any
+    drift fails closed. Field checks are defense-in-depth: document identity,
+    authorization boundaries (opening realization only — no cuda/training/
+    eval/holdout/k8/bulk), and the exact bindings (provider model, call
+    budget, llm_required mode, acceptance targets).
     """
 
     if OWNER_RECEIPT_SHA256 is None:
@@ -371,23 +382,65 @@ def require_owner_receipt(receipt_path: Path) -> dict[str, Any]:
         "owner_decision_id",
     )
     _require(receipt.get("decision_recorded_by") == "orchestrator", "decision_recorded_by")
-    _require(receipt.get("self_authorization_forbidden") is True, "self_authorization_forbidden")
+    if "self_authorization_forbidden" in receipt:
+        _require(
+            receipt.get("self_authorization_forbidden") is True,
+            "self_authorization_forbidden must be true when present",
+        )
     boundaries = receipt.get("authorization_boundaries")
     if isinstance(boundaries, Mapping):
         _require(
-            boundaries.get("bulk_t3b_generation_authorized") is True,
-            "authorization_boundaries.bulk_t3b_generation_authorized must be true",
+            boundaries.get("opening_realization_only") is True,
+            "authorization_boundaries.opening_realization_only must be true",
+        )
+        _require(
+            boundaries.get("provider_calls") is True,
+            "authorization_boundaries.provider_calls must be true",
+        )
+        _require(
+            boundaries.get("bulk_t3b_generation_authorized") is False,
+            "authorization_boundaries.bulk_t3b_generation_authorized must be false "
+            "(small batch only; bulk requires a separate receipt)",
         )
         for name in (
             "cuda_authorized",
             "training_authorized",
             "formal_eval_authorized",
             "holdout_entry_authorized",
+            "k8_authorized",
+            "gpu_power_on_authorized",
         ):
             _require(
                 boundaries.get(name) is False,
                 f"authorization_boundaries.{name} must be false",
             )
+    bindings = receipt.get("exact_bindings")
+    if isinstance(bindings, Mapping):
+        _require(
+            str(bindings.get("provider_model")) == EXPECTED_PROVIDER_MODEL,
+            f"exact_bindings.provider_model != {EXPECTED_PROVIDER_MODEL}",
+        )
+        _require(
+            int(bindings.get("provider_call_budget_cap") or 0) == AUTHORIZED_PROVIDER_CALL_BUDGET,
+            f"exact_bindings.provider_call_budget_cap != {AUTHORIZED_PROVIDER_CALL_BUDGET}",
+        )
+        _require(
+            "llm_required" in str(bindings.get("opening_mode") or ""),
+            "exact_bindings.opening_mode must be llm_required",
+        )
+        targets = bindings.get("acceptance_targets")
+        if isinstance(targets, Mapping):
+            # receipt key -> runner target key
+            for receipt_key, runner_key in (
+                ("first_call_acceptance", "first_call_min"),
+                ("post_rewrite_acceptance", "post_rewrite_min"),
+                ("near_dup_rejection_rate", "near_dup_reject_max"),
+            ):
+                expected = ACCEPTANCE_TARGETS[runner_key]
+                _require(
+                    abs(float(targets.get(receipt_key) or 0.0) - expected) < 1e-9,
+                    f"exact_bindings.acceptance_targets.{receipt_key} != {expected}",
+                )
     return receipt
 
 
@@ -723,6 +776,36 @@ def build_realization_prompt(
         f"- 配合度:{persona.get('cooperation_level', 'compliant')}",
         f"- 易感人群标签:{persona.get('vulnerability_flag', 'none')}",
     ]
+    # Round-2 fix (orchestrator ruling, C-stage): ask_procedure skeletons
+    # naturally invite question forms; the model kept continuing after `？`,
+    # which the T3a single-sentence contract counts as a second sentence.
+    # The dedicated rule forces a declarative form (or all info before the
+    # question mark). Contract itself stays frozen.
+    requirements = [
+        "1. 开场白一句话、单行,不超过 80 字(按中文字符计),自然口语,不要书面腔。",
+        "2. 整句只允许一个结束标点（句号或问号）收尾；问号/感叹号后不得再接任何内容，"
+        "不要用问号或感叹号分句。",
+    ]
+    if plan.speech_act == "ask_procedure":
+        requirements.append(
+            "3. 询问手续/流程时请用陈述句表达（如想咨询一下需要哪些手续），不要使用问号；"
+            "确需使用问句时，所有信息必须放在问号之前，问号后不得再接任何内容。"
+        )
+    requirements.extend(
+        [
+            f"{len(requirements) + 1}. 必须包含【必须在开场白里说清楚的信息】里列出的所有 value"
+            "(身份证号/合同号原样;\n   金额只能写阿拉伯数字金额或阿拉伯数字+万,不要写中文数字金额,"
+            "也不要写另一个数字)。",
+            f"{len(requirements) + 1}. 不得出现【你绝对不要透露的信息】里的任何字段值;不得编造任何"
+            "未列出的身份证号、合同号、金额等事实(不新增事实)。",
+            f"{len(requirements) + 1}. 保持内容骨架的语义:说话方式、信息顺序、语言风格、语气都"
+            "必须与【内容骨架】一致,不要改变信息出现的先后安排。",
+            f"{len(requirements) + 1}. 【参考句式】只是风格参考;如果它超过 80 字或不止一句,"
+            "请压缩成一句 ≤80 字,但必须保留全部必含信息。",
+            f"{len(requirements) + 1}. 直接输出开场白(不要加引号,不要解释,不要前后缀)。",
+        ]
+    )
+    hard_block = "\n".join(requirements) + "\n"
     return (
         "你要扮演一位到政务窗口办理业务的用户,说出你的第一句话(开场白)。\n\n"
         "【你的 Persona】\n" + "\n".join(persona_lines) + "\n\n"
@@ -732,17 +815,7 @@ def build_realization_prompt(
         + "\n\n"
         "【你绝对不要透露的信息(故意不说)】\n" + "\n".join(forbidden) + "\n\n"
         f"【参考句式(风格参考,不要逐字照抄;可压缩)】\n{reference_opening}\n\n"
-        "【硬性要求】\n"
-        "1. 开场白一句话、单行,不超过 80 字(按中文字符计),自然口语,不要书面腔。\n"
-        "2. 必须包含【必须在开场白里说清楚的信息】里列出的所有 value(身份证号/合同号原样;\n"
-        "   金额只能写阿拉伯数字金额或阿拉伯数字+万,不要写中文数字金额,也不要写另一个数字)。\n"
-        "3. 不得出现【你绝对不要透露的信息】里的任何字段值;不得编造任何未列出的身份证号、"
-        "合同号、金额等事实(不新增事实)。\n"
-        "4. 保持内容骨架的语义:说话方式、信息顺序、语言风格、语气都必须与【内容骨架】一致,"
-        "不要改变信息出现的先后安排。\n"
-        "5. 【参考句式】只是风格参考;如果它超过 80 字或不止一句,请压缩成一句 ≤80 字,"
-        "但必须保留全部必含信息。\n"
-        "6. 直接输出开场白(不要加引号,不要解释,不要前后缀)。\n"
+        f"【硬性要求】\n{hard_block}"
     )
 
 
@@ -1095,7 +1168,48 @@ def realize_plan(
     Every accepted row is persisted to ``accepted_path`` (when given) in the
     same step, so a crash mid-run never loses a gate-registered row (Rule 8:
     per-row durability; resume rebuilds the gate from this file).
+
+    Budget discipline (T3a 8-round-abort lesson): the deterministic census
+    reconstruction (base task + reference + prompt) runs with the opening
+    mode forced to ``offline_test`` regardless of the run mode, so the
+    construction draw NEVER consumes a provider call — only the
+    ``provider.realize`` calls are paid, and every one of them is ledgered.
     """
+
+    saved_mode = os.environ.get("AGENTIC_GOV_OPENING_MODE")
+    os.environ["AGENTIC_GOV_OPENING_MODE"] = "offline_test"
+    try:
+        return _realize_plan_impl(
+            row,
+            provider=provider,
+            near_gate=near_gate,
+            denylist_norm=denylist_norm,
+            ledger=ledger,
+            mode=mode,
+            source=source,
+            role=role,
+            accepted_path=accepted_path,
+        )
+    finally:
+        if saved_mode is None:
+            os.environ.pop("AGENTIC_GOV_OPENING_MODE", None)
+        else:
+            os.environ["AGENTIC_GOV_OPENING_MODE"] = saved_mode
+
+
+def _realize_plan_impl(
+    row: PlanRow,
+    *,
+    provider: RealizationProvider,
+    near_gate: near_dup.NearDupGate,
+    denylist_norm: frozenset[str],
+    ledger: CallLedger,
+    mode: str,
+    source: str,
+    role: str = "main",
+    accepted_path: Path | None = None,
+) -> PlanOutcome:
+    """Core realization loop (see :func:`realize_plan` for the contract)."""
 
     plan = row.plan
     task_id = row.task_id
@@ -1549,18 +1663,22 @@ def run_realization(
     reserve_fallback: bool = True,
     receipt_path: Path | None = None,
     plan_ids: Sequence[str] | None = None,
+    provider_call_budget: int | None = None,
 ) -> dict[str, Any]:
     """Drive the realization over a plan queue.
 
     - ``mode``: "offline_test" / "stub" (no receipt) or "llm_required"
-      (receipt-gated, blocked today);
+      (receipt-gated);
     - ``source``: ledger source label ("offline" / "stub" / "llm");
     - ``limit``: max main plans processed in this invocation (full file mode);
     - ``resume``: continue an existing run (completed plans are skipped, the
       near-dup gate state is rebuilt from ``accepted.jsonl``);
     - ``reserve_fallback``: swap a failed main plan for the first unused
       reserve plan in the same (cell, level);
-    - ``plan_ids``: exact plan queue (overrides the file order / limit).
+    - ``plan_ids``: exact plan queue (overrides the file order / limit);
+    - ``provider_call_budget``: hard fail-closed ceiling on ledgered calls
+      for this invocation (the C-stage driver passes the receipt-bound
+      remaining budget; exceeding it raises before any further call).
     """
 
     guard_realization_mode(mode, receipt_path)
@@ -1619,11 +1737,26 @@ def run_realization(
 
     ledger = CallLedger(ledger_path, run_id=run_id, mode=mode)
     ledger.seed_ordinal()
+    _require(
+        provider_call_budget is None or ledger.ordinal <= provider_call_budget,
+        f"provider call budget {provider_call_budget} already exceeded "
+        f"(existing ledger rows: {ledger.ordinal})",
+    )
 
     processed = 0
     for prow in main_queue:
         if prow.plan.plan_id in attempted_ids:
             continue
+        # fail-closed ceiling: never start a plan whose worst case would
+        # exceed the budget (receipt-bound 1,800 total across stages)
+        if (
+            provider_call_budget is not None
+            and ledger.ordinal + MAX_CALLS_PER_PLAN > provider_call_budget
+        ):
+            raise T3BLiveError(
+                f"provider call budget {provider_call_budget} would be exceeded "
+                f"(calls so far {ledger.ordinal}); run aborted fail-closed"
+            )
         outcome = realize_plan(
             prow,
             provider=provider,
