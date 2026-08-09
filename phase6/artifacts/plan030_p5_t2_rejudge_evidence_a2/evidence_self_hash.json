@@ -1,0 +1,13 @@
+{
+ "files": [
+  "adjudicator_cache.json",
+  "attestation.json",
+  "canary_results.json",
+  "episode_details.jsonl",
+  "old_vs_parity_summary.json",
+  "owner_a2_authorization_receipt.json",
+  "runtime_gates.json"
+ ],
+ "schema": "p5_t3b_evidence_self_hash_v1",
+ "sha256": "54b5f54e87c435f568a03e8e824575be9ee23ec669e85e78cef49b5ee212c25c"
+}

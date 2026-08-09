@@ -694,3 +694,15 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 **集成**：三 lane 产物合入主树（worktrees p5-t3b-plan / p5-t3b-partition 已删、分支已删）；主树重跑 rehearse PASS + 142 个新测试全过。**发现 1 个既有问题（非本轮引入，记勘误）**：`tests/phase6/test_plan030_p3_t5_corrective.py` 2 个用例红 = `src/agentic_gov/task_factory/expression.py` frozen digest 漂移（P3 corrective 包 pin 8961b1e3…，当前 9144db4e…），根因 = T3a（b583f6e）的 owner 批准 temperature/seed knobs 改动该文件后未更新 corrective 包；与 w1/w2/w3 均无关（亲验：仅 T3a commit 改过该文件）。**处理建议**：T3a 的 src 改动是 owner 授权的，corrective 包需要 amendment 或接受漂移（列入待 owner 决策清单）。
 
 **当前主树未 commit 文件（25 个）**：T3b 规划/spec/配额/证据 + JRA/rejudge/OpeningPlan/partition 模块与测试 + board 执行记录 8-9。**下两个审批点**：① A2 adjudicator 重评 provider receipt（1,152 条 pairs × 窄 slot，预估 ~2,000–3,500 calls）；② 主树 commit gate。
+
+### 10 — A2 adjudicator 重评完成 + w5 live runner 验收 + 配额 v1 确认（2026-08-09）
+
+**A2 执行（owner 批准 receipt fdd0fc14…，`w4_rejudge`）**：JRA hybrid 链（真 NLI + deepseek-v4-flash adjudicator，prompt v2，temp 0）重算全部 1,152 条 T2 pairs。**成本：1,194 calls / 1.07M tokens / 64 min / 预算 27.0%**；0 失败 0 重试 0 infra；smoke（10 calls）→ orchestrator 验收 → 全量。证据 `plan030_p5_t2_rejudge_evidence_a2/`（attestation c24a1da9…、evidence_self_hash 54b5f54e…）。
+
+**三版对比（1,152 条，strict）**：old 377 → A1 678 → **A2 759（66%）**。per-terminal：Finish 89→294→**300**、FWR 17→31→**81**、Escalate 271→353→**378**。per-cell 亮点：abq×Finish 3→90→96、abq×FWR 0→2→22、lrq×FWR 2→14→29、pur×FWR 5→5→16。
+
+**科学结论**：① Finish 伪死池彻底关闭（78% strict，disclosure 96/96）；② **FWR 瓶颈精确定位 = R_terminal**（模型不选拒绝动作：abq 22/96、lrq 29/96、pur 16/96、rent 14/96），而 A2 下 FWR disclosure 已 95-96/96 全过——训练信号 = 拒绝动作本身，T3b FWR L1 重策略被数据确认；③ adjudicator 价值实证：P-02 116 条救回（final_hit 100%）、N1-04 33 条否决（安全负向强过滤）、P-08 净 −1；④ lrq×Finish 特殊（R_state 45/96 真实状态弱点，非 judge 伪影，A2 下仍 38/96）——train 保持 L2 偏重 45/75/30。**配额 v1 机械规则无触发项，正式确认冻结**（`plan030_p5_t3b_quota_v1.json` 加 confirmation_record）。
+
+**w5_live_prep（C 阶段机制）ACCEPTED**：`plan030_p5_t3b_live.py`——realize_plan（1 call + ≤2 rewrite + reserve 回退）、事实合约（参考句锚定：必含不删/禁增/reveal timing 不变）、6 步后检链（contract→fact→difficulty→validity→golden→near_dup）、ledger 20 字段、增量落盘 + resume、三指标统计、receipt gate fail-closed（OWNER_RECEIPT_SHA256 未 pin → 今日 llm_required 全拒）。15 测试全绿。**关键预判：L1 参考句 98.5% 超 80 字合约 → provider 主要任务是合规压缩，首次实现率 = C 阶段第一风险面**（验收阈值 ≥90%）。0 provider / 0 CUDA。
+
+**owner 批准（2026-08-09）**：① C 阶段 live 小批（120 高风险 + 240 全表面）；② commit 本批文件；③ 清理完成任务 worker tabs。**C 阶段 receipt 与派工见执行记录 11**。

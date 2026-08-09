@@ -1,0 +1,47 @@
+{
+ "authorization_boundaries": {
+  "adjudicator_only": true,
+  "bulk_t3b_generation_authorized": false,
+  "cuda_authorized": false,
+  "formal_eval_authorized": false,
+  "gpu_power_on_authorized": false,
+  "holdout_entry_authorized": false,
+  "k8_authorized": false,
+  "provider_calls": true,
+  "training_authorized": false
+ },
+ "decision_recorded_by": "orchestrator",
+ "decision_source": "owner message 2026-08-09: 两个都批准（A2 adjudicator 重评 + 主树 commit）；owner 决策记录见 phase6/handoff/p5_t3b_final_plan_20260809.md §7",
+ "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T3B_A2_ADJUDICATOR_REJUDGE_AUTHORIZATION_RECEIPT",
+ "exact_bindings": {
+  "adjudicator_model": "deepseek-v4-flash",
+  "adjudicator_prompt_version": "adjudicator_prompt_v2（narrow slot 同族）",
+  "bundle": "nli_hypotheses.frozen_v2.yaml（load_frozen_bundle）",
+  "estimated_calls": "2,300-3,500（P-02 每 episode 1 次 + 窄 slot miss 时 adjudicator；CachedAdjudicator 去重后以实际 ledger 为准）",
+  "jra_self_sha256": "ae53351618aad28fd1f5cdb1d2986775c9d5a5d6fdc9a105e59e307a1b986db7",
+  "manifest": "phase6/data/plan030_p5_t3a_pilot_live_v1/tasks.jsonl（144 条 pilot 任务）",
+  "max_infra_failures": 0,
+  "nli_checker": "LocalTransformersNliChecker(mDeBERTa-v3-base-mnli-xnli, cpu)",
+  "pairs_source": "GPU 主机 run root /root/autodl-tmp/agentic-gov-runs/p5t2probe_0807_093619/merged/pairs/（本地镜像 /tmp/p5t2_pairs/pairs/，1,152 个，detail+trajectory 完整）",
+  "provider_call_budget_cap": 4500,
+  "published_commit": "2b92ea75352e920a70bc2489309055eb06787e49",
+  "scope": "T2 probe atomic pairs adjudicator 版重评：1,152 episodes（12 cell × 12 tasks × K8），JRA mode=t2_rejudge --adjudicator on（真 NLI + LLM adjudicator hybrid 链）"
+ },
+ "fresh_run_boundary": {
+  "new_attempt_ledger_required": true,
+  "new_call_ledger_required": true,
+  "refuse_nonempty_live_destination": true,
+  "resume_forbidden": false
+ },
+ "owner_decision_id": "PLAN030-P5-T3B-A2-ADJUDICATOR-REJUDGE-AUTHORIZATION",
+ "schema_version": 1,
+ "staged_spend_requirement": {
+  "bounded_smoke_first": true,
+  "orchestrator_review_between_stages": true,
+  "smoke_output_dir": "/tmp/a2_smoke",
+  "smoke_pairs": 10,
+  "smoke_provider_call_cap": 60
+ },
+ "status": "AUTHORIZED_P5_T3B_A2_REJUDGE_ONLY",
+ "task_id": "P5-T3B-A2"
+}
