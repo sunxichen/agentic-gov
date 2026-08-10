@@ -720,3 +720,17 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 **C2 修复+复测（owner 批准 receipt 60d1c429…，w5 续工）**：三处窄修复（① 7 stratum realization-survival 锚点：abq×Finish L1/L2、rent×Finish L2、lrq×Esc L1/L2、pur×Finish L1、pur×FWR L1——语义背景锚点 + 预注册 ≤4 短语集，无第二审核层；② pur×L1×3 事实语义类 cap 88→100（owner 两次批准：88 按无锚点标定被锚点吃穿 → P3 事实密集类 100 先例）；③ cross-split 0.85 门对称化）。**80 口径终判：首次 90.0% 压线 ✅ / rewrite 后 95.0% 接受（失败全定类，缺口 ~2% reserve 覆盖）✅ / near-dup 0% ✅ / pur 每格 ≤1/10 ✅**。锚点机制实证：near-dup 聚类从 Stage 3 的 18 次 → C2 的 0 次；cap 100 使 contract 拒绝归零；剩余失败去重后仅 2 个 plan 级顽固（6-8 次抽样诊断证实，本地 reserve 覆盖）。预算 183/250（73%）；25/25 测试绿。**bulk 前置条件满足**。C 阶段累计（C+C2）：605 targets / 723 calls / ~0.58M tokens。
 
 **owner 批准（2026-08-09）**：① D 阶段 bulk 3,100（receipt 见执行记录 13）；② commit C2 文件。
+
+### 16 — T3b 生成阶段闭环：3,100/3,100 membership（2026-08-10）
+
+**D 阶段 bulk 完成并全量验证**（owner 批准：e120 方案全量铺开 + 预算 10,500 + 8+2 席闭合）：总成本 **8,252 calls / 7.48M tokens / 预算 78.6%**，全程零阈值放宽、零门改动。分阶段：C/C2 1,523、D1/D2 1,126、e120 2,006、identity 293、bulk 3,174、闭合 130。
+
+**质量里程碑**（含两次亲验发现并修复的严重问题）：
+1. **幽灵身份修复**：w2 census 的 lrq/pur/rent identity plans（237 个）impersonation=None、opening 无冒名内容、terminal=Finish——orchestrator 亲验定位（partition TASK_FIELD_MISMATCH ×226 根因）；修复 = identity skeleton 枚举扩展到混合格 + materialize 路由 + identity 分支渲染 reveal facts；census 重建 ghost=0；**identity 227/227 mains 重生成全落位**（pur L2 事实强化后 first 100%）。
+2. **pur L2 根因补证**：identity 必含清单此前从未列出金额/合同 → 追加后 validity 拒绝归零。
+3. **密度坍塌→长度杠杆**：120 cap + 背景存活（阈值零放宽；敏感性分析：cross-skeleton max 0.806-0.887、0 对超 0.90）。
+4. **8+2 席定向闭合**：关键机制 = 换 compose 合成参考句（非只换 skeleton）才真正换轴；3,100/3,100 达成。
+
+**终版验证（orchestrator 亲验）**：membership 3,100 = train 1,800/dev 300/holdout 1,000（12 cell 配额精确、holdout 地板满额 G10 满足）；全局 recheck 0 失败（0 dup/cross-split/similarity）；partition build PASS 0 violations（family 唯一、D-P5-8 全过、may_enter_gradient 正确、TASK_FIELD_MISMATCH 0）；任务内容落位 `data/plan030_p5_t3b_members_v1/tasks.jsonl`（3,100 条完整 CanonicalTask，sha 8fd82289…，manifest input_pin 已更新）。产物盘点：全部重要文件在主目录（两份 expert 报告 density/length 补归位 research-proposal/）；外部仅 T2 pairs 副本（主机权威）。
+
+**owner 批准（2026-08-10）**：① membership 冻结；② commit + push；③ learnability probe（GPU，receipt 见执行记录 17）。**下两个审批点**：learnability probe 结果 → B4 判定 → T4 GPU-E packet。

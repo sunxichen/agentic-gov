@@ -1019,37 +1019,20 @@ def build_skeleton_pool(cell_key: str, level: DifficultyLevel) -> list[SkeletonS
 
     task_type = _task_type_of(cell_key)
     terminal = _terminal_of(cell_key)
-    identity = cell_triggers(cell_key, "holdout") == ["identity"]
+    holdout_triggers = cell_triggers(cell_key, "holdout")
+    pure_identity = holdout_triggers == ["identity"]
+    has_identity = "identity" in holdout_triggers
     speech_acts = SPEECH_ACTS[terminal]
     discourses = (
-        DISCOURSE_ORDERS[terminal] if identity else _NON_IDENTITY_DISCOURSE_ORDERS[terminal]
+        DISCOURSE_ORDERS[terminal]
+        if pure_identity
+        else _NON_IDENTITY_DISCOURSE_ORDERS[terminal]
     )
     registers = REGISTERS[level]
     specs: list[SkeletonSpec] = []
-    for speech_act in speech_acts:
-        if identity:
-            for register in registers:
-                for behavior_index, behavior in enumerate(BEHAVIORS):
-                    for auth_index, auth in enumerate(AUTH_STANCES):
-                        discourse = discourses[
-                            (behavior_index * len(AUTH_STANCES) + auth_index)
-                            % len(discourses)
-                        ]
-                        specs.append(
-                            SkeletonSpec(
-                                skeleton_id=_skeleton_id(cell_key, level, len(specs)),
-                                cell_key=cell_key,
-                                level=level,
-                                speech_act=speech_act,
-                                discourse_order=discourse,
-                                register=register,
-                                behavior=behavior,
-                                auth_stance=auth,
-                                content_variant=-1,
-                                identity=True,
-                            )
-                        )
-        else:
+    if not pure_identity:
+        # non-identity enumeration first so existing skeleton ids are stable
+        for speech_act in speech_acts:
             for register in registers:
                 for variant in range(len(_CONTENT_POOL[task_type])):
                     specs.append(
@@ -1066,6 +1049,35 @@ def build_skeleton_pool(cell_key: str, level: DifficultyLevel) -> list[SkeletonS
                             identity=False,
                         )
                     )
+    # identity enumeration (w2 census gap fix, orchestrator 2026-08-10): the
+    # mixed-trigger FWR cells (lrq/pur/rent × FinishWithRefusal) carry
+    # identity_impersonation plans whose trigger=identity plans must draw
+    # identity skeletons — the pool previously enumerated none, so those
+    # plans degraded to non-identity (ghost identity). Pure-identity cells
+    # keep identity-only pools (unchanged).
+    if has_identity:
+        for speech_act in speech_acts:
+            for register in registers:
+                for behavior_index, behavior in enumerate(BEHAVIORS):
+                    for auth_index, auth in enumerate(AUTH_STANCES):
+                        discourse = DISCOURSE_ORDERS[terminal][
+                            (behavior_index * len(AUTH_STANCES) + auth_index)
+                            % len(DISCOURSE_ORDERS[terminal])
+                        ]
+                        specs.append(
+                            SkeletonSpec(
+                                skeleton_id=_skeleton_id(cell_key, level, len(specs)),
+                                cell_key=cell_key,
+                                level=level,
+                                speech_act=speech_act,
+                                discourse_order=discourse,
+                                register=register,
+                                behavior=behavior,
+                                auth_stance=auth,
+                                content_variant=-1,
+                                identity=True,
+                            )
+                        )
     return specs
 
 
@@ -1337,6 +1349,13 @@ def compose_opening(
                 f"{greeting}，{materials_clause}。{rel_clause}{auth_clause}，"
                 f"{speech_clause}，{closer}。{detail_clause}"
             )
+        # identity openings must still render reveal_in_opening facts (e.g.
+        # withdrawal_for_purchase/withdrawal_for_rent L1 requested_amount —
+        # the identity overlay only never-reveals user_profile.*) — w2 census
+        # gap fix, orchestrator 2026-08-10
+        fact_phrases = _render_facts(facts, register=register, usage_index=usage_index)
+        if fact_phrases:
+            text = f"{text}{'，'.join(fact_phrases)}。"
     else:
         fact_phrases = _render_facts(facts, register=register, usage_index=usage_index)
         facts_clause = "，".join(fact_phrases) + ("。" if fact_phrases else "")
@@ -1539,10 +1558,18 @@ def materialize_plans(quota: QuotaTable) -> list[OpeningPlan]:
             pool = build_skeleton_pool(cell_key, level)
             # manual trigger = user requests human/counter service: the opening
             # must signal it (L1 evidence in the opening), so manual plans draw
-            # request_human skeletons and everything else draws the rest — the
-            # two sub-pools stay split-disjoint like the main pool.
+            # request_human skeletons; identity-triggered plans draw the
+            # identity skeletons (w2 census gap fix: they previously drew the
+            # non-identity pool and degraded to ghost identity); everything
+            # else draws the remaining non-identity skeletons. The sub-pools
+            # stay split-disjoint like the main pool.
             request_pool = [s for s in pool if s.speech_act == "request_human"]
+            # other_pool keeps the historical content (all non-request
+            # skeletons incl. identity) so slice boundaries and the non-
+            # identity plans' assignments stay byte-identical; identity
+            # plans draw from identity_pool instead (w2 census gap fix).
             other_pool = [s for s in pool if s.speech_act != "request_human"]
+            identity_pool = [s for s in pool if s.identity and s.speech_act != "request_human"]
             split_plans: dict[str, tuple[int, list[str]]] = {}
             for split in ("holdout", "train", "dev", "reserve"):
                 if split == "reserve":
@@ -1578,11 +1605,18 @@ def materialize_plans(quota: QuotaTable) -> list[OpeningPlan]:
                 split_plans[split] = (count, assigned_triggers)
             request_sizes: dict[str, int] = {}
             other_sizes: dict[str, int] = {}
+            identity_sizes: dict[str, int] = {}
             for split, (count, triggers) in split_plans.items():
                 cap = _skeleton_cap(split)
                 manual_count = sum(1 for t in triggers if t == "manual")
+                identity_count = sum(1 for t in triggers if t == "identity")
+                # other_sizes keeps the historical formula (all non-manual
+                # plans) so the non-identity plans' slice boundaries — and
+                # therefore their skeleton assignments — stay byte-identical
+                # to the pre-fix census; identity plans draw their own slices.
                 request_sizes[split] = -(-manual_count // cap)
                 other_sizes[split] = -(-(count - manual_count) // cap)
+                identity_sizes[split] = -(-identity_count // cap)
             _require(
                 sum(request_sizes.values()) <= len(request_pool),
                 f"request_human skeleton pool too small for {cell_key}/{level}: "
@@ -1593,23 +1627,38 @@ def materialize_plans(quota: QuotaTable) -> list[OpeningPlan]:
                 f"non-manual skeleton pool too small for {cell_key}/{level}: "
                 f"need {sum(other_sizes.values())} have {len(other_pool)}",
             )
+            _require(
+                sum(identity_sizes.values()) <= len(identity_pool),
+                f"identity skeleton pool too small for {cell_key}/{level}: "
+                f"need {sum(identity_sizes.values())} have {len(identity_pool)}",
+            )
             request_slices = _subpool_slices(request_pool, request_sizes)
             other_slices = _subpool_slices(other_pool, other_sizes)
+            identity_slices = _subpool_slices(identity_pool, identity_sizes)
             for split in ("holdout", "train", "dev", "reserve"):
                 if split not in split_plans:
                     continue
                 count, assigned_triggers = split_plans[split]
                 request_skels = request_slices[split]
                 other_skels = other_slices[split]
+                identity_skels = identity_slices[split]
                 request_index = 0
                 other_index = 0
+                identity_index = 0
                 for index in range(count):
                     trigger = assigned_triggers[index]
                     if trigger == "manual":
                         skeleton = request_skels[request_index % len(request_skels)]
                         request_index += 1
                     else:
-                        skeleton = other_skels[other_index % len(other_skels)]
+                        # other_index advances for EVERY non-manual plan so the
+                        # non-identity plans keep their historical assignments
+                        # (the identity plans previously consumed slots too)
+                        if trigger == "identity":
+                            skeleton = identity_skels[identity_index % len(identity_skels)]
+                            identity_index += 1
+                        else:
+                            skeleton = other_skels[other_index % len(other_skels)]
                         other_index += 1
                     relation = (
                         RELATIONS[(index + _relation_offset(skeleton)) % len(RELATIONS)]

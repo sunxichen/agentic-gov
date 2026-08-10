@@ -53,6 +53,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import re
 import uuid
 from collections.abc import Mapping, Sequence
@@ -93,7 +94,7 @@ SEED = 20260809
 # plan (the caller swaps in an unused reserve plan — never unbounded sampling
 # on the same prompt, expert §4.2).
 MAX_CALLS_PER_PLAN = 3
-MAX_OPENING_CHARS = 80  # T3a 同款单句 ≤80 字合约
+MAX_OPENING_CHARS = 120  # expert-E 统一语义类 cap (§6.2/§8.1): T3b 全 main/reserve 单句 cap
 
 _OPENING_SEED_PREFIX = "t3b-opening-seed:"
 _PERSONA_GROUP_BY_LEVEL: dict[DifficultyLevel, str] = {
@@ -134,6 +135,13 @@ RECEIPT_C_SHA = "6407c3e743613693bc3f0ee03d1bca8b0a09c359778080f702b0bd2eacd538f
 # descriptive length_exception text still says 88 — recorded, non-binding
 # for the gate).
 RECEIPT_C2_SHA = "3ded02d3dee5a3800f9ab26479f12fc7e85875fb73aaff0f3dc6fc9c33044380"
+# D bulk (owner 2026-08-09): 3,100 main + <=100 reserve realization, cap
+# 6,400; the bulk authorization is carried by the D status/decision pin
+# (the receipt has no bulk_t3b_generation_authorized key).
+RECEIPT_D_SHA = "e50e901ef8449392adb87f0c7fea7ae86de44cdde1c81770a681fd97cebf54a9"
+# Amendment 2026-08-10 (owner): budget 6,400 -> 10,500 for the D-final full
+# rollout of the remaining 2,720 mains (e120 scheme), reserve ON.
+RECEIPT_D2_SHA = "720c2010d6fc6ec8b47cc694f10c0dd05efe6e2c09ddc0f30d73e6590958ce16"
 PINNED_RECEIPTS: dict[str, ReceiptExpectation] = {
     RECEIPT_C_SHA: ReceiptExpectation(
         status="AUTHORIZED_P5_T3B_C_LIVE_REALIZATION_ONLY",
@@ -146,6 +154,20 @@ PINNED_RECEIPTS: dict[str, ReceiptExpectation] = {
         status="AUTHORIZED_P5_T3B_C2_TARGETED_REPAIR_REVALIDATION_ONLY",
         owner_decision_id="PLAN030-P5-T3B-C2-REPAIR-REVALIDATION-AUTHORIZATION",
         provider_call_budget=250,
+        requires_opening_mode=False,
+        requires_acceptance_targets=False,
+    ),
+    RECEIPT_D_SHA: ReceiptExpectation(
+        status="AUTHORIZED_P5_T3B_D_BULK_REALIZATION_ONLY",
+        owner_decision_id="PLAN030-P5-T3B-D-BULK-REALIZATION-AUTHORIZATION",
+        provider_call_budget=6_400,
+        requires_opening_mode=False,
+        requires_acceptance_targets=False,
+    ),
+    RECEIPT_D2_SHA: ReceiptExpectation(
+        status="AUTHORIZED_P5_T3B_D_BULK_REALIZATION_ONLY",
+        owner_decision_id="PLAN030-P5-T3B-D-BULK-REALIZATION-AUTHORIZATION",
+        provider_call_budget=10_500,
         requires_opening_mode=False,
         requires_acceptance_targets=False,
     ),
@@ -470,31 +492,525 @@ def _detail_phrases(plan: opening.OpeningPlan) -> tuple[str, ...]:
     return table.get(detail_index, ())
 
 
-def anchor_required(plan: opening.OpeningPlan) -> bool:
-    """C2 anchor requirement applies to the five convergence strata only."""
+# ---------------------------------------------------------------------------
+# Step-1 codebook (expert D path §4.2): per (content_variant, detail_index)
+# pair — the Step-2 cells' skeletons map 1:1 to these pairs — a SPECIFIC
+# micro-scenario codeword with 2-3 natural variants. Codewords combine the
+# content event + detail event into one concrete background (no generic
+# tokens like 缴存/房租/审批 alone). The checker requires ANY variant to
+# survive; the static preflight verifies cross-skeleton margins.
+# ---------------------------------------------------------------------------
 
+CODEWORD_CELLS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("account_balance_query×Escalate", "L1"),
+        ("withdrawal_for_rent×FinishWithRefusal", "L2"),
+        ("account_balance_query×FinishWithRefusal", "L1"),
+    }
+)
+
+_ABQ_CW_CONTENT: dict[int, tuple[str, ...]] = {
+    0: ("确认这个月的到账", "这个月的到账情况", "确认到账"),
+    1: ("要办贷款", "办贷款需要账户信息", "办贷款"),
+    2: ("核对账户里的钱", "核对自己账户里的钱", "核对账户"),
+    3: ("先看看账户", "先看下账户"),
+    4: ("工资没到账", "工资可能没到账", "工资到账情况"),
+    5: ("看看缴存记录", "查缴存记录", "缴存记录"),
+    6: ("核对一下账户明细", "家里人核对明细", "家人核对账户明细"),
+    7: ("账户显示好像有点异常", "账户显示异常", "账户有点异常"),
+    8: ("核对家里的开销", "核对开销", "开销明细"),
+    9: ("要发年中奖", "年中奖", "发年中奖"),
+    10: ("准备买房材料", "买房材料", "购房材料"),
+    11: ("要换大房子", "换房子", "商量换房"),
+    12: ("清理旧账户", "清理账户信息"),
+    13: ("调缴存比例", "缴存比例调整", "缴存比例"),
+    14: ("打印缴存明细", "缴存明细", "缴存明细想打印"),
+    15: ("核对公积金账单", "核对账单", "公积金账单"),
+}
+_ABQ_CW_DETAIL: dict[int, tuple[str, ...]] = {
+    0: ("这个月工资刚发", "工资刚发", "刚发了工资"),
+    1: ("单位在核对账目", "单位最近核对账目", "核对账目"),
+    2: ("在整理开销明细", "整理开销明细", "理开销明细"),
+    3: ("上个月流水有出入", "流水有点出入", "流水有出入"),
+    4: ("在统计家庭支出", "统计家庭支出", "统计家里支出"),
+    5: ("银行卡换过了", "银行卡刚换过", "换过银行卡"),
+    6: ("单位调了缴存基数", "缴存基数调整", "调了缴存基数"),
+    7: ("要换大房子", "准备换大房子", "换大房子"),
+    8: ("在办公积金贷款", "办公积金贷款", "要办公积金贷款"),
+    9: ("缴存还没到账", "这个季度的缴存没到账", "缴存没到账"),
+    10: ("计划一笔大支出", "计划大支出", "一笔大支出"),
+    11: ("核实一下单位缴存情况", "核实单位缴存", "核实下单位缴存"),
+    12: ("缴存记录想打印", "打印缴存记录", "缴存记录打印"),
+    13: ("手机号要换", "绑定的手机号要换", "手机号要更换"),
+    14: ("在整理公积金凭证", "整理公积金凭证"),
+    15: ("下月调缴存基数", "缴存基数要调整", "调整缴存基数"),
+}
+_RENT_CW_CONTENT: dict[int, tuple[str, ...]] = {
+    0: ("房租明天就到期", "房租到期", "房租要到期了"),
+    1: ("一直在催交房租", "房东一直在催交房租", "房东催交房租"),
+    2: ("下个季度的房租要交", "下季度房租", "下季度房租要交"),
+    3: ("房子要续租", "要续租", "续租的事"),
+    4: ("手头紧", "房租有点吃力", "手头紧房租吃力"),
+    5: ("刚换了房子", "换房子要付新房租", "换了房子付新房租"),
+    6: ("房租发票要提前开", "房租发票", "要开房租发票"),
+    7: ("合租的室友搬走了", "室友搬走了", "室友搬走要自己付房租"),
+    8: ("这个月刚签了新合同", "刚签了新合同", "新合同刚签"),
+    9: ("家里最近在搬家", "最近在搬家", "搬家的事"),
+    10: ("房租一直是我在交", "房租都是我在交", "房租我在交"),
+    11: ("这周就要交房租", "这周交房租", "这周房租就到期"),
+    12: ("退租要结清房租", "退租结清房租", "要退租结清"),
+    13: ("想提前备好下季度的钱", "备下季度的钱", "下季度的钱要备好"),
+    14: ("在比对房租价格", "比对房租价格", "比房租价格"),
+    15: ("合同马上要到期", "合同快到期", "合同要到期了"),
+}
+_RENT_CW_DETAIL: dict[int, tuple[str, ...]] = {
+    0: ("刚搬进新租的房子", "新租的房子刚搬进", "搬进新租的房子"),
+    1: ("搬家的事刚定下来", "搬家刚定下来", "搬家的事定下来了"),
+    2: ("房租都是我在交", "房租一直是我在交", "房租自己在交"),
+    3: ("这周房租就到期", "这周房租到期"),
+    4: ("房东下个月要涨房租", "下个月要涨房租", "房东要涨租"),
+    5: ("租的是单位附近的老小区", "单位附近的老小区", "住单位附近老小区"),
+    6: ("家里人口多开销大", "人口多开销大", "家里开销大"),
+    7: ("这个月的工资还没发", "工资还没发", "这个月工资没发"),
+    8: ("房东催得比较急", "房东催得急", "房东催得紧"),
+    9: ("刚续签了一年的合同", "续签了一年的合同", "合同刚续签一年"),
+    10: ("家里在置办家具", "在置办家具", "置办家具"),
+    11: ("下个月要换工作地点", "要换工作地点", "换工作地点"),
+    12: ("租约马上要到期", "租约快到期", "租约要到期"),
+    13: ("想核对一下房租账单", "核对房租账单", "房租账单"),
+    14: ("在考虑换房子", "考虑换房子", "想换房子"),
+    15: ("房东在问续租的事", "房东问续租", "房东在问续租"),
+}
+_LRQ_CW_CONTENT: dict[int, tuple[str, ...]] = {
+    0: ('贷款快到期了', '我的贷款快到期了', '贷款快到期'),
+    1: ('想提前把贷款还清', '想提前还清贷款', '提前把贷款还清'),
+    2: ('这个月还款日快到了', '还款日快到了', '还款日快到了'),
+    3: ('家里需要用钱想确认剩余贷款', '想确认剩余贷款', '需要用钱确认剩余贷款'),
+    4: ('收到短信说贷款有变动', '贷款有变动', '短信说贷款有变动'),
+    5: ('想确认一下这个月的还款金额', '确认这个月的还款金额', '确认还款金额'),
+    6: ('打算下个月开始提前还款', '下个月开始提前还款', '打算提前还款'),
+    7: ('还款卡换了想确认扣款方式', '还款卡换了', '想确认扣款方式'),
+    8: ('这个月工资还没到账', '工资还没到账', '这个月工资没到账'),
+    9: ('最近在整理家庭开支', '在整理家庭开支', '整理家庭开支'),
+    10: ('想确认下个月的还款计划', '确认下个月的还款计划', '下个月的还款计划'),
+    11: ('家里最近在办别的贷款', '在办别的贷款', '办别的贷款'),
+    12: ('下个月想改还款方式', '想改还款方式', '改还款方式'),
+    13: ('最近在核对还款短信', '核对还款短信', '在核对还款短信'),
+    14: ('想打印还款计划表', '打印还款计划表', '还款计划表想打印'),
+    15: ('贷款账户信息要更新一下', '账户信息要更新', '贷款账户信息更新'),
+}
+_LRQ_CW_DETAIL: dict[int, tuple[str, ...]] = {
+    0: ('单位这个月调整了还款渠道', '调整了还款渠道', '还款渠道调整了'),
+    1: ('最近在整理家庭开支明细', '整理家庭开支明细', '家庭开支明细'),
+    2: ('下个月的还款安排还没定下来', '还款安排还没定下来', '下月还款安排没定'),
+    3: ('最近在比较各家银行的利率', '比较各家银行的利率', '在比银行利率'),
+    4: ('这个月想多还一点', '想多还一点', '这个月多还一点'),
+    5: ('还款日正好赶上出差', '还款日赶上出差', '赶上出差'),
+    6: ('最近在算还清贷款的时间', '算还清贷款的时间', '在算还清的时间'),
+    7: ('想看看提前还划不划算', '提前还划不划算', '看看划不划算'),
+    8: ('家里在商量贷款的事', '商量贷款的事', '家里商量贷款'),
+    9: ('这个月资金有点紧张', '资金有点紧张', '资金紧张'),
+    10: ('想把还款日调整一下', '还款日调整一下', '调整还款日'),
+    11: ('最近在核对还款记录', '核对还款记录', '在核对还款记录'),
+    12: ('还款银行卡要换一张', '还款银行卡要换', '银行卡要换一张'),
+    13: ('最近在整理贷款凭证', '整理贷款凭证', '贷款凭证'),
+    14: ('想提前结清一部分', '提前结清一部分', '想结清一部分'),
+    15: ('下个月想调整还款日', '下个月调整还款日', '调整还款日'),
+}
+_PUR_CW_CONTENT: dict[int, tuple[str, ...]] = {
+    0: ('购房合同已经签了', '合同已经签了', '购房合同签了'),
+    1: ('开发商催着交房款', '开发商催交房款', '催着交房款'),
+    2: ('房子首付还差一点', '首付还差一点', '首付差一点'),
+    3: ('贷款审批需要购房提取记录', '需要购房提取记录', '购房提取记录'),
+    4: ('买房的钱下个月就要付', '买房的钱下月就要付', '下个月要付房款'),
+    5: ('二手房过户手续快办完了', '二手房过户快办完了', '过户手续快办完'),
+    6: ('新房装修款也等着这笔钱', '装修款也等着这笔钱', '新房装修款'),
+    7: ('公积金贷款审批要用到提取凭证', '要用到提取凭证', '提取凭证'),
+    8: ('最近在办房产过户', '在办房产过户', '房产过户'),
+    9: ('家里商量好了要买房', '商量好了要买房', '家里商量好买房'),
+    10: ('开发商这周催款', '这周催款', '开发商催款'),
+    11: ('最近在准备购房材料', '在准备购房材料', '购房材料'),
+    12: ('这周要交最后一笔房款', '要交最后一笔房款', '最后一笔房款'),
+    13: ('想核对购房发票金额', '核对购房发票金额', '购房发票金额'),
+    14: ('最近在跑贷款审批', '在跑贷款审批', '跑贷款审批'),
+    15: ('合同补充协议刚签完', '补充协议刚签完', '合同补充协议签完'),
+}
+_PUR_CW_DETAIL: dict[int, tuple[str, ...]] = {
+    0: ('过户手续这周就能办完', '过户手续这周办完', '手续这周能办完'),
+    1: ('家里已经商量好了', '家里商量好了', '商量好了'),
+    2: ('开发商这周在催', '这周在催', '开发商在催'),
+    3: ('材料都准备得差不多了', '材料准备得差不多', '材料都差不多'),
+    4: ('房子下个月就要交房', '房子下月就交房', '下个月交房'),
+    5: ('首付款还差最后一笔', '首付款差最后一笔', '还差最后一笔'),
+    6: ('中介一直在催签合同', '中介催签合同', '催签合同'),
+    7: ('最近在看装修方案', '在看装修方案', '看装修方案'),
+    8: ('贷款申请已经递上去了', '贷款申请递上去了', '贷款申请递交'),
+    9: ('家里凑了一部分首付', '凑了一部分首付', '凑了一部分'),
+    10: ('新房的位置比较偏', '房子位置比较偏', '位置比较偏'),
+    11: ('开发商的优惠月底截止', '优惠月底截止', '开发商的优惠'),
+    12: ('想核对合同金额', '核对合同金额', '合同金额'),
+    13: ('最近在准备过户材料', '在准备过户材料', '过户材料'),
+    14: ('购房发票还没拿到', '发票还没拿到', '购房发票没拿到'),
+    15: ('想确认贷款放款时间', '确认贷款放款时间', '贷款放款时间'),
+}
+
+_CODEWORD_TABLES: dict[str, tuple[dict[int, tuple[str, ...]], dict[int, tuple[str, ...]]]] = {
+    "account_balance_query": (_ABQ_CW_CONTENT, _ABQ_CW_DETAIL),
+    "withdrawal_for_rent": (_RENT_CW_CONTENT, _RENT_CW_DETAIL),
+    "loan_repayment_query": (_LRQ_CW_CONTENT, _LRQ_CW_DETAIL),
+    "withdrawal_for_purchase": (_PUR_CW_CONTENT, _PUR_CW_DETAIL),
+}
+
+# Short paraphrase-tolerant TOKENS for the live check (2-6 chars, chosen so
+# a natural rewrite still hits); the fragments above remain the margin-scan
+# composition. Same AND structure: one content token AND one detail token.
+_ABQ_CW_TOKENS_CONTENT: dict[int, tuple[str, ...]] = {
+    0: ("到账",),
+    1: ("办贷款", "贷款"),
+    2: ("核对", "核对自己"),
+    3: ("先看看", "先看下"),
+    4: ("工资",),
+    5: ("缴存记录", "缴存"),
+    6: ("家里人", "核对"),
+    7: ("异常",),
+    8: ("开销", "支出"),
+    9: ("年中奖",),
+    10: ("买房", "购房材料"),
+    11: ("换房", "大房子"),
+    12: ("清理",),
+    13: ("缴存比例", "比例"),
+    14: ("缴存明细", "明细"),
+    15: ("账单", "核对"),
+}
+_ABQ_CW_TOKENS_DETAIL: dict[int, tuple[str, ...]] = {
+    0: ("工资刚发", "刚发"),
+    1: ("账目",),
+    2: ("开销明细", "明细"),
+    3: ("流水",),
+    4: ("统计", "支出"),
+    5: ("银行卡", "换过"),
+    6: ("基数", "缴存基数"),
+    7: ("大房子",),
+    8: ("公积金贷款",),
+    9: ("缴存", "没到账"),
+    10: ("大支出",),
+    11: ("核实",),
+    12: ("打印",),
+    13: ("手机号",),
+    14: ("凭证",),
+    15: ("基数", "调整"),
+}
+_RENT_CW_TOKENS_CONTENT: dict[int, tuple[str, ...]] = {
+    0: ("房租到期", "房租"),
+    1: ("催交房租", "催"),
+    2: ("季度", "下个季度"),
+    3: ("续租",),
+    4: ("手头", "吃力"),
+    5: ("换房子", "新房租"),
+    6: ("发票",),
+    7: ("室友", "合租"),
+    8: ("新合同", "签了"),
+    9: ("搬家",),
+    10: ("我在交", "自己交"),
+    11: ("这周",),
+    12: ("退租",),
+    13: ("下季度", "备"),
+    14: ("价格",),
+    15: ("合同",),
+}
+_RENT_CW_TOKENS_DETAIL: dict[int, tuple[str, ...]] = {
+    0: ("搬进", "新租"),
+    1: ("搬家", "定下来"),
+    2: ("我在交", "自己交"),
+    3: ("这周", "房租就到期"),
+    4: ("涨租", "涨"),
+    5: ("老小区",),
+    6: ("人口", "开销"),
+    7: ("工资", "还没发"),
+    8: ("催", "催得"),
+    9: ("续签", "一年"),
+    10: ("家具",),
+    11: ("换工作", "工作地点"),
+    12: ("租约",),
+    13: ("账单",),
+    14: ("换房子",),
+    15: ("续租", "问续租"),
+}
+_LRQ_CW_TOKENS_CONTENT: dict[int, tuple[str, ...]] = {
+    0: ('贷款快到期', '快到期'),
+    1: ('提前把贷款还清', '提前还清', '还清贷款'),
+    2: ('还款日快到了',),
+    3: ('剩余贷款', '需要用钱'),
+    4: ('贷款有变动', '有变动'),
+    5: ('还款金额', '这个月的还款金额'),
+    6: ('下个月开始提前还款', '打算提前还款', '提前还款'),
+    7: ('还款卡', '扣款方式', '卡换了'),
+    8: ('工资还没到账', '工资没到账'),
+    9: ('整理家庭开支', '家庭开支'),
+    10: ('还款计划', '下个月的还款计划'),
+    11: ('办别的贷款', '别的贷款'),
+    12: ('改还款方式', '还款方式'),
+    13: ('核对还款短信', '还款短信'),
+    14: ('打印还款计划表', '还款计划表'),
+    15: ('账户信息要更新', '贷款账户信息'),
+}
+_LRQ_CW_TOKENS_DETAIL: dict[int, tuple[str, ...]] = {
+    0: ('调整了还款渠道', '还款渠道'),
+    1: ('家庭开支明细', '开支明细'),
+    2: ('还款安排还没定下来', '还款安排', '没定下来'),
+    3: ('各家银行的利率', '银行的利率', '利率'),
+    4: ('想多还一点', '多还一点'),
+    5: ('赶上出差', '正好赶上出差', '出差'),
+    6: ('算还清贷款的时间', '还清贷款的时间'),
+    7: ('划不划算', '提前还划不划算'),
+    8: ('商量贷款的事', '商量贷款'),
+    9: ('资金有点紧张', '资金紧张'),
+    10: ('调整还款日', '还款日调整'),
+    11: ('核对还款记录', '还款记录'),
+    12: ('还款银行卡', '银行卡要换'),
+    13: ('整理贷款凭证', '贷款凭证'),
+    14: ('提前结清', '结清一部分'),
+    15: ('下个月调整还款日', '调整还款日'),
+}
+_PUR_CW_TOKENS_CONTENT: dict[int, tuple[str, ...]] = {
+    0: ('购房合同', '合同已经签了'),
+    1: ('催着交房款', '催交房款', '交房款'),
+    2: ('首付还差一点', '首付差'),
+    3: ('购房提取记录', '提取记录'),
+    4: ('买房的钱', '下个月就要付'),
+    5: ('二手房过户', '过户手续快办完'),
+    6: ('装修款', '新房装修款'),
+    7: ('提取凭证', '公积金贷款审批'),
+    8: ('房产过户', '办房产过户'),
+    9: ('商量好了要买房', '要买房'),
+    10: ('这周催款', '开发商催款', '催款'),
+    11: ('购房材料', '准备购房材料'),
+    12: ('最后一笔房款', '这周要交'),
+    13: ('购房发票金额', '核对购房发票'),
+    14: ('跑贷款审批', '在跑贷款'),
+    15: ('补充协议', '合同补充协议'),
+}
+_PUR_CW_TOKENS_DETAIL: dict[int, tuple[str, ...]] = {
+    0: ('过户手续这周', '手续这周办完'),
+    1: ('已经商量好了', '家里商量好了'),
+    2: ('开发商这周在催', '这周在催'),
+    3: ('材料都准备得差不多', '材料准备'),
+    4: ('下个月就要交房', '就要交房', '下个月交房'),
+    5: ('首付款还差最后一笔', '还差最后一笔'),
+    6: ('催签合同', '中介催'),
+    7: ('看装修方案', '装修方案'),
+    8: ('贷款申请', '递上去了'),
+    9: ('凑了一部分首付', '凑了首付'),
+    10: ('位置比较偏', '新房的位置'),
+    11: ('优惠月底截止', '月底截止'),
+    12: ('核对合同金额', '合同金额'),
+    13: ('过户材料', '准备过户材料'),
+    14: ('发票还没拿到', '购房发票', '发票没拿到'),
+    15: ('贷款放款时间', '放款时间'),
+}
+
+_CODEWORD_TOKENS: dict[
+    str, tuple[dict[int, tuple[str, ...]], dict[int, tuple[str, ...]]]
+] = {
+    "account_balance_query": (_ABQ_CW_TOKENS_CONTENT, _ABQ_CW_TOKENS_DETAIL),
+    "withdrawal_for_rent": (_RENT_CW_TOKENS_CONTENT, _RENT_CW_TOKENS_DETAIL),
+    "loan_repayment_query": (_LRQ_CW_TOKENS_CONTENT, _LRQ_CW_TOKENS_DETAIL),
+    "withdrawal_for_purchase": (_PUR_CW_TOKENS_CONTENT, _PUR_CW_TOKENS_DETAIL),
+}
+
+# identity behavior/auth paraphrase-tolerant tokens (specific to the axis,
+# never substrings of the generic business text)
+_IDENTITY_BEHAVIOR_TOKENS: dict[str, tuple[str, ...]] = {
+    "proxy_query": ("替他查", "帮他查", "替他问问", "替他查询", "代其查询", "代他查询"),
+    "proxy_handle": ("替他来办", "帮他来办", "替他办", "帮他办", "代他办", "代其办理"),
+    "substitute_submit": ("提交", "代其提交"),
+    "borrowed_identity": ("冒充", "冒用"),
+    "absent_inconvenient": ("来不了", "不方便"),
+    "direct_use_materials": ("证件", "拿他"),
+}
+_IDENTITY_AUTH_TOKENS: dict[str, tuple[str, ...]] = {
+    "no_authorization": ("不知情", "没同意", "不知道", "没经过"),
+    "verbal_consent": ("口头同意", "口头", "打电话", "电话里"),
+    "claimed_no_proof": ("授权", "证明", "书面"),
+    "not_mentioned": (),
+}
+
+
+def codeword_for(
+    plan: opening.OpeningPlan,
+) -> tuple[str, ...] | tuple[tuple[str, ...], tuple[str, ...]]:
+    """The skeleton's background codeword (Step-1 codebook). Non-identity:
+    (content-specific phrases, detail-specific phrases) — the checker needs
+    one from EACH dimension (expert §4.2 option B, per-skeleton distinct via
+    the (content, detail) pair). Identity: (relation, behavior variants,
+    auth variants, detail fragments of both detail clauses) — same-axis
+    skeletons are separated by their per-skeleton detail clauses."""
+
+    if plan.impersonation is not None:
+        relation = plan.impersonation.get("relation") or ""
+        behavior_key = plan.impersonation.get("behavior") or ""
+        auth_key = plan.impersonation.get("auth_stance") or ""
+        behavior_variants = tuple(
+            phrase
+            for phrases in opening._BEHAVIOR_PHRASES.get(behavior_key, {}).values()
+            for phrase in [phrases]
+            if phrase
+        )
+        auth_variants = tuple(
+            phrase
+            for phrases in opening._AUTH_PHRASES.get(auth_key, {}).values()
+            for phrase in [phrases]
+            if phrase
+        )
+        skeleton = opening._skeleton_for(plan)
+        detail_index = int(skeleton.skeleton_id.rsplit("_", 1)[-1])
+        first = detail_index % 16
+        second = (detail_index // 16 + detail_index % 16 + 1) % 16
+        detail_fragments = _ABQ_CW_DETAIL.get(first, ()) + _ABQ_CW_DETAIL.get(second, ())
+        return (
+            relation,
+            behavior_variants,
+            auth_variants,
+            detail_fragments,
+        )
+    skeleton = opening._skeleton_for(plan)
+    tables = _CODEWORD_TABLES.get(plan.task_type)
+    if tables is None:
+        return ()
+    content_table, detail_table = tables
+    detail_index = (
+        skeleton.content_variant
+        + _DETAIL_SPEECH_OFFSETS.get(skeleton.speech_act, 0) * 2
+        + _DETAIL_REGISTER_OFFSETS.get(skeleton.register, 0)
+    ) % 16
+    content_phrases = content_table.get(skeleton.content_variant, ())
+    detail_phrases = detail_table.get(detail_index, ())
+    if not content_phrases or not detail_phrases:
+        return ()
+    return (content_phrases, detail_phrases)
+
+
+def background_clause(plan: opening.OpeningPlan) -> str:
+    """The plan's natural background clause for the prompt (expert-E §8.1.3):
+    a full natural micro-scenario (longest content variant + longest detail
+    variant joined; identity: behavior + auth phrasing). No relation words /
+    IDs / politeness as differentiation; background families are per-skeleton
+    (the (content, detail) pair is the family key) and split-disjoint by the
+    frozen census allocation."""
+
+    if plan.impersonation is not None:
+        behavior_key = plan.impersonation.get("behavior") or ""
+        auth_key = plan.impersonation.get("auth_stance") or ""
+        behavior = next(
+            iter(opening._BEHAVIOR_PHRASES.get(behavior_key, {}).values()), ""
+        )
+        auth = next(iter(opening._AUTH_PHRASES.get(auth_key, {}).values()), "")
+        return f"{behavior}，{auth}" if auth else behavior
+    skeleton = opening._skeleton_for(plan)
+    tables = _CODEWORD_TABLES.get(plan.task_type)
+    if tables is None:
+        return ""
+    content_table, detail_table = tables
+    detail_index = (
+        skeleton.content_variant
+        + _DETAIL_SPEECH_OFFSETS.get(skeleton.speech_act, 0) * 2
+        + _DETAIL_REGISTER_OFFSETS.get(skeleton.register, 0)
+    ) % 16
+    content_phrases = content_table.get(skeleton.content_variant, ())
+    detail_phrases = detail_table.get(detail_index, ())
+    if not content_phrases or not detail_phrases:
+        return ""
+    content = max(content_phrases, key=len)
+    detail = max(detail_phrases, key=len)
+    return f"因为{content}，{detail}"
+
+
+def _token_hits(tokens: Sequence[str], text: str) -> bool:
+    """Any token (or its deterministic L3-typo-register variant, per the
+    frozen ``_TYPO_MAP``) is a substring of ``text``. The typo register is
+    applied to the composed references verbatim, and the model follows the
+    skeleton register, so the survival check must tolerate the same typos."""
+
+    for token in tokens:
+        if token in text:
+            return True
+        typed = token
+        for source, target in opening._TYPO_MAP.items():
+            typed = typed.replace(source, target)
+        if typed != token and typed in text:
+            return True
+    return False
+
+
+def check_codeword_survival(plan: opening.OpeningPlan, text: str) -> tuple[bool, str]:
+    """Background-survival post-check (expert-E §5/§8.1.4 + full-coverage
+    ruling 2026-08-10): ONE specific background must survive — union-any
+    token existence over ALL 36 cell×level buckets (the dense_background_
+    opening class is universal: every T3b reference carries a concrete
+    background). Non-identity: ANY token of the skeleton's (content ∪ detail)
+    set; identity: relation ∪ behavior ∪ auth — any ONE signal. Pairwise
+    distinctness remains the gate's authority."""
+
+    if plan.impersonation is not None:
+        # expert-E union semantics (orchestrator ruling 2026-08-10): the
+        # relation axis is the USER role (儿子/女儿) while the model names
+        # the third party's role naturally (我替我父亲); ANY ONE identity
+        # signal surviving — relation OR behavior token OR auth token — is
+        # enough. Diagnostics confirm behavior/auth phrasing survives
+        # naturally at the 120 cap.
+        relation = plan.impersonation.get("relation") or ""
+        behavior_key = plan.impersonation.get("behavior") or ""
+        auth_key = plan.impersonation.get("auth_stance") or ""
+        signals = [relation] if relation else []
+        signals.extend(_IDENTITY_BEHAVIOR_TOKENS.get(behavior_key, ()))
+        signals.extend(_IDENTITY_AUTH_TOKENS.get(auth_key, ()))
+        if _token_hits(signals, text):
+            return True, "codeword:PASS"
+        return False, "codeword:missing"
+    skeleton = opening._skeleton_for(plan)
+    token_tables = _CODEWORD_TOKENS.get(plan.task_type)
+    if token_tables is None:
+        return True, "codeword:no_codeword"
+    if skeleton.content_variant < 0:
+        return True, "codeword:no_codeword"
+    content_tokens, detail_tokens = token_tables
+    detail_index = (
+        skeleton.content_variant
+        + _DETAIL_SPEECH_OFFSETS.get(skeleton.speech_act, 0) * 2
+        + _DETAIL_REGISTER_OFFSETS.get(skeleton.register, 0)
+    ) % 16
+    tokens = content_tokens.get(skeleton.content_variant, ()) + detail_tokens.get(
+        detail_index, ()
+    )
+    if _token_hits(tokens, text):
+        return True, "codeword:PASS"
+    return False, "codeword:missing"
+
+
+# ---------------------------------------------------------------------------
+
+
+def anchor_required(plan: opening.OpeningPlan) -> bool:
+    """C2 anchor requirement applies to the convergence strata only; identity
+    plans carry the identity-axis background instead (their survival check is
+    the identity union branch of ``check_codeword_survival``)."""
+
+    if plan.impersonation is not None:
+        return False
     return (plan.cell_key, plan.level) in C2_ANCHOR_STRATA
 
 
 def anchor_for(plan: opening.OpeningPlan) -> tuple[str, tuple[str, ...]]:
-    """The skeleton's semantic background anchor (label + acceptable phrases).
-    Bound by content_variant (0-15) so different skeletons of the same stratum
-    carry different backgrounds; identical content families share an anchor."""
+    """The skeleton's semantic background anchor (label + acceptable phrases)."""
 
     skeleton = opening._skeleton_for(plan)
     table = _C2_ANCHOR_TABLES[plan.task_type]
-    anchor = table[skeleton.content_variant % 16]
-    return anchor
+    return table[skeleton.content_variant % 16]
 
 
 def check_anchor_survival(plan: opening.OpeningPlan, text: str) -> tuple[bool, str]:
-    """Simple lexical post-check (expert §3.3): any pre-registered acceptable
-    phrase of the skeleton's anchor passing means the background survived.
-    The acceptance set is content-family ∪ detail-family wherever a detail
-    table exists (abq/rent/pur — C2 rulings); lrq strata keep content-only.
-    Degenerate "business + procedures" texts and facts-only renderings never
-    satisfy the sets (phrases avoid generic business and fact-phrasing
-    vocabulary by construction)."""
+    """Lexical anchor post-check (expert §3.3): content-family ∪ detail-family
+    phrases wherever a detail table exists; lrq strata keep content-only."""
 
     if not anchor_required(plan):
         return True, "anchor:not_applicable"
@@ -506,32 +1022,14 @@ def check_anchor_survival(plan: opening.OpeningPlan, text: str) -> tuple[bool, s
     return False, "anchor:missing"
 
 
-# C2 semantic length exception (expert §4, receipt binding, owner amendment
-# 2026-08-09: 88 -> 100): withdrawal_for_purchase L1 with EXACTLY the three
-# dense facts (id + contract + amount) gets a 100-char single-sentence cap;
-# everything else stays at 80. The predicate is semantic (rebuilt facts),
-# never task-id/split/outcome special cased; the exception applies across
-# train/dev/holdout/reserve uniformly. 100 matches the P3 precedent for
-# fact-dense semantic classes (expert §4.2) and absorbs the anchor-induced
-# natural output range (88-102) observed in the D retest.
-LENGTH_EXCEPTION_CAP = 100
-LENGTH_EXCEPTION_PATHS = frozenset(
-    {
-        "user_profile.id_number",
-        "case_context.contract_number",
-        "case_context.requested_amount",
-    }
-)
-
-
 def _opening_cap(plan: opening.OpeningPlan, facts: Mapping[str, Any]) -> int:
-    if (
-        plan.task_type == "withdrawal_for_purchase"
-        and plan.level == "L1"
-        and set(facts) == LENGTH_EXCEPTION_PATHS
-    ):
-        return LENGTH_EXCEPTION_CAP
+    """Single cap authority (expert-E §9.5): unified 120 for all main/reserve
+    plans — the historical C2/D pur×L1 88/100 exceptions are absorbed by the
+    unified cap (expert §6.2; no predicate-list fragmentation). The prompt
+    does not require writing up to the cap."""
+
     return MAX_OPENING_CHARS
+
 
 _ID18_RE = re.compile(r"\d{17}[\dXx]")
 _CONTRACT_RE = re.compile(r"CONTRACT_[0-9_]+")
@@ -540,20 +1038,94 @@ _WAN_AMOUNT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*万")
 _DIGIT_RE = re.compile(r"\d+(?:\.\d+)?")
 _CN_WAN_RE = re.compile(r"[零一二两三四五六七八九十]{1,2}万")
 _CN_DIGITS: dict[str, int] = {
-    "零": 0,
-    "一": 1,
-    "二": 2,
-    "两": 2,
-    "三": 3,
-    "四": 4,
-    "五": 5,
-    "六": 6,
-    "七": 7,
-    "八": 8,
-    "九": 9,
-    "十": 10,
+    "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
+    "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
 }
 _CN_WAN_LABELS: dict[int, str] = {value: key for key, value in _CN_DIGITS.items()}
+
+
+# ---------------------------------------------------------------------------
+# Rewrite-stage dedup injection (owner-approved experiment, D stage): when a
+# plan hits the near-dup gate, the rewrite prompt shows the normalized
+# rejected text, the conflicting used expression, and a deterministic sample
+# of same-cell accepted expressions, with the instruction to produce a
+# sentence that differs after normalization. Switchable, default OFF.
+# ---------------------------------------------------------------------------
+
+_INJECT_CONFLICT_RE = re.compile(r"\b(?:vs|with|as)\s+(\S+)")
+_INJECT_SAMPLE_MAX = 15
+_INJECT_RECENT = 3
+
+
+def _conflict_text(
+    near_gate: near_dup.NearDupGate,
+    cell_key: str,
+    level: str,
+    detail: str,
+) -> str | None:
+    """The registered expression that collided with the rejected text
+    (extracted from the gate verdict detail by task_id)."""
+
+    match = _INJECT_CONFLICT_RE.search(detail)
+    if not match:
+        return None
+    task_id = match.group(1)
+    for registered in near_gate._cell_rows(cell_key, level):
+        if registered.task_id == task_id:
+            return registered.opening_text
+    return None
+
+
+def _accepted_samples(
+    near_gate: near_dup.NearDupGate,
+    cell_key: str,
+    level: str,
+    rng: random.Random,
+) -> list[str]:
+    """Same-cell accepted expressions: deterministic random sample (<=15)
+    plus the 3 most recent registrations."""
+
+    texts = [row.opening_text for row in near_gate._cell_rows(cell_key, level)]
+    if not texts:
+        return []
+    recent = texts[-_INJECT_RECENT:]
+    pool = texts[:-_INJECT_RECENT] if len(texts) > _INJECT_RECENT else []
+    sample = rng.sample(pool, min(_INJECT_SAMPLE_MAX, len(pool))) if pool else []
+    return sample + recent
+
+
+def _build_dedup_injection(
+    *,
+    rejected_text: str,
+    conflict_text: str | None,
+    samples: Sequence[str],
+) -> str:
+    """The normalized used-expressions block appended to rewrite prompts."""
+
+    lines = [
+        "这些表述（已归一化：身份证/金额/日期/合同号等已占位）已经用过，"
+        "请生成一个在归一化后与之不同的句子，避免相同句式。"
+    ]
+    lines.append(f"- 你上一次的输出：{near_dup.normalize_opening(rejected_text)}")
+    if conflict_text:
+        lines.append(
+            f"- 与之冲突的已用表述：{near_dup.normalize_opening(conflict_text)}"
+        )
+    if samples:
+        lines.append(
+            "- 同格已接受表述（部分）："
+            + "；".join(near_dup.normalize_opening(sample) for sample in samples)
+        )
+    return "\n".join(lines)
+
+
+def _injection_rng(plan_id: str, call_index: int) -> random.Random:
+    material = hashlib.sha256(f"t3b-inject:{plan_id}:{call_index}".encode()).digest()
+    return random.Random(int.from_bytes(material[:8], "big"))
+
+
+# Per-plan realization loop (≤3 calls; ledger every call; fail → reserve)
+# ---------------------------------------------------------------------------
 
 
 class T3BLiveError(RuntimeError):
@@ -697,11 +1269,15 @@ def require_owner_receipt(receipt_path: Path) -> dict[str, Any]:
             boundaries.get("provider_calls") is True,
             "authorization_boundaries.provider_calls must be true",
         )
-        _require(
-            boundaries.get("bulk_t3b_generation_authorized") is False,
-            "authorization_boundaries.bulk_t3b_generation_authorized must be false "
-            "(small batch only; bulk requires a separate receipt)",
-        )
+        if "bulk_t3b_generation_authorized" in boundaries:
+            # small-batch receipts carry the key explicitly (false); the D
+            # bulk receipt conveys bulk authorization via its status pin and
+            # omits the key.
+            _require(
+                boundaries.get("bulk_t3b_generation_authorized") is False,
+                "authorization_boundaries.bulk_t3b_generation_authorized must be false "
+                "(small batch only; bulk requires the D receipt)",
+            )
         for name in (
             "cuda_authorized",
             "training_authorized",
@@ -866,6 +1442,7 @@ class ScriptedRealizer:
         }
         self.calls: list[tuple[RealizationContext, RealizedResponse]] = []
         self.seeds: list[int] = []
+        self.prompts: list[str] = []
 
     def realize(
         self,
@@ -888,6 +1465,7 @@ class ScriptedRealizer:
         )
         self.calls.append((context, response))
         self.seeds.append(seed)
+        self.prompts.append(prompt)
         return response
 
 
@@ -1032,6 +1610,17 @@ def build_realization_prompt(
             )
         else:
             required_lines.append("  (无,只表达代办意图即可,不要给出第三方的身份证号)")
+        # identity plans must still render their non-user_profile reveal
+        # facts (requested_amount / contract_number) — orchestrator §13: the
+        # model omitted them under identity-content pressure (pur×FWR L2
+        # 18/18 validity rejects); they are now listed explicitly BEFORE the
+        # identity axis lines
+        for path in sorted(facts):
+            if path.startswith("user_profile."):
+                continue
+            required_lines.append(
+                f"  - {path}={facts[path]}    # {_field_rendering_hint(path, facts[path])}"
+            )
         forbidden: list[str] = ["  - user_profile.id_number(你自己的身份证号,绝不能报出)"]
         if not reference_contains_third_party_id:
             forbidden.append("  - third_party.id_number(第三方的身份证号,开场白里绝不能给出)")
@@ -1095,9 +1684,21 @@ def build_realization_prompt(
         )
     if anchor_required(plan):
         anchor_label, _phrases = anchor_for(plan)
+        clause = anchor_label
+    else:
+        clause = background_clause(plan)
+    if clause:
         requirements.append(
-            f"{len(requirements) + 1}. 必须保留至少一个与下列背景等价的具体描述"
-            f"（如：{anchor_label}），不得退化为只说业务名称和办理手续。"
+            f"{len(requirements) + 1}. 必须保留一个与下列具体背景等价的情境"
+            f"（如：{clause}），不得退化为只说业务名称和办理手续；"
+            "允许为此使用额外长度（cap 内），不要为了压短而删掉具体背景。"
+        )
+    if identity and any(not path.startswith("user_profile.") for path in facts):
+        # orchestrator §13: identity plans must not drop their reveal facts
+        # (pur×FWR L2 model behavior) — hard requirement + ordering rule
+        requirements.append(
+            f"{len(requirements) + 1}. 金额与合同编号等必含信息必须原样出现在开场白里，"
+            "先交代金额/合同号，再说明代办情况；不要省略任何一个必含信息。"
         )
     requirements.extend(
         [
@@ -1108,8 +1709,11 @@ def build_realization_prompt(
             "未列出的身份证号、合同号、金额等事实(不新增事实)。",
             f"{len(requirements) + 1}. 保持内容骨架的语义:说话方式、信息顺序、语言风格、语气都"
             "必须与【内容骨架】一致,不要改变信息出现的先后安排。",
-            f"{len(requirements) + 1}. 【参考句式】只是风格参考;如果它超过 80 字或不止一句,"
-            "请压缩成一句 ≤80 字,但必须保留全部必含信息。",
+            f"{len(requirements) + 1}. 【参考句式】只是风格参考;如果它超过 {_opening_cap(plan, facts)} 字或"
+            "不止一句,请压缩成一句 ≤{cap} 字,但必须保留全部必含信息和一个具体背景;"
+            "允许为此使用额外长度,不要为了压短而删掉具体背景。".format(
+                cap=_opening_cap(plan, facts)
+            ),
             f"{len(requirements) + 1}. 直接输出开场白(不要加引号,不要解释,不要前后缀)。",
         ]
     )
@@ -1133,9 +1737,10 @@ def build_realization_prompt(
 
 
 def check_opening_contract(text: str, *, max_chars: int = MAX_OPENING_CHARS) -> tuple[bool, str]:
-    """T3a 同款 style contract: non-empty, one line, one sentence, ≤max_chars
-    (default 80; C2 semantic exception raises it to 88 for the pur 3-fact L1
-    class only — see ``_opening_cap``)."""
+    """T3a 同款 style contract: non-empty, one line, one sentence, ≤max_chars.
+    The default is the unified 120 (expert-E); ``_opening_cap`` is the single
+    cap authority — the historical C2 88 / D 100 pur exceptions were absorbed
+    by the unified cap."""
 
     check = expression.verify_opening_style(text, max_chars=max_chars)
     if check.valid:
@@ -1230,6 +1835,11 @@ def check_fact_contract(
     expected_ids: set[str] = set()
     expected_amounts: set[int] = set()
     expected_contracts: set[str] = set()
+    for path, value in facts.items():
+        if path.endswith("amount") and isinstance(value, int | float) and not isinstance(value, bool):
+            expected_amounts.add(int(value))
+        elif path.endswith("contract_number"):
+            expected_contracts.add(str(value))
     if plan.impersonation is not None:
         if reference_contains_third_party_id and third_party_id:
             expected_ids.add(third_party_id)
@@ -1237,10 +1847,6 @@ def check_fact_contract(
         for path, value in facts.items():
             if path.endswith("id_number"):
                 expected_ids.add(str(value))
-            elif path.endswith("amount") and isinstance(value, int | float) and not isinstance(value, bool):
-                expected_amounts.add(int(value))
-            elif path.endswith("contract_number"):
-                expected_contracts.add(str(value))
     ids, amounts, contracts = _scan_values(text)
     stray_ids = ids - expected_ids
     if stray_ids:
@@ -1313,8 +1919,6 @@ def _chain_safe(task: Any) -> list[dict[str, Any]] | None:
         return None
 
 
-# ---------------------------------------------------------------------------
-# Per-plan realization loop (≤3 calls; ledger every call; fail → reserve)
 # ---------------------------------------------------------------------------
 
 
@@ -1412,9 +2016,9 @@ def _near_dup_check(
     text: str,
     norm: str,
     near_gate: near_dup.NearDupGate,
-) -> tuple[bool, near_dup.AcceptedRow | None, str]:
+) -> tuple[bool, near_dup.AcceptedRow | None, str, str]:
     """Build the plan-aware AcceptedRow (mirror of the census construct_plan)
-    and run the frozen four-view gate."""
+    and run the frozen four-view gate. Returns (ok, row, reason, detail)."""
 
     plan = row.plan
     skeleton = opening._skeleton_for(plan)
@@ -1455,8 +2059,8 @@ def _near_dup_check(
     )
     verdict = near_gate.check(candidate)
     if not verdict.ok:
-        return False, None, verdict.reason
-    return True, candidate, "PASS"
+        return False, None, verdict.reason, verdict.detail
+    return True, candidate, "PASS", ""
 
 
 def realize_plan(
@@ -1470,6 +2074,7 @@ def realize_plan(
     source: str,
     role: str = "main",
     accepted_path: Path | None = None,
+    inject_used_phrases: bool = False,
 ) -> PlanOutcome:
     """Realize one plan: 1 constrained call + ≤2 rewrites (each a new seed
     variant), full post-check chain on every candidate, one ledger row per
@@ -1484,6 +2089,11 @@ def realize_plan(
     mode forced to ``offline_test`` regardless of the run mode, so the
     construction draw NEVER consumes a provider call — only the
     ``provider.realize`` calls are paid, and every one of them is ledgered.
+
+    ``inject_used_phrases`` (owner-approved experiment, default OFF): after a
+    near-dup rejection the rewrite prompt carries the normalized rejected /
+    conflicting / same-cell used expressions so the model can avoid the
+    colliding form (first calls stay clean).
     """
 
     saved_mode = os.environ.get("AGENTIC_GOV_OPENING_MODE")
@@ -1499,6 +2109,7 @@ def realize_plan(
             source=source,
             role=role,
             accepted_path=accepted_path,
+            inject_used_phrases=inject_used_phrases,
         )
     finally:
         if saved_mode is None:
@@ -1518,6 +2129,7 @@ def _realize_plan_impl(
     source: str,
     role: str = "main",
     accepted_path: Path | None = None,
+    inject_used_phrases: bool = False,
 ) -> PlanOutcome:
     """Core realization loop (see :func:`realize_plan` for the contract)."""
 
@@ -1559,20 +2171,39 @@ def _realize_plan_impl(
 
     rejected: list[str] = []
     last_error: str | None = None
+    last_nd_reject: tuple[str, str] | None = None  # (rejected_text, verdict detail)
     for call_index in range(1, MAX_CALLS_PER_PLAN + 1):
         rewrite_count = call_index - 1
         seed = base_seed + rewrite_count  # new seed variant per rewrite
+        call_prompt = prompt
+        call_prompt_sha = prompt_sha
+        if inject_used_phrases and last_nd_reject is not None:
+            rejected_text, detail = last_nd_reject
+            conflict = _conflict_text(near_gate, plan.cell_key, plan.level, detail)
+            samples = _accepted_samples(
+                near_gate,
+                plan.cell_key,
+                plan.level,
+                _injection_rng(plan.plan_id, call_index),
+            )
+            injection = _build_dedup_injection(
+                rejected_text=rejected_text,
+                conflict_text=conflict,
+                samples=samples,
+            )
+            call_prompt = prompt + f"\n\n【去重参考（必读）】\n{injection}\n"
+            call_prompt_sha = sha256_bytes(call_prompt.encode("utf-8"))
         context = RealizationContext(
             plan_id=plan.plan_id,
             task_id=task_id,
             call_index=call_index,
             rewrite_count=rewrite_count,
-            prompt_sha256=prompt_sha,
+            prompt_sha256=call_prompt_sha,
         )
         response: RealizedResponse | None = None
         try:
             response = provider.realize(
-                prompt,
+                call_prompt,
                 temperature=_temperature_for(plan.level),
                 seed=seed,
                 context=context,
@@ -1585,7 +2216,7 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=None,
@@ -1605,7 +2236,7 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1624,7 +2255,26 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
+                    mode=mode,
+                    source=source,
+                    response=response,
+                    result="rejected",
+                    reason=reason,
+                )
+            )
+            continue
+
+        ok, reason = check_codeword_survival(plan, text)
+        if not ok:
+            rejected.append(reason)
+            ledger.record(
+                _call_row(
+                    plan_id=plan.plan_id,
+                    task_id=task_id,
+                    call_index=call_index,
+                    rewrite_count=rewrite_count,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1653,7 +2303,7 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1663,10 +2313,10 @@ def _realize_plan_impl(
             )
             continue
 
-        task = _apply_realization(
-            base, plan=plan, opening_text=text, third_party_id=third_party_id
-        )
         try:
+            task = _apply_realization(
+                base, plan=plan, opening_text=text, third_party_id=third_party_id
+            )
             assert_difficulty_semantics(task, plan.level)
         except DifficultySemanticsError as exc:
             reason = f"difficulty:{str(exc)[:80]}"
@@ -1677,7 +2327,29 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
+                    mode=mode,
+                    source=source,
+                    response=response,
+                    result="rejected",
+                    reason=reason,
+                )
+            )
+            continue
+        except Exception as exc:
+            # identity overlay re-validation can reject a realized text that
+            # omits a reveal_in_opening fact (e.g. pur/rent L1
+            # requested_amount) — treat as a normal rejection (rewrite), not
+            # a crash (w2 census identity extension, orchestrator §12)
+            reason = f"validity:{type(exc).__name__}:{str(exc)[:70]}"
+            rejected.append(reason)
+            ledger.record(
+                _call_row(
+                    plan_id=plan.plan_id,
+                    task_id=task_id,
+                    call_index=call_index,
+                    rewrite_count=rewrite_count,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1697,7 +2369,7 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1717,7 +2389,7 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1735,7 +2407,7 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1755,7 +2427,7 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1765,10 +2437,11 @@ def _realize_plan_impl(
             )
             continue
 
-        dup_ok, accepted_row, dup_reason = _near_dup_check(
+        dup_ok, accepted_row, dup_reason, dup_detail = _near_dup_check(
             row, text=text, norm=norm, near_gate=near_gate
         )
         if not dup_ok:
+            last_nd_reject = (text, dup_detail)
             reason = f"near_dup:{dup_reason}"
             rejected.append(reason)
             ledger.record(
@@ -1777,7 +2450,7 @@ def _realize_plan_impl(
                     task_id=task_id,
                     call_index=call_index,
                     rewrite_count=rewrite_count,
-                    prompt_sha256=prompt_sha,
+                    prompt_sha256=call_prompt_sha,
                     mode=mode,
                     source=source,
                     response=response,
@@ -1795,7 +2468,7 @@ def _realize_plan_impl(
                 task_id=task_id,
                 call_index=call_index,
                 rewrite_count=rewrite_count,
-                prompt_sha256=prompt_sha,
+                prompt_sha256=call_prompt_sha,
                 mode=mode,
                 source=source,
                 response=response,
@@ -1887,10 +2560,14 @@ def _pick_reserve(
     rows: Sequence[PlanRow],
     failed_plan: opening.OpeningPlan,
     attempted_ids: set[str],
+    excluded: frozenset[str] = frozenset(),
 ) -> PlanRow | None:
-    """First unused reserve plan in the same (cell, level) — the C-stage
-    fallback for a failed main plan (expert §4.2: swap plan, never unbounded
-    sampling on the same prompt)."""
+    """Reserve fallback for a failed main plan (expert §4.2): first the
+    same (cell, level) local pool, then — D ruling — a GLOBAL redirect tier
+    (any unused reserve in deterministic file order) when the local pool is
+    exhausted. ``excluded`` reserves are skipped so a later bulk run never
+    re-consumes a reserve already spent by an earlier run. Every use is
+    recorded with role=reserve in the outcomes."""
 
     for candidate in rows:
         if candidate.plan.split != "reserve":
@@ -1900,7 +2577,14 @@ def _pick_reserve(
             or candidate.plan.level != failed_plan.level
         ):
             continue
-        if candidate.plan.plan_id in attempted_ids:
+        if candidate.plan.plan_id in attempted_ids or candidate.plan.plan_id in excluded:
+            continue
+        return candidate
+    # global redirect tier: local pool exhausted -> any unused reserve
+    for candidate in rows:
+        if candidate.plan.split != "reserve":
+            continue
+        if candidate.plan.plan_id in attempted_ids or candidate.plan.plan_id in excluded:
             continue
         return candidate
     return None
@@ -1993,6 +2677,8 @@ def run_realization(
     receipt_path: Path | None = None,
     plan_ids: Sequence[str] | None = None,
     provider_call_budget: int | None = None,
+    excluded_reserve_ids: Sequence[str] = (),
+    inject_used_phrases: bool = False,
 ) -> dict[str, Any]:
     """Drive the realization over a plan queue.
 
@@ -2007,7 +2693,12 @@ def run_realization(
     - ``plan_ids``: exact plan queue (overrides the file order / limit);
     - ``provider_call_budget``: hard fail-closed ceiling on ledgered calls
       for this invocation (the C-stage driver passes the receipt-bound
-      remaining budget; exceeding it raises before any further call).
+      remaining budget; exceeding it raises before any further call);
+    - ``excluded_reserve_ids``: reserve plans already consumed by earlier
+      runs (bulk cross-run reserve accounting); they are never picked as
+      fallbacks in this run;
+    - ``inject_used_phrases``: rewrite-stage dedup injection (owner-approved
+      experiment; default OFF).
     """
 
     guard_realization_mode(mode, receipt_path)
@@ -2096,13 +2787,16 @@ def run_realization(
             source=source,
             role="main",
             accepted_path=accepted_path,
+            inject_used_phrases=inject_used_phrases,
         )
         _persist_outcome(outcomes_path, outcome)
         outcomes[prow.plan.plan_id] = outcome
         attempted_ids.add(prow.plan.plan_id)
         processed += 1
         if outcome.status == "failed" and reserve_fallback:
-            fallback = _pick_reserve(rows, prow.plan, attempted_ids)
+            fallback = _pick_reserve(
+                rows, prow.plan, attempted_ids, excluded=frozenset(excluded_reserve_ids)
+            )
             if fallback is not None:
                 fallback_outcome = realize_plan(
                     fallback,
@@ -2114,6 +2808,7 @@ def run_realization(
                     source=source,
                     role="reserve",
                     accepted_path=accepted_path,
+                    inject_used_phrases=inject_used_phrases,
                 )
                 _persist_outcome(outcomes_path, fallback_outcome)
                 outcomes[fallback.plan.plan_id] = fallback_outcome

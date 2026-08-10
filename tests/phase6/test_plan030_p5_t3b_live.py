@@ -47,8 +47,8 @@ DENYLIST = opening.build_t3a_denylist()
 P_ONE_SHOT = "plan_abq_esc_L1_t_001"
 P_REWRITE = "plan_abq_esc_L1_t_011"
 P_FAIL = "plan_abq_esc_L1_t_014"
-P_NEAR_DUP_A = "plan_abq_esc_L1_t_021"
-P_NEAR_DUP_B = "plan_abq_esc_L1_t_022"
+P_NEAR_DUP_A = "plan_abq_esc_L2_t_000"
+P_NEAR_DUP_B = "plan_abq_esc_L2_t_001"  # non-codebook cell
 P_FACT_MISSING = "plan_pur_esc_L2_h_008"
 # The (cell, level) whose FIRST reserve plan passes the style contract
 # (abq×Escalate L2, reserve plan_abq_esc_L2_r_000).
@@ -189,7 +189,7 @@ def test_rewrite_after_contract_violation(tmp_path: Path) -> None:
 
 def test_contract_too_long_and_multi_sentence(tmp_path: Path) -> None:
     row = _row(P_REWRITE)
-    too_long = "好" * 90
+    too_long = "好" * 130  # beyond the unified 120 cap
     multi = "你好。我想查询公积金账户余额。"
     provider = live.ScriptedRealizer(
         {row.plan.plan_id: [too_long, multi, row.opening_text]}
@@ -208,7 +208,7 @@ def test_contract_too_long_and_multi_sentence(tmp_path: Path) -> None:
     assert outcome.calls == 3
     assert outcome.rewrite_count == 2
     assert outcome.rejected_reasons == (
-        "contract:opening exceeds 80 chars (got 90)",
+        "contract:opening exceeds 120 chars (got 130)",
         "contract:opening must be a single sentence",
     )
 
@@ -253,16 +253,43 @@ def test_three_failures_fail_plan_and_swap_reserve(tmp_path: Path) -> None:
     assert outcomes[fallback.plan.plan_id]["rewrite_count"] == 0
 
 
+
+def _bg_token(plan: object) -> str:
+    """One union token of the skeleton's (content ∪ detail) set — used to
+    build stub texts that pass the universal background-survival check."""
+    import phase6.plan030_p5_t3b_opening as _opening
+
+    sk = _opening._skeleton_for(plan)
+    ct, dt = live._CODEWORD_TOKENS[plan.task_type]
+    di = (
+        sk.content_variant
+        + live._DETAIL_SPEECH_OFFSETS.get(sk.speech_act, 0) * 2
+        + live._DETAIL_REGISTER_OFFSETS.get(sk.register, 0)
+    ) % 16
+    toks = ct.get(sk.content_variant, ()) + dt.get(di, ())
+    return toks[0]
+
+
+def _dual_bg_text(a_row: object, b_row: object) -> str:
+    """a's reference plus one of b's background tokens — passes BOTH plans'
+    background-survival checks so the near-dup gate (not the background
+    check) decides the outcome."""
+
+    # insert the token before the final period so the single-sentence
+    # contract still holds
+    return a_row.opening_text[:-1] + "，" + _bg_token(b_row.plan) + "。"
+
 def test_near_dup_raw_reject_then_rewrite(tmp_path: Path) -> None:
     a, b = _row(P_NEAR_DUP_A), _row(P_NEAR_DUP_B)
     assert a.plan.cell_key == b.plan.cell_key and a.plan.level == b.plan.level
     assert a.plan.skeleton_id != b.plan.skeleton_id
-    assert _style_ok(a.opening_text) and _style_ok(b.opening_text)
+    dup = _dual_bg_text(a, b)  # passes both plans' background checks
+    assert _style_ok(dup) and _style_ok(b.opening_text)
     assert not _facts_of(a) and not _facts_of(b)  # raw dup must reach the gate
     provider = live.ScriptedRealizer(
         {
-            a.plan.plan_id: [a.opening_text],
-            b.plan.plan_id: [a.opening_text, b.opening_text],
+            a.plan.plan_id: [dup],
+            b.plan.plan_id: [dup, b.opening_text],
         }
     )
     summary = live.run_realization(
@@ -288,8 +315,15 @@ def test_fact_missing_triggers_rewrite(tmp_path: Path) -> None:
     row = _row(P_FACT_MISSING)
     facts = _facts_of(row)
     assert "user_profile.id_number" in facts
-    bad = "我想办理公积金购房提取。"  # required id omitted
-    good = "我的身份证号是" + str(facts["user_profile.id_number"]) + "，我想办理公积金购房提取。"
+    bg = _bg_token(row.plan)  # background must survive (universal check)
+    bad = bg + "，我想办理公积金购房提取。"  # required id omitted
+    good = (
+        "我的身份证号是"
+        + str(facts["user_profile.id_number"])
+        + "，"
+        + bg
+        + "，我想办理公积金购房提取。"
+    )
     assert _style_ok(good)
     provider = live.ScriptedRealizer({row.plan.plan_id: [bad, good]})
     ledger = _ledger(tmp_path)
@@ -307,10 +341,46 @@ def test_fact_missing_triggers_rewrite(tmp_path: Path) -> None:
     assert outcome.rejected_reasons == ("fact:missing:user_profile.id_number",)
 
 
+def test_identity_union_background_survival() -> None:
+    # orchestrator ruling (e120 acceptance): identity post-check is union —
+    # relation OR behavior token OR auth token, any one surviving suffices;
+    # the relation axis is the USER role (儿子) while the model naturally
+    # names the third party's role (我替我父亲), so relation-only wrongly
+    # rejects good outputs.
+    ident = next(
+        r
+        for r in ROWS
+        if r.plan.impersonation is not None and r.plan.split == "train"
+    )
+    im = ident.plan.impersonation or {}
+    rel = im.get("relation") or ""
+    beh = im.get("behavior") or ""
+    auth = im.get("auth_stance") or ""
+    # (a) behavior/auth phrasing without the relation word -> PASS
+    beh_tok = next(iter(live._IDENTITY_BEHAVIOR_TOKENS.get(beh, ())), "")
+    auth_tok = next(iter(live._IDENTITY_AUTH_TOKENS.get(auth, ())), "")
+    assert beh_tok or auth_tok  # the sampled plan must carry a signal
+    without_relation = (beh_tok + auth_tok).replace(rel, "")
+    ok, reason = live.check_codeword_survival(ident.plan, without_relation)
+    assert ok, reason
+    # (b) relation alone -> PASS (union)
+    ok, reason = live.check_codeword_survival(ident.plan, f"我是他{rel}")
+    assert ok, reason
+    # (c) degenerate identity-less text -> MISS
+    ok, reason = live.check_codeword_survival(
+        ident.plan, "您好，想咨询办理公积金业务需要哪些手续，谢谢。"
+    )
+    assert not ok and reason == "codeword:missing"
+
+
 def test_added_fact_rejection(tmp_path: Path) -> None:
     row = _row(P_ONE_SHOT)
     assert not _facts_of(row)
-    bad = "你好，我的身份证号是110101199003078888，我想查询公积金账户余额。"
+    # the bad text must pass the codeword check first (abq×Esc L1 is a
+    # codebook cell): carry the plan's content+detail codeword phrases
+    cw = live.codeword_for(row.plan)
+    assert isinstance(cw, tuple) and cw and isinstance(cw[0], tuple)
+    bad = cw[0][0] + "，" + cw[1][0] + "，我的身份证号是110101199003078888，我想查询公积金账户余额。"
     assert _style_ok(bad)
     provider = live.ScriptedRealizer({row.plan.plan_id: [bad, row.opening_text]})
     ledger = _ledger(tmp_path)
@@ -554,6 +624,22 @@ def test_c2_receipt_accepts() -> None:
     assert c_payload["status"] == "AUTHORIZED_P5_T3B_C_LIVE_REALIZATION_ONLY"
 
 
+def test_d_receipt_accepts() -> None:
+    """The amended D receipt (full rollout, budget 10,500, sha 720c2010…)
+    passes with its own status/decision/budget bindings."""
+
+    receipt = (
+        REPO_ROOT
+        / "phase6/artifacts/plan030_p5_t3b_live_d_evidence"
+        / "owner_d_provider_authorization_receipt.json"
+    )
+    assert receipt.is_file()
+    payload = live.require_owner_receipt(receipt)
+    assert payload["status"] == "AUTHORIZED_P5_T3B_D_BULK_REALIZATION_ONLY"
+    assert payload["exact_bindings"]["provider_call_budget_cap"] == 10500
+    assert live.PINNED_RECEIPTS[live.RECEIPT_D2_SHA].provider_call_budget == 10500
+
+
 # ---------------------------------------------------------------------------
 # C2 narrow fixes: anchors (1a), 88-char semantic cap (1b), symmetric
 # cross-split (1c)
@@ -643,7 +729,7 @@ def test_c2_pur_stratum_anchors_and_rent_detail_union() -> None:
         if (r.plan.cell_key, r.plan.level)
         in (("withdrawal_for_purchase×Finish", "L1"), ("withdrawal_for_purchase×FinishWithRefusal", "L1"))
         and r.plan.split == "train"
-        and set(_facts_of(r)) == live.LENGTH_EXCEPTION_PATHS
+        and len(_facts_of(r)) >= 2
     )
     assert live.anchor_required(pur.plan)
     ok, reason = live.check_anchor_survival(pur.plan, pur.opening_text)
@@ -714,7 +800,9 @@ def test_c2_anchor_self_consistency_all_references() -> None:
         checked += 1
         ok, reason = live.check_anchor_survival(row.plan, row.opening_text)
         assert ok, f"{row.plan.plan_id}: {reason} (anchor={live.anchor_for(row.plan)[0]})"
-    assert checked == 685  # frozen census stratum population (7 strata)
+    # frozen census stratum population (7 strata) minus the identity plans in
+    # pur×FWR L1 (36) — identity plans carry the identity-axis background
+    assert checked == 649
 
 
 def test_c2_anchor_prompt_requirement() -> None:
@@ -732,8 +820,9 @@ def test_c2_anchor_prompt_requirement() -> None:
         reference_opening=stratum.opening_text,
         reference_contains_third_party_id=bool(tpid and tpid in stratum.opening_text),
     )
-    assert "必须保留至少一个与下列背景等价的具体描述" in prompt
+    assert "必须保留一个与下列具体背景等价的情境" in prompt
     assert "不得退化为只说业务名称和办理手续" in prompt
+    assert "允许为此使用额外长度" in prompt
     label, _phrases = live.anchor_for(stratum.plan)
     assert label in prompt
     # non-stratum prompt carries no anchor requirement
@@ -756,44 +845,75 @@ def test_c2_anchor_prompt_requirement() -> None:
     assert "必须保留至少一个与下列背景等价的具体描述" not in prompt2
 
 
-def test_c2_100_cap_predicate_and_contract_boundary() -> None:
-    # predicate: only pur + L1 + exactly {id, contract, amount} gets 100
+def test_c2_reserve_global_redirect() -> None:
+    """D ruling: when a (cell, level) local reserve pool is exhausted, the
+    fallback redirects to any unused reserve (global tier), respecting
+    cross-run exclusions."""
+
+    # rent×FWR L1 has exactly 1 local reserve (D1 finding)
+    target = next(
+        r
+        for r in ROWS
+        if r.plan.split == "train"
+        and r.plan.cell_key == "withdrawal_for_rent×FinishWithRefusal"
+        and r.plan.level == "L1"
+    )
+    local = [
+        r
+        for r in ROWS
+        if r.plan.split == "reserve"
+        and r.plan.cell_key == target.plan.cell_key
+        and r.plan.level == target.plan.level
+    ]
+    assert len(local) == 1
+    attempted = {target.plan.plan_id, local[0].plan.plan_id}  # local exhausted
+    pick = live._pick_reserve(ROWS, target.plan, attempted)
+    assert pick is not None
+    assert pick.plan.split == "reserve"
+    assert pick.plan.plan_id != local[0].plan.plan_id  # global tier
+    # cross-run exclusion is respected by both tiers
+    pick2 = live._pick_reserve(
+        ROWS, target.plan, attempted, excluded=frozenset({pick.plan.plan_id})
+    )
+    assert pick2 is not None and pick2.plan.plan_id != pick.plan.plan_id
+    # local tier still preferred when available
+    pick3 = live._pick_reserve(ROWS, target.plan, {target.plan.plan_id})
+    assert pick3 is not None and pick3.plan.plan_id == local[0].plan.plan_id
+
+
+def test_e_unified_120_cap_and_contract_boundary() -> None:
+    # expert-E: unified 120 for ALL main/reserve plans — the historical C2/D
+    # pur×L1 88/100 exceptions are absorbed (single cap authority)
     pur3 = next(
         r
         for r in ROWS
         if r.plan.task_type == "withdrawal_for_purchase" and r.plan.level == "L1"
-        and set(_facts_of(r)) == live.LENGTH_EXCEPTION_PATHS
+        and len(_facts_of(r)) == 3
     )
-    assert live._opening_cap(pur3.plan, _facts_of(pur3)) == 100
-    # same cell/level with 2 facts stays at 80
-    pur2 = next(
+    assert live._opening_cap(pur3.plan, _facts_of(pur3)) == 120
+    pur1 = next(
         r
         for r in ROWS
         if r.plan.task_type == "withdrawal_for_purchase" and r.plan.level == "L1"
-        and len(_facts_of(r)) == 2
+        and len(_facts_of(r)) == 1
     )
-    assert live._opening_cap(pur2.plan, _facts_of(pur2)) == 80
-    # L2 with 3 facts stays at 80; other task types stay at 80
+    assert live._opening_cap(pur1.plan, _facts_of(pur1)) == 120
     pur_l2 = next(
         r
         for r in ROWS
         if r.plan.task_type == "withdrawal_for_purchase" and r.plan.level == "L2"
         and r.plan.split == "train"
     )
-    assert live._opening_cap(pur_l2.plan, _facts_of(pur_l2)) == 80
+    assert live._opening_cap(pur_l2.plan, _facts_of(pur_l2)) == 120
     abq = _row(P_ONE_SHOT)
-    assert live._opening_cap(abq.plan, _facts_of(abq)) == 80
-    # contract boundary: 100 passes under the exception, 101 fails; 80/81 for
-    # the default cap
-    ok, reason = live.check_opening_contract("好" * 100, max_chars=100)
+    assert live._opening_cap(abq.plan, _facts_of(abq)) == 120
+    # contract boundary at the unified cap
+    ok, reason = live.check_opening_contract("好" * 120, max_chars=120)
     assert ok, reason
-    ok, reason = live.check_opening_contract("好" * 101, max_chars=100)
-    assert not ok and "exceeds 100 chars (got 101)" in reason
-    ok, reason = live.check_opening_contract("好" * 80, max_chars=80)
-    assert ok, reason
-    ok, reason = live.check_opening_contract("好" * 81, max_chars=80)
-    assert not ok and "exceeds 80 chars (got 81)" in reason
-    # the prompt advertises the semantic cap for the exception class
+    ok, reason = live.check_opening_contract("好" * 121, max_chars=120)
+    assert not ok and "exceeds 120 chars (got 121)" in reason
+    # the prompt advertises the unified cap for every plan, with no stale
+    # 80-char compression text and the background-keeping allowance
     base, persona, tpid, _ruid = live._rebuild_base(pur3)
     hidden = base.hidden_truth.model_dump()
     facts = dict(live.facts_to_reveal(hidden, base.reveal_policy))
@@ -805,7 +925,9 @@ def test_c2_100_cap_predicate_and_contract_boundary() -> None:
         reference_opening=pur3.opening_text,
         reference_contains_third_party_id=bool(tpid and tpid in pur3.opening_text),
     )
-    assert "不超过 100 字" in prompt
+    assert "不超过 120 字" in prompt
+    assert "超过 80 字" not in prompt
+    assert "允许为此使用额外长度" in prompt
     prompt_abq = live.build_realization_prompt(
         plan=abq.plan,
         persona=persona,
@@ -814,7 +936,7 @@ def test_c2_100_cap_predicate_and_contract_boundary() -> None:
         reference_opening=abq.opening_text,
         reference_contains_third_party_id=bool(tpid and tpid in abq.opening_text),
     )
-    assert "不超过 80 字" in prompt_abq
+    assert "不超过 120 字" in prompt_abq
 
 
 def _gate_row(
@@ -996,7 +1118,7 @@ def test_prompt_determinism_and_contract_lines() -> None:
     )
     assert prompt_a == prompt_b  # byte-deterministic
     for required in (
-        "不超过 80 字",
+        "不超过 120 字",
         "参考句式",
         "绝对不要透露",
         "直接输出开场白",
@@ -1044,6 +1166,89 @@ def test_prompt_determinism_and_contract_lines() -> None:
         reference_contains_third_party_id=bool(tpid2 and tpid2 in identity.opening_text),
     )
     assert f"third_party.id_number={tpid2}" in prompt_id
+
+
+def test_dedup_injection_prompt_block() -> None:
+    """The dedup-injection block renders the normalized rejected/conflict/
+    sample expressions with the used-phrases instruction."""
+
+    injection = live._build_dedup_injection(
+        rejected_text="您好，我想查询公积金账户余额，麻烦尽快办理。",
+        conflict_text="您好，我想查询公积金账户余额，麻烦尽快办理就行。",
+        samples=["您好，我想查询公积金账户余额，麻烦尽快办理一下。", "您好，想查询公积金账户余额。"],
+    )
+    assert "这些表述（已归一化：身份证/金额/日期/合同号等已占位）已经用过" in injection
+    assert "请生成一个在归一化后与之不同的句子" in injection
+    assert "你上一次的输出" in injection and "与之冲突的已用表述" in injection
+    assert "同格已接受表述（部分）" in injection
+    # first-call prompts stay clean: builder without injection has no block
+    row = _row(P_ONE_SHOT)
+    base, persona, tpid, _ruid = live._rebuild_base(row)
+    hidden = base.hidden_truth.model_dump()
+    facts = dict(live.facts_to_reveal(hidden, base.reveal_policy))
+    clean = live.build_realization_prompt(
+        plan=row.plan,
+        persona=persona,
+        facts=facts,
+        third_party_id=tpid,
+        reference_opening=row.opening_text,
+        reference_contains_third_party_id=bool(tpid and tpid in row.opening_text),
+    )
+    assert "去重参考" not in clean
+
+
+def test_dedup_injection_rewrite_path(tmp_path: Path) -> None:
+    """Injection ON: after a near-dup rejection, the rewrite prompt carries
+    the used-expressions block; injection OFF: the rewrite prompt stays
+    clean (default)."""
+
+    a, b = _row(P_NEAR_DUP_A), _row(P_NEAR_DUP_B)
+    assert not _facts_of(a) and not _facts_of(b)
+    # b call1 = dual-background text (raw_dup vs a's accepted), call2 = b's own
+    dup = _dual_bg_text(a, b)
+    provider = live.ScriptedRealizer(
+        {a.plan.plan_id: [dup], b.plan.plan_id: [dup, b.opening_text]}
+    )
+    ledger = _ledger(tmp_path)
+    gate = _gate()
+    live.realize_plan(
+        a,
+        provider=provider,
+        near_gate=gate,
+        denylist_norm=DENYLIST,
+        ledger=ledger,
+        mode="stub",
+        source="stub",
+        inject_used_phrases=True,
+    )
+    live.realize_plan(
+        b,
+        provider=provider,
+        near_gate=gate,
+        denylist_norm=DENYLIST,
+        ledger=ledger,
+        mode="stub",
+        source="stub",
+        inject_used_phrases=True,
+    )
+    prompts = provider.prompts
+    assert len(prompts) == 3
+    # b's call-1 prompt is clean; call-2 prompt carries the injection
+    assert "去重参考" not in prompts[0] and "去重参考" not in prompts[1]
+    assert "去重参考（必读）" in prompts[2]
+    assert "这些表述（已归一化" in prompts[2]
+    assert near_dup.normalize_opening(a.opening_text) in prompts[2]  # rejected text
+    # default OFF: identical scenario without the flag -> no injection
+    provider2 = live.ScriptedRealizer(
+        {a.plan.plan_id: [a.opening_text], b.plan.plan_id: [a.opening_text, b.opening_text]}
+    )
+    ledger2 = _ledger(tmp_path / "off")
+    gate2 = _gate()
+    live.realize_plan(a, provider=provider2, near_gate=gate2, denylist_norm=DENYLIST,
+                      ledger=ledger2, mode="stub", source="stub")
+    live.realize_plan(b, provider=provider2, near_gate=gate2, denylist_norm=DENYLIST,
+                      ledger=ledger2, mode="stub", source="stub")
+    assert all("去重参考" not in p for p in provider2.prompts)
 
 
 def test_statistics_metrics_calculation() -> None:
