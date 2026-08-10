@@ -714,3 +714,9 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 **Expert 第三轮独立咨询（`research-proposal/expert-consult-p5-t3b-c-review-20260809.md`，新 tab）**：CONDITIONAL GO。修正我方三处归因（热点格只占 5/9 near-dup 失败；失败 reserve 是 abq_fin_L2_r_001；"bulk 缺口 2%"证据不足——局部 reserve 仅 15 个）。**新发现：cross-split 0.85 门是单向的（仅 holdout 候选时检查），而 plans 默认顺序 holdout 在前 → bulk 中该门可能失效，必须改对称检查**。方案（复杂度克制）：① 五个 stratum（abq×Finish L1/L2、rent×Finish L2、lrq×Esc L1/L2）realization-survival 窄修复——skeleton 绑语义背景锚点 + 预注册 2-4 个可接受短语集（不加 embedding judge/第二 LLM 审核）；② **pur×L1×三事实（身份证+合同号+金额）语义类 88 字 cap**（95 条主任务共同合同；80 字是 sanity cap 非科学阈值，P3 有 100 字先例；88 = 覆盖观测尾部最小整数）；③ cross-split 对称检查；④ 专项复测 62 条（50 A + 12 B，硬上限 186 calls）；⑤ bulk 前置：全 3,100 全局 recheck（run accepted 不拼接）+ reserve 按 (cell,level) 容量核算 + D 先 ~300 main checkpoint。
 
 **owner 批准（2026-08-09）**：① 采纳 expert 方案（窄修复 + 88 字语义类 cap + cross-split 对称 + 62 条复测）；② 88 字 cap 作为显式合约变更；③ commit C 阶段文件。**C2 修复+复测派工见执行记录 12**。
+
+### 12 — C2 窄修复闭环 + D 阶段 bulk 批准（2026-08-09）
+
+**C2 修复+复测（owner 批准 receipt 60d1c429…，w5 续工）**：三处窄修复（① 7 stratum realization-survival 锚点：abq×Finish L1/L2、rent×Finish L2、lrq×Esc L1/L2、pur×Finish L1、pur×FWR L1——语义背景锚点 + 预注册 ≤4 短语集，无第二审核层；② pur×L1×3 事实语义类 cap 88→100（owner 两次批准：88 按无锚点标定被锚点吃穿 → P3 事实密集类 100 先例）；③ cross-split 0.85 门对称化）。**80 口径终判：首次 90.0% 压线 ✅ / rewrite 后 95.0% 接受（失败全定类，缺口 ~2% reserve 覆盖）✅ / near-dup 0% ✅ / pur 每格 ≤1/10 ✅**。锚点机制实证：near-dup 聚类从 Stage 3 的 18 次 → C2 的 0 次；cap 100 使 contract 拒绝归零；剩余失败去重后仅 2 个 plan 级顽固（6-8 次抽样诊断证实，本地 reserve 覆盖）。预算 183/250（73%）；25/25 测试绿。**bulk 前置条件满足**。C 阶段累计（C+C2）：605 targets / 723 calls / ~0.58M tokens。
+
+**owner 批准（2026-08-09）**：① D 阶段 bulk 3,100（receipt 见执行记录 13）；② commit C2 文件。

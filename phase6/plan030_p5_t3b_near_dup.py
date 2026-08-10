@@ -622,22 +622,33 @@ class NearDupGate:
                         "skeletons": [other.skeleton_id, row.skeleton_id],
                     }
                 )
-        # cross-split guard: holdout vs train/dev max similarity > 0.85.
-        if row.split == "holdout":
-            for other in rows:
-                if other.split in {"train", "dev"} and other.skeleton_id != row.skeleton_id:
-                    jacc, cos = _pair_similarity(
-                        row.normalized_text, other.normalized_text, self.space
-                    )
-                    if max(jacc, cos) > self.policy.cross_split_reject:
-                        return NearDupVerdict(
-                            False,
-                            "cross_split_reject",
-                            f"holdout ↔ {other.split} max similarity {max(jacc, cos):.3f} "
-                            f"> {self.policy.cross_split_reject} vs {other.task_id}",
-                            jaccard_max=max_j,
-                            cosine_max=max_c,
-                        )
+        # cross-split guard (SYMMETRIC since C2, expert §5.2): holdout ↔
+        # train/dev max similarity > 0.85. The original check only fired
+        # when the candidate was a holdout row, but plans.jsonl registers
+        # holdout plans before train/dev, so the train/dev side must also
+        # recheck against already-registered holdout rows. Thresholds stay
+        # frozen (0.85); only the comparison direction is symmetrized.
+        for other in rows:
+            if other.skeleton_id == row.skeleton_id:
+                continue
+            cross = (row.split == "holdout" and other.split in {"train", "dev"}) or (
+                row.split in {"train", "dev"} and other.split == "holdout"
+            )
+            if not cross:
+                continue
+            jacc, cos = _pair_similarity(
+                row.normalized_text, other.normalized_text, self.space
+            )
+            if max(jacc, cos) > self.policy.cross_split_reject:
+                return NearDupVerdict(
+                    False,
+                    "cross_split_reject",
+                    f"cross-split {row.split}↔{other.split} max similarity "
+                    f"{max(jacc, cos):.3f} > {self.policy.cross_split_reject} "
+                    f"vs {other.task_id} (symmetric)",
+                    jaccard_max=max_j,
+                    cosine_max=max_c,
+                )
         return NearDupVerdict(
             True,
             "PASS",

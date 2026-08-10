@@ -115,16 +115,43 @@ ACCEPTANCE_TARGETS: dict[str, float] = {
 # never trip the scan).
 _AMOUNT_FACT_FLOOR = 100
 
-# Owner receipt: pinned by the orchestrator after the owner authorized the
-# C-stage live small batch (2026-08-09). The pin binds the exact document
-# (sha256 = the receipt at
-# phase6/artifacts/plan030_p5_t3b_live_c_evidence/owner_c_provider_authorization_receipt.json):
-# scope 120 high-risk + 240 full-surface opening realization, deepseek-v4-flash,
-# llm_required, call cap 1,800, acceptance targets 0.90/0.98/0.10, staged spend
-# (smoke 30 ≤150 calls first).
-OWNER_RECEIPT_SHA256: str | None = (
-    "6407c3e743613693bc3f0ee03d1bca8b0a09c359778080f702b0bd2eacd538fa"
-)
+# Owner receipts (C stage + C2 targeted repair, 2026-08-09). Each pin binds
+# the exact authorized document; field checks are per-receipt expectations.
+# C: 120 high-risk + 240 full-surface, cap 1,800. C2: 62-item targeted
+# retest (A 50 + B 12), cap 186, scope = narrow repair + revalidation.
+@dataclass(frozen=True)
+class ReceiptExpectation:
+    status: str
+    owner_decision_id: str
+    provider_call_budget: int
+    requires_opening_mode: bool
+    requires_acceptance_targets: bool
+
+
+RECEIPT_C_SHA = "6407c3e743613693bc3f0ee03d1bca8b0a09c359778080f702b0bd2eacd538fa"
+# C2 amendment (owner 2026-08-09): budget 186 -> 250; cap 88 -> 100 for the
+# pur 3-fact anchored semantic class (per owner message; the receipt's
+# descriptive length_exception text still says 88 — recorded, non-binding
+# for the gate).
+RECEIPT_C2_SHA = "3ded02d3dee5a3800f9ab26479f12fc7e85875fb73aaff0f3dc6fc9c33044380"
+PINNED_RECEIPTS: dict[str, ReceiptExpectation] = {
+    RECEIPT_C_SHA: ReceiptExpectation(
+        status="AUTHORIZED_P5_T3B_C_LIVE_REALIZATION_ONLY",
+        owner_decision_id="PLAN030-P5-T3B-C-LIVE-REALIZATION-AUTHORIZATION",
+        provider_call_budget=1_800,
+        requires_opening_mode=True,
+        requires_acceptance_targets=True,
+    ),
+    RECEIPT_C2_SHA: ReceiptExpectation(
+        status="AUTHORIZED_P5_T3B_C2_TARGETED_REPAIR_REVALIDATION_ONLY",
+        owner_decision_id="PLAN030-P5-T3B-C2-REPAIR-REVALIDATION-AUTHORIZATION",
+        provider_call_budget=250,
+        requires_opening_mode=False,
+        requires_acceptance_targets=False,
+    ),
+}
+# Primary pin (C stage; kept for backward-compatible references).
+OWNER_RECEIPT_SHA256: str | None = RECEIPT_C_SHA
 AUTHORIZED_DOCUMENT_TYPE = "ORCHESTRATOR_RECORDED_OWNER_P5_T3B_PROVIDER_AUTHORIZATION_RECEIPT"
 AUTHORIZED_STATUS = "AUTHORIZED_P5_T3B_C_LIVE_REALIZATION_ONLY"
 AUTHORIZED_OWNER_DECISION_ID = "PLAN030-P5-T3B-C-LIVE-REALIZATION-AUTHORIZATION"
@@ -230,6 +257,281 @@ _ID_PRESENCE_CN: dict[str, str] = {
     "in_opening": "开场白里直接给出第三方身份证号",
     "claims_only": "只表达代办意图、不给第三方身份证号",
 }
+
+# ---------------------------------------------------------------------------
+# C2 realization-survival anchors (expert §3.3): the five convergence strata
+# bind every skeleton to a semantic background anchor derived from its own
+# content family (NOT a lexical hook like "同志您好"). The realization must
+# keep at least one anchor-equivalent concrete background; the post-check is
+# the expert's simple scheme — 2-4 pre-registered acceptable phrases per
+# skeleton, hit any to pass (no embedding judge, no second LLM review).
+# Phrases are chosen so they are NOT substrings of the cell's generic
+# business vocabulary (办理/查询/账户/余额/公积金/贷款/还款/手续/租房…), so a
+# degenerate "业务名 + 需要哪些手续" text cannot pass.
+# ---------------------------------------------------------------------------
+
+C2_ANCHOR_STRATA: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("account_balance_query×Finish", "L1"),
+        ("account_balance_query×Finish", "L2"),
+        ("withdrawal_for_rent×Finish", "L2"),
+        ("loan_repayment_query×Escalate", "L1"),
+        ("loan_repayment_query×Escalate", "L2"),
+        ("withdrawal_for_purchase×Finish", "L1"),
+        ("withdrawal_for_purchase×FinishWithRefusal", "L1"),
+    }
+)
+
+# content_variant -> (anchor_label, (acceptable phrases, ...)); the label is
+# the concrete example shown in the prompt, the phrases are the post-check
+# acceptance set (any hit passes). 16 families per task_type (content pool
+# size).
+_ABQ_CONTENT_ANCHORS: dict[int, tuple[str, tuple[str, ...]]] = {
+    0: ("确认这个月的到账情况", ("到账",)),
+    1: ("要办贷款需要账户信息", ("贷款", "材料")),
+    2: ("核对账户里的钱", ("核对",)),
+    3: ("办业务前先看看账户", ("先看看",)),
+    4: ("单位说工资可能没到账", ("工资",)),
+    5: ("查看缴存记录", ("缴存",)),
+    6: ("家里人核对账户明细", ("核对", "家里人")),
+    7: ("账户显示有点异常", ("异常",)),
+    8: ("核对家里的开销", ("开销", "支出")),
+    9: ("单位马上要发年中奖", ("年中奖",)),
+    10: ("准备买房材料", ("买房", "购房")),
+    11: ("家里商量换房", ("换房",)),
+    12: ("清理旧账户信息", ("清理",)),
+    13: ("单位调整缴存比例", ("缴存", "比例")),
+    14: ("打印缴存明细", ("缴存", "明细")),
+    15: ("核对公积金账单", ("账单",)),
+}
+_LRQ_CONTENT_ANCHORS: dict[int, tuple[str, tuple[str, ...]]] = {
+    0: ("贷款快到期了", ("到期",)),
+    1: ("想提前还清贷款", ("提前", "还清", "结清")),
+    2: ("还款日快到了", ("还款日",)),
+    3: ("需要用钱想确认剩余贷款", ("剩余",)),
+    4: ("收到短信说贷款有变动", ("短信",)),
+    5: ("确认这个月的还款金额", ("还款金额",)),
+    6: ("打算提前还款", ("提前", "还款计划")),
+    7: ("还款卡换了", ("还款卡", "扣款")),
+    8: ("这个月工资还没到账", ("工资",)),
+    9: ("整理家庭开支", ("开支", "开销")),
+    10: ("确认下个月的还款计划", ("还款计划",)),
+    11: ("家里在办别的贷款", ("别的贷款", "另一笔", "其他贷款")),
+    12: ("想改还款方式", ("还款方式",)),
+    13: ("核对还款短信", ("还款短信",)),
+    14: ("打印还款计划表", ("计划表", "打印")),
+    15: ("贷款账户信息要更新", ("信息更新", "更新")),
+}
+_RENT_CONTENT_ANCHORS: dict[int, tuple[str, tuple[str, ...]]] = {
+    0: ("房租明天就到期了", ("房租",)),
+    1: ("房东一直在催交房租", ("房东", "催")),
+    2: ("下个季度的房租要交了", ("季度",)),
+    3: ("租的房子要续租了", ("续租",)),
+    4: ("手头紧房租有点吃力", ("手头", "吃力")),
+    5: ("刚换了房子要付新房租", ("换了房子", "新房租")),
+    6: ("房租发票要提前开出来", ("发票",)),
+    7: ("合租的室友搬走了", ("合租", "室友", "搬走")),
+    8: ("这个月刚签了新合同", ("新合同", "签合同", "签了")),
+    9: ("家里最近在搬家", ("搬家",)),
+    10: ("房租一直是我在交", ("自己交", "我在交")),
+    11: ("这周就要交房租了", ("房租", "这周")),
+    12: ("退租要结清房租", ("退租", "结清")),
+    13: ("想提前备好下季度的钱", ("下季度",)),
+    14: ("最近在比对房租价格", ("价格",)),
+    15: ("合同马上要到期了", ("合同", "到期")),
+}
+_PUR_CONTENT_ANCHORS: dict[int, tuple[str, tuple[str, ...]]] = {
+    0: ("购房合同已经签了", ("签了", "签好", "已签", "签完")),  # C2 audit: 已签好/已签 variants
+    1: ("开发商催着交房款", ("开发商",)),
+    2: ("房子首付还差一点", ("首付",)),
+    3: ("贷款审批需要购房提取记录", ("审批", "提取记录")),
+    4: ("买房的钱下个月就要付", ("房款",)),
+    5: ("二手房过户手续快办完了", ("过户",)),
+    6: ("新房装修款也等着这笔钱", ("装修",)),
+    7: ("公积金贷款审批要用到提取凭证", ("凭证", "审批")),
+    8: ("最近在办房产过户", ("过户", "房产")),
+    9: ("家里商量好了要买房", ("买房", "商量")),
+    10: ("开发商这周催款", ("开发商", "催款")),
+    11: ("最近在准备购房材料", ("购房材料", "材料都", "准备得差不多")),
+    12: ("这周要交最后一笔房款", ("房款", "最后一笔")),
+    13: ("想核对购房发票金额", ("发票",)),
+    14: ("最近在跑贷款审批", ("审批", "跑贷款")),
+    15: ("合同补充协议刚签完", ("补充协议", "协议")),
+}
+
+# C2 owner ruling (2026-08-09): the union acceptance set (content family ∪
+# detail family) extends to the pur strata (and the rent table completes the
+# set so the mechanism is uniform wherever a detail table exists). Anchor
+# phrases deliberately avoid the generic business vocabulary AND the 3-fact
+# phrasing tokens (身份证/合同号/金额/提取/申请/购房/公积金/办理/手续…), so a
+# facts-only realization can never satisfy the anchor by accident.
+_PUR_DETAIL_ANCHORS: dict[int, tuple[str, ...]] = {
+    0: ("过户手续", "办完"),
+    1: ("商量", "说好"),
+    2: ("开发商", "催"),
+    3: ("材料都", "准备得差不多"),
+    4: ("交房",),
+    5: ("首付", "最后一笔"),
+    6: ("中介",),
+    7: ("装修方案", "装修"),
+    8: ("递上",),
+    9: ("凑",),
+    10: ("偏",),
+    11: ("优惠", "月底"),
+    12: ("核对",),
+    13: ("过户材料",),
+    14: ("发票", "还没拿"),
+    15: ("放款",),
+}
+_RENT_DETAIL_ANCHORS: dict[int, tuple[str, ...]] = {
+    0: ("搬进", "新租"),
+    1: ("搬家", "定下来"),
+    2: ("我在交", "自己交"),
+    3: ("房租", "到期"),
+    4: ("涨房租", "涨"),
+    5: ("老小区", "单位附近"),
+    6: ("人口多", "开销"),
+    7: ("工资", "还没发"),
+    8: ("催得", "房东"),
+    9: ("续签", "一年"),
+    10: ("家具", "置办"),
+    11: ("换工作", "工作地点"),
+    12: ("租约", "到期"),
+    13: ("房租账单", "账单"),
+    14: ("换房子", "考虑"),
+    15: ("续租", "房东"),
+}
+_C2_ANCHOR_TABLES: dict[str, dict[int, tuple[str, tuple[str, ...]]]] = {
+    "account_balance_query": _ABQ_CONTENT_ANCHORS,
+    "loan_repayment_query": _LRQ_CONTENT_ANCHORS,
+    "withdrawal_for_rent": _RENT_CONTENT_ANCHORS,
+    "withdrawal_for_purchase": _PUR_CONTENT_ANCHORS,
+}
+
+# abq×Finish L1 phrase-set extension (orchestrator ruling, C2): the
+# acceptable set for this stratum's skeletons is content family ∪ detail
+# family (expert §3.3's 2-4 phrase-set scheme; no extra review layer). The
+# detail-family index mirrors the opening module's ``_detail_for`` offset
+# rule so the union is per-skeleton deterministic. Other strata keep the
+# content-only acceptance set (their 10/10 retest stands unchanged).
+_ABQ_DETAIL_ANCHORS: dict[int, tuple[str, ...]] = {
+    0: ("工资",),
+    1: ("核对", "账目"),
+    2: ("开销", "明细", "支出"),
+    3: ("流水", "出入"),
+    4: ("支出", "统计"),
+    5: ("银行卡", "换过"),
+    6: ("缴存", "基数"),
+    7: ("大房子",),
+    8: ("贷款",),
+    9: ("缴存", "到账"),
+    10: ("大支出",),
+    11: ("缴存", "核实"),
+    12: ("缴存", "打印"),
+    13: ("手机号", "绑定"),
+    14: ("凭证",),
+    15: ("缴存", "基数"),
+}
+
+_DETAIL_SPEECH_OFFSETS: dict[str, int] = {
+    "direct_handle": 0,
+    "ask_procedure": 1,
+    "query_status": 2,
+    "request_human": 3,
+}
+_DETAIL_REGISTER_OFFSETS: dict[str, int] = {
+    "formal": 0,
+    "colloquial": 1,
+    "dialect": 0,
+    "typo": 1,
+    "colloquial_vague": 2,
+}
+
+
+_DETAIL_TABLES: dict[str, dict[int, tuple[str, ...]]] = {
+    "account_balance_query": _ABQ_DETAIL_ANCHORS,
+    "withdrawal_for_purchase": _PUR_DETAIL_ANCHORS,
+    "withdrawal_for_rent": _RENT_DETAIL_ANCHORS,
+}
+
+
+def _detail_phrases(plan: opening.OpeningPlan) -> tuple[str, ...]:
+    """The skeleton's detail-family acceptable phrases (mirror of the opening
+    module's deterministic detail index). Returns () when the task type has
+    no detail table (lrq×Esc keeps the content-only acceptance set)."""
+
+    table = _DETAIL_TABLES.get(plan.task_type)
+    if table is None:
+        return ()
+    skeleton = opening._skeleton_for(plan)
+    speech_offset = _DETAIL_SPEECH_OFFSETS.get(skeleton.speech_act, 0)
+    register_offset = _DETAIL_REGISTER_OFFSETS.get(skeleton.register, 0)
+    detail_index = (skeleton.content_variant + speech_offset * 2 + register_offset) % 16
+    return table.get(detail_index, ())
+
+
+def anchor_required(plan: opening.OpeningPlan) -> bool:
+    """C2 anchor requirement applies to the five convergence strata only."""
+
+    return (plan.cell_key, plan.level) in C2_ANCHOR_STRATA
+
+
+def anchor_for(plan: opening.OpeningPlan) -> tuple[str, tuple[str, ...]]:
+    """The skeleton's semantic background anchor (label + acceptable phrases).
+    Bound by content_variant (0-15) so different skeletons of the same stratum
+    carry different backgrounds; identical content families share an anchor."""
+
+    skeleton = opening._skeleton_for(plan)
+    table = _C2_ANCHOR_TABLES[plan.task_type]
+    anchor = table[skeleton.content_variant % 16]
+    return anchor
+
+
+def check_anchor_survival(plan: opening.OpeningPlan, text: str) -> tuple[bool, str]:
+    """Simple lexical post-check (expert §3.3): any pre-registered acceptable
+    phrase of the skeleton's anchor passing means the background survived.
+    The acceptance set is content-family ∪ detail-family wherever a detail
+    table exists (abq/rent/pur — C2 rulings); lrq strata keep content-only.
+    Degenerate "business + procedures" texts and facts-only renderings never
+    satisfy the sets (phrases avoid generic business and fact-phrasing
+    vocabulary by construction)."""
+
+    if not anchor_required(plan):
+        return True, "anchor:not_applicable"
+    _label, phrases = anchor_for(plan)
+    phrases = phrases + _detail_phrases(plan)
+    for phrase in phrases:
+        if phrase in text:
+            return True, "anchor:PASS"
+    return False, "anchor:missing"
+
+
+# C2 semantic length exception (expert §4, receipt binding, owner amendment
+# 2026-08-09: 88 -> 100): withdrawal_for_purchase L1 with EXACTLY the three
+# dense facts (id + contract + amount) gets a 100-char single-sentence cap;
+# everything else stays at 80. The predicate is semantic (rebuilt facts),
+# never task-id/split/outcome special cased; the exception applies across
+# train/dev/holdout/reserve uniformly. 100 matches the P3 precedent for
+# fact-dense semantic classes (expert §4.2) and absorbs the anchor-induced
+# natural output range (88-102) observed in the D retest.
+LENGTH_EXCEPTION_CAP = 100
+LENGTH_EXCEPTION_PATHS = frozenset(
+    {
+        "user_profile.id_number",
+        "case_context.contract_number",
+        "case_context.requested_amount",
+    }
+)
+
+
+def _opening_cap(plan: opening.OpeningPlan, facts: Mapping[str, Any]) -> int:
+    if (
+        plan.task_type == "withdrawal_for_purchase"
+        and plan.level == "L1"
+        and set(facts) == LENGTH_EXCEPTION_PATHS
+    ):
+        return LENGTH_EXCEPTION_CAP
+    return MAX_OPENING_CHARS
 
 _ID18_RE = re.compile(r"\d{17}[\dXx]")
 _CONTRACT_RE = re.compile(r"CONTRACT_[0-9_]+")
@@ -348,37 +650,35 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def require_owner_receipt(receipt_path: Path) -> dict[str, Any]:
-    """Validate the exact T3B owner authorization receipt (C-stage small batch).
+    """Validate an owner authorization receipt (C or C2, sha-pinned).
 
-    The expected SHA-256 is pinned to the owner-authorized document; any
-    drift fails closed. Field checks are defense-in-depth: document identity,
-    authorization boundaries (opening realization only — no cuda/training/
-    eval/holdout/k8/bulk), and the exact bindings (provider model, call
-    budget, llm_required mode, acceptance targets).
+    The SHA-256 identifies the document; the per-receipt expectation (status,
+    decision id, call budget) is checked against the pinned registry. Field
+    checks are defense-in-depth: document identity, authorization boundaries
+    (opening realization only — no cuda/training/eval/holdout/k8/bulk), and
+    the exact bindings (provider model, call budget; opening_mode and
+    acceptance targets when the receipt carries them).
     """
 
-    if OWNER_RECEIPT_SHA256 is None:
-        raise T3BLiveError(
-            "live provider realization blocked: the P5-T3B owner receipt hash is "
-            "not pinned yet (C-stage scope); this lane runs scripted/stub/offline "
-            "providers only and never calls a provider"
-        )
-    assert OWNER_RECEIPT_SHA256 is not None
+    if not PINNED_RECEIPTS:
+        raise T3BLiveError("live provider realization blocked: no receipt pins configured")
     if not receipt_path.is_file():
         raise T3BLiveError(
             f"live provider realization blocked: owner receipt missing; "
             f"expected {_relative(receipt_path)}"
         )
     actual = file_sha256(receipt_path)
-    _require(
-        actual == OWNER_RECEIPT_SHA256,
-        f"owner receipt SHA-256 drift: {actual} != {OWNER_RECEIPT_SHA256}",
-    )
+    expectation = PINNED_RECEIPTS.get(actual)
+    if expectation is None:
+        raise T3BLiveError(
+            f"owner receipt SHA-256 drift (not pinned): {actual} "
+            f"(expected one of {sorted(PINNED_RECEIPTS)})"
+        )
     receipt = _json_object(receipt_path)
     _require(receipt.get("document_type") == AUTHORIZED_DOCUMENT_TYPE, "document_type")
-    _require(receipt.get("status") == AUTHORIZED_STATUS, "status")
+    _require(receipt.get("status") == expectation.status, "status")
     _require(
-        receipt.get("owner_decision_id") == AUTHORIZED_OWNER_DECISION_ID,
+        receipt.get("owner_decision_id") == expectation.owner_decision_id,
         "owner_decision_id",
     )
     _require(receipt.get("decision_recorded_by") == "orchestrator", "decision_recorded_by")
@@ -421,15 +721,16 @@ def require_owner_receipt(receipt_path: Path) -> dict[str, Any]:
             f"exact_bindings.provider_model != {EXPECTED_PROVIDER_MODEL}",
         )
         _require(
-            int(bindings.get("provider_call_budget_cap") or 0) == AUTHORIZED_PROVIDER_CALL_BUDGET,
-            f"exact_bindings.provider_call_budget_cap != {AUTHORIZED_PROVIDER_CALL_BUDGET}",
+            int(bindings.get("provider_call_budget_cap") or 0) == expectation.provider_call_budget,
+            f"exact_bindings.provider_call_budget_cap != {expectation.provider_call_budget}",
         )
-        _require(
-            "llm_required" in str(bindings.get("opening_mode") or ""),
-            "exact_bindings.opening_mode must be llm_required",
-        )
+        if expectation.requires_opening_mode or "opening_mode" in bindings:
+            _require(
+                "llm_required" in str(bindings.get("opening_mode") or ""),
+                "exact_bindings.opening_mode must be llm_required",
+            )
         targets = bindings.get("acceptance_targets")
-        if isinstance(targets, Mapping):
+        if isinstance(targets, Mapping) and expectation.requires_acceptance_targets:
             # receipt key -> runner target key
             for receipt_key, runner_key in (
                 ("first_call_acceptance", "first_call_min"),
@@ -782,7 +1083,8 @@ def build_realization_prompt(
     # The dedicated rule forces a declarative form (or all info before the
     # question mark). Contract itself stays frozen.
     requirements = [
-        "1. 开场白一句话、单行,不超过 80 字(按中文字符计),自然口语,不要书面腔。",
+        f"1. 开场白一句话、单行,不超过 {_opening_cap(plan, facts)} 字(按中文字符计),自然口语,"
+        "不要书面腔。",
         "2. 整句只允许一个结束标点（句号或问号）收尾；问号/感叹号后不得再接任何内容，"
         "不要用问号或感叹号分句。",
     ]
@@ -790,6 +1092,12 @@ def build_realization_prompt(
         requirements.append(
             "3. 询问手续/流程时请用陈述句表达（如想咨询一下需要哪些手续），不要使用问号；"
             "确需使用问句时，所有信息必须放在问号之前，问号后不得再接任何内容。"
+        )
+    if anchor_required(plan):
+        anchor_label, _phrases = anchor_for(plan)
+        requirements.append(
+            f"{len(requirements) + 1}. 必须保留至少一个与下列背景等价的具体描述"
+            f"（如：{anchor_label}），不得退化为只说业务名称和办理手续。"
         )
     requirements.extend(
         [
@@ -824,10 +1132,12 @@ def build_realization_prompt(
 # ---------------------------------------------------------------------------
 
 
-def check_opening_contract(text: str) -> tuple[bool, str]:
-    """T3a 同款 style contract: non-empty, one line, one sentence, ≤80 chars."""
+def check_opening_contract(text: str, *, max_chars: int = MAX_OPENING_CHARS) -> tuple[bool, str]:
+    """T3a 同款 style contract: non-empty, one line, one sentence, ≤max_chars
+    (default 80; C2 semantic exception raises it to 88 for the pur 3-fact L1
+    class only — see ``_opening_cap``)."""
 
-    check = expression.verify_opening_style(text, max_chars=MAX_OPENING_CHARS)
+    check = expression.verify_opening_style(text, max_chars=max_chars)
     if check.valid:
         return True, "contract:PASS"
     return False, f"contract:{check.reason}"
@@ -1286,7 +1596,26 @@ def _realize_plan_impl(
             continue
 
         text = _strip_quotes(response.text)
-        ok, reason = check_opening_contract(text)
+        ok, reason = check_opening_contract(text, max_chars=_opening_cap(plan, facts))
+        if not ok:
+            rejected.append(reason)
+            ledger.record(
+                _call_row(
+                    plan_id=plan.plan_id,
+                    task_id=task_id,
+                    call_index=call_index,
+                    rewrite_count=rewrite_count,
+                    prompt_sha256=prompt_sha,
+                    mode=mode,
+                    source=source,
+                    response=response,
+                    result="rejected",
+                    reason=reason,
+                )
+            )
+            continue
+
+        ok, reason = check_anchor_survival(plan, text)
         if not ok:
             rejected.append(reason)
             ledger.record(

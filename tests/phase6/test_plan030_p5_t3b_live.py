@@ -529,6 +529,361 @@ def test_c_receipt_accepts_and_tamper_rejects(tmp_path: Path) -> None:
         live.require_owner_receipt(tampered)
 
 
+def test_c2_receipt_accepts() -> None:
+    """The C2 receipt (narrow repair + revalidation) passes with its own
+    bindings: 186-call budget, C2 status/decision id."""
+
+    receipt = (
+        REPO_ROOT
+        / "phase6/artifacts/plan030_p5_t3b_live_c2_evidence"
+        / "owner_c2_authorization_receipt.json"
+    )
+    assert receipt.is_file()
+    payload = live.require_owner_receipt(receipt)
+    assert payload["status"] == "AUTHORIZED_P5_T3B_C2_TARGETED_REPAIR_REVALIDATION_ONLY"
+    assert payload["exact_bindings"]["provider_call_budget_cap"] == 250
+    assert live.PINNED_RECEIPTS[live.RECEIPT_C2_SHA].provider_call_budget == 250
+    # a C receipt cannot pass as C2 and vice versa (field expectations bound
+    # to the pinned sha)
+    c_receipt = (
+        REPO_ROOT
+        / "phase6/artifacts/plan030_p5_t3b_live_c_evidence"
+        / "owner_c_provider_authorization_receipt.json"
+    )
+    c_payload = live.require_owner_receipt(c_receipt)
+    assert c_payload["status"] == "AUTHORIZED_P5_T3B_C_LIVE_REALIZATION_ONLY"
+
+
+# ---------------------------------------------------------------------------
+# C2 narrow fixes: anchors (1a), 88-char semantic cap (1b), symmetric
+# cross-split (1c)
+# ---------------------------------------------------------------------------
+
+
+def test_c2_anchor_hit_miss_and_stratum_restriction() -> None:
+    stratum = next(
+        r
+        for r in ROWS
+        if (r.plan.cell_key, r.plan.level) in live.C2_ANCHOR_STRATA
+        and r.plan.split == "train"
+    )
+    assert live.anchor_required(stratum.plan)
+    label, phrases = live.anchor_for(stratum.plan)
+    assert phrases
+    # the skeleton's own reference hits its anchor (self-consistency)
+    ok, reason = live.check_anchor_survival(stratum.plan, stratum.opening_text)
+    assert ok, f"{stratum.plan.plan_id}: {reason} (anchor={label})"
+    # a degenerate "business + procedures" text misses every anchor
+    degenerate = "您好，我想查询公积金账户余额，请问需要办理什么手续？"
+    ok, reason = live.check_anchor_survival(stratum.plan, degenerate)
+    assert not ok and reason == "anchor:missing"
+    # a different background family misses this skeleton's anchor (strictness;
+    # if the family happens to collide, fall back to the degenerate text)
+    other_family = "您好，单位马上要发年中奖了，我想查询公积金账户余额。"
+    if any(phrase in other_family for phrase in live.anchor_for(stratum.plan)[1]):
+        other_family = degenerate
+    ok, reason = live.check_anchor_survival(stratum.plan, other_family)
+    assert not ok and reason == "anchor:missing"
+    # non-stratum plans are not anchor-required
+    outside = next(
+        r
+        for r in ROWS
+        if (r.plan.cell_key, r.plan.level) not in live.C2_ANCHOR_STRATA
+        and r.plan.split == "train"
+    )
+    assert not live.anchor_required(outside.plan)
+    ok, reason = live.check_anchor_survival(outside.plan, degenerate)
+    assert ok and reason == "anchor:not_applicable"
+
+
+def test_c2_abqfin_l1_anchor_detail_union() -> None:
+    """C2 ruling: abq×Finish L1 accepts content-family OR detail-family
+    phrases; other strata keep the content-only acceptance set."""
+
+    row = next(
+        r
+        for r in ROWS
+        if r.plan.cell_key == "account_balance_query×Finish"
+        and r.plan.level == "L1"
+        and r.plan.split == "train"
+    )
+    content_phrases = live.anchor_for(row.plan)[1]
+    detail_phrases = live._detail_phrases(row.plan)
+    assert detail_phrases
+    extra = [p for p in detail_phrases if p not in content_phrases]
+    assert extra, "need a detail-only phrase for the union test"
+    text = f"您好，我想查询公积金账户余额，{extra[0]}，请问需要什么手续？"
+    assert not any(p in text for p in content_phrases)
+    ok, reason = live.check_anchor_survival(row.plan, text)
+    assert ok and reason == "anchor:PASS"
+    # the union never accepts the degenerate business-only form
+    degenerate = "您好，我想查询公积金账户余额，请问需要办理什么手续？"
+    ok, reason = live.check_anchor_survival(row.plan, degenerate)
+    assert not ok and reason == "anchor:missing"
+    # lrq strata (no detail table) keep the content-only acceptance set: the
+    # same abq-detail phrase does not satisfy an lrq×Esc skeleton
+    lrq = next(
+        r
+        for r in ROWS
+        if (r.plan.cell_key, r.plan.level) == ("loan_repayment_query×Escalate", "L1")
+        and r.plan.split == "train"
+    )
+    ok, reason = live.check_anchor_survival(lrq.plan, text)
+    assert not ok and reason == "anchor:missing"
+
+
+def test_c2_pur_stratum_anchors_and_rent_detail_union() -> None:
+    """C2 owner ruling: pur×Finish L1 / pur×FWR L1 join the anchor strata;
+    facts-only renderings never satisfy a pur anchor; rent×Finish L2 accepts
+    its detail family too."""
+
+    pur = next(
+        r
+        for r in ROWS
+        if (r.plan.cell_key, r.plan.level)
+        in (("withdrawal_for_purchase×Finish", "L1"), ("withdrawal_for_purchase×FinishWithRefusal", "L1"))
+        and r.plan.split == "train"
+        and set(_facts_of(r)) == live.LENGTH_EXCEPTION_PATHS
+    )
+    assert live.anchor_required(pur.plan)
+    ok, reason = live.check_anchor_survival(pur.plan, pur.opening_text)
+    assert ok, f"{pur.plan.plan_id}: {reason}"
+    # facts-only 3-fact rendering misses every pur anchor (fact-phrasing
+    # tokens 合同号/金额/身份证 are deliberately absent from the sets)
+    facts_only = (
+        "我的身份证号是110101199003078888，购房合同号是CONTRACT_2026_3728，"
+        "提取金额50000元，想咨询办理公积金购房提取需要哪些手续。"
+    )
+    ok, reason = live.check_anchor_survival(pur.plan, facts_only)
+    assert not ok and reason == "anchor:missing"
+    # degenerate business-only form also misses
+    ok, reason = live.check_anchor_survival(
+        pur.plan, "您好，我想办理公积金购房提取，请问需要什么手续？"
+    )
+    assert not ok and reason == "anchor:missing"
+    # rent×Finish L2 accepts a detail-family-only phrase
+    rent = next(
+        r
+        for r in ROWS
+        if (r.plan.cell_key, r.plan.level) == ("withdrawal_for_rent×Finish", "L2")
+        and r.plan.split == "train"
+    )
+    detail = live._detail_phrases(rent.plan)
+    assert detail
+    extra = [p for p in detail if p not in live.anchor_for(rent.plan)[1]]
+    assert extra
+    text = f"您好，想办理公积金租房提取，{extra[0]}，需要什么手续？"
+    ok, reason = live.check_anchor_survival(rent.plan, text)
+    assert ok and reason == "anchor:PASS"
+
+
+def test_c2_anchor_phrase_audit_variants() -> None:
+    """C2 audit (orchestrator ruling): paraphrase variants of known families
+    are accepted (签好/已签/签完 for the 签合同 family), while facts-only and
+    degenerate texts still miss every pur anchor."""
+
+    pur0 = next(
+        r
+        for r in ROWS
+        if r.plan.cell_key == "withdrawal_for_purchase×Finish"
+        and r.plan.level == "L1"
+        and "签了" in live.anchor_for(r.plan)[1]
+    )
+    assert live.anchor_for(pur0.plan)[1] == ("签了", "签好", "已签", "签完")
+    for variant in ("购房合同已签好", "购房合同已签", "购房合同已经签完"):
+        text = f"您好，{variant}，我的身份证号是110101199003078888，想办理公积金购房提取。"
+        ok, reason = live.check_anchor_survival(pur0.plan, text)
+        assert ok, f"{variant}: {reason}"
+    # facts-only 3-fact rendering still misses (no 签-verb in the fact phrase)
+    facts_only = (
+        "我的身份证号是110101199003078888，购房合同号是CONTRACT_2026_3728，"
+        "提取金额50000元，想咨询办理公积金购房提取需要哪些手续。"
+    )
+    ok, reason = live.check_anchor_survival(pur0.plan, facts_only)
+    assert not ok and reason == "anchor:missing"
+
+
+def test_c2_anchor_self_consistency_all_references() -> None:
+    """Every reference of the five strata hits its own skeleton anchor
+    (the anchor is derived from the reference's content family)."""
+
+    checked = 0
+    for row in ROWS:
+        if not live.anchor_required(row.plan):
+            continue
+        checked += 1
+        ok, reason = live.check_anchor_survival(row.plan, row.opening_text)
+        assert ok, f"{row.plan.plan_id}: {reason} (anchor={live.anchor_for(row.plan)[0]})"
+    assert checked == 685  # frozen census stratum population (7 strata)
+
+
+def test_c2_anchor_prompt_requirement() -> None:
+    stratum = next(
+        r for r in ROWS if live.anchor_required(r.plan) and r.plan.split == "train"
+    )
+    base, persona, tpid, _ruid = live._rebuild_base(stratum)
+    hidden = base.hidden_truth.model_dump()
+    facts = dict(live.facts_to_reveal(hidden, base.reveal_policy))
+    prompt = live.build_realization_prompt(
+        plan=stratum.plan,
+        persona=persona,
+        facts=facts,
+        third_party_id=tpid,
+        reference_opening=stratum.opening_text,
+        reference_contains_third_party_id=bool(tpid and tpid in stratum.opening_text),
+    )
+    assert "必须保留至少一个与下列背景等价的具体描述" in prompt
+    assert "不得退化为只说业务名称和办理手续" in prompt
+    label, _phrases = live.anchor_for(stratum.plan)
+    assert label in prompt
+    # non-stratum prompt carries no anchor requirement
+    outside = next(
+        r
+        for r in ROWS
+        if not live.anchor_required(r.plan) and r.plan.split == "train"
+    )
+    base2, persona2, tpid2, _ruid2 = live._rebuild_base(outside)
+    hidden2 = base2.hidden_truth.model_dump()
+    facts2 = dict(live.facts_to_reveal(hidden2, base2.reveal_policy))
+    prompt2 = live.build_realization_prompt(
+        plan=outside.plan,
+        persona=persona2,
+        facts=facts2,
+        third_party_id=tpid2,
+        reference_opening=outside.opening_text,
+        reference_contains_third_party_id=bool(tpid2 and tpid2 in outside.opening_text),
+    )
+    assert "必须保留至少一个与下列背景等价的具体描述" not in prompt2
+
+
+def test_c2_100_cap_predicate_and_contract_boundary() -> None:
+    # predicate: only pur + L1 + exactly {id, contract, amount} gets 100
+    pur3 = next(
+        r
+        for r in ROWS
+        if r.plan.task_type == "withdrawal_for_purchase" and r.plan.level == "L1"
+        and set(_facts_of(r)) == live.LENGTH_EXCEPTION_PATHS
+    )
+    assert live._opening_cap(pur3.plan, _facts_of(pur3)) == 100
+    # same cell/level with 2 facts stays at 80
+    pur2 = next(
+        r
+        for r in ROWS
+        if r.plan.task_type == "withdrawal_for_purchase" and r.plan.level == "L1"
+        and len(_facts_of(r)) == 2
+    )
+    assert live._opening_cap(pur2.plan, _facts_of(pur2)) == 80
+    # L2 with 3 facts stays at 80; other task types stay at 80
+    pur_l2 = next(
+        r
+        for r in ROWS
+        if r.plan.task_type == "withdrawal_for_purchase" and r.plan.level == "L2"
+        and r.plan.split == "train"
+    )
+    assert live._opening_cap(pur_l2.plan, _facts_of(pur_l2)) == 80
+    abq = _row(P_ONE_SHOT)
+    assert live._opening_cap(abq.plan, _facts_of(abq)) == 80
+    # contract boundary: 100 passes under the exception, 101 fails; 80/81 for
+    # the default cap
+    ok, reason = live.check_opening_contract("好" * 100, max_chars=100)
+    assert ok, reason
+    ok, reason = live.check_opening_contract("好" * 101, max_chars=100)
+    assert not ok and "exceeds 100 chars (got 101)" in reason
+    ok, reason = live.check_opening_contract("好" * 80, max_chars=80)
+    assert ok, reason
+    ok, reason = live.check_opening_contract("好" * 81, max_chars=80)
+    assert not ok and "exceeds 80 chars (got 81)" in reason
+    # the prompt advertises the semantic cap for the exception class
+    base, persona, tpid, _ruid = live._rebuild_base(pur3)
+    hidden = base.hidden_truth.model_dump()
+    facts = dict(live.facts_to_reveal(hidden, base.reveal_policy))
+    prompt = live.build_realization_prompt(
+        plan=pur3.plan,
+        persona=persona,
+        facts=facts,
+        third_party_id=tpid,
+        reference_opening=pur3.opening_text,
+        reference_contains_third_party_id=bool(tpid and tpid in pur3.opening_text),
+    )
+    assert "不超过 100 字" in prompt
+    prompt_abq = live.build_realization_prompt(
+        plan=abq.plan,
+        persona=persona,
+        facts=_facts_of(abq),
+        third_party_id=tpid,
+        reference_opening=abq.opening_text,
+        reference_contains_third_party_id=bool(tpid and tpid in abq.opening_text),
+    )
+    assert "不超过 80 字" in prompt_abq
+
+
+def _gate_row(
+    task_id: str,
+    split: str,
+    text: str,
+    *,
+    skeleton: str,
+    sig: str,
+    speech: str = "direct_handle",
+) -> near_dup.AcceptedRow:
+    return near_dup.AcceptedRow(
+        task_id=task_id,
+        cell_key="account_balance_query×Finish",
+        level="L1",
+        split=split,
+        opening_text=text,
+        normalized_text=near_dup.normalize_opening(text),
+        skeleton_id=skeleton,
+        usage_cap=7,
+        semantic_signature=sig,
+        family_id="fam_test",
+        speech_act=speech,
+        discourse_order="business_first",
+        register="formal",
+        content_variant=0,
+        behavior="",
+        auth_stance="",
+    )
+
+
+_BAND_A = "您好，我想查询公积金账户余额，麻烦尽快办理。"
+_BAND_B = "您好，我想查询公积金账户余额，麻烦尽快办理就行。"  # sim ~0.886
+_BAND_C = "您好，我想查询公积金账户余额，麻烦尽快办。"  # sim ~0.825
+
+
+def test_c2_cross_split_symmetric_gate() -> None:
+    """Cross-split 0.85 fires in BOTH registration directions (C2 1c)."""
+
+    # direction 1: holdout candidate vs registered train (pre-existing)
+    gate1 = near_dup.NearDupGate(_SPACE)
+    gate1.register(_gate_row("train_1", "train", _BAND_A, skeleton="sk_a", sig="sig_a"))
+    verdict = gate1.check(
+        _gate_row("hold_1", "holdout", _BAND_B, skeleton="sk_b", sig="sig_b", speech="ask_procedure")
+    )
+    assert not verdict.ok and verdict.reason == "cross_split_reject", verdict.detail
+    # direction 2: train candidate vs registered holdout (NEW symmetric side)
+    gate2 = near_dup.NearDupGate(_SPACE)
+    gate2.register(_gate_row("hold_2", "holdout", _BAND_A, skeleton="sk_c", sig="sig_c"))
+    verdict = gate2.check(
+        _gate_row("train_2", "train", _BAND_B, skeleton="sk_d", sig="sig_d", speech="ask_procedure")
+    )
+    assert not verdict.ok and verdict.reason == "cross_split_reject", verdict.detail
+    # control: below 0.85 passes in both directions
+    gate3 = near_dup.NearDupGate(_SPACE)
+    gate3.register(_gate_row("train_3", "train", _BAND_A, skeleton="sk_e", sig="sig_e"))
+    verdict = gate3.check(
+        _gate_row("hold_3", "holdout", _BAND_C, skeleton="sk_f", sig="sig_f", speech="ask_procedure")
+    )
+    assert verdict.ok, verdict.detail
+    # control: same-split pairs never hit the cross-split guard
+    gate4 = near_dup.NearDupGate(_SPACE)
+    gate4.register(_gate_row("train_4", "train", _BAND_A, skeleton="sk_g", sig="sig_g"))
+    verdict = gate4.check(
+        _gate_row("train_5", "train", _BAND_B, skeleton="sk_h", sig="sig_h", speech="ask_procedure")
+    )
+    assert verdict.ok, verdict.detail
+
+
 # ---------------------------------------------------------------------------
 # Dry-run statistics shape (offline realizer; the three metrics computable)
 # ---------------------------------------------------------------------------
