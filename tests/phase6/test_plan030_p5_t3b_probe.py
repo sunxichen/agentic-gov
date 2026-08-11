@@ -34,7 +34,7 @@ import phase6.plan030_p5_t3b_probe_freeze as freeze  # noqa: E402
 EVIDENCE = (
     REPO_ROOT
     / "phase6/artifacts/plan030_p5_t3b_learnability_probe_evidence"
-    / "freeze"
+    / "freeze_v2"
 )
 MEMBERS = REPO_ROOT / "phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl"
 RECEIPT = (
@@ -333,3 +333,51 @@ def test_m2_not_authorized_aligned_with_receipt() -> None:
     assert "cuda" not in freeze.NOT_AUTHORIZED
     assert "grpo" in freeze.NOT_AUTHORIZED
     assert "formal_eval" in freeze.NOT_AUTHORIZED
+
+
+def test_episode_ids_file_filter(tmp_path: Path) -> None:
+    """W12 (repin): ``--episode-ids-file`` filters the worker subset to the
+    listed episode ids (pur×Esc L1 wave-1 re-run = 10 tasks x 8 = 80); the
+    deterministic dual-shard partition splits them 40+40 so each shard runs
+    its own half (fail-closed on unknown ids)."""
+    contract = _load_contract()
+    pur_w1 = [
+        row
+        for row in contract.schedule
+        if row["cell"] == "withdrawal_for_purchase×Escalate"
+        and row["difficulty_level"] == "L1"
+        and str(row.get("wave")) == "1"
+    ]
+    assert len({row["task_id"] for row in pur_w1}) == 10
+    assert len(pur_w1) == 80
+    ids_file = tmp_path / "episode_ids.txt"
+    ids_file.write_text(
+        "\n".join(str(row["episode_id"]) for row in pur_w1) + "\n", encoding="utf-8"
+    )
+    episode_ids = executor.resolve_episode_ids(
+        EVIDENCE, episode_ids_file=ids_file
+    )
+    assert episode_ids == {str(row["episode_id"]) for row in pur_w1}
+    partition = freeze.deterministic_two_worker_partition(contract, episode_ids=episode_ids)
+    assert len(partition["0"]) == 40 and len(partition["1"]) == 40
+    assert set(partition["0"]) | set(partition["1"]) == episode_ids
+    assert not (set(partition["0"]) & set(partition["1"]))
+
+
+def test_episode_ids_file_invalid_fail_closed(tmp_path: Path) -> None:
+    """W12 (repin): an unknown episode id or the wave1-only combination fails
+    closed (never silently dropped / never an ambiguous subset)."""
+    ids_file = tmp_path / "bad_ids.txt"
+    ids_file.write_text("P5-T3B-PROBE-E99999\nP5-T3B-PROBE-E00000\n", encoding="utf-8")
+    with pytest.raises(executor.T3bExecutorError, match="unknown episode ids"):
+        executor.resolve_episode_ids(EVIDENCE, episode_ids_file=ids_file)
+    with pytest.raises(
+        executor.T3bExecutorError, match="mutually exclusive"
+    ):
+        executor.resolve_episode_ids(
+            EVIDENCE, wave1_only=True, episode_ids_file=ids_file
+        )
+    empty_file = tmp_path / "empty_ids.txt"
+    empty_file.write_text("", encoding="utf-8")
+    with pytest.raises(executor.T3bExecutorError, match="no episode ids"):
+        executor.resolve_episode_ids(EVIDENCE, episode_ids_file=empty_file)

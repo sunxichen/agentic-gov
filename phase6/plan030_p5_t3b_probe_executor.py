@@ -32,12 +32,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
+
 # Side-effect registration for TaskTypeRegistry.
 import agentic_gov.task_types.housing_fund  # noqa: F401
 from agentic_gov.reward.schemas import RewardConfig
 from agentic_gov.reward.v3_config_binding import build_v3_config_binding
 from agentic_gov.runtime.episode_runner import EpisodeResult, MultiTurnEpisodeRunner
-from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
 from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dirs
 from agentic_gov.sandbox import Sandbox
 from agentic_gov.schemas.task import CanonicalTask
@@ -104,7 +105,9 @@ __all__ = [
     "main",
     "materialize_t3b_tasks",
     "merge_pairs",
+    "read_episode_ids_file",
     "remeasure_model_identities",
+    "resolve_episode_ids",
     "run_host_preflight",
     "run_worker",
 ]
@@ -334,6 +337,63 @@ def _load_contract(data_dir: Path) -> FreezeContract:
         data_dir / SCHEDULE_FILE,
         wave1_path=data_dir / WAVE1_SCHEDULE_FILE,
     )
+
+
+def read_episode_ids_file(path: Path) -> set[str]:
+    """Read one episode_id per line (blank lines / whitespace ignored).
+
+    Fail-closed: an empty file or a file with no valid ids raises (the caller
+    must never run an empty subset silently).
+    """
+    if not path.is_file():
+        raise T3bExecutorError(f"episode-ids file missing: {path}")
+    ids: set[str] = set()
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        token = line.strip()
+        if not token:
+            continue
+        if any(ch.isspace() for ch in token):
+            raise T3bExecutorError(
+                f"episode-ids file line {line_no} is not a bare episode_id: {token!r}"
+            )
+        ids.add(token)
+    if not ids:
+        raise T3bExecutorError(f"episode-ids file contains no episode ids: {path}")
+    return ids
+
+
+def resolve_episode_ids(
+    data_dir: Path,
+    *,
+    wave1_only: bool = False,
+    episode_ids_file: Path | None = None,
+) -> set[str] | None:
+    """Resolve the episode subset for a worker invocation (fail-closed).
+
+    ``--wave1-only`` and ``--episode-ids-file`` are mutually exclusive; an
+    episode-ids file is validated against the frozen schedule (unknown ids are
+    rejected, never silently dropped).  ``None`` means "the full schedule".
+    """
+    if wave1_only and episode_ids_file is not None:
+        raise T3bExecutorError("--wave1-only and --episode-ids-file are mutually exclusive")
+    contract = _load_contract(data_dir)
+    if episode_ids_file is not None:
+        episode_ids = read_episode_ids_file(episode_ids_file)
+        schedule_ids = {str(row["episode_id"]) for row in contract.schedule}
+        unknown = episode_ids - schedule_ids
+        if unknown:
+            raise T3bExecutorError(
+                f"episode-ids file references unknown episode ids "
+                f"(not in the frozen schedule): {sorted(unknown)[:5]}"
+            )
+        return episode_ids
+    if wave1_only:
+        wave1 = [row for row in contract.schedule if str(row.get("wave")) == "1"]
+        episode_ids = {str(row["episode_id"]) for row in wave1}
+        if len(episode_ids) != WAVE1_EPISODES:
+            raise T3bExecutorError(f"wave-1 episode set {len(episode_ids)} != {WAVE1_EPISODES}")
+        return episode_ids
+    return None
 
 
 def write_partition_manifest(contract: FreezeContract, path: Path) -> dict[str, Any]:
@@ -659,21 +719,16 @@ def run_worker(
     data_dir: Path = DEFAULT_EVIDENCE_DIR,
     members_path: Path = DEFAULT_MEMBERS,
     wave1_only: bool = False,
+    episode_ids_file: Path | None = None,
 ) -> dict[str, int]:
     identity = _load_identity(identity_path)
     import asyncio
 
-    episode_ids = None
-    if wave1_only:
-        contract = _load_contract(data_dir)
-        wave1 = [
-            row
-            for row in contract.schedule
-            if str(row.get("wave")) == "1"
-        ]
-        episode_ids = {str(row["episode_id"]) for row in wave1}
-        if len(episode_ids) != WAVE1_EPISODES:
-            raise T3bExecutorError(f"wave-1 episode set {len(episode_ids)} != {WAVE1_EPISODES}")
+    episode_ids = resolve_episode_ids(
+        data_dir,
+        wave1_only=wave1_only,
+        episode_ids_file=episode_ids_file,
+    )
     return asyncio.run(
         _run_worker_async(
             output_dir=output_dir,
@@ -899,6 +954,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     worker.add_argument("--shard", choices=("0", "1"), required=True)
     worker.add_argument("--episode-concurrency", type=int, default=8)
     worker.add_argument("--wave1-only", action="store_true")
+    worker.add_argument(
+        "--episode-ids-file",
+        type=Path,
+        default=None,
+        help=(
+            "file with one episode_id per line (mutually exclusive with "
+            "--wave1-only); unknown ids fail closed"
+        ),
+    )
     worker.add_argument("--data-dir", type=Path, default=DEFAULT_EVIDENCE_DIR)
     worker.add_argument("--members", type=Path, default=DEFAULT_MEMBERS)
 
@@ -929,6 +993,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             data_dir=args.data_dir,
             members_path=args.members,
             wave1_only=args.wave1_only,
+            episode_ids_file=args.episode_ids_file,
         )
         print(json.dumps(summary, sort_keys=True))
         return 0

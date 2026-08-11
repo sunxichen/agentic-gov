@@ -3,10 +3,17 @@
 CPU-only freeze builder for the T3b learnability probe: it consumes the
 frozen T3b membership manifest (``phase6/data/plan030_p5_t3b_members_v1/
 tasks.jsonl``, split=train, 1,800 tasks) and the orchestrator-recorded GPU
-receipt (sha ``5ccce876...``), and emits the execution freeze + candidate
+receipt (sha ``2dc12c94...``), and emits the execution freeze + candidate
 skeleton + 14,400-row episode schedule + the wave-1 subset (360 tasks x 8 =
 2,880 episodes) that the T3b executor (``plan030_p5_t3b_probe_executor``)
 and the result analyzer (``plan030_p5_t3b_probe_analyze``) consume.
+
+W12 repin: the canonical freeze is now r2 (``FREEZE_ID``), built from the
+current membership (pur×Esc L1 manual→frozen 70 swaps, a3f6c8e; tasks.jsonl
+sha 8fbc21c1..., membership manifest self_sha 576ed447...) into
+``freeze_v2/``.  The r1 freeze (``freeze/``) is immutable historical evidence
+consumed by the cross-freeze merge analyzer; the receipt pin and the
+authorized host token are unchanged.
 
 Scope declaration (must hold): this module never loads a model, never touches
 a GPU, never calls a provider, and never runs K8 / training / eval.  Freeze
@@ -19,17 +26,21 @@ Bindings (authoritative, read-only):
   (3,100 rows; split=train 1,800 across 12 cells x 150; may_enter_gradient
   true).  Content sha256 is bound into the freeze and re-verified by the
   executor host preflight.
+- membership partition manifest: ``phase6/data/plan030_p5_t3b_partition_v1/
+  membership_manifest.json`` (self_sha 576ed447...; pins tasks.jsonl sha
+  8fbc21c1...).  The manifest self_sha is bound into the freeze.
 - GPU receipt: ``phase6/artifacts/plan030_p5_t3b_learnability_probe_evidence/
   owner_learnability_probe_authorization_receipt.json`` (sha
-  ``5ccce876778d69522330f4483b4261f6506e21f74cb6d815255c642ddfc7b52c``;
+  ``2dc12c9412d0d209bc030c13078c14bbe8246f66a27bf5b32cc8c092436760d6``;
   episode budget 14,400; wave1 360 tasks x 8 = 2,880; agent ckpt720; host
-  autodl_digitalcnzz; JRA hybrid judge chain with adjudicator on).
+  autodl-container-7a464891ed-4ec95147; JRA hybrid judge chain with
+  adjudicator on).
 - reward-v3 binding id ``sr5-final-prepared-pool-k8-v3-r1`` (config sha
   ``5482babb...``) - the same frozen binding the sr5/sr6 K8 classification
   evidence consumed; reuse, never re-pin.
 
 Seed policy: each schedule row records ``episode_seed`` (a frozen constant
-derived from FREEZE_ID + task_id + rollout_index).  The executor/backends
+derived from freeze_id + task_id + rollout_index).  The executor/backends
 never consume it (the pair evidence records the runtime-derived binding seed
 per the sr5/sr6 K8 convention; no seed-paired / replay-equivalent claim).
 
@@ -69,7 +80,14 @@ WAVE1_TASKS = 36 * WAVE1_PER_BUCKET  # 360 (12 cells x 3 levels x 10)
 WAVE1_EPISODES = WAVE1_TASKS * K  # 2880
 WAVE2_TASKS = TRAIN_COUNT - WAVE1_TASKS  # 1440
 WAVE2_EPISODES = WAVE2_TASKS * K  # 11520
-FREEZE_ID = "p5-t3b-learnability-probe-1800x8-r1"
+# Historical r1 freeze (built against the pre-fix membership, sha 8fd82289...):
+# immutable historical evidence, never rebuilt / never overwritten.
+FREEZE_ID_R1 = "p5-t3b-learnability-probe-1800x8-r1"
+# Canonical repin (W12): r2 is built against the current membership
+# (tasks.jsonl sha 8fbc21c1... = a3f6c8e pur×Esc L1 fix; membership manifest
+# self_sha 576ed447...).  The GPU receipt pin (2dc12c94...) and the authorized
+# host token are unchanged (authorization / host identity did not change).
+FREEZE_ID = "p5-t3b-learnability-probe-1800x8-r2"
 EPISODE_PREFIX = "P5-T3B-PROBE"
 PANEL_ROLE = "P5_T3B_LEARNABILITY_PROBE"
 AGENT_IDENTITY = "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720"
@@ -88,13 +106,19 @@ RECEIPT_STATUS = "AUTHORIZED_P5_T3B_LEARNABILITY_PROBE_ONLY"
 AUTHORIZED_HOST = "autodl_digitalcnzz"
 
 DEFAULT_MEMBERS = REPO_ROOT / "phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl"
+DEFAULT_MEMBERSHIP_MANIFEST = (
+    REPO_ROOT / "phase6/data/plan030_p5_t3b_partition_v1/membership_manifest.json"
+)
 DEFAULT_RECEIPT = (
     REPO_ROOT
     / "phase6/artifacts/plan030_p5_t3b_learnability_probe_evidence"
     / "owner_learnability_probe_authorization_receipt.json"
 )
+# r2 freeze artifacts live in freeze_v2/ — the r1 freeze/ directory is
+# historical evidence for the cross-freeze merge analysis and is never
+# overwritten (discipline: historical evidence is not mutated).
 DEFAULT_EVIDENCE_DIR = (
-    REPO_ROOT / "phase6/artifacts/plan030_p5_t3b_learnability_probe_evidence" / "freeze"
+    REPO_ROOT / "phase6/artifacts/plan030_p5_t3b_learnability_probe_evidence" / "freeze_v2"
 )
 
 FREEZE_FILE = "p5_t3b_probe_execution_freeze.json"
@@ -187,8 +211,8 @@ def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     os.replace(tmp, path)
 
 
-def _freeze_epoch() -> str:
-    return FREEZE_ID.split("-r", 1)[0] + "-r1"
+def _freeze_epoch(freeze_id: str = FREEZE_ID) -> str:
+    return freeze_id.split("-r", 1)[0] + "-r" + freeze_id.rsplit("-r", 1)[-1]
 
 
 def load_train_tasks(members_path: Path) -> list[dict[str, Any]]:
@@ -234,6 +258,7 @@ def build_candidate_skeleton(train: Sequence[Mapping[str, Any]]) -> list[dict[st
 
 def build_episode_schedule(
     skeleton: Sequence[Mapping[str, Any]],
+    freeze_id: str = FREEZE_ID,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """14,400-row schedule + the wave-1 subset (first 10 tasks per bucket).
 
@@ -274,7 +299,7 @@ def build_episode_schedule(
                     "status": "K8_EPISODE_PENDING_NOT_EXECUTED",
                     "skeleton_row_sha256": str(cand["skeleton_row_sha256"]),
                     "episode_seed": sha256_bytes(
-                        f"{FREEZE_ID}:{cand['task_id']}:{rollout_index}".encode()
+                        f"{freeze_id}:{cand['task_id']}:{rollout_index}".encode()
                     ),
                 }
                 row["episode_row_sha256"] = sha256_bytes(canonical_json(row))
@@ -287,17 +312,44 @@ def build_episode_schedule(
     return schedule, wave1
 
 
+def _manifest_canonical(value: Any) -> bytes:
+    """Partition-module canonical JSON (sorted keys, no trailing newline) —
+    the membership manifest self_sha256 was computed this way."""
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def _membership_manifest_sha256(manifest_path: Path = DEFAULT_MEMBERSHIP_MANIFEST) -> str:
+    """Load the partition manifest and return its (recomputed) self_sha256."""
+    payload = json.loads(manifest_path.read_bytes())
+    if not isinstance(payload, dict):
+        raise FreezeRuntimeError("membership manifest is not an object")
+    claimed = str(payload.get("self_sha256") or "")
+    recomputed = sha256_bytes(_manifest_canonical({k: v for k, v in payload.items() if k != "self_sha256"}))
+    if not claimed or claimed != recomputed:
+        raise FreezeRuntimeError(
+            f"membership manifest self_sha256 drift: {claimed} != {recomputed}"
+        )
+    tasks_pin = payload.get("input_pins", {}).get("tasks", {})
+    if not isinstance(tasks_pin, Mapping):
+        raise FreezeRuntimeError("membership manifest lacks input_pins.tasks")
+    return claimed
+
+
 def build_freeze(
     members_path: Path = DEFAULT_MEMBERS,
     receipt_path: Path = DEFAULT_RECEIPT,
     evidence_dir: Path = DEFAULT_EVIDENCE_DIR,
+    freeze_id: str = FREEZE_ID,
 ) -> dict[str, Any]:
     """Emit the full freeze + schedule + wave-1 subset + receipts (CPU-only)."""
     train = load_train_tasks(members_path)
     skeleton = build_candidate_skeleton(train)
-    schedule, wave1 = build_episode_schedule(skeleton)
+    schedule, wave1 = build_episode_schedule(skeleton, freeze_id=freeze_id)
 
     members_bytes = members_path.read_bytes()
+    manifest_sha = _membership_manifest_sha256()
     receipt = json.loads(receipt_path.read_bytes())
     if not isinstance(receipt, dict):
         raise FreezeRuntimeError("GPU receipt is not an object")
@@ -321,7 +373,7 @@ def build_freeze(
     wave1_bytes = b"".join(canonical_json(dict(r)) for r in wave1)
     freeze: dict[str, Any] = {
         "schema_version": 1,
-        "freeze_id": FREEZE_ID,
+        "freeze_id": freeze_id,
         "panel_role": PANEL_ROLE,
         "k": K,
         "candidate_count": TRAIN_COUNT,
@@ -335,6 +387,7 @@ def build_freeze(
         "membership_binding": {
             "path": str(members_path),
             "sha256": sha256_bytes(members_bytes),
+            "manifest_sha256": manifest_sha,
             "rows": len(train),
             "verified": True,
         },
@@ -399,8 +452,9 @@ def build_freeze(
     }
     hashes = {
         "schema_version": 1,
-        "freeze_id": FREEZE_ID,
+        "freeze_id": freeze_id,
         "membership_sha256": sha256_bytes(members_bytes),
+        "membership_manifest_sha256": manifest_sha,
         "receipt_sha256": RECEIPT_SHA256,
         "freeze_self_sha256": freeze_sha,
         "skeleton_sha256": sha256_bytes(skeleton_bytes),
@@ -411,7 +465,7 @@ def build_freeze(
     _atomic_write(evidence_dir / HASHES_FILE, hashes)
     receipt_out = {
         "schema_version": 1,
-        "freeze_id": FREEZE_ID,
+        "freeze_id": freeze_id,
         "freeze_sha256": freeze_sha,
         "receipt_sha256": RECEIPT_SHA256,
         "membership_sha256": sha256_bytes(members_bytes),
@@ -424,9 +478,11 @@ def build_freeze(
     summary = {
         "schema_version": 1,
         "status": "FROZEN_READY_FOR_HOST_PREFLIGHT",
-        "freeze_id": FREEZE_ID,
+        "freeze_id": freeze_id,
         "freeze_sha256": freeze_sha,
         "evidence_dir": str(evidence_dir),
+        "membership_sha256": sha256_bytes(members_bytes),
+        "membership_manifest_sha256": manifest_sha,
         "counts": {
             "train": TRAIN_COUNT,
             "episodes": EPISODE_COUNT,
@@ -581,15 +637,22 @@ def verify_freeze(
     members_path: Path = DEFAULT_MEMBERS,
     receipt_path: Path = DEFAULT_RECEIPT,
     evidence_dir: Path = DEFAULT_EVIDENCE_DIR,
+    freeze_id: str = FREEZE_ID,
 ) -> dict[str, Any]:
     """Recompute every artifact byte-for-byte from committed inputs."""
     train = load_train_tasks(members_path)
     skeleton = build_candidate_skeleton(train)
-    schedule, wave1 = build_episode_schedule(skeleton)
+    schedule, wave1 = build_episode_schedule(skeleton, freeze_id=freeze_id)
     freeze = json.loads((evidence_dir / FREEZE_FILE).read_bytes())
-    if freeze.get("freeze_id") != FREEZE_ID:
+    if freeze.get("freeze_id") != freeze_id:
         raise FreezeRuntimeError("freeze_id drift in verify")
     verify_freeze_self_hash(freeze)
+    members_sha = sha256_bytes(members_path.read_bytes())
+    if freeze.get("membership_binding", {}).get("sha256") != members_sha:
+        raise FreezeRuntimeError("membership binding sha drift in verify")
+    manifest_sha = _membership_manifest_sha256()
+    if freeze.get("membership_binding", {}).get("manifest_sha256") != manifest_sha:
+        raise FreezeRuntimeError("membership manifest binding sha drift in verify")
     skeleton_bytes = b"".join(canonical_json(dict(r)) for r in skeleton)
     schedule_bytes = b"".join(canonical_json(dict(r)) for r in schedule)
     wave1_bytes = b"".join(canonical_json(dict(r)) for r in wave1)
@@ -616,11 +679,13 @@ def verify_freeze(
         raise FreezeRuntimeError("wave-1 partition is not 1440+1440")
     return {
         "status": "VERIFY_PASS",
-        "freeze_id": FREEZE_ID,
+        "freeze_id": freeze_id,
         "freeze_sha256": contract.freeze_sha256,
         "skeleton_sha256": contract.skeleton_sha256,
         "schedule_sha256": contract.schedule_sha256,
         "wave1_schedule_sha256": sha256_bytes(wave1_bytes),
+        "membership_sha256": members_sha,
+        "membership_manifest_sha256": manifest_sha,
         "counts": {
             "train": TRAIN_COUNT,
             "episodes": EPISODE_COUNT,
