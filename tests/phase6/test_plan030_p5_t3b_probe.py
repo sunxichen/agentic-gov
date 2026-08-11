@@ -91,8 +91,8 @@ def test_b2_receipt_host_token_normalized() -> None:
     receipt = json.loads(RECEIPT.read_text(encoding="utf-8"))
     contract = _load_contract()
     facts = executor.verify_receipt_binding(receipt, contract)
-    assert facts["host"] == "autodl_digitalcnzz"
-    assert facts["host_raw"].startswith("autodl_digitalcnzz")
+    assert facts["host"] == "autodl-container-7a464891ed-4ec95147"
+    assert facts["host_raw"].startswith("autodl-container-7a464891ed-4ec95147")
 
 
 def test_b2_host_preflight_negative_localhost(tmp_path: Path, monkeypatch) -> None:
@@ -130,7 +130,7 @@ def test_b2_host_preflight_positive_simulated(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.deepseek.com")
     monkeypatch.setenv("OPENAI_MODEL", "deepseek-v4-flash")
-    monkeypatch.setattr(socket, "gethostname", lambda: "autodl_digitalcnzz")
+    monkeypatch.setattr(socket, "gethostname", lambda: "autodl-container-7a464891ed-4ec95147")
     identity = executor.run_host_preflight(
         tmp_path,
         data_dir=EVIDENCE,
@@ -163,7 +163,7 @@ def test_m2_env_gate_missing_key(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("OPENAI_KEY", raising=False)
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.deepseek.com")
     monkeypatch.setenv("OPENAI_MODEL", "deepseek-v4-flash")
-    monkeypatch.setattr(socket, "gethostname", lambda: "autodl_digitalcnzz")
+    monkeypatch.setattr(socket, "gethostname", lambda: "autodl-container-7a464891ed-4ec95147")
     with pytest.raises(executor.T3bExecutorError, match="OPENAI_API_KEY is not set"):
         executor.run_host_preflight(
             tmp_path,
