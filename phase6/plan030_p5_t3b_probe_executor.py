@@ -640,7 +640,7 @@ async def _run_worker_async(
 
 
 def reward_config_and_binding() -> tuple[RewardConfig, Any]:
-    config = RewardConfig(reward_version="v3")
+    config = RewardConfig(reward_formula_version="phase6_reward_v3_terminal_gated_outcome")
     binding = build_v3_config_binding(config, binding_id=EXPECTED_BINDING_ID)
     if binding.config_sha256 != EXPECTED_CONFIG_SHA256:
         raise T3bExecutorError("reward v3 config sha drifted")
