@@ -751,3 +751,19 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 **修复（w5，12 项全消费侧，reviewer 建议落地）**：B1 train-only 过滤；B2 hostname 规范化比较；R1 assert_runtime + assert_canary 接入启动链；JudgeGuard 接入 worker（adjudicator 异常 → JUDGE_INFRA_FAILURE）；host-preflight adjudicator env 门（KEY/BASE_URL/MODEL 缺失即拒）；analyzer 增 judge_infra_failure_rate 停损；M1 删幻影行；M3 UNKNOWN 安全；m1-m6 全修。**复验（orchestrator）**：新测试 11/11（B1 正例、B2 正/反例、缺 env 拒、UNKNOWN 不崩溃）；freeze verify VERIFY_PASS（新 hash `baf923bc…`）；host-preflight 负例拒绝；ruff 绿。**发射链 PASS_READY_FOR_DUAL_WORKER**。
 
 **下两个审批点**：① owner 开 GPU 主机（有卡模式）+ 源码同步（commit `07aaada9`+）→ Wave1 发射 → 停损检查 → Wave2 → B4 判定汇报；② T4 GPU-E packet（B4 通过后）。
+
+### 18 — Wave1 完成 + B4 初判 7/8（2026-08-11，orchestrator 亲验）
+
+learnability probe Wave1（r1 freeze，2,880 episodes，11:45→14:58 3h13m，双 4090 ~6.4 GPU-h，~2,840 adjudicator calls）：2,838 pairs + 42 rejected（1.5% 全合法任务失败）、0 infra、canary 全程 PASS、budget 2,880/14,400。**B4 初判 FAIL(7/8)**——唯一缺口 pur×Esc（0 learnable；L1 6dead+2ooe、L2 9sat、L3 10sat 双峰）。根因（trajectory E07200 实证）：pur×Esc L1 配额全落 manual（DC-23，SFT 0 供给），模型把"用户要求人工"当正常业务流走完（14 轮 Finish）；L2/L3 mismatch 饱和 + T2 pilot frozen 10/12 可学 → **数据配比错误非能力/判据问题**。W10 发射链共 6 个 episode 路径 blocker（B1-B6，冒烟流程每次在烧预算前逮住）。
+
+### 19 — pur×Esc L1 trigger 修复（2026-08-11，owner 批准）
+
+修复方案（owner 批准）：pur×Esc L1 manual → frozen（DC-03+BD-C3，T2 pilot 实证可学）为主；manual 保留少量（train L3 5 条）；mismatch-L1 变体留作 fallback（frozen 模板已存在，不开发新构造）。执行（w11，95 calls，D 剩 2,144）：TRIGGER_TOTALS pur×Esc 三行（train mismatch 100/manual 5/frozen 45；dev mismatch 17/frozen 8；holdout mismatch 33/frozen 17）+ _TRIGGER_ORDER_PRIORITY 局部覆盖（仅 pur×Esc train manual 优先，产出 L1=45 frozen，其余 35 (cell,split) 分配冻结快照钉住）；70 条替换（48 content-changed + 22 new id），其余 3,030 行逐字节不变；新 manifest self_sha `576ed447…`；partition 0 violations、G10 地板满额。**reviewer 独立审查**（Q1-5 + F1-F7）：Q1 供给规则 PASS（frozen 45 ≥30）、Q3 frozen 语义正确（pilot 6/6 可学 + rejudge 26/32 strict 81%）、Q5 声明分配不可达（已按 owner 选择 1 加覆盖）；F2 partition 推荐表过期（已修：buyer 34/manual 16 → buyer 33/frozen 17）；**F3 证据链**：wave1 数据绑定 r1 freeze 不可与新 freeze 混用（analyzer 行级 freeze_sha 校验 fail-closed）。commit `a3f6c8e`。
+
+### 20 — F3=B 跨 freeze 合并分析 + r2 repin（2026-08-11，owner 批准）
+
+owner 批准 F3=B（不重跑有效 wave1 数据）：wave1 旧数据（2,800 行有效）用 r1 freeze contract 分析，pur×Esc L1 新任务 + wave2 用 r2。执行（w12）：① freeze_v2（r2，sha `ed50ebbb…`，membership 绑定 576ed447，14,400 schedule / 2,880 wave1，pur×Esc L1 = 45 frozen 任务；r1 freeze 逐字节未动）；② executor `--episode-ids-file` 过滤（与 --wave1-only 互斥，非法/空/重复 fail-closed，2 新测试）；③ 跨 freeze 合并器 `plan030_p5_t3b_probe_merge_analyze.py`（content-drift 剔除：id 缺失 OR skeleton_sha 不同 → 恰 80 行/10 任务剔除、2,800 保留；回归 vs 冻结 analyzer 逐字节一致，diff 仅 judge_infra.infra_rows 42→40 与 pur×Esc all-dead 预期字段）。probe 测试 17/17。commit `8b19a32`。**GPU 计划**：pur×Esc L1 wave1 段 80 episodes（双 shard 40+40）+ wave2 全量 11,520 = 11,600（超 receipt 结余 80，owner 已知悉）。
+
+### 21 — 待办：pur×Esc L1 重测 + Wave2 全量 + B4 终判（GPU）
+
+主机开机 → 源码同步（commit `8b19a32`+freeze_v2+tasks.jsonl）→ w10 发射：pur×Esc L1 wave1 段（--episode-ids-file 80 行）→ merge → Wave2 全量（11,520）→ 合并器（r1 wave1 2,800 + r2 新数据）→ **B4 终判汇报 owner**（≥8/8 非 Finish cell 落 2-6/8 带，parity strict）→ 通过 → T4 GPU-E packet（checkpoint 选择/R2 tripwire/futility/KL-LR/resume/episode 预算 32,000 rollouts/4-8 周，需 owner 批）。
