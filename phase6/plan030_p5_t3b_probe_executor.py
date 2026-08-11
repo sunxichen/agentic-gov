@@ -827,7 +827,8 @@ def emit_episode_results(
         )
     rows.extend(_rejected_rows(merged_dir, contract))
     merged_dir.mkdir(parents=True, exist_ok=True)
-    (merged_dir / RESULTS_FILE).write_bytes(_canonical(rows) + b"\n")
+    # JSONL per T2 contract: one JSON object per line (analyzer reads line-wise)
+    (merged_dir / RESULTS_FILE).write_bytes(b"".join(_canonical(row) for row in rows))
     return rows
 
 
