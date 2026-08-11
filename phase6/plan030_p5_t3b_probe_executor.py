@@ -313,7 +313,7 @@ def verify_receipt_binding(
     _require_receipt("merged_4b_ckpt720" in str(exact.get("agent")), "receipt agent path drift")
     _require_receipt("ckpt720" in str(exact.get("agent")), "receipt agent checkpoint drift")
     host_token = str(exact.get("host") or "").split("（")[0].split("(")[0].strip()
-    _require_receipt(host_token == "autodl_digitalcnzz", "receipt host drift")
+    _require_receipt(host_token == "autodl-container-7a464891ed-4ec95147", "receipt host drift")
     judge = str(exact.get("judge_chain") or "")
     _require_receipt("LocalTransformersNliChecker" in judge, "receipt judge chain NLI drift")
     _require_receipt("OpenAIAdjudicator" in judge and "deepseek-v4-flash" in judge, "receipt adjudicator drift")
