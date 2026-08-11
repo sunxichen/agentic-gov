@@ -1,4 +1,10 @@
 {
+ "amendment_record": {
+  "amendment_1": "2026-08-11：host 字段更正为容器真实 hostname（T2 同型坑；executor 用 socket.gethostname() 比对）；ssh_alias 保留为 autodl_digitalcnzz",
+  "host": "autodl-container-7a464891ed-4ec95147",
+  "previous_host": "autodl_digitalcnzz",
+  "ssh_alias": "autodl_digitalcnzz"
+ },
  "authorization_boundaries": {
   "adjudicator_only": true,
   "final_membership_freeze_authorized": true,
@@ -15,7 +21,7 @@
  "exact_bindings": {
   "agent": "pre-RL SFT ckpt720（主机 /root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720）",
   "episode_budget": 14400,
-  "host": "autodl_digitalcnzz（双 RTX 4090）",
+  "host": "autodl-container-7a464891ed-4ec95147（ssh alias: autodl_digitalcnzz）",
   "judge_chain": "JRA attestation（LocalTransformersNliChecker + frozen bundle + OpenAIAdjudicator deepseek-v4-flash on）——与 T2 重评/T4/T5 同链",
   "published_commit": "07aaada959f2cd876c97ecd8a3ce4c26273ce53a",
   "scope": "T3b learnability probe：train 1,800 任务 × K8 = 14,400 episodes，单臂 ckpt720，JRA hybrid 链（真 NLI + LLM adjudicator deepseek-v4-flash）",
