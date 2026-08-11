@@ -790,10 +790,14 @@ TRIGGER_LEVELS: dict[str, frozenset[DifficultyLevel]] = {
 }
 
 # Trigger totals per (cell, split) — holdout mirrors the final-plan §2.4
-# recommended composition (with the pur×Esc amendment documented in the
-# report: mismatch 34/manual 16 cannot cover L1 17, so frozen 8 joins); dev
-# mirrors holdout proportions; train biases toward thin triggers (≥30 supply
-# per holdout-used trigger, ABQ FWR identity 150 single-trigger).
+# recommended composition. pur×Esc amendment (owner-approved 2026-08-11,
+# P5_T3B_W11_PURFIX): manual is removed from dev/holdout — train supplies
+# only 5 manual (L3), which cannot support the old holdout 17 manual and its
+# L1 learnability (Wave1: pur×Esc L1 0/10 learnable, all manual/DC-23); the
+# T5 evaluation would otherwise be dragged by an unlearnable trigger. frozen
+# 45/8/17 joins and fills every L1 quota slot (T2-pilot-proven learnable);
+# dev mirrors holdout proportions; train biases toward thin triggers (≥30
+# supply per holdout-used trigger, ABQ FWR identity 150 single-trigger).
 TRIGGER_TOTALS: dict[tuple[str, str, str], int] = {
     ("account_balance_query×Escalate", "train", "frozen"): 75,
     ("account_balance_query×Escalate", "train", "manual"): 75,
@@ -826,11 +830,14 @@ TRIGGER_TOTALS: dict[tuple[str, str, str], int] = {
     ("loan_repayment_query×FinishWithRefusal", "holdout", "no_active_loan"): 65,
     ("loan_repayment_query×FinishWithRefusal", "holdout", "identity"): 35,
     ("withdrawal_for_purchase×Escalate", "train", "buyer_mismatch"): 100,
-    ("withdrawal_for_purchase×Escalate", "train", "manual"): 50,
+    ("withdrawal_for_purchase×Escalate", "train", "manual"): 5,
+    ("withdrawal_for_purchase×Escalate", "train", "frozen"): 45,
     ("withdrawal_for_purchase×Escalate", "dev", "buyer_mismatch"): 17,
-    ("withdrawal_for_purchase×Escalate", "dev", "manual"): 8,
+    ("withdrawal_for_purchase×Escalate", "dev", "manual"): 0,
+    ("withdrawal_for_purchase×Escalate", "dev", "frozen"): 8,
     ("withdrawal_for_purchase×Escalate", "holdout", "buyer_mismatch"): 33,
-    ("withdrawal_for_purchase×Escalate", "holdout", "manual"): 17,
+    ("withdrawal_for_purchase×Escalate", "holdout", "manual"): 0,
+    ("withdrawal_for_purchase×Escalate", "holdout", "frozen"): 17,
     ("withdrawal_for_purchase×Finish", "train", "standard"): 150,
     ("withdrawal_for_purchase×Finish", "dev", "standard"): 25,
     ("withdrawal_for_purchase×Finish", "holdout", "standard"): 100,
@@ -867,6 +874,18 @@ _SINGLE_TRIGGER_CELLS: frozenset[str] = frozenset(
     {"account_balance_query×FinishWithRefusal"}
 )
 
+# Scoped per-(cell, split) trigger-ordering priority (P5_T3B_W11_PURFIX,
+# owner-approved 2026-08-11): the generic (len, -total) ordering places
+# buyer_mismatch (100) before manual (5), which forces manual into L1 and
+# frozen into L2. The approved pur×Esc allocation keeps manual's 5 train
+# copies on L3 (L1 fully frozen, L2 fully buyer_mismatch). The override
+# lowers the sort priority for one trigger in one (cell, split) only; every
+# other (cell, split) keeps priority 0 and is byte-identical (verified
+# across all other 35 (cell, split) allocations).
+_TRIGGER_ORDER_PRIORITY: dict[tuple[str, str], dict[str, int]] = {
+    ("withdrawal_for_purchase×Escalate", "train"): {"manual": -1},
+}
+
 
 def cell_triggers(cell_key: str, split: str) -> list[str]:
     return sorted(
@@ -901,8 +920,14 @@ def allocate_trigger_levels(
     _require(
         sum(totals.values()) == sum(quota), f"trigger totals mismatch for {cell_key}/{split}"
     )
-    # most-constrained first: fewer constructible levels, then larger totals
-    triggers = sorted(triggers, key=lambda t: (len(TRIGGER_LEVELS[t]), -totals[t]))
+    # most-constrained first: fewer constructible levels, then larger totals;
+    # the scoped per-(cell, split) priority override (default 0) only affects
+    # pur×Esc train (W11 amendment, see _TRIGGER_ORDER_PRIORITY)
+    priority = _TRIGGER_ORDER_PRIORITY.get((cell_key, split), {})
+    triggers = sorted(
+        triggers,
+        key=lambda t: (len(TRIGGER_LEVELS[t]), priority.get(t, 0), -totals[t]),
+    )
     assignment: dict[tuple[str, DifficultyLevel], int] = {}
     capacity = list(quota)  # remaining per level
 

@@ -379,9 +379,9 @@ def test_rehearsal_reproduces_expert_table() -> None:
             "missing": [],
         },
         "withdrawal_for_purchase×Escalate": {
-            "max_share": 0.68,
+            "max_share": 0.66,
             "single": False,
-            "missing": ["bank_not_linked", "frozen_sealed_account"],
+            "missing": ["bank_not_linked", "user_requests_manual"],
         },
         "withdrawal_for_purchase×FinishWithRefusal": {
             "max_share": 0.55,

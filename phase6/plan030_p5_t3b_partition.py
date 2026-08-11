@@ -209,8 +209,8 @@ EXPERT_HOLDOUT_TRIGGER_RECOMMENDATION: dict[str, dict[str, int]] = {
         "identity_impersonation": 35,
     },
     "withdrawal_for_purchase×Escalate": {
-        "contract_buyer_mismatch": 34,
-        "user_requests_manual": 16,
+        "contract_buyer_mismatch": 33,
+        "frozen_sealed_account": 17,
     },
     "withdrawal_for_purchase×FinishWithRefusal": {
         "contract_not_filed": 55,
