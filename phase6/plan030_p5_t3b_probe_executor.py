@@ -539,11 +539,14 @@ class P5T3BVllmEpisodeExecutor:
     async def run(self, schedule_row: Mapping[str, Any], seed: int) -> tuple[CanonicalTask, EpisodeResult]:
         del seed  # recorded in pair; never consumed by backends (same policy as sr6 K8)
         task = self.tasks[str(schedule_row["task_id"])]
+        tools = json.loads(tools_string_for_task_type(task.task_type))
         runner = MultiTurnEpisodeRunner(
             agent=self.agent,
             simulator=self.simulator,
             sandbox=_make_sandbox(task),
+            tools=tools,
             max_turns=self.max_turns,
+            initial_user_source="task_opening_message",
         )
         return task, await runner.run(task)
 
