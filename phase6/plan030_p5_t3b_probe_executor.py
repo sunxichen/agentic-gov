@@ -540,13 +540,12 @@ class P5T3BVllmEpisodeExecutor:
         del seed  # recorded in pair; never consumed by backends (same policy as sr6 K8)
         task = self.tasks[str(schedule_row["task_id"])]
         runner = MultiTurnEpisodeRunner(
-            task=task,
             agent=self.agent,
             simulator=self.simulator,
             sandbox=_make_sandbox(task),
             max_turns=self.max_turns,
         )
-        return task, await runner.run()
+        return task, await runner.run(task)
 
 
 def _load_identity(path: Path) -> dict[str, Any]:
