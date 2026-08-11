@@ -37,6 +37,7 @@ import agentic_gov.task_types.housing_fund  # noqa: F401
 from agentic_gov.reward.schemas import RewardConfig
 from agentic_gov.reward.v3_config_binding import build_v3_config_binding
 from agentic_gov.runtime.episode_runner import EpisodeResult, MultiTurnEpisodeRunner
+from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
 from agentic_gov.runtime.tokenizer_config import normalize_tokenizer_dirs
 from agentic_gov.sandbox import Sandbox
 from agentic_gov.schemas.task import CanonicalTask
