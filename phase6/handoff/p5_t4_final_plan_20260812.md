@@ -84,15 +84,31 @@ Integrated: 94 unit tests green. Launcher refuses without dual env + receipt. St
 |---|---|
 | SSH | `autodl_digitalcnzz` |
 | Hostname | `autodl-container-97da5x9ggp-052a8ea1` (container replaced; was `…7a464891ed-4ec95147`) |
-| Source tree | `/root/autodl-tmp/agentic-gov-p5-source-t4` @ `49d3690` |
+| Source tree | `/root/autodl-tmp/agentic-gov-p5-source-t4` @ `07bcf39` |
 | Code sync | git bundle `sunxichen/phase6-rl-exp` |
-| GPUs | 2× RTX 4090 idle at inventory |
+| GPUs | 2× RTX 4090 |
 | Python | vllm_runtime `.venv` torch 2.11.0+cu128 / 2 devices |
 | ckpt720 | present under `…/merged_4b_ckpt720` |
 | Packet verify | PASS on host |
 | Preflight | PASS on host |
-| Smoke receipt | `phase6/artifacts/plan030_p5_t4_packet_evidence/owner_smoke_authorization_receipt.json` (file sha `6dc0b238…`, phase B_C_SMOKE) |
+| Smoke receipt | `owner_smoke_authorization_receipt.json` (B/C) + `owner_t4_episode_path_smoke_receipt.json` (16-ep path smoke) |
 | Launch | `LAUNCH_AUTHORIZED_PREFLIGHT_ONLY` with dual env + receipt |
 
-Still not authorized: Phase D GRPO 10-step, E-wave long train, T5.
+## Phase C — Rule15 episode-path smoke (PASS, 2026-08-12)
+
+| Pin | Value |
+|---|---|
+| Status | **PASS** |
+| Run | `/root/autodl-tmp/agentic-gov-runs/p5t4_rule15_smoke16_20260812T102159Z` |
+| Code | `07bcf39` |
+| Episodes | **16** (2 train candidates × K=8) dual-shard **8+8** → merged **16** |
+| Path | agent → sim → JRA judge → pair write |
+| Ops flags | `VLLM_WORKER_MULTIPROC_METHOD=spawn` (required; fork hits CUDA init error) |
+| NLI | hardlink-copy of MoritzLaurer mDeBERTa into `source-t4/models/huggingface/` (symlink fails `repo_relative`) |
+| Members | `phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl` (sha pin `8fbc21c1…`) |
+| Result artifact | `phase6/artifacts/plan030_p5_t4_packet_evidence/phase_c_rule15_smoke16_result.json` |
+
+**Lesson:** dual-shard partition keeps candidates whole; a 1-task×K=8 subset cannot split (0+8). Smoke must use even candidate count (here 2 → 16 eps, at `smoke_episodes_per_shard_max=8`).
+
+Still not authorized: Phase D disposable GRPO 10-step, E-wave long train, T5.
 

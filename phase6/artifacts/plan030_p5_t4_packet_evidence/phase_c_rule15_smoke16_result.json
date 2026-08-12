@@ -1,0 +1,15 @@
+{
+  "phase": "C",
+  "name": "rule15_episode_path_smoke",
+  "status": "PASS",
+  "recorded_at_utc": "2026-08-12T12:57:26Z",
+  "run_dir": "/root/autodl-tmp/agentic-gov-runs/p5t4_rule15_smoke16_20260812T102159Z",
+  "code_commit": "07bcf39233136da4f990cbe7371c045e4eb477ae",
+  "episodes": 16,
+  "partition": {
+    "shard0": 8,
+    "shard1": 8,
+    "merged": 16
+  },
+  "notes": "dual-shard 8+8 VLLM_WORKER_MULTIPROC_METHOD=spawn; agent->sim->judge->pair path verified"
+}
