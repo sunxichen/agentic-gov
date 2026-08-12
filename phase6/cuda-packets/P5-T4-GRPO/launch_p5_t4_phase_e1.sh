@@ -221,17 +221,31 @@ mkdir -p "$TMPDIR"
 export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-$RUN_ROOT/triton_cache}"
 
 # Seed NLI snapshot into source tree (hardlink/copy; symlink fails repo_relative).
-NLI_SRC="${NLI_SRC:-/root/autodl-tmp/models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli}"
+# Host stores the snapshot under prior source trees after reboots — try known paths.
 NLI_DST="$ROOT/models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli"
-if [[ -d "$NLI_SRC" && ! -e "$NLI_DST/config.json" ]]; then
+if [[ ! -f "$NLI_DST/config.json" ]]; then
+  NLI_SRC=""
+  for _nli_cand in \
+    "${NLI_SRC_OVERRIDE:-}" \
+    /root/autodl-tmp/agentic-gov-p5-source-t4/models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli \
+    /root/autodl-tmp/agentic-gov-p5-source/models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli \
+    /root/autodl-tmp/models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli \
+    /root/agentic-gov/models/huggingface/MoritzLaurer__mDeBERTa-v3-base-mnli-xnli; do
+    [[ -n "$_nli_cand" && -f "$_nli_cand/config.json" ]] || continue
+    NLI_SRC="$_nli_cand"
+    break
+  done
+  [[ -n "$NLI_SRC" ]] || refuse "NLI snapshot not found on host (MoritzLaurer mDeBERTa)"
   mkdir -p "$(dirname "$NLI_DST")"
-  if command -v rsync >/dev/null 2>&1; then
-    rsync -a --link-dest="$NLI_SRC" "$NLI_SRC"/ "$NLI_DST"/ 2>/dev/null || \
-      cp -a "$NLI_SRC" "$NLI_DST"
+  # Prefer hardlink tree (cp -a --link) then full copy.
+  if cp -a --link "$NLI_SRC" "$NLI_DST" 2>/dev/null; then
+    echo "seeded_nli=hardlink from=$NLI_SRC"
   else
     cp -a "$NLI_SRC" "$NLI_DST"
+    echo "seeded_nli=copy from=$NLI_SRC"
   fi
 fi
+[[ -f "$NLI_DST/config.json" ]] || refuse "NLI seed failed: missing $NLI_DST/config.json"
 
 # Seed secrets (.env: DeepSeek / W&B) from a known host tree — never print contents.
 if [[ ! -f "$ROOT/.env" ]]; then
