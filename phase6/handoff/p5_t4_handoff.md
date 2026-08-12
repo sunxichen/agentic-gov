@@ -37,7 +37,7 @@ T3b 数据（3,100 任务冻结）+ learnability probe（14,400 episodes 全量 
 
 ## 经验（别踩）
 
-- **冒烟先跑**：任何新 launch 先 8-episode/ shard 冒烟验证 pairs 真实写入（Rule 15）；B1-B6 全是 review 没覆盖的 episode 路径——review 必须跑通一次全链
+- **冒烟先跑（Phase B/C only）**：任何 Phase B/C **episode-path 冒烟**先 8-episode/ shard 验证 pairs 真实写入（Rule 15）。**Phase D 训练不是 dual-shard 布局**——训练用历史 ART dedicated 拓扑（trainer GPU0 / agent GPU1 / merged serving），见 `research-proposal/expert-consult-p5-t4-phase-d-gpu-topology-merged-serving-20260812.md`。B1-B6 全是 review 没覆盖的 episode 路径——review 必须跑通一次全链
 - **判定链 fail-closed**：adjudicator 故障不得静默降级（JudgeGuard）；analyzer 的 freeze_sha 行级校验是硬约束（跨 freeze 合并 = `plan030_p5_t3b_probe_merge_analyze.py`，已冻结判据复用）
 - **wave 语义**：probe 的 wave1 段 10 条/桶（r1 数据）+ wave2 全量（r2）——新数据用 r2 freeze；旧数据绑定 r1——**不要混 freeze**
 - **B4 band 图用途**：每 cell×level 的 learnable/dead/saturated 分布是 T4 分层批的直接输入（`classification_merged.jsonl`）

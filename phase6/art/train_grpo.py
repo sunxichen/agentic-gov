@@ -455,15 +455,41 @@ async def train_grpo(
                     )
                 if train_config.group_size_k != 8:
                     raise ValueError("formal_c0_c15 exact manifest requires group_size_k=8")
-            loaded = load_range80_scenarios(
-                manifest_path=exact_manifest_path,
-                stream1_task_dir=train_config.exact_manifest_stream1_task_dir,
-                mode=mode,
-                schedule_path=train_config.exact_formal_schedule_path,
-            )
+            if mode == "t4_phase_d":
+                # P5-T4 Phase D: the frozen T4 schedule prefix (10 steps x 8
+                # groups) drives the groups — never the generic sampler.  The
+                # phase_d adapter embeds canonical task payloads, so no
+                # stream1 task-dir join is needed.
+                from phase6.plan030_p5_t4_phase_d import (
+                    PHASE_D_GROUP_SIZE_K,
+                    PHASE_D_GROUPS_PER_STEP,
+                    PHASE_D_STEPS,
+                    load_t4_phase_d_scenarios,
+                )
+
+                if (
+                    train_config.train_steps != PHASE_D_STEPS
+                    or train_config.groups_per_step != PHASE_D_GROUPS_PER_STEP
+                ):
+                    raise ValueError(
+                        "t4_phase_d exact manifest requires "
+                        f"train_steps={PHASE_D_STEPS} and groups_per_step={PHASE_D_GROUPS_PER_STEP}"
+                    )
+                if train_config.group_size_k != PHASE_D_GROUP_SIZE_K:
+                    raise ValueError(
+                        f"t4_phase_d exact manifest requires group_size_k={PHASE_D_GROUP_SIZE_K}"
+                    )
+                loaded = load_t4_phase_d_scenarios(manifest_path=exact_manifest_path)
+            else:
+                loaded = load_range80_scenarios(
+                    manifest_path=exact_manifest_path,
+                    stream1_task_dir=train_config.exact_manifest_stream1_task_dir,
+                    mode=mode,
+                    schedule_path=train_config.exact_formal_schedule_path,
+                )
             scenarios = list(loaded.scenarios)
             print(
-                f"[phase6] exact Range-80 manifest loaded: mode={mode} n={len(scenarios)} "
+                f"[phase6] exact manifest loaded: mode={mode} n={len(scenarios)} "
                 f"sha={loaded.manifest_sha256} binding={loaded.binding_id} "
                 f"config_sha={loaded.config_sha256} train_steps={train_config.train_steps}",
                 flush=True,
@@ -666,10 +692,15 @@ async def train_grpo(
                     gradient_groups=gradient_groups,
                     a4_residual_accounting_enabled=train_config.a4_residual_accounting_enabled,
                 )
-                current_lr = compute_learning_rate(
-                    lr_config,
+                current_lr = _absolute_step_lr(
+                    train_config,
+                    lr_config=lr_config,
                     step=step,
-                    train_steps=train_config.train_steps,
+                    default_lr=compute_learning_rate(
+                        lr_config,
+                        step=step,
+                        train_steps=train_config.train_steps,
+                    ),
                 )
                 dynamic_metrics["training_step"] = float(step)
                 dynamic_metrics["dynamic_filter/skipped_all_groups"] = 1.0
@@ -709,10 +740,15 @@ async def train_grpo(
                     skip_cleanup=fuse_state.has_active_quality_breach(),
                 )
                 continue
-            current_lr = compute_learning_rate(
-                lr_config,
+            current_lr = _absolute_step_lr(
+                train_config,
+                lr_config=lr_config,
                 step=step,
-                train_steps=train_config.train_steps,
+                default_lr=compute_learning_rate(
+                    lr_config,
+                    step=step,
+                    train_steps=train_config.train_steps,
+                ),
             )
             result = await backend.train(
                 model,
@@ -830,6 +866,30 @@ async def train_grpo(
         a4_residual_accounting_enabled=train_config.a4_residual_accounting_enabled,
         learnability_outcome_audit_path=train_config.learnability_outcome_audit_path,
     )
+
+
+def _absolute_step_lr(
+    train_config: GRPOTrainConfig,
+    *,
+    lr_config: LRScheduleConfig,
+    step: int,
+    default_lr: float,
+) -> float:
+    """Return the LR for a zero-indexed ART step.
+
+    For the T4 exact-manifest surface the T4 contract pins cosine LR
+    ``1e-5 -> 3e-6`` over **absolute schedule steps 1..500**; decaying across
+    the local ``TRAIN_STEPS`` window (10 for Phase D) would wrongly reach
+    ``3e-6`` by smoke end.  ``plan030_p5_t4_train_driver.lr_for_step`` indexes
+    absolute steps, so a 10-step Phase D run stays almost flat (~9.9944e-6 at
+    step 10).  All other surfaces keep the historical per-run cosine.
+    """
+
+    if train_config.exact_manifest_mode == "t4_phase_d":
+        from phase6.plan030_p5_t4_train_driver import lr_for_step
+
+        return float(lr_for_step(step + 1))  # ART step is 0-indexed
+    return float(default_lr)
 
 
 def _lr_telemetry(config: LRScheduleConfig, current_lr: float) -> dict[str, float]:

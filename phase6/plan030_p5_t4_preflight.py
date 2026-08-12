@@ -99,6 +99,36 @@ P5_T4_EXECUTED_MODULE_RELS: tuple[str, ...] = (
     "phase6/plan030_p2_corrected_membership.py",
     "phase6/plan030_p2_corrected_receipt.py",
     "phase6/plan030_p2_corrected_runtime.py",
+    # Phase D adapter: schedule-derived exact manifest + runtime gate (CPU)
+    "phase6/plan030_p5_t4_phase_d.py",
+    # Historical ART train path executed by Phase D (train_grpo / minloop
+    # launcher / model config / simulator / sampler / stability layers).
+    "phase6/art/minloop_launcher.py",
+    "phase6/art/train_grpo.py",
+    "phase6/art/model_config.py",
+    "phase6/art/sim_server.py",
+    "phase6/art/rollout.py",
+    "phase6/art/rl_task_pool.py",
+    "phase6/art/scenario_sampler.py",
+    "phase6/art/tier0_stability.py",
+    "phase6/art/adjudicator_telemetry.py",
+    "phase6/art/monitoring.py",
+    "phase6/art/stage_timing.py",
+    "phase6/art/learnability_pool.py",
+    "phase6/art/learnability_pool_v2.py",
+    # Imported by the ART train path (SR6 exact-manifest loader + task corpus)
+    "phase6/sr6_c0_range80_manifest_loader.py",
+    "phase6/free_rollout_eval.py",
+    "phase6/s4r2_sr5_readiness.py",
+    "phase3/data/convert_stream1_to_llamafactory.py",
+    "phase3/data/build_manifest.py",
+    # Live reward/adjudicator modules on the train path
+    "src/agentic_gov/reward/adjudicator_limiter.py",
+    "src/agentic_gov/reward/cache.py",
+    "src/agentic_gov/verifier/adjudicator.py",
+    # Phase D launcher shell (gated entry)
+    "phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_d.sh",
+    "scripts/phase6_full_grpo.sh",
     # Shared runtime package (episode runner / simulator backends / reward glue)
     "src/agentic_gov/runtime/__init__.py",
     "src/agentic_gov/runtime/batch_generate_queue.py",
