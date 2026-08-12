@@ -803,3 +803,17 @@ B4 8/8 PASS → T4 授权铺路：checkpoint 选择规则、R2 tripwire、futili
 - 测试 `tests/unit/test_plan030_p5_t4_packet.py`（7 passed）
 
 **未授权**：CUDA / GRPO 训练 / provider / T5 holdout / commit。下一步 = owner 开机 + 分波 receipt（B/C smoke → D micro → E1…）。
+
+### 25 — T4 CPU runtime stack 合并（train_driver / monitor / preflight，2026-08-12）
+
+三 worker worktree 交付并合入主树（base `ab80f16`）：
+- W1 `plan030_p5_t4_train_driver`：schedule 消费、step commit/resume、绝对 LR、梯度隔离（21 tests）
+- W2 `plan030_p5_t4_monitor`：R2 U99 连续 look、futility@200 owner gate、selector、禁 −1.64 hard（48 tests）
+- W3 `plan030_p5_t4_preflight` + `launch_p5_t4.sh` / `sync_and_preflight.sh`：Rule 2 manifest（29 modules）、双 env 拒启（18 tests）
+
+Orchestrator 亲验：`pytest tests/unit/test_plan030_p5_t4_*.py` **94 passed**；launch 默认 exit 2；packet verify PASS；`execution_authorized=false`。Reviewer 独立审查进行中。
+
+**未授权**：CUDA / GRPO 训练 / owner receipt / T5。
+
+Reviewer（max，`/tmp/p5_t4_review_report.md`）：**REQUEST_CHANGES → fixed**：S1 futility look 200 缺失 fail-closed；S2 task_packet/preflight 文档 27→29 + train_driver/monitor 已列。NITs 记入后续波次。集成 **95 passed** 后待 commit。
+

@@ -67,3 +67,13 @@ Each step: 4 rare-action core (2 Esc + 2 FWR, one task_type each) + 2 Finish anc
 1. Owner GPU host on + phase B/C smoke receipt  
 2. Phase D disposable GRPO smoke  
 3. Wave E1… with continuation receipts  
+
+## CPU runtime stack (post-packet, 2026-08-12)
+
+| Module | Role | Tests |
+|---|---|---:|
+| `plan030_p5_t4_train_driver.py` | schedule consume, step commit/resume, LR | 21 |
+| `plan030_p5_t4_monitor.py` | R2 / futility / selector | 48 |
+| `plan030_p5_t4_preflight.py` | Rule 2 manifest, refuse launch | 18 |
+
+Integrated: 94 unit tests green. Launcher refuses without dual env + receipt. Still no GPU authorization.

@@ -1,0 +1,42 @@
+{
+  "adjudicator_on": true,
+  "agent_identity": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+  "agent_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+  "contract_id": "plan030_p5_t4_contract_v1",
+  "contract_self_sha256": "a3343a6d2da7854e285c0b75664c87ed7eaa65fdaa645459b69599ae560b0fd7",
+  "cuda": false,
+  "execution_authorized": false,
+  "gradient_isolation": {
+    "dev_or_holdout_ids_in_schedule": 0,
+    "gradient_gate": "split == \"train\" AND may_enter_gradient == true",
+    "status": "PASS_GRADIENT_ISOLATION",
+    "total_groups": 4000,
+    "unique_task_ids": 1416
+  },
+  "groups_jsonl_sha256": "e80830822a6ca1ca474a5d391d8ea6801b00836f6500688d43e7d111dfa3477c",
+  "membership_manifest_self_sha256": "576ed447c4b8688b1ebec5a93fa95d205f998f6c3814c3966e5332de98227281",
+  "membership_tasks_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
+  "packet_id": "plan030_p5_t4_gpu_e_request_packet_v1",
+  "packet_self_sha256": "ec9342e485de839747be7730ca048f3d3395dda6b2efeca2f64097809aef9e70",
+  "program_id": "plan030_p5_t4_train_driver_v1",
+  "provider_calls": 0,
+  "run_root_prefix": "/root/autodl-tmp/agentic-gov-runs/p5-t4",
+  "schedule_id": "plan030_p5_t4_schedule_v1",
+  "schedule_sha256": "4a333760b28f860d6167354f490e97f231230ee16016d498786b41d707aec849",
+  "schema_version": 1,
+  "status": "PASS_VERIFY_SCHEDULE",
+  "steps": 500,
+  "task_id": "P5-T4",
+  "total_groups": 4000,
+  "train_shape": {
+    "base_steps": 500,
+    "groups_per_step": 8,
+    "k": 8,
+    "kl_penalty_coef": 0.08,
+    "lr_end": 3e-06,
+    "lr_schedule": "cosine_decay",
+    "lr_start": 1e-05,
+    "seed_root": 20260609
+  },
+  "training_executed": false
+}
