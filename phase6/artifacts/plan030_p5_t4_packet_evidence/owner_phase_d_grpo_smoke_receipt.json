@@ -15,7 +15,7 @@
     "training": true
   },
   "decision_recorded_by": "orchestrator",
-  "decision_source": "owner AUTHORIZE_PHASE_D_TRAIN; fix t4_phase_d stream1 skip in train_grpo; relaunch",
+  "decision_source": "owner AUTHORIZE_PHASE_D_TRAIN; relaunch after t4_phase_d stream1 skip fix (454a295)",
   "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T4_PHASE_D_GRPO_SMOKE_RECEIPT",
   "executed_module_digests": {
     "phase3/data/build_manifest.py": "b5647450dc1276d43bd0f1046b3538816ddab9bcf55b96964d4d693eafd6f563",
@@ -97,7 +97,7 @@
     "reward_binding_id": "sr5-final-prepared-pool-k8-v3-r1",
     "reward_config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9"
   },
-  "implementation_commit": "9c1980d66df56f426f447af791cf4555e5415880",
+  "implementation_commit": "454a295fd3595ea3cfb6cdceffe390a0dac4e692",
   "not_authorized": [
     "phase_E_long_train",
     "full_500_step_grpo",
@@ -111,7 +111,7 @@
   "packet_id": "plan030_p5_t4_gpu_e_request_packet_v1",
   "packet_self_sha256": "ec9342e485de839747be7730ca048f3d3395dda6b2efeca2f64097809aef9e70",
   "phase": "D",
-  "recorded_at_utc": "2026-08-12T14:51:51Z",
+  "recorded_at_utc": "2026-08-12T14:52:14Z",
   "run_root_prefix": "/root/autodl-tmp/agentic-gov-runs/p5-t4",
   "schema_version": 1,
   "status": "AUTHORIZED_P5_T4_PHASE_D_GRPO_10STEP_SMOKE_ONLY",
