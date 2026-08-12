@@ -1,0 +1,421 @@
+{
+  "base_rollouts_if_k8": 32000,
+  "classification_merged_sha256": "726b7e35f542081c860f49066913a039579df3313310dd4e40da7bdb4f15c26f",
+  "concentration": {
+    "full_schedule": {
+      "band_counts": {
+        "UNKNOWN": 122,
+        "learnable_band": 1764,
+        "one_of_eight": 786,
+        "saturated": 1328
+      },
+      "cell_counts": {
+        "account_balance_query×Escalate": 500,
+        "account_balance_query×Finish": 250,
+        "account_balance_query×FinishWithRefusal": 500,
+        "loan_repayment_query×Escalate": 407,
+        "loan_repayment_query×Finish": 250,
+        "loan_repayment_query×FinishWithRefusal": 424,
+        "withdrawal_for_purchase×Escalate": 288,
+        "withdrawal_for_purchase×Finish": 250,
+        "withdrawal_for_purchase×FinishWithRefusal": 381,
+        "withdrawal_for_rent×Escalate": 305,
+        "withdrawal_for_rent×Finish": 250,
+        "withdrawal_for_rent×FinishWithRefusal": 195
+      },
+      "max_family_appearances": 40,
+      "max_task_appearances": 16,
+      "role_counts": {
+        "breadth_bridge": 1000,
+        "finish_anchor": 1000,
+        "rare_action_core": 2000
+      },
+      "terminal_counts": {
+        "Escalate": 1500,
+        "Finish": 1000,
+        "FinishWithRefusal": 1500
+      },
+      "total_groups": 4000,
+      "unique_families": 397,
+      "unique_tasks": 1416
+    },
+    "rolling_blocks": [
+      {
+        "max_family_in_block": 12,
+        "max_task_in_block": 5,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 36,
+          "loan_repayment_query×Finish": 26,
+          "loan_repayment_query×FinishWithRefusal": 40,
+          "withdrawal_for_purchase×Escalate": 38,
+          "withdrawal_for_purchase×Finish": 24,
+          "withdrawal_for_purchase×FinishWithRefusal": 36,
+          "withdrawal_for_rent×Escalate": 26,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 24
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 102,
+          "withdrawal_for_purchase": 98,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          1,
+          50
+        ]
+      },
+      {
+        "max_family_in_block": 7,
+        "max_task_in_block": 4,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 45,
+          "loan_repayment_query×Finish": 24,
+          "loan_repayment_query×FinishWithRefusal": 45,
+          "withdrawal_for_purchase×Escalate": 26,
+          "withdrawal_for_purchase×Finish": 26,
+          "withdrawal_for_purchase×FinishWithRefusal": 34,
+          "withdrawal_for_rent×Escalate": 29,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 21
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 114,
+          "withdrawal_for_purchase": 86,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          51,
+          100
+        ]
+      },
+      {
+        "max_family_in_block": 9,
+        "max_task_in_block": 5,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 43,
+          "loan_repayment_query×Finish": 26,
+          "loan_repayment_query×FinishWithRefusal": 39,
+          "withdrawal_for_purchase×Escalate": 34,
+          "withdrawal_for_purchase×Finish": 24,
+          "withdrawal_for_purchase×FinishWithRefusal": 34,
+          "withdrawal_for_rent×Escalate": 23,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 27
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 108,
+          "withdrawal_for_purchase": 92,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          101,
+          150
+        ]
+      },
+      {
+        "max_family_in_block": 6,
+        "max_task_in_block": 4,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 40,
+          "loan_repayment_query×Finish": 24,
+          "loan_repayment_query×FinishWithRefusal": 42,
+          "withdrawal_for_purchase×Escalate": 34,
+          "withdrawal_for_purchase×Finish": 26,
+          "withdrawal_for_purchase×FinishWithRefusal": 34,
+          "withdrawal_for_rent×Escalate": 26,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 24
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 106,
+          "withdrawal_for_purchase": 94,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          151,
+          200
+        ]
+      },
+      {
+        "max_family_in_block": 10,
+        "max_task_in_block": 4,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 39,
+          "loan_repayment_query×Finish": 26,
+          "loan_repayment_query×FinishWithRefusal": 46,
+          "withdrawal_for_purchase×Escalate": 32,
+          "withdrawal_for_purchase×Finish": 24,
+          "withdrawal_for_purchase×FinishWithRefusal": 33,
+          "withdrawal_for_rent×Escalate": 29,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 21
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 111,
+          "withdrawal_for_purchase": 89,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          201,
+          250
+        ]
+      },
+      {
+        "max_family_in_block": 9,
+        "max_task_in_block": 2,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 38,
+          "loan_repayment_query×Finish": 24,
+          "loan_repayment_query×FinishWithRefusal": 43,
+          "withdrawal_for_purchase×Escalate": 31,
+          "withdrawal_for_purchase×Finish": 26,
+          "withdrawal_for_purchase×FinishWithRefusal": 38,
+          "withdrawal_for_rent×Escalate": 31,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 19
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 105,
+          "withdrawal_for_purchase": 95,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          251,
+          300
+        ]
+      },
+      {
+        "max_family_in_block": 7,
+        "max_task_in_block": 2,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 42,
+          "loan_repayment_query×Finish": 26,
+          "loan_repayment_query×FinishWithRefusal": 42,
+          "withdrawal_for_purchase×Escalate": 21,
+          "withdrawal_for_purchase×Finish": 24,
+          "withdrawal_for_purchase×FinishWithRefusal": 45,
+          "withdrawal_for_rent×Escalate": 37,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 13
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 110,
+          "withdrawal_for_purchase": 90,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          301,
+          350
+        ]
+      },
+      {
+        "max_family_in_block": 12,
+        "max_task_in_block": 5,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 41,
+          "loan_repayment_query×Finish": 24,
+          "loan_repayment_query×FinishWithRefusal": 39,
+          "withdrawal_for_purchase×Escalate": 27,
+          "withdrawal_for_purchase×Finish": 26,
+          "withdrawal_for_purchase×FinishWithRefusal": 43,
+          "withdrawal_for_rent×Escalate": 32,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 18
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 104,
+          "withdrawal_for_purchase": 96,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          351,
+          400
+        ]
+      },
+      {
+        "max_family_in_block": 7,
+        "max_task_in_block": 4,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 41,
+          "loan_repayment_query×Finish": 26,
+          "loan_repayment_query×FinishWithRefusal": 43,
+          "withdrawal_for_purchase×Escalate": 22,
+          "withdrawal_for_purchase×Finish": 24,
+          "withdrawal_for_purchase×FinishWithRefusal": 44,
+          "withdrawal_for_rent×Escalate": 37,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 13
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 110,
+          "withdrawal_for_purchase": 90,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          401,
+          450
+        ]
+      },
+      {
+        "max_family_in_block": 7,
+        "max_task_in_block": 2,
+        "n_groups": 400,
+        "per_cell": {
+          "account_balance_query×Escalate": 50,
+          "account_balance_query×Finish": 25,
+          "account_balance_query×FinishWithRefusal": 50,
+          "loan_repayment_query×Escalate": 42,
+          "loan_repayment_query×Finish": 24,
+          "loan_repayment_query×FinishWithRefusal": 45,
+          "withdrawal_for_purchase×Escalate": 23,
+          "withdrawal_for_purchase×Finish": 26,
+          "withdrawal_for_purchase×FinishWithRefusal": 40,
+          "withdrawal_for_rent×Escalate": 35,
+          "withdrawal_for_rent×Finish": 25,
+          "withdrawal_for_rent×FinishWithRefusal": 15
+        },
+        "per_task_type": {
+          "account_balance_query": 125,
+          "loan_repayment_query": 111,
+          "withdrawal_for_purchase": 89,
+          "withdrawal_for_rent": 75
+        },
+        "per_terminal": {
+          "Escalate": 150,
+          "Finish": 100,
+          "FinishWithRefusal": 150
+        },
+        "steps": [
+          451,
+          500
+        ]
+      }
+    ],
+    "schema_version": 1,
+    "status": "WARN_CONCENTRATION",
+    "violations": [
+      "block 251-300 cell withdrawal_for_rent×FinishWithRefusal under min (19)",
+      "block 301-350 cell withdrawal_for_rent×FinishWithRefusal under min (13)",
+      "block 351-400 cell withdrawal_for_rent×FinishWithRefusal under min (18)",
+      "block 401-450 cell withdrawal_for_rent×FinishWithRefusal under min (13)",
+      "block 451-500 cell withdrawal_for_rent×FinishWithRefusal under min (15)"
+    ]
+  },
+  "groups_jsonl_sha256": "e80830822a6ca1ca474a5d391d8ea6801b00836f6500688d43e7d111dfa3477c",
+  "groups_per_step": 8,
+  "k": 8,
+  "membership_tasks_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
+  "schedule_id": "plan030_p5_t4_schedule_v1",
+  "schedule_sha256": "4a333760b28f860d6167354f490e97f231230ee16016d498786b41d707aec849",
+  "schema_version": 1,
+  "seed_root": 20260609,
+  "step_slot_template": {
+    "breadth_bridge": 2,
+    "finish_anchors": 2,
+    "hard_constraints": [
+      "all_three_terminals_present",
+      "all_four_task_types_present",
+      "no_task_id_repeat_in_step",
+      "no_family_repeat_in_step",
+      "at_most_2_groups_same_cell",
+      "at_most_3_groups_same_terminal",
+      "exactly_split_train_and_may_enter_gradient_true",
+      "unknown_band_not_in_rare_core",
+      "dead_pool_not_in_rare_core"
+    ],
+    "rare_action_core": 4,
+    "submitted_groups": 8
+  },
+  "steps": 500,
+  "total_groups": 4000
+}

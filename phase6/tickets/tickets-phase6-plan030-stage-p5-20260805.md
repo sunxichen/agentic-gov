@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED — 3,100/3,100 membership 冻结（pur×Esc L1 修复后 manifest `576ed447…`）+ learnability probe 全量完成（r1 Wave1 2,880 + r2 11,600 = 14,400 episodes）→ 跨 freeze 合并终判 B4 8/8 PASS**（abq FWR 67 / pur Esc 9 learnable，死池双闭环）。证据：`plan030_p5_t3b_learnability_probe_evidence/`（freeze/ + freeze_v2/ + merged_b4/）+ `plan030_p5_t3b_probe_episodes_v1/`。**下一阶段：T4 GPU-E packet（checkpoint 规则 / R2 tripwire / futility / KL-LR / resume / ~32,000 rollouts 预算）由新 Orchestrator 提交，等 owner 授权。** 最新 commit `36f0932`。** T0 / T1 / T6-verdict / T2-CPU 已 ACCEPTED 并发布（`0a894c9`）。owner 2026-08-07 拍板把 **T3 拆为 T3a（pilot 生成，前置于 T2 GPU probe）/ T3b（批量 + 分区冻结，后置于 T2）**，理由见 §P5 执行记录 5（实测 3 个 FWR cell 有效供给 = 0，probe 无法覆盖 12 cell）。本轮交付：`w1_fwr`（4/4 FWR cell feasible + cell recipe）、`w2_gen`（pilot 生成器 + L1–L3 难度校验器 + 多样性 gate + 144 条 offline dry-run）、`w3_probe`（probe packet 冻结 + headroom/kill-point 判据 + SD/DEFF 重估 + 再定 n 回归）、`w4_live`（真实 provider pilot **144/144 accepted**，148 调用，经 7 次 abort 与逐根因修复：构造抽签→单成员→温度+seed→按 persona 分温→journal 内变 seed）。**owner 要的重复度：L1/L3 真多样，6/36 L2 无事实格模板化（T3b 必解）**。**T2 收尾的三点决策见 §P5 执行记录 7（abq×FWR 死池确认 / Finish 四格死池需查因 / B4 kill-point FAIL 的修正路径）。**
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 CPU packet FROZEN（未授权 GPU）**：contract + 500×8 schedule + request packet；硬停总表采纳（R2 U99 规则 + 非 R2 registry）；三份 expert 咨询已落档 `research-proposal/expert-consult-p5-t4-*.md`。证据：`phase6/data/plan030_p5_t4_*` + `phase6/artifacts/plan030_p5_t4_packet_evidence/` + handoff `p5_t4_final_plan_20260812.md`。**下一阶段：owner GPU-E 分波 receipt（smoke → E1…）**；`execution_authorized=false`。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 ## Owner 关键决定（本 board 的授权前提，必须体现在全程）
@@ -287,7 +287,7 @@ P5-T0 关账 + 计划采纳（CPU）
 | P5-T3 | Data | **已拆分（owner 2026-08-07）**，见 T3a / T3b | — | — | SPLIT |
 | P5-T3a | Data | pilot 生成（**前置于 T2 GPU probe**）：FWR 破零 + cell recipe（`w1_fwr`）、pilot 生成器 + 难度阶梯 L1–L3 + 多样性 gate + 12-cell pilot（`w4_live` 真实 provider 生成，**144 条单成员**） | T1 | provider 审批（已批，receipt `d2405111…`） | **DONE / ACCEPTED**（2026-08-07，orchestrator 亲验：144/144 accepted、148 调用全 ok、cell 内零重复开场、12 family/cell、模板份额 8.33%、`may_enter_gradient=true`、144 family 永久排除 holdout；**真实重复度量化：L1/L3 组多样（min dist 0.26–0.66）、6/36 L2 无事实格模板化（closest_similarity>0.8）→ T3b 必解项**） |
 | P5-T3b | Data | 大规模有效任务生成（Step 2）：**3,100/3,100 完成并冻结**（train 1,800/dev 300/holdout 1,000，12 cell 配额精确，holdout 地板满额 G10 满足）；**learnability probe 完成并 B4 PASS**；pur×Esc L1 修复（manual→frozen，owner 批 2026-08-11）后 r2 全量 14,400 行 band 图 + 跨 freeze 合并终判 **B4 8/8 PASS**；分区断言 0 violations；member 落位 `data/plan030_p5_t3b_members_v1/`（sha 8fbc21c1…，manifest 576ed447…） | T3a + T2 | generation/provider 审批（已批）；probe GPU 审批（已批 receipt `5ccce876…`） | **DONE / ACCEPTED**（2026-08-12：Wave1 2,880 + r2 11,600 = 14,400 episodes 全量 band 图；B4 8/8 PASS；证据 `plan030_p5_t3b_learnability_probe_evidence/`（freeze/ + freeze_v2/ + merged_b4/）+ `data/plan030_p5_t3b_probe_episodes_v1/`；执行记录 18-23） |
-| P5-T4 | GPU-E | 长程 GRPO（Step 3）：ckpt720 起点，分层批，无 steps 上限（随数据集），R3/R4 审计 + entropy/dev-pass@8 监控 | T3 pool + owner GPU-E | exact owner receipt | **READY（B4 PASS；等新 Orchestrator 提交 T4 packet + owner 授权）** |
+| P5-T4 | GPU-E | 长程 GRPO（Step 3）：ckpt720 起点，分层批，无 steps 上限（随数据集），R3/R4 审计 + entropy/dev-pass@8 监控 | T3 pool + owner GPU-E | exact owner receipt | **CPU PACKET FROZEN（未授权 GPU）**— contract/schedule/request_packet 已冻；等 owner 分波 GPU-E receipt |
 | P5-T5 | GPU-E | 全表面成对评测（Step 4）：一次预指定 look 于 final holdout，aggregate + per-stratum CI，v4 §1 判定 | T4 | owner GPU-E 审批 | BLOCKED (T4) |
 | P5-T6 | Gate | 机械判定（D-P5-7）：PASS / NOT_PROVEN_FINAL；R1–R4 逐项 audit | T5 | no auto-launch | **verdict 函数 + 契约模块 DONE**（2026-08-06，`2e1a6f4`，G1–G10 全实现、30 项合成 fixture 测试、hash 冻结 `plan030_p5_contract_v2`）；**判定执行 BLOCKED (T5)** |
 | P5-T7 | Eval | 可选 arm C：rejection-sampling SFT 对照（测 RL 是否加数据之外的东西） | T4 并行 | 低成本 | CONDITIONAL |
@@ -364,7 +364,7 @@ ckpt720 + judge parity on 上 K8 probe；per-cell baseline + headroom 图；暴�
 | P5-T3a (`w2_gen`) | orchestrator 亲验（dry-run 证据独立复核：180/180 accepted、ledger 0 字节、opening 来源 180/180 offline、模板份额 8.3%、144 family 且标 `permanently_excluded_from_holdout`）| pass | pass（修 2 处 Literal/re-export 后）| 23 passed | dryrun evidence + `verify` PASS_VERIFY | **ACCEPTED（含 orchestrator 修正）** |
 | P5-T2 (`w3_probe`) | orchestrator 亲验（篡改 `pre_probe_predictions.json` 一字节 → `verify` fail-closed 复现；再定 n 回归精确回到 1,000/16,000）| pass | pass | 39 passed | probe-spec summary self-hash `650f100b…`；packet self-hash `5596da17…` | **ACCEPTED** |
 | P5-T3b（probe 全链） | orchestrator 亲验（r1 wave1 2,880 + r2 11,600 全量 band 图；跨 freeze 合并器回归 vs 冻结 analyzer 逐字节一致；pur×Esc 剔除恰 80 行/10 任务；B4 8/8 PASS）| pass | pass | 17+2+58 passed | freeze r1 `baf923bc…` + r2 `ed50ebbb…`；merged B4 `merged_b4/`；episode 证据 `plan030_p5_t3b_probe_episodes_v1/`（pairs manifest sha `564423fa…`/`9a571739…`） | **DONE / ACCEPTED**（2026-08-12） |
-| P5-T4 | pending | n/a | n/a | pending | 暴露审计 + 起点绑定 | BLOCKED |
+| P5-T4 | CPU packet：orchestrator 亲验 freeze/verify + 7 tests | pass | pass (strict new modules) | 7 passed | contract packet self_sha + contract/schedule pins | **CPU PACKET FROZEN；GPU 未授权** |
 | P5-T5 | pending | n/a | n/a | pending | 评测报告 self-hash | BLOCKED |
 | P5-T6 | verdict 实现：orchestrator 亲验（bootstrap 为 cluster 级、单双侧取自同一批重采样）| pass | pass | 30 passed | verdict self-hash + 契约 freeze `2d3c22ba…` | **实现 ACCEPTED；判定执行 BLOCKED (T5)** |
 | P5-T8 | pending | scoped | scoped | required | closure self-hash | BLOCKED |
@@ -663,6 +663,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-10 | **D bulk 完成：3,100/3,100 membership 冻结**（8,252 calls / 7.48M tokens / 预算 78.6%）：密度坍塌 26.8% nd → 注入实验失败（+4pp）→ expert 长度杠杆（cap 120 + 背景存活，独立复现 59/59 ≤0.85）→ **阈值零放宽达成**（cross-skeleton max 0.806-0.887）；幽灵身份 bug 修复（237 席）后 227/227 重生成；partition 0 violations、G10 地板满额。**probe receipt + CPU 构建（freeze `baf923bc…`、executor、analyzer）+ 独立审查 12 项修复全过** | T3b 数据链路闭环；probe 待 GPU |
 | 2026-08-11 | **Wave1 完成（r1 freeze，2,880 episodes，3h13m，0 infra）+ B4 初判 7/8**：唯一缺口 pur×Esc（0 learnable）——trajectory 实证根因 = L1 配额全落 manual（DC-23，SFT 0 供给，模型走完整业务流 Finish 而非 Escalate）。发射链 6 个 episode 路径 blocker（B1-B6，冒烟每次在烧预算前逮住）。**owner 批准 pur×Esc L1 修复**（manual→frozen，70 条替换，3,030 行逐字节不变，manifest `576ed447…`）；reviewer 独立审（供给规则 PASS / frozen 语义正确 / F2 推荐表修复）；**F3=B owner 批准**（跨 freeze 合并分析）→ freeze r2 + 合并器 + executor 过滤参数（commit `a3f6c8e`/`8b19a32`） | 数据修正非判据放宽；B4 终判路径定型 |
 | 2026-08-12 | **r2 全量 + B4 终判 PASS 8/8（T3b DONE）**：pur×Esc L1 重测 10/10 饱和（死池→饱和，frozen 修复生效）；Wave2 11,520 episodes（~12h46m、0 judge infra、K=8 全齐、reject 0.93% 全合法）；跨 freeze 合并终判 **B4 8/8 PASS**（pur Esc 9 learnable——wave1 抽样 0 → 全量浮现，抽样偏差实锤；abq FWR 67）。**T2→T3b 死池双闭环**（abq FWR 12/12 dead→67；pur Esc 死池→9+饱和），零判据放宽。**pairs 归档策略**：episode_results+manifest 进 git，258M 轨迹 gitignore（sha256 清单，owner 批重写历史 `80f35213`） | T4 前置门全清；等 owner 开新 Orchestrator 提交 T4 packet |
+| 2026-08-12 | **P5-T4 CPU packet 冻结 + 硬停总表采纳 + expert 三咨询落档**：planning/R2/non-R2 报告进 `research-proposal/expert-consult-p5-t4-*.md`；contract+500×8 schedule+request packet（self `ec9342e4…`，`execution_authorized=false`）；R2=U99&lt;−5pp×2 pause；质量 5% 仅 probe 确认；7 tests 绿 | **0 CUDA / 0 训练**；等 owner 分波 GPU-E receipt |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
@@ -783,3 +784,22 @@ pur×Esc L1 重测（r2 freeze，Phase A）：80/80 COMPLETE、0 reject/infra，
 ### 23 — 待办：T4 GPU-E packet（B4 已过，等 owner 批准）
 
 B4 8/8 PASS → T4 授权铺路：checkpoint 选择规则、R2 tripwire、futility、KL/LR schedule、resume 语义、episode 预算 ~32,000 rollouts / 4-8 周。主机可关机（GPU 已释放，r2 数据已拉回本地）。
+
+### 24 — T4 CPU packet 冻结 + expert 三咨询落档（2026-08-12）
+
+**Owner 拍板**：① 硬停总表采纳（R2 expert U99 规则 + 非 R2 hard-stop registry + orchestrator 合成）；② 实现 T4 CPU packet；③ 三份 expert 完整咨询进仓审计。
+
+**Expert 落档**（`research-proposal/`）：
+- `expert-consult-p5-t4-planning-20260812.md`（packet 设计）
+- `expert-consult-p5-t4-r2-scheme-20260812.md`（R2：U99&lt;−5pp×2 pause+owner；禁 −1.64 点估计 hard）
+- `expert-consult-p5-t4-nonr2-hardstops-20260812.md`（futility/fuse/infra/R3/R4/机制门）
+
+**CPU 产物**（`execution_authorized=false`）：
+- `phase6/plan030_p5_t4_contract.py` + `data/plan030_p5_t4_contract_v1/contract.json`
+- `phase6/plan030_p5_t4_schedule.py` + `data/plan030_p5_t4_schedule_v1/`（500×8 分层 schedule）
+- `phase6/plan030_p5_t4_packet.py` + `data/plan030_p5_t4_packet_v1/request_packet.json`
+- 证据 `artifacts/plan030_p5_t4_packet_evidence/`；shell `cuda-packets/P5-T4-GRPO/task_packet.md`
+- 终版 handoff `phase6/handoff/p5_t4_final_plan_20260812.md`
+- 测试 `tests/unit/test_plan030_p5_t4_packet.py`（7 passed）
+
+**未授权**：CUDA / GRPO 训练 / provider / T5 holdout / commit。下一步 = owner 开机 + 分波 receipt（B/C smoke → D micro → E1…）。

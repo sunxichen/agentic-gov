@@ -1,0 +1,69 @@
+# P5-T4 Final Plan — GPU-E Packet (CPU freeze) · 2026-08-12
+
+## Owner decisions recorded
+
+1. **Master hard-stop table adopted** (R2 expert + non-R2 expert + orchestrator synthesis).
+2. **Implement T4 CPU packet** (this delivery).
+3. **Three expert consults landed in-repo** for audit trail.
+
+## Expert sources (authoritative narrative)
+
+| ID | Path |
+|---|---|
+| Planning | `research-proposal/expert-consult-p5-t4-planning-20260812.md` |
+| R2 | `research-proposal/expert-consult-p5-t4-r2-scheme-20260812.md` |
+| Non-R2 stops | `research-proposal/expert-consult-p5-t4-nonr2-hardstops-20260812.md` |
+
+Machine digests bound in `phase6/data/plan030_p5_t4_contract_v1/contract.json` → `expert_source_digests`.
+
+## Frozen packet artifacts
+
+| Artifact | Path / pin |
+|---|---|
+| Contract | `phase6/data/plan030_p5_t4_contract_v1/contract.json` · self `a3343a6d…` |
+| Schedule groups | `phase6/data/plan030_p5_t4_schedule_v1/schedule_groups.jsonl` (4,000 rows) |
+| Schedule meta | `phase6/data/plan030_p5_t4_schedule_v1/schedule_meta.json` · sha `4a333760…` |
+| Request packet | `phase6/data/plan030_p5_t4_packet_v1/request_packet.json` · self `ec9342e4…` |
+| Evidence | `phase6/artifacts/plan030_p5_t4_packet_evidence/` |
+| CUDA shell | `phase6/cuda-packets/P5-T4-GRPO/task_packet.md` |
+
+Verify:
+
+```bash
+uv run python -m phase6.plan030_p5_t4_packet verify
+uv run pytest tests/unit/test_plan030_p5_t4_packet.py -q
+```
+
+## Scientific pins (summary)
+
+- Start: **ckpt720** only  
+- Pool: train 1,800 / dev 300 / holdout 1,000 (holdout never in T4)  
+- Gradient predicate: `split==train AND may_enter_gradient==true` (split wins over source metadata)  
+- K=8, 8 groups/step, 500-step / 32k rollout **authorization anchor**  
+- LR cosine 1e-5→3e-6 (absolute step); KL 0.08; seed 20260609  
+- JRA hybrid adjudicator on  
+
+## Hard stops (summary)
+
+See contract `hard_stop_registry`. R2: `U99 < −5pp` ×2 consecutive full-300 looks → hard pause + owner. Futility@200: owner gate. Quality 5%: probe-confirm only. Formal verdict: T5/T6 only.
+
+## Schedule design
+
+Each step: 4 rare-action core (2 Esc + 2 FWR, one task_type each) + 2 Finish anchors + 2 breadth. Global task/family appearance caps enforced (16 / 40). Rolling-block design targets may WARN; full-schedule hard caps must PASS.
+
+## Authorization
+
+`execution_authorized=false`. No CUDA/train until owner phase receipts bind packet `self_sha256`.
+
+## Not in this freeze
+
+- Live train driver / GPU launcher wiring  
+- Owner GPU-E receipt  
+- Actual training waves  
+- T5  
+
+## Next approval points
+
+1. Owner GPU host on + phase B/C smoke receipt  
+2. Phase D disposable GRPO smoke  
+3. Wave E1… with continuation receipts  

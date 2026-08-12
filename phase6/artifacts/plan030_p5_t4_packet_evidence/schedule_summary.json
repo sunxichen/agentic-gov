@@ -1,0 +1,15 @@
+{
+  "concentration_status": "WARN_CONCENTRATION",
+  "groups_jsonl_sha256": "e80830822a6ca1ca474a5d391d8ea6801b00836f6500688d43e7d111dfa3477c",
+  "schedule_sha256": "4a333760b28f860d6167354f490e97f231230ee16016d498786b41d707aec849",
+  "status": "FROZEN",
+  "steps": 500,
+  "total_groups": 4000,
+  "violations": [
+    "block 251-300 cell withdrawal_for_rent×FinishWithRefusal under min (19)",
+    "block 301-350 cell withdrawal_for_rent×FinishWithRefusal under min (13)",
+    "block 351-400 cell withdrawal_for_rent×FinishWithRefusal under min (18)",
+    "block 401-450 cell withdrawal_for_rent×FinishWithRefusal under min (13)",
+    "block 451-500 cell withdrawal_for_rent×FinishWithRefusal under min (15)"
+  ]
+}
