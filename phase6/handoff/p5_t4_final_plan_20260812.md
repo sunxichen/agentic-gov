@@ -77,3 +77,22 @@ Each step: 4 rare-action core (2 Esc + 2 FWR, one task_type each) + 2 Finish anc
 | `plan030_p5_t4_preflight.py` | Rule 2 manifest, refuse launch | 18 |
 
 Integrated: 94 unit tests green. Launcher refuses without dual env + receipt. Still no GPU authorization.
+
+## Host inventory (2026-08-12 power-on)
+
+| Pin | Value |
+|---|---|
+| SSH | `autodl_digitalcnzz` |
+| Hostname | `autodl-container-97da5x9ggp-052a8ea1` (container replaced; was `…7a464891ed-4ec95147`) |
+| Source tree | `/root/autodl-tmp/agentic-gov-p5-source-t4` @ `49d3690` |
+| Code sync | git bundle `sunxichen/phase6-rl-exp` |
+| GPUs | 2× RTX 4090 idle at inventory |
+| Python | vllm_runtime `.venv` torch 2.11.0+cu128 / 2 devices |
+| ckpt720 | present under `…/merged_4b_ckpt720` |
+| Packet verify | PASS on host |
+| Preflight | PASS on host |
+| Smoke receipt | `phase6/artifacts/plan030_p5_t4_packet_evidence/owner_smoke_authorization_receipt.json` (file sha `6dc0b238…`, phase B_C_SMOKE) |
+| Launch | `LAUNCH_AUTHORIZED_PREFLIGHT_ONLY` with dual env + receipt |
+
+Still not authorized: Phase D GRPO 10-step, E-wave long train, T5.
+

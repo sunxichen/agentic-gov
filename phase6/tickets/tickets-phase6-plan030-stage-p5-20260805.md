@@ -817,3 +817,13 @@ Orchestrator 亲验：`pytest tests/unit/test_plan030_p5_t4_*.py` **94 passed**�
 
 Reviewer（max，`/tmp/p5_t4_review_report.md`）：**REQUEST_CHANGES → fixed**：S1 futility look 200 缺失 fail-closed；S2 task_packet/preflight 文档 27→29 + train_driver/monitor 已列。NITs 记入后续波次。集成 **95 passed** 后待 commit。
 
+### 26 — GPU 主机开机 + T4 源码同步 + smoke receipt（2026-08-12）
+
+Owner：已开机，继续；`ssh autodl_digitalcnzz`；**container hostname 更换**为 `autodl-container-97da5x9ggp-052a8ea1`（旧 pin `…7a464891ed-4ec95147` 作废）。
+
+主机事实（orchestrator 亲验）：2× RTX 4090 空闲；torch 2.11.0+cu128；vllm 0.20.2rc1；ckpt720 + simulator ckpt-2070 就位；源码树 `/root/autodl-tmp/agentic-gov-p5-source-t4` @ `49d3690`（bundle 同步）；`packet verify` + `preflight check` **PASS**；smoke receipt `owner_smoke_authorization_receipt.json` file sha `6dc0b238…` phase **B_C_SMOKE**；`launch_p5_t4.sh` → `LAUNCH_AUTHORIZED_PREFLIGHT_ONLY`。
+
+Phase B 静态探测：CUDA 2 卡、ninja 在 venv PATH、transformers OK；**peft 不在 vllm_runtime venv**（后续 GRPO 实跑前须补齐或确认 ART 路径）。GPU compute-apps 空。
+
+**仍未授权**：Phase D 10-step GRPO smoke、E 长训、T5。下一动作：Rule 15 episode-path smoke（≤64）或补 peft 后 D 波 receipt。
+
