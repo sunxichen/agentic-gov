@@ -441,13 +441,16 @@ async def train_grpo(
                     "exact_candidate_manifest_path forbids learnability/variance-aware/"
                     "F2/A4/ART prototype sampling surfaces"
                 )
-            if train_config.exact_manifest_stream1_task_dir is None:
+            mode = train_config.exact_manifest_mode or "smoke"
+            # SR6 Range-80 skeleton needs stream1 task-dir join; T4 Phase D
+            # embeds full CanonicalTask payloads in the manifest (no stream1).
+            if (
+                train_config.exact_manifest_stream1_task_dir is None
+                and mode != "t4_phase_d"
+            ):
                 raise ValueError(
                     "exact_candidate_manifest_path requires exact_manifest_stream1_task_dir"
                 )
-            from phase6.sr6_c0_range80_manifest_loader import load_range80_scenarios
-
-            mode = train_config.exact_manifest_mode or "smoke"
             if mode == "formal_c0_c15":
                 if train_config.train_steps != 15 or train_config.groups_per_step != 8:
                     raise ValueError(
@@ -481,6 +484,8 @@ async def train_grpo(
                     )
                 loaded = load_t4_phase_d_scenarios(manifest_path=exact_manifest_path)
             else:
+                from phase6.sr6_c0_range80_manifest_loader import load_range80_scenarios
+
                 loaded = load_range80_scenarios(
                     manifest_path=exact_manifest_path,
                     stream1_task_dir=train_config.exact_manifest_stream1_task_dir,
