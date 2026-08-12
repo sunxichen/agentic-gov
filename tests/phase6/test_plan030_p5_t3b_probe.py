@@ -364,6 +364,21 @@ def test_episode_ids_file_filter(tmp_path: Path) -> None:
     assert not (set(partition["0"]) & set(partition["1"]))
 
 
+def test_dual_partition_single_candidate_smoke_fails_exact_halves() -> None:
+    """Rule15 path smoke: one task × K=8 (8 eps) cannot dual-partition —
+    candidates stay whole, so mid=0 yields 0+8. Dual-shard smoke needs even
+    candidate count (16 eps = 2 tasks → 8+8)."""
+    contract = _load_contract()
+    ids8 = {f"P5-T3B-PROBE-E{i:05d}" for i in range(8)}
+    with pytest.raises(freeze.FreezeRuntimeError, match="not exact halves|even candidate"):
+        freeze.deterministic_two_worker_partition(contract, episode_ids=ids8)
+    ids16 = {f"P5-T3B-PROBE-E{i:05d}" for i in range(16)}
+    partition = freeze.deterministic_two_worker_partition(contract, episode_ids=ids16)
+    assert len(partition["0"]) == 8 and len(partition["1"]) == 8
+    assert set(partition["0"]) | set(partition["1"]) == ids16
+    assert not (set(partition["0"]) & set(partition["1"]))
+
+
 def test_episode_ids_file_invalid_fail_closed(tmp_path: Path) -> None:
     """W12 (repin): an unknown episode id or the wave1-only combination fails
     closed (never silently dropped / never an ambiguous subset)."""

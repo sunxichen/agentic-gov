@@ -288,6 +288,24 @@ def _require_receipt(condition: bool, message: str) -> None:
         raise T3bExecutorError(f"GPU receipt binding FAIL-CLOSED: {message}")
 
 
+# Container hostnames authorized for probe/smoke execution. Historical pin
+# retained; 2026-08-12 power-on replaced the AutoDL container.
+AUTHORIZED_PROBE_HOSTS: frozenset[str] = frozenset(
+    {
+        "autodl-container-7a464891ed-4ec95147",
+        "autodl-container-97da5x9ggp-052a8ea1",
+    }
+)
+
+T3B_PROBE_RECEIPT_TYPE = (
+    "ORCHESTRATOR_RECORDED_OWNER_P5_T3B_LEARNABILITY_PROBE_GPU_AUTHORIZATION_RECEIPT"
+)
+T4_EPISODE_SMOKE_RECEIPT_TYPE = (
+    "ORCHESTRATOR_RECORDED_OWNER_P5_T4_EPISODE_PATH_SMOKE_RECEIPT"
+)
+T4_SMOKE_EPISODE_BUDGET_MAX = 64
+
+
 def verify_receipt_binding(
     receipt: Mapping[str, Any],
     contract: FreezeContract,
@@ -297,37 +315,64 @@ def verify_receipt_binding(
     exact = receipt.get("exact_bindings")
     if not isinstance(exact, Mapping):
         raise T3bExecutorError("GPU receipt lacks exact_bindings")
-    _require_receipt(
-        receipt.get("document_type")
-        == "ORCHESTRATOR_RECORDED_OWNER_P5_T3B_LEARNABILITY_PROBE_GPU_AUTHORIZATION_RECEIPT",
-        "receipt document type drift",
-    )
-    _require_receipt(
-        receipt.get("status") == "AUTHORIZED_P5_T3B_LEARNABILITY_PROBE_ONLY",
-        "receipt status drift",
-    )
+    doc_type = str(receipt.get("document_type") or "")
     _require_receipt(
         receipt.get("decision_recorded_by") == "orchestrator",
         "receipt must be orchestrator-recorded",
     )
-    _require_receipt(exact.get("episode_budget") == EPISODE_COUNT, "receipt episode budget drift")
     _require_receipt(exact.get("agent") is not None, "receipt agent binding missing")
     # the receipt's agent field is a human-readable binding; the frozen
     # checkpoint path is the machine-verifiable identity
     _require_receipt("merged_4b_ckpt720" in str(exact.get("agent")), "receipt agent path drift")
     _require_receipt("ckpt720" in str(exact.get("agent")), "receipt agent checkpoint drift")
     host_token = str(exact.get("host") or "").split("（")[0].split("(")[0].strip()
-    _require_receipt(host_token == "autodl-container-7a464891ed-4ec95147", "receipt host drift")
+    _require_receipt(host_token in AUTHORIZED_PROBE_HOSTS, "receipt host drift")
     judge = str(exact.get("judge_chain") or "")
     _require_receipt("LocalTransformersNliChecker" in judge, "receipt judge chain NLI drift")
-    _require_receipt("OpenAIAdjudicator" in judge and "deepseek-v4-flash" in judge, "receipt adjudicator drift")
-    return {
-        "owner_decision_id": str(receipt.get("owner_decision_id")),
-        "host": host_token,
-        "host_raw": str(exact.get("host")),
-        "episode_budget": exact.get("episode_budget"),
-        "wave1_episodes": exact.get("wave1"),
-    }
+    _require_receipt(
+        "OpenAIAdjudicator" in judge and "deepseek-v4-flash" in judge,
+        "receipt adjudicator drift",
+    )
+
+    if doc_type == T3B_PROBE_RECEIPT_TYPE:
+        _require_receipt(
+            receipt.get("status") == "AUTHORIZED_P5_T3B_LEARNABILITY_PROBE_ONLY",
+            "receipt status drift",
+        )
+        _require_receipt(
+            exact.get("episode_budget") == EPISODE_COUNT,
+            "receipt episode budget drift",
+        )
+        return {
+            "owner_decision_id": str(receipt.get("owner_decision_id")),
+            "host": host_token,
+            "host_raw": str(exact.get("host")),
+            "episode_budget": exact.get("episode_budget"),
+            "wave1_episodes": exact.get("wave1"),
+            "mode": "t3b_full_probe",
+        }
+
+    if doc_type == T4_EPISODE_SMOKE_RECEIPT_TYPE:
+        _require_receipt(
+            receipt.get("status") == "AUTHORIZED_P5_T4_EPISODE_PATH_SMOKE_ONLY",
+            "t4 smoke receipt status drift",
+        )
+        budget = exact.get("episode_budget")
+        _require_receipt(
+            isinstance(budget, int)
+            and 1 <= int(budget) <= T4_SMOKE_EPISODE_BUDGET_MAX,
+            f"t4 smoke episode budget must be 1..{T4_SMOKE_EPISODE_BUDGET_MAX}",
+        )
+        return {
+            "owner_decision_id": str(receipt.get("owner_decision_id")),
+            "host": host_token,
+            "host_raw": str(exact.get("host")),
+            "episode_budget": int(budget),
+            "wave1_episodes": exact.get("wave1"),
+            "mode": "t4_episode_smoke",
+        }
+
+    raise T3bExecutorError(f"receipt document type drift: {doc_type!r}")
 
 
 def _load_contract(data_dir: Path) -> FreezeContract:
@@ -425,12 +470,16 @@ def run_host_preflight(
     freeze = json.loads((data_dir / FREEZE_FILE).read_text(encoding="utf-8"))
     if freeze.get("agent_identity", {}).get("checkpoint_identity") != AGENT_IDENTITY:
         raise T3bExecutorError("freeze agent identity is not the ckpt720 identity")
-    receipt = json.loads(receipt_path.read_bytes())
+    receipt_raw = receipt_path.read_bytes()
+    receipt = json.loads(receipt_raw)
     if not isinstance(receipt, dict):
         raise T3bExecutorError("GPU receipt is not an object")
-    if sha256_bytes(receipt_path.read_bytes()) != RECEIPT_SHA256:
-        raise T3bExecutorError("GPU receipt SHA-256 drift (not pinned)")
     receipt_facts = verify_receipt_binding(receipt, contract)
+    # Full T3b probe still pins the historical receipt bytes; T4 episode-path
+    # smoke uses a separate receipt bound by content-sha on the CLI path.
+    if receipt_facts.get("mode") == "t3b_full_probe":
+        if sha256_bytes(receipt_raw) != RECEIPT_SHA256:
+            raise T3bExecutorError("GPU receipt SHA-256 drift (not pinned)")
     if socket.gethostname() != receipt_facts.get("host"):
         raise T3bExecutorError(
             f"host {socket.gethostname()!r} is not the authorized host "

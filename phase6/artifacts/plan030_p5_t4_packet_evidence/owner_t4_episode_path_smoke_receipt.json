@@ -1,0 +1,26 @@
+{
+  "authorization_boundaries": {
+    "cuda": true,
+    "episodes_max": 16,
+    "grpo_train": false,
+    "provider_generation": false,
+    "t5_holdout": false
+  },
+  "decision_recorded_by": "orchestrator",
+  "decision_source": "owner: 同意，继续 (power-on + B/C smoke; dual-shard needs 2 candidates = 16 eps @ 8/shard ceiling)",
+  "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T4_EPISODE_PATH_SMOKE_RECEIPT",
+  "exact_bindings": {
+    "agent": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720 path=/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "code_commit": "1e86be91051a8c4c35fe08253392029261d90f0a",
+    "episode_budget": 16,
+    "freeze_id": "p5-t3b-learnability-probe-1800x8-r2",
+    "freeze_sha256": "ed50ebbba3045424780ec60a3a87539c8808bb52d10fcdf0985501cf9c92083d",
+    "host": "autodl-container-97da5x9ggp-052a8ea1",
+    "judge_chain": "JRA hybrid LocalTransformersNliChecker + OpenAIAdjudicator deepseek-v4-flash on",
+    "purpose": "Rule15 episode-path smoke: agent->sim->judge->pair write (dual-shard 8+8, 2 train candidates)",
+    "wave1": null
+  },
+  "owner_decision_id": "PLAN030-P5-T4-EPISODE-PATH-SMOKE-16EP-20260812",
+  "recorded_at_utc": "2026-08-12T10:45:00Z",
+  "status": "AUTHORIZED_P5_T4_EPISODE_PATH_SMOKE_ONLY"
+}

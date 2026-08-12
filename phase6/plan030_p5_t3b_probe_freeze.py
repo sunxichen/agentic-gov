@@ -625,7 +625,15 @@ def deterministic_two_worker_partition(
         )
     n0, n1 = len(partitions["0"]), len(partitions["1"])
     if n0 != n1 or n0 != len(schedule) // 2:
-        raise FreezeRuntimeError(f"T3b deterministic partition is not exact halves ({n0}+{n1})")
+        # Dual-shard keeps candidates whole (all K replicates on one GPU).
+        # Subsets with an odd candidate count (e.g. one task × K=8) cannot
+        # form exact halves — expand to an even task count or use single-shard.
+        raise FreezeRuntimeError(
+            f"T3b deterministic partition is not exact halves ({n0}+{n1}); "
+            f"candidates={len(ordered_candidates)} episodes={len(schedule)} "
+            f"(dual-shard requires even candidate count so each shard gets "
+            f"whole K-groups)"
+        )
     if set(partitions["0"]) & set(partitions["1"]):
         raise FreezeRuntimeError("T3b deterministic partition overlaps")
     if set(partitions["0"]) | set(partitions["1"]) != {str(row["episode_id"]) for row in schedule}:
