@@ -121,17 +121,20 @@ unaffected; do not reuse those receipts for Phase D.
 
 ## 7. Host dry-run result (this branch) — PASS
 
-Executed on the host at commit `3d5dc22` via `sync_and_preflight.sh
---remote-phase-d-preflight` with a test-only receipt
-(`/tmp/p5t4-phase-d-test-receipt.json`, marked `TEST_ONLY_..._NOT_FOR_EXECUTE`):
+Executed on the host via `sync_and_preflight.sh --remote-phase-d-preflight` with a
+test-only receipt (`/tmp/p5t4-phase-d-test-receipt.json`, marked
+`TEST_ONLY_..._NOT_FOR_EXECUTE`). Ran at `3d5dc22` and re-verified at the final
+commit `71bd313` (receipt regenerated against the new manifest each time):
 
 ```text
 phase_D_grpo_10step_smoke=1 (receipt-bound) phase=D
-preflight: PASS (53 modules; manifest a9135502..; packet ec9342e4..)
+preflight: PASS (53 modules; receipt bound to c1f5296f.. at 71bd313)
 manifest:  built on host, sha 3b912564.. == pinned (cross-machine deterministic)
 GPU idle:  0/0 MiB, 0/0% (lease written)
 PHASE_D_READY
-run_root=/root/autodl-tmp/agentic-gov-runs/p5-t4/87370bbabca0-20260812T134427Z
+run_root=/root/autodl-tmp/agentic-gov-runs/p5-t4/<receipt12>-<UTC>  (e.g.
+          87370bbabca0-20260812T134427Z at 3d5dc22;
+          bbc28b5f5f71-20260812T134637Z at 71bd313)
 shape=TRAIN_STEPS=10 GROUPS_PER_STEP=8 GROUP_SIZE_K=8 -> 640 base rollouts
 ```
 
