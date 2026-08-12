@@ -32,7 +32,7 @@ import argparse
 import json
 import math
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -138,13 +138,16 @@ def load_episode_results(results_path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def analyze_t3b_episodes(
+def classify_tasks(
+    rows: Sequence[Mapping[str, Any]],
     contract: Any,
-    results_path: Path,
-    evidence_dir: Path,
-) -> dict[str, Any]:
-    """Classification + per-cell report + B4 kill-point + wave-1 stop-loss."""
-    rows = load_episode_results(results_path)
+) -> list[dict[str, Any]]:
+    """Per-task band classification (frozen analyzer logic, extracted for
+    cross-freeze merge reuse; semantics unchanged).
+
+    Every task must have exactly K=8 episode result rows (missing rows are
+    classified UNKNOWN/INCOMPLETE_K8, never silently dropped).
+    """
     for row in rows:
         bound = row.get("freeze_sha256")
         if bound is not None and bound != contract.freeze_sha256:
@@ -200,8 +203,12 @@ def analyze_t3b_episodes(
                 "classification_reason": EXACT_REASON,
             }
         )
+    return candidates
 
-    # per-cell x difficulty success-count distributions
+
+def compute_per_cell_report(candidates: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Per-cell x difficulty success-count distributions (frozen analyzer
+    logic, extracted for cross-freeze merge reuse; semantics unchanged)."""
     per_cell: dict[str, dict[str, Any]] = {}
     for cand in candidates:
         cell_name = cand["cell"]
@@ -246,7 +253,20 @@ def analyze_t3b_episodes(
                 for d, diff in sorted(bucket["difficulties"].items())
             },
         }
+    return per_cell_payload
 
+
+def compute_b4_report(
+    candidates: Sequence[Mapping[str, Any]],
+    contract: Any,
+    rows: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """B4 kill-point + wave-1 stop-loss + judge-infra (frozen analyzer logic,
+    extracted for cross-freeze merge reuse; semantics unchanged).
+
+    The merged analyzer feeds it the merged per-task bands plus the combined
+    (old-filtered + new) episode rows so the judge-infra ledger is total.
+    """
     # B4 kill-point: >= 8/8 non-Finish cells have >= 1 task in the learnable
     # 2-6/8 band (parity strict); non-Finish = Escalate + FinishWithRefusal.
     non_finish_cells = sorted(
@@ -283,7 +303,7 @@ def analyze_t3b_episodes(
     judge_infra_failure_rate = (
         len(judge_infra_rows) / max(len(rows), 1)
     )
-    b4_report = {
+    return {
         "schema_version": 1,
         "analysis_type": ANALYSIS_TYPE,
         "non_finish_cells": NON_FINISH_CELLS,
@@ -309,6 +329,19 @@ def analyze_t3b_episodes(
             "stop_triggered": judge_infra_failure_rate > 0.05,
         },
     }
+
+
+def analyze_t3b_episodes(
+    contract: Any,
+    results_path: Path,
+    evidence_dir: Path,
+) -> dict[str, Any]:
+    """Classification + per-cell report + B4 kill-point + wave-1 stop-loss."""
+    rows = load_episode_results(results_path)
+    candidates = classify_tasks(rows, contract)
+    per_cell_payload = compute_per_cell_report(candidates)
+    b4_report = compute_b4_report(candidates, contract, rows)
+    tasks = sorted({str(row["task_id"]) for row in rows})
 
     classification = {
         "schema_version": 1,

@@ -767,3 +767,11 @@ owner 批准 F3=B（不重跑有效 wave1 数据）：wave1 旧数据（2,800 �
 ### 21 — 待办：pur×Esc L1 重测 + Wave2 全量 + B4 终判（GPU）
 
 主机开机 → 源码同步（commit `8b19a32`+freeze_v2+tasks.jsonl）→ w10 发射：pur×Esc L1 wave1 段（--episode-ids-file 80 行）→ merge → Wave2 全量（11,520）→ 合并器（r1 wave1 2,800 + r2 新数据）→ **B4 终判汇报 owner**（≥8/8 非 Finish cell 落 2-6/8 带，parity strict）→ 通过 → T4 GPU-E packet（checkpoint 选择/R2 tripwire/futility/KL-LR/resume/episode 预算 32,000 rollouts/4-8 周，需 owner 批）。
+
+### 22 — r2 全量 + B4 终判 PASS 8/8（2026-08-12，orchestrator 亲验）
+
+pur×Esc L1 重测（r2 freeze，Phase A）：80/80 COMPLETE、0 reject/infra，**10/10 任务全 8/8 饱和**（frozen 修复生效：从 0/8 死池 → 8/8 饱和，模型对冻结场景起点全对；stop-loss 未触发）。Wave2（Phase B）：22:04→10:50 ~12h46m（双 4090 ~25.5 GPU-h），11,520/11,520 episodes、11,413 pairs（107 reject 0.93% 全合法）、0 judge infra、canary PASS、1,440 任务全 K=8、12/12 cells。总 11,600/11,600 硬上限（80+11,520，超 receipt 结余 80 已 owner 知悉）；偏差标注：Wave2 用显式 wave==2 episode-ids（守硬上限，同 executor 路径 + freeze_v2）。跨 freeze 合并终判（F3=B，orchestrator 亲验）：**B4 PASS 8/8**——per_cell_learnable：abq Esc 23 / abq FWR 67 / lrq Esc 2 / lrq FWR 92 / **pur Esc 9**（wave1 抽样 0 → 全量后 L2 60 条出现 learnable，抽样偏差实锤）/ pur FWR 19 / rent Esc 34 / rent FWR 30；pur×Esc dead 仅 1/150；judge infra 0.0%、wave1 stop-loss 未触发。**T2→T3b 死池修复闭环**：abq FWR（T2 12/12 dead → 67 learnable）与 pur Esc（T2 死池 → 9 learnable + 饱和）均实锤可学。
+
+### 23 — 待办：T4 GPU-E packet（B4 已过，等 owner 批准）
+
+B4 8/8 PASS → T4 授权铺路：checkpoint 选择规则、R2 tripwire、futility、KL/LR schedule、resume 语义、episode 预算 ~32,000 rollouts / 4-8 周。主机可关机（GPU 已释放，r2 数据已拉回本地）。
