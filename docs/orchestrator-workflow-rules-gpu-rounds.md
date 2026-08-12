@@ -123,3 +123,20 @@ switch. The post-commit sequence is fixed:
 If push fails, stop work and preserve the local commit plus a recovery pointer; do not create
 additional commits or start compute until the remote ref is confirmed. This rule does not
 implicitly authorize commit or push: the existing scope-specific owner gate is still required.
+
+## Rule 15 — Episode-path smoke inside the measurement loop; reviews must exercise runtime paths
+
+P5-T3b learnability probe (2026-08-11) hit **six consecutive episode-path blockers (B1–B6)** in
+one launch chain: a `RewardConfig` field that never existed at runtime, a missing runner
+signature, a missing import, a missing tools argument, a JSONL-vs-single-array format mismatch,
+plus a dual-worker CUDA init failure. Every one was a code path that static review had never
+exercised (preflight passed, then the episode layer died). Two consequences:
+
+1. **Smoke before spend**: before a full campaign on a proven-adjacent stack, run a sub-batch
+   (≤8 episodes per shard) and verify pairs are actually written (non-reject) — not just that
+   engines boot. The smoke in this round caught the import bug before 14,400 episodes burned.
+2. **Reviews must execute the episode path**: a review that only reads preflight/CLI wiring will
+   miss constructor-argument and format-contract bugs that only appear when one episode is run.
+   Require the reviewer (or orchestrator) to run one real episode through the full chain
+   (agent → simulator → judge → pair write → merge → analyze) on CPU or 0-episode GPU smoke,
+   and to diff the emitted artifact shape against the analyzer's expected input contract.
