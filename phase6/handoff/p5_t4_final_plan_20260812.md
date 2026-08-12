@@ -112,3 +112,20 @@ Integrated: 94 unit tests green. Launcher refuses without dual env + receipt. St
 
 Still not authorized: Phase D disposable GRPO 10-step, E-wave long train, T5.
 
+
+## Phase D — GRPO 10-step disposable smoke (PASS, 2026-08-12)
+
+| Pin | Value |
+|---|---|
+| Status | **PASS** (`train_completed`, minloop rc=0) |
+| Run | `/root/autodl-tmp/agentic-gov-runs/p5-t4/09811f9975fd-20260812T145435Z` |
+| Receipt | `owner_phase_d_grpo_smoke_receipt` sha `09811f99…` |
+| Shape | 10 × 8 × K=8 = 640 base rollouts |
+| Topology | ART dedicated: GPU0 trainer+sim, GPU1 agent; `ART_ROLLOUT_WEIGHTS_MODE=merged` |
+| Checkpoint | `checkpoints/0010` |
+| Adjudicator | 690 live calls, **0 failures**, 0 local fallback; ~¥0.49 |
+| Cleanup | `art_close_skipped` (merged NCCL hang avoidance; expected) |
+| Wall | ~31 min (22:54→23:26 local) |
+| Result artifacts | `phase6/artifacts/plan030_p5_t4_packet_evidence/phase_d_grpo_smoke10_{summary,result}.json` |
+
+Still not authorized: E-wave long train, T5 holdout.
