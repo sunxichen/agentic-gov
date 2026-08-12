@@ -233,7 +233,9 @@ export PATH="$ART_SRC/vllm_runtime/.venv/bin:$PATH"
 export HF_HOME="${HF_HOME:-/root/autodl-tmp/hf-home}"
 export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-$HF_HOME/transformers}"
 export WANDB_DIR="$RUN_DIR/wandb"
-export TMPDIR="${TMPDIR:-$RUN_ROOT/tmp}"
+# vLLM IPC uses AF_UNIX; sockaddr_un.sun_path is 107 chars. Keep TMPDIR short.
+export TMPDIR="${TMPDIR:-/tmp/p5t4d}"
+mkdir -p "$TMPDIR"
 export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-$RUN_ROOT/triton_cache}"
 
 # Historical ART train path (minloop_launcher MODE=train -> train_grpo).
