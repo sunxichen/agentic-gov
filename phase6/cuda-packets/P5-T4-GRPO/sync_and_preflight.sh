@@ -106,9 +106,10 @@ remote_phase_e1() {
     }
     extra_flags="--execute-train"
   fi
-  local vllm_py="/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python"
+  # Use ART .venv (same as Phase D / REMOTE_PYTHON_BIN), not vllm_runtime alone.
+  local art_py="${REMOTE_PYTHON_BIN:-/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python}"
   local log="$REMOTE_INPUT/phase-e1-$mode-$OWNER_RECEIPT_SHA256.log" pid="$REMOTE_INPUT/phase-e1-$mode-$OWNER_RECEIPT_SHA256.pid"
-  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test ! -e $(quote "$log") && test ! -e $(quote "$pid"); nohup env PLAN030_P5_T4_OWNER_APPROVAL=1 PLAN030_P5_T4_LAUNCH_APPROVAL=1 PLAN030_P5_T4_PHASE_E1_EXECUTE=${PLAN030_P5_T4_PHASE_E1_EXECUTE:-0} REPO_ROOT=$(quote "$REMOTE_REPO") PYTHON_BIN=$(quote "$vllm_py") OWNER_RECEIPT=$(quote "$REMOTE_RECEIPT") OWNER_RECEIPT_SHA256=$(quote "$OWNER_RECEIPT_SHA256") bash phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_e1.sh --i-have-owner-approval $extra_flags > $(quote "$log") 2>&1 < /dev/null & p=\$!; printf '%s\\n' \"\$p\" > $(quote "$pid"); chmod 600 $(quote "$log") $(quote "$pid"); kill -0 \"\$p\""
+  ssh "$REMOTE_HOST" "set -eu; cd -- $(quote "$REMOTE_REPO"); test \$(git rev-parse HEAD) = $(quote "$COMMIT"); test -z \"\$(git status --porcelain --untracked-files=all)\"; test ! -e $(quote "$log") && test ! -e $(quote "$pid"); nohup env PLAN030_P5_T4_OWNER_APPROVAL=1 PLAN030_P5_T4_LAUNCH_APPROVAL=1 PLAN030_P5_T4_PHASE_E1_EXECUTE=${PLAN030_P5_T4_PHASE_E1_EXECUTE:-0} REPO_ROOT=$(quote "$REMOTE_REPO") PYTHON_BIN=$(quote "$art_py") OWNER_RECEIPT=$(quote "$REMOTE_RECEIPT") OWNER_RECEIPT_SHA256=$(quote "$OWNER_RECEIPT_SHA256") bash phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_e1.sh --i-have-owner-approval $extra_flags > $(quote "$log") 2>&1 < /dev/null & p=\$!; printf '%s\\n' \"\$p\" > $(quote "$pid"); chmod 600 $(quote "$log") $(quote "$pid"); kill -0 \"\$p\""
   echo "phase-e1-$mode log: $log pid: $pid"
 }
 
