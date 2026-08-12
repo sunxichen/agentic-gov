@@ -119,10 +119,25 @@ unaffected; do not reuse those receipts for Phase D.
 - Launcher refusal paths (missing env / missing flag) → `NOT_AUTHORIZED` exit 2.
 - (Host dry-run executed after commit + sync — see §7.)
 
-## 7. Host dry-run result (this branch)
+## 7. Host dry-run result (this branch) — PASS
 
-To be filled by the worker after bundle sync (see commit message / report update):
-`PHASE_D_READY` + resolved run root + manifest/gate verify + GPU idle lease.
+Executed on the host at commit `3d5dc22` via `sync_and_preflight.sh
+--remote-phase-d-preflight` with a test-only receipt
+(`/tmp/p5t4-phase-d-test-receipt.json`, marked `TEST_ONLY_..._NOT_FOR_EXECUTE`):
+
+```text
+phase_D_grpo_10step_smoke=1 (receipt-bound) phase=D
+preflight: PASS (53 modules; manifest a9135502..; packet ec9342e4..)
+manifest:  built on host, sha 3b912564.. == pinned (cross-machine deterministic)
+GPU idle:  0/0 MiB, 0/0% (lease written)
+PHASE_D_READY
+run_root=/root/autodl-tmp/agentic-gov-runs/p5-t4/87370bbabca0-20260812T134427Z
+shape=TRAIN_STEPS=10 GROUPS_PER_STEP=8 GROUP_SIZE_K=8 -> 640 base rollouts
+```
+
+Execute gate proof: `--execute-train` without `PLAN030_P5_T4_PHASE_D_EXECUTE=1`
+→ `NOT_AUTHORIZED` exit 2, fail-fast before any run-root/GPU work (verified
+locally and on host). No training was executed.
 
 ## 8. Remaining gates / TODOs (expert deltas)
 

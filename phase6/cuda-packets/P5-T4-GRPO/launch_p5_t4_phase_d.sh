@@ -62,6 +62,14 @@ done
   refuse "PLAN030_P5_T4_OWNER_APPROVAL must be exactly 1"
 [[ "${PLAN030_P5_T4_LAUNCH_APPROVAL:-0}" == 1 ]] || \
   refuse "PLAN030_P5_T4_LAUNCH_APPROVAL must be exactly 1"
+
+# Layer 3 (fail fast, before any run-root/GPU work): execute requires the
+# orchestrator's AUTHORIZE_PHASE_D_TRAIN signal.
+if [[ "$MODE" == execute ]]; then
+  [[ "${PLAN030_P5_T4_PHASE_D_EXECUTE:-0}" == 1 ]] || \
+    refuse "--execute-train requires PLAN030_P5_T4_PHASE_D_EXECUTE=1 (AUTHORIZE_PHASE_D_TRAIN)"
+fi
+
 [[ -n "${OWNER_RECEIPT:-}" ]] || refuse "OWNER_RECEIPT path required"
 [[ -n "${OWNER_RECEIPT_SHA256:-}" ]] || refuse "OWNER_RECEIPT_SHA256 required"
 [[ "$OWNER_RECEIPT_SHA256" =~ ^[0-9a-f]{64}$ ]] || refuse "malformed OWNER_RECEIPT_SHA256"
@@ -193,7 +201,9 @@ if [[ "$MODE" == dry-run ]]; then
   exit 0
 fi
 
-# Layer 3: execute gate — orchestrator AUTHORIZE_PHASE_D_TRAIN only.
+# Layer 3 already enforced fail-fast above; re-check defensively after the
+# (potentially slow) dry prep so the execute path can never be reached by a
+# dropped env var.
 [[ "${PLAN030_P5_T4_PHASE_D_EXECUTE:-0}" == 1 ]] || \
   refuse "--execute-train requires PLAN030_P5_T4_PHASE_D_EXECUTE=1 (AUTHORIZE_PHASE_D_TRAIN)"
 [[ "${PLAN030_P5_T4_LAUNCH_APPROVAL:-0}" == 1 ]] || refuse "PLAN030_P5_T4_LAUNCH_APPROVAL lost"
