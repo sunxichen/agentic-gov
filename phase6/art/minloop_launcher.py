@@ -102,7 +102,27 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
         and manifest_sha == EXPECTED_MANIFEST_SHA256
         and bool(manifest_path.strip())
     )
-    if mode == "formal_c0_c15":
+    if mode == "t4_phase_d":
+        # P5-T4 Phase D (disposable 10-step smoke): same reward binding/config
+        # as SR6, but the exact task surface is the frozen T4 schedule prefix
+        # (phase_d adapter), not the Range-80 pool.  Freeze/manifest/schedule
+        # pins come from phase6.plan030_p5_t4_phase_d; the token is T4-only so
+        # an SR6 token can never authorize a T4 surface or vice versa.
+        from phase6.plan030_p5_t4_phase_d import (
+            PHASE_D_MANIFEST_SHA256,
+            PHASE_D_SCHEDULE_SHA256,
+            T4_PHASE_D_V3_RUNTIME_TOKEN,
+        )
+
+        base_ok = (
+            binding_id == EXPECTED_BINDING_ID
+            and config_sha == EXPECTED_CONFIG_SHA256
+            and manifest_sha == PHASE_D_MANIFEST_SHA256
+            and bool(manifest_path.strip())
+        )
+        token_ok = token == T4_PHASE_D_V3_RUNTIME_TOKEN
+        schedule_ok = schedule_sha == PHASE_D_SCHEDULE_SHA256
+    elif mode == "formal_c0_c15":
         token_ok = token == FORMAL_C0_C15_V3_RUNTIME_TOKEN
         schedule_ok = (
             schedule_sha == EXPECTED_SCHEDULE_SHA256 and bool(schedule_path.strip())
@@ -111,9 +131,14 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
         token_ok = token == SR6_V3_RUNTIME_TOKEN
         schedule_ok = True
     if not (base_ok and token_ok and schedule_ok):
+        surface = (
+            "T4 Phase-D schedule-prefix surface"
+            if mode == "t4_phase_d"
+            else "Range-80 surface"
+        )
         raise RuntimeError(
             "Reward v3 runtime refused: missing or mismatched hash-bound "
-            f"Range-80 authorization surface (mode={mode}; binding/config/"
+            f"{surface} (mode={mode}; binding/config/"
             "freeze/manifest/token[/schedule]). Silent v1 fallback is forbidden "
             "when REWARD_FORMULA_VERSION=v3."
         )
@@ -130,7 +155,12 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
         )
     print(
         f"[phase6] Reward-v3 runtime authorized: mode={mode} binding={EXPECTED_BINDING_ID} "
-        f"config_sha={EXPECTED_CONFIG_SHA256} freeze_sha={EXPECTED_FREEZE_SHA256}",
+        f"config_sha={EXPECTED_CONFIG_SHA256} "
+        + (
+            f"manifest_sha={manifest_sha} schedule_sha={schedule_sha}"
+            if mode == "t4_phase_d"
+            else f"freeze_sha={EXPECTED_FREEZE_SHA256}"
+        ),
         flush=True,
     )
     return binding, EXPECTED_BINDING_ID
@@ -559,7 +589,10 @@ async def train() -> dict[str, Any]:
             raise RuntimeError(
                 "exact candidate manifest forbids learnability pool and variance-aware sampling"
             )
-        if exact_stream1 is None:
+        # The T4 Phase-D manifest embeds full canonical task payloads (frozen
+        # membership), so no stream1 task-dir join is required; the SR6
+        # Range-80 skeleton does need it.
+        if exact_mode != "t4_phase_d" and exact_stream1 is None:
             raise RuntimeError(
                 "EXACT_CANDIDATE_MANIFEST_PATH requires EXACT_MANIFEST_STREAM1_TASK_DIR "
                 "or STREAM1_TASK_DIR"
@@ -572,6 +605,10 @@ async def train() -> dict[str, Any]:
         if exact_mode == "formal_c0_c15" and exact_schedule is None:
             raise RuntimeError(
                 "formal_c0_c15 requires EXACT_FORMAL_SCHEDULE_PATH for audit schedule binding"
+            )
+        if exact_mode == "t4_phase_d" and exact_schedule is None:
+            raise RuntimeError(
+                "t4_phase_d requires EXACT_FORMAL_SCHEDULE_PATH for T4 schedule audit binding"
             )
     simulator, sim_server = build_simulator()
     adjudicator = make_adjudicator()

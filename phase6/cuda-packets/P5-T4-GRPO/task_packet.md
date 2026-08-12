@@ -1,10 +1,44 @@
 # PLAN030 P5-T4 — Long-Horizon GRPO GPU-E Request Packet
 
-**Status:** CPU packet frozen. `execution_authorized=false` until an exact owner
-GPU-E receipt binds this packet self-hash and a phase ceiling.
+**Status:** CPU packet frozen + Phase A–C done. `execution_authorized=false` until an
+exact owner GPU-E receipt binds this packet self-hash and a phase ceiling.
+**Phase D (disposable 10-step GRPO smoke) launch prep is wired** in
+`launch_p5_t4_phase_d.sh` (gated; dry-run/execute split). The CPU-wave launcher
+`launch_p5_t4.sh` remains preflight-only.
 
 **Does not authorize:** CUDA, model load, GRPO training, provider calls, T5
-holdout, commit, or push.
+holdout, commit, or push — unless the Phase D receipt + dual env gates + phase-D
+execute gate are all present.
+
+## Phase D GPU topology (historical ART dedicated — NOT dual-worker probe)
+
+```text
+                 P5-T4 Phase D — 2x RTX 4090 (49,140 MiB each)
+
+   GPU 0                                  GPU 1
+   +----------------------------------+   +----------------------------------+
+   | ART LoRA trainer (unsloth/HF)    |   | ART agent rollout vLLM only       |
+   |   trainer_gpu_ids=[0]            |   |   inference_gpu_ids=[1]           |
+   |                                  |   |   gpu_memory_utilization=0.70     |
+   | Frozen Qwen3-4B simulator vLLM   |   |   max_num_seqs=64                |
+   |   SIM_GPU_ID=0, SIM_GPU_UTIL=0.30|   |   (merged full weights, no LoRA)  |
+   +----------------------------------+   +----------------------------------+
+
+   CPU: batched NLI service (NLI_DEVICE=cpu, never GPU0; GPU1 only as a
+        measured fallback with documented contention risk)
+   Remote API: adjudicator deepseek-v4-flash (JRA hybrid, fail-closed)
+```
+
+Phase-exclusive timeline (rollout: GPU0 sim + GPU1 agent; train: all groups
+
+drained → ART merges LoRA → weight-transfer to GPU1 → next rollout).
+`ART_ROLLOUT_WEIGHTS_MODE=merged` is **mandatory** (T4 contract + ~6x LoRA
+serving collapse evidence). Strict hand-written loop in `phase6/art/train_grpo.py`
+— no stock PipelineTrainer, no second independent agent+sim worker.
+
+Phase C (Rule-15 episode path smoke) used the T3b **dual-shard probe** topology;
+that is **not** the Phase D train layout. See
+`research-proposal/expert-consult-p5-t4-phase-d-gpu-topology-merged-serving-20260812.md`.
 
 ## Frozen identities
 
@@ -42,7 +76,6 @@ See contract `hard_stop_registry`. Summary:
 - **Formal science:** T5/T6 only.
 
 ## Phase ladder (receipt-gated)
-
 | Phase | Scope | Episodes |
 |---|---|---:|
 | A | CPU packet (this freeze) | 0 |
@@ -62,18 +95,78 @@ See contract `hard_stop_registry`. Summary:
 | Train driver (CPU) | `phase6.plan030_p5_t4_train_driver` |
 | Monitor (CPU) | `phase6.plan030_p5_t4_monitor` |
 | Preflight | `phase6.plan030_p5_t4_preflight` |
+| Phase D adapter (CPU) | `phase6.plan030_p5_t4_phase_d` |
 | Evidence | `phase6/artifacts/plan030_p5_t4_*_evidence/` |
 | Sync | `phase6/cuda-packets/P5-T4-GRPO/sync_and_preflight.sh` |
-| Launcher | `phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4.sh` |
+| CPU-wave launcher | `phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4.sh` (preflight-only) |
+| Phase D launcher | `phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_d.sh` (gated; dry-run / execute) |
+| Historical ART train path | `phase6.art.minloop_launcher` (`MODE=train`) → `phase6.art.train_grpo` |
 
-Live GPU GRPO still requires owner dual-env gates + receipt. Launcher is
-preflight-only until a wave-specific train entrypoint is authorized.
+## Phase D launch (disposable 10-step GRPO smoke)
+
+### Shape and pins (single source: `phase6.plan030_p5_t4_phase_d.phase_d_env`)
+
+| Pin | Value |
+|---|---|
+| Shape | `TRAIN_STEPS=10` · `GROUPS_PER_STEP=8` · `GROUP_SIZE_K=8` → **640 base rollouts** |
+| Surface | frozen T4 schedule prefix steps 1..10 (80 groups) via `phase_d_exact_manifest.jsonl` |
+| Manifest sha | `3b912564…` (`freeze_id=p5-t4-phase-d-manifest-v1`; rebuild drift fails closed) |
+| Start | pre-RL SFT `merged_4b_ckpt720` (never C15-FWRP2) |
+| Serving | `ART_ROLLOUT_WEIGHTS_MODE=merged` (mandatory) |
+| Topology | `DEDICATED=1` → trainer GPU0 / inference GPU1; `SIM_GPU_ID=0`, `SIM_GPU_UTIL=0.30`, agent vLLM `0.70` |
+| NLI | CPU (`NLI_DEVICE=cpu`, `START_NLI_SERVICE=1`); never GPU0 |
+| Judge | JRA hybrid, adjudicator `deepseek-v4-flash` on |
+| Hypers | `LR_SCHEDULE=cosine_decay` `1e-5→3e-6` **absolute 1..500** (step 10 ≈ 9.9944e-6), `KL_PENALTY_COEF=0.08`, seed 20260609 |
+| Ops | `VLLM_WORKER_MULTIPROC_METHOD=spawn`; `AGENT_MAX_CONCURRENT_REQUESTS=64`; `MAX_TURNS=15`; fuse calibration 10; grad guard on |
+| Budget | exact 640; `PHASE6_FUSE_PROBE_ENABLED=0` (probe means pause — no hidden episodes) |
+| Cleanup | merged NCCL summary-first hard exit (`PHASE6_SKIP_ART_CLOSE_ON_SUCCESS=1`) |
+
+### Gates (fail closed)
+
+1. L1: `--i-have-owner-approval` + `PLAN030_P5_T4_OWNER_APPROVAL=1` +
+   `PLAN030_P5_T4_LAUNCH_APPROVAL=1` + `OWNER_RECEIPT`/`OWNER_RECEIPT_SHA256`.
+2. L2: receipt content `authorization_boundaries.phase_D_grpo_10step_smoke == true`
+   and the receipt binds the packet self-hash + executed-module manifest
+   (CPU preflight verify).
+3. L3: `--execute-train` additionally requires `PLAN030_P5_T4_PHASE_D_EXECUTE=1`
+   (orchestrator `AUTHORIZE_PHASE_D_TRAIN`).
+
+Default (`--dry-run`): full CPU dry preflight → `PHASE_D_READY` + resolved env,
+no CUDA. `--execute-train`: `exec scripts/phase6_full_grpo.sh` (historical path).
+
+### Invocation
+
+```bash
+# sync exact commit + CPU preflight (reuses sync_and_preflight.sh --sync-only)
+export OWNER_RECEIPT=... OWNER_RECEIPT_SHA256=...
+bash phase6/cuda-packets/P5-T4-GRPO/sync_and_preflight.sh --sync-only
+
+# dry run on host (no CUDA, no train)
+ssh autodl_digitalcnzz 'cd <repo> && PLAN030_P5_T4_OWNER_APPROVAL=1 PLAN030_P5_T4_LAUNCH_APPROVAL=1 \
+  OWNER_RECEIPT=... OWNER_RECEIPT_SHA256=... \
+  bash phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_d.sh --i-have-owner-approval --dry-run'
+
+# execute (ONLY after AUTHORIZE_PHASE_D_TRAIN; 640 disposable rollouts)
+# ... same env + PLAN030_P5_T4_PHASE_D_EXECUTE=1 ... --execute-train
+```
+
+Live GPU GRPO still requires owner dual-env gates + receipt + phase-D execute
+gate. The CPU-wave launcher remains preflight-only.
 
 ## Preflight / executed modules (Rule 2)
 
 ### Executed module set (explicit, no globs)
 
-**29** files in `P5_T4_EXECUTED_MODULE_RELS` (regenerate with `write-manifest`):
+**53** files in `P5_T4_EXECUTED_MODULE_RELS` (regenerate with `write-manifest`):
+
+- T4 CPU stack (contract / schedule / packet / train_driver / monitor / preflight,
+  receipt binding, p3t6 common);
+- runtime enforcement (p2 corrected identity/membership/receipt/runtime);
+- Phase D adapter + historical ART train path (`phase6/art/*`: minloop_launcher,
+  train_grpo, model_config, sim_server, rollout, rl_task_pool, scenario_sampler,
+  tier0_stability, adjudicator_telemetry, monitoring, stage_timing,
+  learnability_pool(_v2)); SR6 exact-manifest loader + task corpus; live
+  adjudicator/cache modules; the two launcher shells.
 
 - T4 CPU stack: `plan030_p5_t4_contract` / `_schedule` / `_packet` /
   `_train_driver` / `_monitor` / `_preflight`, `plan030_receipt_binding`,
