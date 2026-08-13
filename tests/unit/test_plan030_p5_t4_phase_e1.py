@@ -135,7 +135,9 @@ def test_env_block_expert_pins() -> None:
     assert env["DEDICATED"] == "1"
     assert env["ART_ROLLOUT_WEIGHTS_MODE"] == "merged"
     assert env["EXACT_MANIFEST_MODE"] == "t4_phase_e1"
-    assert env["PHASE6_FUSE_PROBE_ENABLED"] == "0"
+    assert env["PHASE6_FUSE_PROBE_ENABLED"] == "1"
+    assert env["PHASE6_FUSE_QUALITY_CONSECUTIVE_STEPS"] == "1000000"
+    assert env["PHASE6_FUSE_PROBE_TASK_COUNT"] == "60"
     assert env["KL_PENALTY_COEF"] == str(KL_PENALTY_COEF)
     assert env["PHASE6_REWARD_V3_RUNTIME_AUTHORIZATION"] == phase_e1.T4_PHASE_E1_V3_RUNTIME_TOKEN
     assert env["NLI_DEVICE"] == "cpu"

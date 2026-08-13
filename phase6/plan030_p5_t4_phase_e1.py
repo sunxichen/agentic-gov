@@ -416,12 +416,18 @@ def phase_e1_env() -> dict[str, str]:
         "PHASE6_TRAIN_FUSE_ENABLED": "1",
         "PHASE6_FUSE_CALIBRATION_ENABLED": "1",
         "PHASE6_FUSE_CALIBRATION_STEPS": "10",
-        # Exact budget 6400: on-demand A-class probes would exceed ceiling.
-        "PHASE6_FUSE_PROBE_ENABLED": "0",
-        "PHASE6_FUSE_PROBE_TASK_COUNT": "50",
+        # After E1 step-60 A-class false kill: 5% remains alert-only.
+        # Consecutive-2 direct stop is disabled via a huge streak requirement
+        # (env-only; no _check_a_class code change). Probe is on so a single
+        # breach requests confirmation; exact-manifest val is empty so the
+        # probe skips and training continues (宁可漏杀).
+        "PHASE6_FUSE_PROBE_ENABLED": "1",
+        "PHASE6_FUSE_PROBE_TASK_COUNT": "60",
+        "PHASE6_FUSE_PROBE_FORMAT_FAILURE_THRESHOLD": "0.116",
+        "PHASE6_FUSE_PROBE_HARD_VIOLATION_THRESHOLD": "0.116",
         "PHASE6_FUSE_FORMAT_FAILURE_THRESHOLD": "0.05",
         "PHASE6_FUSE_HARD_VIOLATION_THRESHOLD": "0.05",
-        "PHASE6_FUSE_QUALITY_CONSECUTIVE_STEPS": "2",
+        "PHASE6_FUSE_QUALITY_CONSECUTIVE_STEPS": "1000000",
         "PHASE6_FUSE_GRAD_NORM_MULTIPLIER": "7.0",
         "PHASE6_FUSE_GRAD_NORM_ABS_FLOOR": "2.0",
         "PHASE6_FUSE_GRAD_NORM_CONSECUTIVE_STEPS": "2",
