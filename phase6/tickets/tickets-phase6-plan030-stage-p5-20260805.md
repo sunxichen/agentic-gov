@@ -668,6 +668,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-13 | **E1 step-100 look 两份独立 expert 共识落档**（Sol / Flash）：冻 300-dev × K8 双臂 ckpt720+0100；4800 新 ep；单次 R2 红=MONITOR；0059/0060 不进主 look；无现成 look driver。拓扑分歧由 owner 于同日拍板（见执行记录 27） | CPU-first；主机保持关机 |
 | 2026-08-13 | **Owner 确认 look 拓扑 = eval dedicated，非 ART train 栈、非 T3b 双瘦 worker**：GPU0 只放 frozen sim（util 0.50，smoke 可探 0.60）；GPU1 只放一份 agent dense vLLM（util 0.70 / 并发 64）；一次一臂；0100 离线 merge-to-dense 后 serve，hash 绑回 ART 0100；失败不得掉回 ckpt720。HV/format 门控 = any-of-8 二值（不改 monitor）；比率只进报告层。墙钟/调停 receipt ceiling 取宽：6h / 1 万 calls / ¥10 | **未授权开机**；派 W1 look freeze |
 | 2026-08-13 | **P5-T4 E1 step-100 look CPU packet + owner 签字 receipt**：W1 freeze（FREEZE_SHA `59c08f96…`）+ W2 driver/launcher + W3 0100 lineage；56 tests；reviewer APPROVE_WITH_NITS，I-1 已修。receipt `owner_phase_e1_look_step100_receipt.json` sha `f2a05dcd…`。主机仍关机 | 授权 look GPU 内容；**未开机** |
+| 2026-08-13 | **Rule 14 publish**：look packet commit `4efa8b22ac499e8c8f8fb2cd411209ebe0759e7c`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA | 本地=远端 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
