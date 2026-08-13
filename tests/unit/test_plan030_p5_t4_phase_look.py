@@ -1,0 +1,567 @@
+"""CPU unit tests for the P5-T4 W2 step-100 look driver + launcher seam.
+
+Covers (brief §3.3): the L1/L2 authorization gates (env / receipt content),
+freeze-pin tamper rejection, seed-consumption into every backend generate
+call, the 16-episode two-arm smoke through W1 pairing with a partial-panel
+monitor read, the 300-task synthetic full panel through the W1 pair functions,
+the 0100 agent-path fail-closed rules (missing / equals ckpt720), the
+invalid-judge-episode bucket (never scored 0, never silently aggregated), the
+launcher gates (``--help``, ``bash -n``, no-env exit 2) and the no-trainer /
+no-vLLM import boundary.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+from phase6.plan030_p5_t4_contract import AGENT_PATH, REPO_ROOT
+from phase6.plan030_p5_t4_look_freeze import (
+    ARM_BASELINE,
+    ARM_CANDIDATE,
+    DEFAULT_DATA_DIR,
+    DEFAULT_PACKET,
+    FREEZE_FILE,
+    LOOK_STEP,
+    SCHEDULE_FILE,
+    K,
+    P5T4LookFreezeError,
+    aggregate_arm_k8,
+    bind_look_episode_seed,
+    pair_arms_to_look_delta,
+)
+from phase6.plan030_p5_t4_monitor import load_looks_from_dir
+from phase6.plan030_p5_t4_phase_look import (
+    ENV_LAUNCH_APPROVAL,
+    ENV_LOOK_EXECUTE,
+    ENV_OWNER_APPROVAL,
+    FREEZE_SHA,
+    LOOK_FILE_NAME,
+    SCHEDULE_SHA,
+    LookEpisodeBackend,
+    P5T4PhaseLookError,
+    SyntheticLookBackend,
+    analyze_ready,
+    build_live_backend,
+    main,
+    normalize_path,
+    pair_arms_to_look,
+    preflight,
+    run_arm,
+    verify_look_env_gates,
+    verify_look_freeze_pins,
+    verify_look_receipt,
+)
+
+# The driver must import cleanly without pulling the GPU/trainer stack.
+_DRIVER_IMPORT_SNAPSHOT = set(sys.modules)
+
+LAUNCHER = (
+    REPO_ROOT / "phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_look.sh"
+)
+
+
+# ---------------------------------------------------------------------------
+# Fixtures / helpers
+# ---------------------------------------------------------------------------
+def _receipt(
+    *,
+    phase_look: bool = True,
+    t5_holdout: bool = False,
+    e2: bool = False,
+    training: bool = False,
+) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T4_LOOK_GPU_AUTHORIZATION_RECEIPT",
+        "decision_recorded_by": "orchestrator",
+        "status": "AUTHORIZED_P5_T4_LOOK_STEP100_ONLY",
+        "authorization_boundaries": {
+            "phase_E1_look_step100": phase_look,
+            "t5_holdout": t5_holdout,
+            "E2": e2,
+            "training": training,
+        },
+    }
+
+
+class RecordingBackend:
+    """Wraps a backend and records every (row, seed) generate call."""
+
+    def __init__(self, inner: LookEpisodeBackend) -> None:
+        self.inner = inner
+        self.calls: list[tuple[dict[str, Any], int]] = []
+
+    def run_episode(self, row: Mapping[str, Any], seed: int) -> Mapping[str, Any]:
+        self.calls.append((dict(row), seed))
+        return self.inner.run_episode(row, seed)
+
+
+class FlakyBackend:
+    """Returns one judge-infra invalid episode, everything else synthetic."""
+
+    def __init__(self, arm: str, invalid_episode_id: str) -> None:
+        self.inner = SyntheticLookBackend(arm)
+        self.invalid_episode_id = invalid_episode_id
+
+    def run_episode(self, row: Mapping[str, Any], seed: int) -> Mapping[str, Any]:
+        if str(row["episode_id"]) == self.invalid_episode_id:
+            return {"valid": False, "reason": "JUDGE_INFRA_FAILURE_MOCK"}
+        return self.inner.run_episode(row, seed)
+
+
+def _smoke_rows(n_tasks: int = 2) -> list[dict[str, Any]]:
+    from phase6.plan030_p5_t4_phase_look import load_arm_schedule
+
+    return load_arm_schedule(ARM_CANDIDATE, smoke_n=n_tasks * K)
+
+
+# ---------------------------------------------------------------------------
+# 1/2. env + receipt authorization gates (fail-closed)
+# ---------------------------------------------------------------------------
+
+
+def test_no_env_gates_rejected() -> None:
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_env_gates({})
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_env_gates({ENV_OWNER_APPROVAL: "1"})
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_env_gates(
+            {ENV_OWNER_APPROVAL: "1", ENV_LAUNCH_APPROVAL: "1"}, execute=True
+        )
+
+
+def test_full_env_gates_pass() -> None:
+    report = verify_look_env_gates({ENV_OWNER_APPROVAL: "1", ENV_LAUNCH_APPROVAL: "1"})
+    assert report["status"] == "PASS"
+    execute = verify_look_env_gates(
+        {ENV_OWNER_APPROVAL: "1", ENV_LAUNCH_APPROVAL: "1", ENV_LOOK_EXECUTE: "1"},
+        execute=True,
+    )
+    assert execute["execute"] == 1
+
+
+def test_receipt_not_an_object_rejected() -> None:
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_receipt({"authorization_boundaries": None})
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_receipt({})
+
+
+def test_receipt_missing_phase_look_flag_rejected() -> None:
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_receipt(_receipt(phase_look=False))
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_receipt(_receipt(phase_look=True, t5_holdout=True))
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_receipt(_receipt(phase_look=True, training=True))
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_receipt(_receipt(phase_look=True, e2=True))
+
+
+def test_receipt_ok_passes() -> None:
+    report = verify_look_receipt(_receipt())
+    assert report["status"] == "PASS"
+    assert report["phase_E1_look_step100"] is True
+    assert report["t5_holdout"] is False and report["training"] is False
+
+
+# ---------------------------------------------------------------------------
+# 3. freeze pin drift rejection
+# ---------------------------------------------------------------------------
+
+
+def _tampered_freeze_data(tmp_path: Path) -> Path:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    schedule = (DEFAULT_DATA_DIR / SCHEDULE_FILE).read_bytes()
+    (data_dir / SCHEDULE_FILE).write_bytes(schedule)
+    freeze = json.loads((DEFAULT_DATA_DIR / FREEZE_FILE).read_text(encoding="utf-8"))
+    freeze["look"] = {"look_step": 999}  # drift the payload (self_sha256 stays stale)
+    (data_dir / FREEZE_FILE).write_text(
+        json.dumps(freeze, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return data_dir
+
+
+def test_freeze_sha_tampered_rejected(tmp_path: Path) -> None:
+    data_dir = _tampered_freeze_data(tmp_path)
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_freeze_pins(data_dir=data_dir)
+
+
+def test_schedule_sha_tampered_rejected(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    schedule = (DEFAULT_DATA_DIR / SCHEDULE_FILE).read_bytes()
+    (data_dir / SCHEDULE_FILE).write_bytes(schedule + b"\n")
+    freeze = json.loads((DEFAULT_DATA_DIR / FREEZE_FILE).read_text(encoding="utf-8"))
+    (data_dir / FREEZE_FILE).write_text(
+        json.dumps(freeze, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(P5T4PhaseLookError):
+        verify_look_freeze_pins(data_dir=data_dir)
+
+
+def test_freeze_pins_pass_on_real_freeze() -> None:
+    report = verify_look_freeze_pins()
+    assert report["status"] == "PASS"
+    assert report["freeze_sha256"] == FREEZE_SHA
+    assert report["schedule_sha256"] == SCHEDULE_SHA
+
+
+# ---------------------------------------------------------------------------
+# 4. seed consumption: every generate call receives bind_look_episode_seed(row)
+# ---------------------------------------------------------------------------
+
+
+def test_mock_backend_receives_seed_int_on_every_call(tmp_path: Path) -> None:
+    rows = _smoke_rows(2)
+    recording = RecordingBackend(SyntheticLookBackend(ARM_CANDIDATE))
+    out_dir = tmp_path / "run"
+    summary = run_arm(
+        ARM_CANDIDATE,
+        out_dir=out_dir,
+        backend=recording,
+        rows=rows,
+    )
+    assert summary["valid_episodes"] == 16
+    assert summary["seed_consumed"] is True
+    assert len(recording.calls) == 16
+    for row, seed in recording.calls:
+        assert seed == bind_look_episode_seed(row)
+        assert seed == int(row["seed_int"])
+        assert seed == int(row["episode_seed_sha256"][:16], 16) % (2**31 - 1)
+
+
+# ---------------------------------------------------------------------------
+# 5. smoke pair + monitor partial read; 300 synthetic through W1 pairing
+# ---------------------------------------------------------------------------
+
+
+def _run_both_arms(out_dir: Path, rows_by_arm: Mapping[str, list[dict[str, Any]]]) -> None:
+    for arm, rows in rows_by_arm.items():
+        run_arm(arm, out_dir=out_dir, backend=SyntheticLookBackend(arm), rows=rows)
+
+
+def test_16ep_smoke_pair_monitor_partial_read(tmp_path: Path) -> None:
+    from phase6.plan030_p5_t4_phase_look import load_arm_schedule
+
+    out_dir = tmp_path / "run"
+    rows = load_arm_schedule(ARM_CANDIDATE, smoke_n=16)
+    _run_both_arms(out_dir, {ARM_BASELINE: rows, ARM_CANDIDATE: rows})
+    paired = pair_arms_to_look(out_dir, require_full_panel=False)
+    assert paired["status"] == "PAIRED"
+    assert paired["rows"] == 2
+    looks_path = out_dir / "looks" / LOOK_FILE_NAME
+    assert looks_path.is_file()
+    # The frozen monitor itself reads the partial panel (require_full_panel=False).
+    rows_by_step = load_looks_from_dir(out_dir / "looks", require_full_panel=False)
+    assert set(rows_by_step) == {LOOK_STEP}
+    assert len(rows_by_step[LOOK_STEP]) == 2
+    ready = analyze_ready(out_dir / "looks", require_full_panel=False)
+    assert ready["status"] == "READY" and ready["rows"] == 2
+    for row in rows_by_step[LOOK_STEP]:
+        assert row["checkpoint_id"] == "0100"
+        assert row["is_terminal"] is False
+        assert row["hv"] in (0, 1) and row["format_failure"] in (0, 1)
+
+
+def test_300_synthetic_full_panel_through_w1_pair(tmp_path: Path) -> None:
+    import hashlib
+
+    from phase6.plan030_p5_t4_look_freeze import (
+        DEV_TASKS,
+        build_dev_skeleton,
+        build_episode_schedule,
+    )
+
+    # Rebuild the 2,400-row schedule from the same frozen inputs (W1 replay).
+    members = REPO_ROOT / "phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl"
+    packet_sha = hashlib.sha256(DEFAULT_PACKET.read_bytes()).hexdigest()
+    skeleton = build_dev_skeleton(members)
+    schedule = build_episode_schedule(skeleton, packet_sha)
+
+    out_dir = tmp_path / "run300"
+    _run_both_arms(out_dir, {ARM_BASELINE: schedule, ARM_CANDIDATE: schedule})
+    paired = pair_arms_to_look(out_dir, require_full_panel=True)
+    assert paired["rows"] == DEV_TASKS
+    # Direct W1 pairing on the same episodes must agree with the driver output.
+    merged = {}
+    for arm in (ARM_BASELINE, ARM_CANDIDATE):
+        episodes = [
+            json.loads(line)
+            for line in (out_dir / "raw_episodes" / f"arm_{arm}_episodes.jsonl").read_text(
+                encoding="utf-8"
+            ).splitlines()
+            if line.strip()
+        ]
+        by_task: dict[str, list[dict[str, Any]]] = {}
+        for rec in episodes:
+            by_task.setdefault(str(rec["task_id"]), []).append(dict(rec))
+        merged[arm] = {tid: aggregate_arm_k8(recs) for tid, recs in by_task.items()}
+    direct = pair_arms_to_look_delta(merged[ARM_BASELINE], merged[ARM_CANDIDATE])
+    driver_rows = [
+        json.loads(line)
+        for line in (out_dir / "looks" / LOOK_FILE_NAME).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(direct) == len(driver_rows) == DEV_TASKS
+    assert {r["task_id"] for r in direct} == {r["task_id"] for r in driver_rows}
+    # The frozen monitor accepts the full step-100 panel.
+    rows_by_step = load_looks_from_dir(out_dir / "looks", require_full_panel=True)
+    assert set(rows_by_step) == {LOOK_STEP}
+    assert len(rows_by_step[LOOK_STEP]) == DEV_TASKS
+
+
+# ---------------------------------------------------------------------------
+# 6. 0100 agent-path fail-closed (missing / equals ckpt720 / absent on host)
+# ---------------------------------------------------------------------------
+
+
+def test_0100_agent_path_required_rejected() -> None:
+    from phase6.plan030_p5_t4_phase_look import validate_agent_path
+
+    with pytest.raises(P5T4PhaseLookError):
+        validate_agent_path(ARM_CANDIDATE, None)
+    with pytest.raises(P5T4PhaseLookError):
+        validate_agent_path(ARM_CANDIDATE, "   ")
+
+
+def test_0100_agent_path_equals_ckpt720_rejected() -> None:
+    from phase6.plan030_p5_t4_phase_look import validate_agent_path
+
+    with pytest.raises(P5T4PhaseLookError):
+        validate_agent_path(ARM_CANDIDATE, AGENT_PATH)
+    with pytest.raises(P5T4PhaseLookError):
+        validate_agent_path(ARM_CANDIDATE, AGENT_PATH.rstrip("/") + "/")
+
+
+def test_0100_agent_path_missing_on_host_rejected(tmp_path: Path) -> None:
+    from phase6.plan030_p5_t4_phase_look import validate_agent_path
+
+    with pytest.raises(P5T4PhaseLookError):
+        validate_agent_path(ARM_CANDIDATE, str(tmp_path / "does-not-exist"))
+
+
+def test_0100_agent_path_existing_and_distinct_passes(tmp_path: Path) -> None:
+    from phase6.plan030_p5_t4_phase_look import validate_agent_path
+
+    dense = tmp_path / "merged_4b_0100"
+    dense.mkdir(parents=True, exist_ok=True)
+    resolved = validate_agent_path(ARM_CANDIDATE, str(dense))
+    assert normalize_path(resolved) != normalize_path(AGENT_PATH)
+
+
+def test_ckpt720_arm_rejects_foreign_path(tmp_path: Path) -> None:
+    from phase6.plan030_p5_t4_phase_look import validate_agent_path
+
+    other = tmp_path / "other"
+    other.mkdir(parents=True, exist_ok=True)
+    with pytest.raises(P5T4PhaseLookError):
+        validate_agent_path(ARM_BASELINE, str(other))
+
+
+def test_0100_preflight_fails_closed_on_bad_agent_path(tmp_path: Path) -> None:
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text(json.dumps(_receipt()), encoding="utf-8")
+    with pytest.raises(P5T4PhaseLookError):
+        preflight(receipt_path=receipt, arm=ARM_CANDIDATE, agent_path=AGENT_PATH)
+
+
+# ---------------------------------------------------------------------------
+# 7. invalid judge episode never becomes 0 (retry/invalid bucket, fail-closed)
+# ---------------------------------------------------------------------------
+
+
+def test_invalid_episode_goes_to_invalid_bucket_not_scored_zero(tmp_path: Path) -> None:
+    from phase6.plan030_p5_t4_phase_look import load_arm_schedule
+
+    rows = load_arm_schedule(ARM_CANDIDATE, smoke_n=16)
+    invalid_episode_id = str(rows[3]["episode_id"])
+    out_dir = tmp_path / "run"
+    run_arm(
+        ARM_BASELINE,
+        out_dir=out_dir,
+        backend=SyntheticLookBackend(ARM_BASELINE),
+        rows=rows,
+    )
+    run_arm(
+        ARM_CANDIDATE,
+        out_dir=out_dir,
+        backend=FlakyBackend(ARM_CANDIDATE, invalid_episode_id),
+        rows=rows,
+    )
+    invalid_rows = [
+        json.loads(line)
+        for line in (out_dir / "invalid" / "arm_0100_invalid.jsonl").read_text(
+            encoding="utf-8"
+        ).splitlines()
+        if line.strip()
+    ]
+    assert len(invalid_rows) == 1
+    assert invalid_rows[0]["episode_id"] == invalid_episode_id
+    assert invalid_rows[0]["valid"] is False
+    assert invalid_rows[0]["strict_success"] is None
+    assert invalid_rows[0]["status"] == "LOOK_EPISODE_INVALID"
+    # The invalid episode never enters the valid ledger (never scored as 0).
+    raw = [
+        json.loads(line)
+        for line in (out_dir / "raw_episodes" / "arm_0100_episodes.jsonl").read_text(
+            encoding="utf-8"
+        ).splitlines()
+        if line.strip()
+    ]
+    assert len(raw) == 15
+    assert all(rec["valid"] is True for rec in raw)
+    # Pairing fails closed: the affected task has 7 valid episodes -> W1 raises.
+    with pytest.raises(P5T4LookFreezeError):
+        pair_arms_to_look(out_dir, require_full_panel=False)
+
+
+# ---------------------------------------------------------------------------
+# 8. launcher: --help, bash -n, no-env exit 2
+# ---------------------------------------------------------------------------
+
+
+def _run_bash(args: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", *args],
+        capture_output=True,
+        text=True,
+        env=dict(env) if env is not None else None,
+        timeout=120,
+    )
+
+
+def test_launcher_bash_n_syntax() -> None:
+    result = _run_bash(["-n", str(LAUNCHER)])
+    assert result.returncode == 0, result.stderr
+
+
+def test_launcher_help_available() -> None:
+    result = _run_bash([str(LAUNCHER), "--help"])
+    assert result.returncode == 0
+    assert "Usage: launch_p5_t4_phase_look.sh" in result.stdout
+
+
+def test_launcher_shared_out_dir_for_pair_seam() -> None:
+    text = LAUNCHER.read_text(encoding="utf-8")
+    assert 'LOOK_OUT_DIR="/root/autodl-tmp/agentic-gov-runs/p5-t4/look-step100"' in text
+    assert "arm-$ARM" not in text
+    assert "--out-dir \"$LOOK_OUT_DIR\"" in text
+
+
+def test_launcher_no_env_exits_2() -> None:
+    minimal_env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": os.environ.get("HOME", "/tmp"),
+    }
+    result = _run_bash(
+        [str(LAUNCHER), "--i-have-owner-approval", "--dry-run"], env=minimal_env
+    )
+    assert result.returncode == 2
+    assert "NOT_AUTHORIZED" in result.stderr + result.stdout
+
+
+def test_launcher_execute_requires_execute_gate(tmp_path: Path) -> None:
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text(json.dumps(_receipt()), encoding="utf-8")
+    receipt_sha = __import__("hashlib").sha256(receipt.read_bytes()).hexdigest()
+    env = {
+        **os.environ,
+        ENV_OWNER_APPROVAL: "1",
+        ENV_LAUNCH_APPROVAL: "1",
+        "OWNER_RECEIPT": str(receipt),
+        "OWNER_RECEIPT_SHA256": receipt_sha,
+    }
+    result = _run_bash(
+        [str(LAUNCHER), "--i-have-owner-approval", "--execute-look", "--arm", "0100", "--agent-path", AGENT_PATH],
+        env=env,
+    )
+    # L3 gate missing (no PLAN030_P5_T4_PHASE_LOOK_EXECUTE=1) -> NOT_AUTHORIZED exit 2.
+    assert result.returncode == 2
+    assert "NOT_AUTHORIZED" in result.stderr + result.stdout
+
+
+# ---------------------------------------------------------------------------
+# 9. no trainer / no vLLM / no agentic_gov at driver import time
+# ---------------------------------------------------------------------------
+
+
+def test_driver_import_does_not_pull_trainer_or_vllm() -> None:
+    for forbidden in ("phase6.art.train_grpo", "vllm", "agentic_gov"):
+        assert forbidden not in _DRIVER_IMPORT_SNAPSHOT
+        assert sys.modules.get(forbidden) is None
+
+
+def test_driver_import_clean_in_fresh_interpreter() -> None:
+    code = (
+        "import sys; import phase6.plan030_p5_t4_phase_look; "
+        "assert 'phase6.art.train_grpo' not in sys.modules; "
+        "assert 'vllm' not in sys.modules; "
+        "assert 'agentic_gov' not in sys.modules; "
+        "print('clean-import')"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        env={**os.environ, "PYTHONPATH": f"src:{REPO_ROOT}"},
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "clean-import" in result.stdout
+
+
+# ---------------------------------------------------------------------------
+# CLI + live factory fail-closed
+# ---------------------------------------------------------------------------
+
+
+def test_cli_preflight_returns_zero() -> None:
+    assert main(["preflight"]) == 0
+
+
+def test_live_backend_factory_fails_closed_without_execute_gate(tmp_path: Path) -> None:
+    dense = tmp_path / "merged_4b_0100"
+    dense.mkdir(parents=True, exist_ok=True)
+    # Without the owner execute gate the factory refuses outright.
+    with pytest.raises(P5T4PhaseLookError):
+        build_live_backend(ARM_CANDIDATE, agent_path=str(dense), env={})
+    # With the gate the factory constructs cheaply (no LLM), but live calls
+    # fail closed on the CPU round (never instantiate an engine here).
+    backend = build_live_backend(
+        ARM_CANDIDATE, agent_path=str(dense), env={ENV_LOOK_EXECUTE: "1"}
+    )
+    with pytest.raises(P5T4PhaseLookError):
+        backend.start()
+    with pytest.raises(P5T4PhaseLookError):
+        backend.run_episode({}, 0)
+
+
+def test_live_backend_topology_identity() -> None:
+    from phase6.plan030_p5_t4_phase_look import topology_identity
+
+    topology = topology_identity()
+    assert topology["gpu0"]["role"] == "frozen_sim_only"
+    assert topology["gpu0"]["trainer_loaded"] is False
+    assert topology["gpu0"]["sim_gpu_util"] == 0.50
+    assert topology["gpu1"]["role"] == "agent_dense_vllm"
+    assert topology["gpu1"]["util"] == 0.70
+    assert topology["gpu1"]["concurrency"] == 64
+    assert topology["merge_failure_policy"] == "no_fallback_to_ckpt720"
+    assert topology["nli"] == "cpu"
+    assert topology["adjudicator"] == "remote_deepseek_v4_flash"
+    assert topology["env_pins"]["SIM_GPU_ID"] == "0"
+    assert topology["env_pins"]["SIM_GPU_UTIL"] == "0.50"
+    assert topology["env_pins"]["AGENT_MAX_CONCURRENT_REQUESTS"] == "64"
+    assert topology["env_pins"]["VLLM_WORKER_MULTIPROC_METHOD"] == "spawn"
