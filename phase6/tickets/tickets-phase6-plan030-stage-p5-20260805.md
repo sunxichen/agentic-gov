@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**。**E2 TRAIN DONE**（`train_completed` rc=0；ckpt **0200**）。**`HANG_DUMP_SECS=0` 已立为后续训练默认**（E3+ 同样设置）。Owner 确认做 **200 look**（T3b 双 worker；每条 episode 即时落盘）。尚未发射：缺 0200 merge-to-dense。T5 / holdout 未授权。交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**。**E2 TRAIN DONE**（ckpt **0200**）。**200 look 进行中**：T3b 双 worker，先 ckpt720 两 shard；0200 merge-to-dense 已完成。T5 / holdout 未授权。交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 ## Owner 关键决定（本 board 的授权前提，必须体现在全程）
@@ -686,6 +686,8 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-14 | **E2 `train_completed`**：从 0161 + `HANG_DUMP_SECS=0` 一口气跑到 **0200**；minloop rc=0；history step 200；`summary.e2.json`；adjudicator 本窗 live_calls 2596 / ≈¥6.21。GPU 空闲无孤儿。**未开 look/T5/201+** | 下一闸门 = owner 签/发 200 look，或关机 |
 | 2026-08-14 | **立规 `HANG_DUMP_SECS=0`**：写入 Owner 关键决定 #4。E3+ 训练默认关周期 dump；不得默默改回 600 | 后续 E3/resume 必须带上 |
 | 2026-08-14 | **Owner 确认 200 look**。先核 persist：200 路径复用 `run_arm`，每完成一条 `flush+fsync` 写 shard JSONL，并更新 `arm_*.shard{N}.progress.json`；`on_episode` 在单条结束后立刻落盘（不是整臂跑完才写）。pair 的 `look_step200.jsonl` 仍在两臂+merge 之后。未发射：0200 还没有 merge-to-dense | 下一动作 = 0200 merge-to-dense，再发 look |
+| 2026-08-14 | **0200 merge-to-dense 完成**：`…/2e3d16996f38-20260812T161331Z_ckpt0200_merged_dense`；adapter `72847ff1…` / base `259e038a…` / dense `01b5308f…`；`atomic_hash_bound=true`；不回落到 ckpt720 | 可发 0200 臂 |
+| 2026-08-14 | **200 look 已发射且健康**：ckpt720 shard0/1 双卡 live；每条即时落盘。首发缺 NLI 快照、再发 `attach_reward_breakdown` NameError（已修 `0a5fb74`，清掉伪 invalid）。修好后 valid 在涨、invalid=0 | 盯 ckpt720 两半跑完再开 0200 臂 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
