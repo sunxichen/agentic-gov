@@ -422,7 +422,8 @@ def phase_e2_env() -> dict[str, str]:
         "PHASE6_FUSE_CLIP_FRAC_HIGH_THRESHOLD": "0.001",
         "PHASE6_SKIP_ART_CLOSE_ON_SUCCESS": "1",
         "PHASE6_MERGED_CLEANUP_GRACE_SECS": "5",
-        "HANG_DUMP_SECS": "600",
+        # Off: periodic faulthandler dumps correlated with E2 minloop rc=139.
+        "HANG_DUMP_SECS": "0",
     }
 
 
