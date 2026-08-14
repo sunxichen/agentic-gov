@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**。**E2 TRAIN DONE**（`train_completed` rc=0；ckpt **0200**；receipt `2e69e8f9…`；`HANG_DUMP_SECS=0`）。Look@200 / T5 / holdout **未发射**。交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**。**E2 TRAIN DONE**（`train_completed` rc=0；ckpt **0200**）。**`HANG_DUMP_SECS=0` 已立为后续训练默认**（E3+ 同样设置）。Owner 确认做 **200 look**（T3b 双 worker；每条 episode 即时落盘）。尚未发射：缺 0200 merge-to-dense。T5 / holdout 未授权。交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 ## Owner 关键决定（本 board 的授权前提，必须体现在全程）
@@ -12,6 +12,7 @@
 1. **exit 契约 / gate 可推倒重设**：旧的 tier-1 gates（HV≤+0.5pp、format≥0.0pp、MDE≤1.5pp、"well-rounded 7 门联合"）被 expert 判为**算术上不可过**（HV 门在 0.21% 基线下 floor-effect 不可达；format 门要求显著改进）。owner 明确这些只是中间代理，**不代表真实目标，可重设**。本 board 的 gate 一律采用 v4 §1 的 well-rounded acceptance（见 §D-P5-2），**禁止沿用 P4 的不可过契约**。
 2. **GRPO 总 steps 无硬上限**：owner 未设 steps 上限。本 board 的 training steps **按最终有效数据集规模设定**（Step 2 生成 ~2,700-2,800 有效任务 → Step 3 steps 随数据量），不是固定的 50/100/200。任何地方不得把它当 ceiling 写死。
 3. 唯一真实目标 = **合理科学地、满足研究叙事地训练出泛化的 agentic RL 模型**（真实、统计显著、held-out、well-rounded，非偏科非坍缩）。
+4. **`HANG_DUMP_SECS=0` 为后续训练默认**（owner 2026-08-14）：E2 多次 `rc=139` 与周期 faulthandler dump（`HANG_DUMP_SECS=600`）高度相关；E2 末段关 dump 后从 0161 跑到 0200 未再炸。**E3 及以后任何 ART/GRPO 训练波次**（含 resume）默认 `HANG_DUMP_SECS=0`，写进该波次 `print-env` / launch env，禁止默默改回 600。需要 dump 诊断时另开一次性窗口，不得作为正式训练默认。
 
 ## Objective
 
@@ -683,6 +684,8 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-14 | **E2 从 0121 续训已确认在跑**：`resume_ckpt=0121`；`TRAIN_STEPS=200`；`USE_ADJUDICATOR=1`；wandb resume 同 run；agent vLLM lora=`checkpoints/0121`；ckpt 已前进到 **0122**；gather step=121 有 reward_v3 / `call_api_count`；GPU0 28.8G trainer+sim、GPU1 44.8G util 52%。Look 未发 | 监督：`phase-e2-execute-831bd043….log` |
 | 2026-08-14 | **E2 再崩 rc=139 @0161 train 窗**（gather 161 已完成）。W9 诊断 `KNOWN_FLAKY_RESUMABLE`；owner 下令下次 resume 关周期 dump。E2 `HANG_DUMP_SECS=0`；receipt 重绑 `2e69e8f9…`（旧 `831bd043…`） | 从 0161 续训 |
 | 2026-08-14 | **E2 `train_completed`**：从 0161 + `HANG_DUMP_SECS=0` 一口气跑到 **0200**；minloop rc=0；history step 200；`summary.e2.json`；adjudicator 本窗 live_calls 2596 / ≈¥6.21。GPU 空闲无孤儿。**未开 look/T5/201+** | 下一闸门 = owner 签/发 200 look，或关机 |
+| 2026-08-14 | **立规 `HANG_DUMP_SECS=0`**：写入 Owner 关键决定 #4。E3+ 训练默认关周期 dump；不得默默改回 600 | 后续 E3/resume 必须带上 |
+| 2026-08-14 | **Owner 确认 200 look**。先核 persist：200 路径复用 `run_arm`，每完成一条 `flush+fsync` 写 shard JSONL，并更新 `arm_*.shard{N}.progress.json`；`on_episode` 在单条结束后立刻落盘（不是整臂跑完才写）。pair 的 `look_step200.jsonl` 仍在两臂+merge 之后。未发射：0200 还没有 merge-to-dense | 下一动作 = 0200 merge-to-dense，再发 look |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
