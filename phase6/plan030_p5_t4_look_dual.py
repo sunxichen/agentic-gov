@@ -582,6 +582,7 @@ class DualShardLiveRuntime:
 
     async def _arun(self, row: Mapping[str, Any], seed: int) -> dict[str, Any]:
         from agentic_gov.runtime.episode_runner import MultiTurnEpisodeRunner
+        from agentic_gov.runtime.reward_glue import attach_reward_breakdown
         from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
         from phase6.plan030_p3_seeded_runtime import reset_request_seed, set_request_seed
         from phase6.plan030_p5_jra import JUDGE_INFRA_FAILURE
