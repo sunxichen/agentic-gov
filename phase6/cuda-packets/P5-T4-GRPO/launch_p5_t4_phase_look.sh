@@ -132,9 +132,16 @@ export NLI_DEVICE="${NLI_DEVICE:-cpu}"
 export AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON="${AGENT_VLLM_EXTRA_ENGINE_ARGS_JSON:-{\"gpu_memory_utilization\":0.70}}"
 export AGENT_MAX_CONCURRENT_REQUESTS="${AGENT_MAX_CONCURRENT_REQUESTS:-64}"
 export VLLM_WORKER_MULTIPROC_METHOD="${VLLM_WORKER_MULTIPROC_METHOD:-spawn}"
+# vLLM/flashinfer JIT needs ninja; it lives in the vllm_runtime venv bin.
+if [[ -d /root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin ]]; then
+  export PATH="/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin:${PATH}"
+fi
 # vLLM IPC uses AF_UNIX; sockaddr_un.sun_path is 107 chars. Keep TMPDIR short.
 export TMPDIR="${TMPDIR:-/tmp/p5t4look}"
 mkdir -p "$TMPDIR"
+LOOK_OUT_DIR="${LOOK_OUT_DIR:-/root/autodl-tmp/agentic-gov-runs/p5-t4/look-step100}"
+export LOOK_OUT_DIR
+export LOOK_EPISODE_CONCURRENCY="${LOOK_EPISODE_CONCURRENCY:-64}"
 
 PREFLIGHT_ARGS=(--receipt "$OWNER_RECEIPT")
 if [[ -n "$ARM" ]]; then
@@ -167,9 +174,15 @@ echo "PHASE_LOOK_EXECUTING: arm=$ARM agent_path=$AGENT_PATH"
 # Both arms must share one out-dir so `pair` can find
 # raw_episodes/arm_ckpt720_episodes.jsonl and arm_0100_episodes.jsonl
 # (R1 I-1: per-arm sibling dirs break the pair seam).
-LOOK_OUT_DIR="/root/autodl-tmp/agentic-gov-runs/p5-t4/look-step100"
+export PLAN030_P5_T4_LOOK_LIVE_ENGINES=1
+export PLAN030_P5_T4_LOOK_ARM="$ARM"
+SMOKE_ARGS=()
+if [[ -n "${LOOK_SMOKE_N:-}" ]]; then
+  SMOKE_ARGS+=(--smoke-n "$LOOK_SMOKE_N")
+fi
 exec "$PYTHON_BIN" -m phase6.plan030_p5_t4_phase_look run-arm \
   --arm "$ARM" \
   --agent-path "$AGENT_PATH" \
   --backend live \
-  --out-dir "$LOOK_OUT_DIR"
+  --out-dir "$LOOK_OUT_DIR" \
+  "${SMOKE_ARGS[@]}"

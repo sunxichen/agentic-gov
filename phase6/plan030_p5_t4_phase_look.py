@@ -30,7 +30,8 @@ import argparse
 import hashlib
 import json
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -91,6 +92,7 @@ TOPOLOGY_ENV_PINS: dict[str, str] = {
 ENV_OWNER_APPROVAL = "PLAN030_P5_T4_OWNER_APPROVAL"
 ENV_LAUNCH_APPROVAL = "PLAN030_P5_T4_LAUNCH_APPROVAL"
 ENV_LOOK_EXECUTE = "PLAN030_P5_T4_PHASE_LOOK_EXECUTE"
+ENV_LOOK_LIVE = "PLAN030_P5_T4_LOOK_LIVE_ENGINES"
 
 DEFAULT_OUT_DIR = REPO_ROOT / "phase6/artifacts/plan030_p5_t4_look_driver_v1"
 DEFAULT_SMOKE_EVIDENCE = (
@@ -570,6 +572,7 @@ class TwoProcessLookBackend:
         self.arm = arm
         self.agent_path = agent_path
         self.env = dict(env)
+        self._runtime: Any = None
         self._plan: dict[str, Any] = {
             "sim_process": {
                 "gpu": 0,
@@ -595,22 +598,46 @@ class TwoProcessLookBackend:
     def topology(self) -> dict[str, Any]:
         return dict(self._plan)
 
-    def start(self) -> None:
-        raise P5T4PhaseLookError(
-            "live two-process backend is GPU-host only (sim @ GPU0, agent @ GPU1); "
-            "not available in the CPU round — requires the owner execute gate "
-            "and the GPU host"
+    def start(self, *, out_dir: Path | None = None) -> None:
+        if str(self.env.get(ENV_LOOK_EXECUTE, "")) != "1":
+            raise P5T4PhaseLookError(f"{ENV_LOOK_EXECUTE}=1 is required to start live engines")
+        if str(self.env.get(ENV_LOOK_LIVE, os.environ.get(ENV_LOOK_LIVE, ""))) != "1":
+            raise P5T4PhaseLookError(
+                "live engines not armed (CPU round / missing "
+                f"{ENV_LOOK_LIVE}=1 on the GPU host)"
+            )
+        from phase6.plan030_p5_t4_look_live import LiveLookRuntime
+
+        concurrency = int(self.env.get("LOOK_EPISODE_CONCURRENCY") or os.environ.get("LOOK_EPISODE_CONCURRENCY") or "64")
+        self._runtime = LiveLookRuntime(
+            agent_path=self.agent_path,
+            out_dir=Path(out_dir or os.environ.get("LOOK_OUT_DIR") or "/tmp/p5t4look"),
+            concurrency=concurrency,
         )
+        self._runtime.start()
 
     def close(self) -> None:
-        """No-op on the CPU round; the live path closes both subprocesses here."""
+        runtime = self._runtime
+        self._runtime = None
+        if runtime is not None:
+            runtime.close()
 
     def run_episode(self, row: Mapping[str, Any], seed: int) -> Mapping[str, Any]:
-        del row, seed
-        raise P5T4PhaseLookError(
-            "live two-process backend is GPU-host only (sim @ GPU0, agent @ GPU1); "
-            "not available in the CPU round"
-        )
+        if self._runtime is None:
+            raise P5T4PhaseLookError(
+                "live two-process backend is GPU-host only (sim @ GPU0, agent @ GPU1); "
+                "not available in the CPU round"
+            )
+        return self._runtime.run_episode(row, seed)
+
+    def run_many(
+        self,
+        items: Sequence[tuple[Mapping[str, Any], int]],
+        on_episode: Callable[[Mapping[str, Any], int, Mapping[str, Any]], Any] | None = None,
+    ) -> list[Mapping[str, Any]]:
+        if self._runtime is None:
+            raise P5T4PhaseLookError("live runtime not started")
+        return self._runtime.run_many(items, on_episode=on_episode)
 
 
 def build_live_backend(
@@ -779,6 +806,102 @@ def build_episode_record(
     return rec
 
 
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    blob = json.dumps(dict(payload), ensure_ascii=False, sort_keys=True) + "\n"
+    with tmp.open("w", encoding="utf-8") as fh:
+        fh.write(blob)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def _flush_jsonl_line(handle: Any, record: Mapping[str, Any]) -> None:
+    handle.write(json.dumps(dict(record), sort_keys=True, ensure_ascii=False) + "\n")
+    handle.flush()
+    os.fsync(handle.fileno())
+
+
+def _ledger_episode_id(row: Mapping[str, Any], label: str, line_no: int) -> str:
+    eid = row.get("episode_id")
+    if eid is None or str(eid).strip() == "":
+        raise P5T4PhaseLookError(f"{label} line {line_no} lacks episode_id")
+    return str(eid)
+
+
+def _scan_jsonl_ledger(path: Path, label: str) -> list[dict[str, Any]]:
+    """Load one JSONL ledger.
+
+    A corrupt middle line fails closed.  A truncated last line is dropped and
+    the file is truncated so that id is not treated as complete.
+    """
+    if not path.is_file():
+        return []
+    data = path.read_bytes()
+    if not data:
+        return []
+    parts = data.split(b"\n")
+    rows: list[dict[str, Any]] = []
+    keep_upto = 0
+    offset = 0
+    last_index = len(parts) - 1
+    for i, part in enumerate(parts):
+        is_last = i == last_index
+        part_span = len(part) if is_last else len(part) + 1
+        if not part.strip():
+            if not is_last:
+                keep_upto = offset + part_span
+            offset += part_span
+            continue
+        try:
+            parsed = json.loads(part)
+        except json.JSONDecodeError as exc:
+            if is_last:
+                with path.open("r+b") as fh:
+                    fh.truncate(keep_upto)
+                return rows
+            raise P5T4PhaseLookError(f"{label} invalid JSON at line {i + 1}: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise P5T4PhaseLookError(f"{label} row {i + 1} is not an object")
+        _ledger_episode_id(parsed, label, i + 1)
+        rows.append(parsed)
+        keep_upto = offset + part_span
+        offset += part_span
+    if rows and not data.endswith(b"\n"):
+        with path.open("ab") as fh:
+            fh.write(b"\n")
+    return rows
+
+
+def _completed_from_ledgers(
+    raw_path: Path, invalid_path: Path, arm: str
+) -> tuple[set[str], set[str], str | None]:
+    raw_rows = _scan_jsonl_ledger(raw_path, f"arm {arm} raw episodes")
+    invalid_rows = _scan_jsonl_ledger(invalid_path, f"arm {arm} invalid episodes")
+    raw_ids = [_ledger_episode_id(row, f"arm {arm} raw episodes", i) for i, row in enumerate(raw_rows, start=1)]
+    invalid_ids = [
+        _ledger_episode_id(row, f"arm {arm} invalid episodes", i) for i, row in enumerate(invalid_rows, start=1)
+    ]
+    if len(raw_ids) != len(set(raw_ids)):
+        raise P5T4PhaseLookError(f"duplicate episode_id in {raw_path}")
+    if len(invalid_ids) != len(set(invalid_ids)):
+        raise P5T4PhaseLookError(f"duplicate episode_id in {invalid_path}")
+    raw_set = set(raw_ids)
+    invalid_set = set(invalid_ids)
+    both = raw_set & invalid_set
+    if both:
+        raise P5T4PhaseLookError(
+            f"episode_id present in both raw and invalid ledgers: {sorted(both)}"
+        )
+    last_id = raw_ids[-1] if raw_ids else (invalid_ids[-1] if invalid_ids else None)
+    return raw_set, invalid_set, last_id
+
+
 def run_arm(
     arm: str,
     *,
@@ -791,17 +914,13 @@ def run_arm(
 ) -> dict[str, Any]:
     """Drive one arm over its schedule rows (brief §3.1).
 
-    For every row the driver calls ``bind_look_episode_seed(row)`` and passes
-    the resulting int into ``backend.run_episode(row, seed=...)`` — the seed
-    is consumed per request, never just recorded.  Each episode is persisted
-    to ``out_dir/raw_episodes/arm_<arm>_episodes.jsonl`` as soon as it is
-    produced (Rule 8); invalid episodes go to ``out_dir/invalid/`` and are
-    never scored.  Refuses to overwrite an existing episode ledger.
-
-    Agent-path gating (brief §3.1: 0100 must exist and must not equal the
-    ckpt720 path) lives in ``validate_agent_path`` — enforced by the launcher
-    preflight and by ``build_live_backend`` before any live construction; the
-    CPU synthetic path records the arm/backend only.
+    For every remaining row the driver calls ``bind_look_episode_seed(row)``
+    and passes the resulting int into the backend — the seed is consumed per
+    request, never just recorded.  Each finished episode is appended to
+    ``out_dir/raw_episodes/arm_<arm>_episodes.jsonl`` (or ``invalid/``) and
+    flushed before the next wait; live ``run_many`` persists via ``on_episode``
+    as each in-flight task completes.  Existing ledger ids are skipped
+    (append-only resume).  ``remaining==0`` does not start live engines.
     """
     schedule_rows = (
         list(rows) if rows is not None else load_arm_schedule(arm, smoke_n=smoke_n, data_dir=data_dir)
@@ -817,39 +936,94 @@ def run_arm(
     invalid_dir.mkdir(parents=True, exist_ok=True)
     raw_path = raw_dir / f"arm_{arm}_episodes.jsonl"
     invalid_path = invalid_dir / f"arm_{arm}_invalid.jsonl"
-    if raw_path.exists():
-        raise P5T4PhaseLookError(f"refusing to overwrite existing episode ledger: {raw_path}")
-    n_valid = 0
-    n_invalid = 0
-    with raw_path.open("a", encoding="utf-8") as raw_fh, invalid_path.open(
-        "a", encoding="utf-8"
-    ) as invalid_fh:
-        for row in schedule_rows:
-            seed = bind_look_episode_seed(row)
-            outcome = backend.run_episode(row, seed=seed)
-            record = build_episode_record(row, arm, seed, outcome)
-            line = json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n"
-            if record["valid"]:
-                raw_fh.write(line)
-                raw_fh.flush()
-                n_valid += 1
+    progress_path = out_dir / f"arm_{arm}.progress.json"
+    scheduled_ids = [str(row["episode_id"]) for row in schedule_rows]
+    scheduled = len(schedule_rows)
+    raw_done, invalid_done, last_episode_id = _completed_from_ledgers(
+        raw_path, invalid_path, arm
+    )
+    completed = raw_done | invalid_done
+    remaining_rows = [row for row in schedule_rows if str(row["episode_id"]) not in completed]
+    n_valid = sum(1 for eid in scheduled_ids if eid in raw_done)
+    n_invalid = sum(1 for eid in scheduled_ids if eid in invalid_done)
+    resumed_from = n_valid + n_invalid
+
+    def write_progress() -> None:
+        done = n_valid + n_invalid
+        _atomic_write_json(
+            progress_path,
+            {
+                "arm": arm,
+                "scheduled": scheduled,
+                "done": done,
+                "valid": n_valid,
+                "invalid": n_invalid,
+                "remaining": scheduled - done,
+                "resumed_from": resumed_from,
+                "last_episode_id": last_episode_id,
+                "updated_at": _utc_now_iso(),
+            },
+        )
+
+    write_progress()
+
+    def summary() -> dict[str, Any]:
+        return {
+            "arm": arm,
+            "out_dir": str(out_dir),
+            "agent_path": agent_path if agent_path is not None else "synthetic",
+            "scheduled": scheduled,
+            "valid_episodes": n_valid,
+            "invalid_episodes": n_invalid,
+            "seed_consumed": True,
+            "seed_consumed_via": "bind_look_episode_seed(row) -> backend.run_episode(row, seed=...)",
+            "sampling_claim": SAMPLING_CLAIM,
+            "raw_file": str(raw_path),
+            "invalid_file": str(invalid_path),
+            "resumed_from": resumed_from,
+            "skipped": resumed_from,
+            "progress_file": str(progress_path),
+        }
+
+    if not remaining_rows:
+        return summary()
+
+    starter = getattr(backend, "start", None)
+    if callable(starter):
+        try:
+            starter(out_dir=out_dir)
+        except TypeError:
+            starter()
+
+    def persist_one(row: Mapping[str, Any], seed: int, outcome: Mapping[str, Any]) -> None:
+        nonlocal n_valid, n_invalid, last_episode_id
+        record = build_episode_record(row, arm, seed, outcome)
+        if record["valid"]:
+            _flush_jsonl_line(raw_fh, record)
+            n_valid += 1
+        else:
+            _flush_jsonl_line(invalid_fh, record)
+            n_invalid += 1
+        last_episode_id = str(record["episode_id"])
+        write_progress()
+
+    try:
+        with raw_path.open("a", encoding="utf-8") as raw_fh, invalid_path.open(
+            "a", encoding="utf-8"
+        ) as invalid_fh:
+            seeds = [bind_look_episode_seed(row) for row in remaining_rows]
+            items = list(zip(remaining_rows, seeds, strict=True))
+            run_many = getattr(backend, "run_many", None)
+            if callable(run_many):
+                run_many(items, on_episode=persist_one)
             else:
-                invalid_fh.write(line)
-                invalid_fh.flush()
-                n_invalid += 1
-    return {
-        "arm": arm,
-        "out_dir": str(out_dir),
-        "agent_path": agent_path if agent_path is not None else "synthetic",
-        "scheduled": len(schedule_rows),
-        "valid_episodes": n_valid,
-        "invalid_episodes": n_invalid,
-        "seed_consumed": True,
-        "seed_consumed_via": "bind_look_episode_seed(row) -> backend.run_episode(row, seed=...)",
-        "sampling_claim": SAMPLING_CLAIM,
-        "raw_file": str(raw_path),
-        "invalid_file": str(invalid_path),
-    }
+                for row, seed in items:
+                    persist_one(row, seed, backend.run_episode(row, seed=seed))
+    finally:
+        closer = getattr(backend, "close", None)
+        if callable(closer):
+            closer()
+    return summary()
 
 
 # ---------------------------------------------------------------------------

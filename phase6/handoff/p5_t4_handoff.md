@@ -1,5 +1,7 @@
 # P5-T4 Handoff — 新 Orchestrator 交接（2026-08-12）
 
+> **SUPERSEDED for next-step authority.** E1 + step-100 look are done. Current handoff: `phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`. Keep this file for T3b→T4 packet pins.
+
 > 前 Orchestrator 交接。T3b 全链已 DONE/ACCEPTED，B4 8/8 PASS。你的任务是 **T4 GPU-E packet**（提交 owner 授权后执行长程 GRPO）。所有冻结事实在此，勿从零摸索。
 
 ## 现状一句话

@@ -64,9 +64,9 @@ Each step: 4 rare-action core (2 Esc + 2 FWR, one task_type each) + 2 Finish anc
 
 ## Next approval points
 
-1. Owner GPU host on + phase B/C smoke receipt  
-2. Phase D disposable GRPO smoke  
-3. Wave E1… with continuation receipts  
+Historical (this freeze, 2026-08-12): B/C smoke → D micro → E1 receipts.
+
+**As of 2026-08-14:** Phase D + E1 + step-100 look are done (`PASS_VERIFY`). Current gate is the **E2 continuation receipt** (steps 101–200). See `phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`. T5/holdout still unauthorized.  
 
 ## CPU runtime stack (post-packet, 2026-08-12)
 

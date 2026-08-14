@@ -1,5 +1,7 @@
 # P5-T4 Handoff — E1 完成后交给新 Orchestrator（2026-08-13）
 
+> **SUPERSEDED for next-step authority (2026-08-14).** Step-100 look is done. New orchestrator starts at `phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`. Keep this file for E1 audit (fuse, 0060 resume, look-packet P0 list).
+
 > 前 Orchestrator 交接。T4 正式波 **E1（steps 1–100）已 `train_completed`**。你的任务是 **step-100 frozen-dev look 的 CPU 封包 + owner 授权后的 300×K8 双臂评测**，再根据结果让 owner 决定 E2。正式科学结论仍只在 T5/T6。勿从零摸索。
 
 ## 现状一句话

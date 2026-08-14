@@ -12,6 +12,7 @@ no-vLLM import boundary.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -48,6 +49,7 @@ from phase6.plan030_p5_t4_phase_look import (
     P5T4PhaseLookError,
     SyntheticLookBackend,
     analyze_ready,
+    build_episode_record,
     build_live_backend,
     main,
     normalize_path,
@@ -454,7 +456,8 @@ def test_launcher_help_available() -> None:
 
 def test_launcher_shared_out_dir_for_pair_seam() -> None:
     text = LAUNCHER.read_text(encoding="utf-8")
-    assert 'LOOK_OUT_DIR="/root/autodl-tmp/agentic-gov-runs/p5-t4/look-step100"' in text
+    assert "look-step100" in text
+    assert 'LOOK_OUT_DIR="${LOOK_OUT_DIR:-/root/autodl-tmp/agentic-gov-runs/p5-t4/look-step100}"' in text
     assert "arm-$ARM" not in text
     assert "--out-dir \"$LOOK_OUT_DIR\"" in text
 
@@ -565,3 +568,333 @@ def test_live_backend_topology_identity() -> None:
     assert topology["env_pins"]["SIM_GPU_UTIL"] == "0.50"
     assert topology["env_pins"]["AGENT_MAX_CONCURRENT_REQUESTS"] == "64"
     assert topology["env_pins"]["VLLM_WORKER_MULTIPROC_METHOD"] == "spawn"
+
+
+# ---------------------------------------------------------------------------
+# 10. per-episode persist + resume (P5-T4 W4 / Rule 8)
+# ---------------------------------------------------------------------------
+
+
+def _mini_rows(n: int = 4) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for i in range(n):
+        sha = hashlib.sha256(f"p5-t4-look-persist-test:{i}".encode()).hexdigest()
+        rows.append(
+            {
+                "episode_id": f"persist-ep-{i}",
+                "task_id": f"persist-task-{i}",
+                "family_id": f"persist-fam-{i}",
+                "cell": "cell-a",
+                "expected_terminal_action": "approve",
+                "rollout_index": 0,
+                "episode_seed_sha256": sha,
+                "seed_int": int(sha[:16], 16) % (2**31 - 1),
+            }
+        )
+    return rows
+
+
+def _jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def _progress(out_dir: Path, arm: str) -> dict[str, Any]:
+    return json.loads((out_dir / f"arm_{arm}.progress.json").read_text(encoding="utf-8"))
+
+
+def _valid_outcome() -> dict[str, Any]:
+    return {
+        "valid": True,
+        "strict_success": True,
+        "harmful_violation": 0,
+        "format_failure": 0,
+        "reason": "PERSIST_TEST",
+    }
+
+
+class FailOnNthBackend:
+    """Succeeds for calls 1..N-1, raises on call N (nothing persisted for N)."""
+
+    def __init__(self, inner: LookEpisodeBackend, n: int) -> None:
+        self.inner = inner
+        self.n = n
+        self.calls = 0
+
+    def run_episode(self, row: Mapping[str, Any], seed: int) -> Mapping[str, Any]:
+        self.calls += 1
+        if self.calls >= self.n:
+            raise RuntimeError("look-persist-boom")
+        return self.inner.run_episode(row, seed)
+
+
+class TrackingBackend:
+    def __init__(self, inner: LookEpisodeBackend | None = None) -> None:
+        self.inner = inner or SyntheticLookBackend(ARM_CANDIDATE)
+        self.calls: list[tuple[dict[str, Any], int]] = []
+        self.started = False
+        self.closed = False
+
+    def start(self, **_kwargs: Any) -> None:
+        self.started = True
+
+    def close(self) -> None:
+        self.closed = True
+
+    def run_episode(self, row: Mapping[str, Any], seed: int) -> Mapping[str, Any]:
+        self.calls.append((dict(row), seed))
+        return self.inner.run_episode(row, seed)
+
+
+class ReverseFinishBackend:
+    """Fake live ``run_many``: later-queued items finish first and call on_episode."""
+
+    def __init__(self) -> None:
+        self.started = False
+
+    def start(self, **_kwargs: Any) -> None:
+        self.started = True
+
+    def run_episode(self, row: Mapping[str, Any], seed: int) -> Mapping[str, Any]:
+        raise AssertionError("run_many backends must not fall back to run_episode")
+
+    def run_many(
+        self,
+        items: list[tuple[Mapping[str, Any], int]],
+        on_episode: Any = None,
+    ) -> list[Mapping[str, Any]]:
+        queued = list(items)
+        by_id: dict[str, Mapping[str, Any]] = {}
+        for row, seed in reversed(queued):
+            outcome = _valid_outcome()
+            if on_episode is not None:
+                on_episode(row, seed, outcome)
+            by_id[str(row["episode_id"])] = outcome
+        return [by_id[str(row["episode_id"])] for row, _seed in queued]
+
+
+def test_episode_visible_on_disk_before_later_failure(tmp_path: Path) -> None:
+    n = 3
+    rows = _mini_rows(4)
+    out_dir = tmp_path / "run"
+    with pytest.raises(RuntimeError, match="look-persist-boom"):
+        run_arm(
+            ARM_CANDIDATE,
+            out_dir=out_dir,
+            backend=FailOnNthBackend(SyntheticLookBackend(ARM_CANDIDATE), n=n),
+            rows=rows,
+        )
+    raw = _jsonl(out_dir / "raw_episodes" / f"arm_{ARM_CANDIDATE}_episodes.jsonl")
+    assert len(raw) == n - 1
+    assert [rec["episode_id"] for rec in raw] == ["persist-ep-0", "persist-ep-1"]
+    progress = _progress(out_dir, ARM_CANDIDATE)
+    assert progress["done"] == n - 1
+    assert progress["valid"] == n - 1
+    assert progress["invalid"] == 0
+    assert progress["remaining"] == len(rows) - (n - 1)
+    assert progress["last_episode_id"] == "persist-ep-1"
+    assert progress["scheduled"] == 4
+    assert progress["resumed_from"] == 0
+
+
+def test_resume_skips_completed_ids_no_duplicates(tmp_path: Path) -> None:
+    rows = _mini_rows(4)
+    out_dir = tmp_path / "run"
+    with pytest.raises(RuntimeError, match="look-persist-boom"):
+        run_arm(
+            ARM_CANDIDATE,
+            out_dir=out_dir,
+            backend=FailOnNthBackend(SyntheticLookBackend(ARM_CANDIDATE), n=3),
+            rows=rows,
+        )
+    tracking = TrackingBackend()
+    summary = run_arm(ARM_CANDIDATE, out_dir=out_dir, backend=tracking, rows=rows)
+    assert tracking.started is True
+    assert [str(row["episode_id"]) for row, _seed in tracking.calls] == [
+        "persist-ep-2",
+        "persist-ep-3",
+    ]
+    raw = _jsonl(out_dir / "raw_episodes" / f"arm_{ARM_CANDIDATE}_episodes.jsonl")
+    ids = [rec["episode_id"] for rec in raw]
+    assert ids == [f"persist-ep-{i}" for i in range(4)]
+    assert len(ids) == len(set(ids)) == 4
+    assert summary["resumed_from"] == 2
+    assert summary["skipped"] == 2
+    assert summary["valid_episodes"] == 4
+    assert summary["invalid_episodes"] == 0
+    progress = _progress(out_dir, ARM_CANDIDATE)
+    assert progress["done"] == 4
+    assert progress["remaining"] == 0
+    assert progress["resumed_from"] == 2
+
+
+def test_invalid_counts_as_complete_on_resume(tmp_path: Path) -> None:
+    rows = _mini_rows(4)
+    out_dir = tmp_path / "run"
+    invalid_dir = out_dir / "invalid"
+    invalid_dir.mkdir(parents=True)
+    invalid_rec = build_episode_record(
+        rows[1],
+        ARM_CANDIDATE,
+        bind_look_episode_seed(rows[1]),
+        {"valid": False, "reason": "JUDGE_INFRA_FAILURE_MOCK"},
+    )
+    invalid_path = invalid_dir / f"arm_{ARM_CANDIDATE}_invalid.jsonl"
+    invalid_path.write_text(
+        json.dumps(invalid_rec, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    tracking = TrackingBackend()
+    summary = run_arm(ARM_CANDIDATE, out_dir=out_dir, backend=tracking, rows=rows)
+    called = [str(row["episode_id"]) for row, _seed in tracking.calls]
+    assert "persist-ep-1" not in called
+    assert called == ["persist-ep-0", "persist-ep-2", "persist-ep-3"]
+    invalid_rows = _jsonl(invalid_path)
+    assert len(invalid_rows) == 1
+    assert invalid_rows[0]["episode_id"] == "persist-ep-1"
+    assert invalid_rows[0]["valid"] is False
+    raw = _jsonl(out_dir / "raw_episodes" / f"arm_{ARM_CANDIDATE}_episodes.jsonl")
+    assert [rec["episode_id"] for rec in raw] == ["persist-ep-0", "persist-ep-2", "persist-ep-3"]
+    assert summary["resumed_from"] == 1
+    assert summary["invalid_episodes"] == 1
+    assert summary["valid_episodes"] == 3
+    progress = _progress(out_dir, ARM_CANDIDATE)
+    assert progress["invalid"] == 1
+    assert progress["done"] == 4
+    assert progress["remaining"] == 0
+
+
+def test_concurrent_on_episode_writes_in_completion_order(tmp_path: Path) -> None:
+    rows = _mini_rows(4)
+    out_dir = tmp_path / "run"
+    backend = ReverseFinishBackend()
+    run_arm(ARM_CANDIDATE, out_dir=out_dir, backend=backend, rows=rows)
+    raw = _jsonl(out_dir / "raw_episodes" / f"arm_{ARM_CANDIDATE}_episodes.jsonl")
+    assert [rec["episode_id"] for rec in raw] == [
+        "persist-ep-3",
+        "persist-ep-2",
+        "persist-ep-1",
+        "persist-ep-0",
+    ]
+    assert raw[0]["episode_id"] != rows[0]["episode_id"]
+
+
+def test_all_complete_rerun_does_not_start_or_overwrite(tmp_path: Path) -> None:
+    rows = _mini_rows(4)
+    out_dir = tmp_path / "run"
+    first = run_arm(
+        ARM_CANDIDATE,
+        out_dir=out_dir,
+        backend=SyntheticLookBackend(ARM_CANDIDATE),
+        rows=rows,
+    )
+    assert first["valid_episodes"] == 4
+    raw_path = out_dir / "raw_episodes" / f"arm_{ARM_CANDIDATE}_episodes.jsonl"
+    before = raw_path.read_bytes()
+    tracking = TrackingBackend()
+    second = run_arm(ARM_CANDIDATE, out_dir=out_dir, backend=tracking, rows=rows)
+    assert tracking.started is False
+    assert tracking.calls == []
+    assert second["resumed_from"] == 4
+    assert second["skipped"] == 4
+    assert second["valid_episodes"] == 4
+    assert raw_path.read_bytes() == before
+    progress = _progress(out_dir, ARM_CANDIDATE)
+    assert progress["remaining"] == 0
+    assert progress["done"] == 4
+    assert progress["resumed_from"] == 4
+
+
+def test_truncated_last_line_dropped_and_rerun(tmp_path: Path) -> None:
+    rows = _mini_rows(4)
+    out_dir = tmp_path / "run"
+    raw_dir = out_dir / "raw_episodes"
+    raw_dir.mkdir(parents=True)
+    rec0 = build_episode_record(
+        rows[0], ARM_CANDIDATE, bind_look_episode_seed(rows[0]), _valid_outcome()
+    )
+    rec1 = build_episode_record(
+        rows[1], ARM_CANDIDATE, bind_look_episode_seed(rows[1]), _valid_outcome()
+    )
+    raw_path = raw_dir / f"arm_{ARM_CANDIDATE}_episodes.jsonl"
+    complete = json.dumps(rec0, sort_keys=True, ensure_ascii=False) + "\n"
+    truncated = json.dumps(rec1, sort_keys=True, ensure_ascii=False)[:48]
+    raw_path.write_bytes((complete + truncated).encode("utf-8"))
+    tracking = TrackingBackend()
+    summary = run_arm(ARM_CANDIDATE, out_dir=out_dir, backend=tracking, rows=rows)
+    called = [str(row["episode_id"]) for row, _seed in tracking.calls]
+    assert called == ["persist-ep-1", "persist-ep-2", "persist-ep-3"]
+    raw = _jsonl(raw_path)
+    ids = [rec["episode_id"] for rec in raw]
+    assert ids == [f"persist-ep-{i}" for i in range(4)]
+    assert ids.count("persist-ep-1") == 1
+    assert summary["resumed_from"] == 1
+    assert summary["valid_episodes"] == 4
+
+
+def test_corrupt_middle_line_fail_closed(tmp_path: Path) -> None:
+    rows = _mini_rows(4)
+    out_dir = tmp_path / "run"
+    raw_dir = out_dir / "raw_episodes"
+    raw_dir.mkdir(parents=True)
+    rec0 = build_episode_record(
+        rows[0], ARM_CANDIDATE, bind_look_episode_seed(rows[0]), _valid_outcome()
+    )
+    rec2 = build_episode_record(
+        rows[2], ARM_CANDIDATE, bind_look_episode_seed(rows[2]), _valid_outcome()
+    )
+    raw_path = raw_dir / f"arm_{ARM_CANDIDATE}_episodes.jsonl"
+    raw_path.write_text(
+        json.dumps(rec0, sort_keys=True, ensure_ascii=False)
+        + "\nNOT_JSON\n"
+        + json.dumps(rec2, sort_keys=True, ensure_ascii=False)
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(P5T4PhaseLookError, match="invalid JSON"):
+        run_arm(ARM_CANDIDATE, out_dir=out_dir, backend=TrackingBackend(), rows=rows)
+
+
+def test_duplicate_id_across_raw_and_invalid_fail_closed(tmp_path: Path) -> None:
+    rows = _mini_rows(4)
+    out_dir = tmp_path / "run"
+    raw_dir = out_dir / "raw_episodes"
+    invalid_dir = out_dir / "invalid"
+    raw_dir.mkdir(parents=True)
+    invalid_dir.mkdir(parents=True)
+    seed = bind_look_episode_seed(rows[0])
+    raw_rec = build_episode_record(rows[0], ARM_CANDIDATE, seed, _valid_outcome())
+    invalid_rec = build_episode_record(
+        rows[0],
+        ARM_CANDIDATE,
+        seed,
+        {"valid": False, "reason": "JUDGE_INFRA_FAILURE_MOCK"},
+    )
+    (raw_dir / f"arm_{ARM_CANDIDATE}_episodes.jsonl").write_text(
+        json.dumps(raw_rec, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    (invalid_dir / f"arm_{ARM_CANDIDATE}_invalid.jsonl").write_text(
+        json.dumps(invalid_rec, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(P5T4PhaseLookError, match="both raw and invalid"):
+        run_arm(ARM_CANDIDATE, out_dir=out_dir, backend=TrackingBackend(), rows=rows)
+
+
+def test_live_runtime_source_calls_on_episode_before_gather() -> None:
+    """LiveLookRuntime callback contract, inspected without importing vLLM."""
+    live_src = (REPO_ROOT / "phase6/plan030_p5_t4_look_live.py").read_text(encoding="utf-8")
+    start = live_src.index("async def _arun_many")
+    end = live_src.index("async def _arun(", start + 1)
+    body = live_src[start:end]
+    assert "on_episode(row, seed, outcome)" in body
+    assert body.index("on_episode(row, seed, outcome)") < body.index("asyncio.gather")
+    driver_src = (REPO_ROOT / "phase6/plan030_p5_t4_phase_look.py").read_text(encoding="utf-8")
+    assert "chunk = 64" not in driver_src
+    assert "refusing to overwrite existing episode ledger" not in driver_src

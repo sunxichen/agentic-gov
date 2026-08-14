@@ -1,6 +1,10 @@
 # PLAN030 P5-T4 — Long-Horizon GRPO GPU-E Request Packet
 
-**Status:** CPU packet frozen + Phase A–C done. `execution_authorized=false` until an
+**Status (2026-08-14):** Phase A–D + E1 + step-100 look **done**. This packet is the T4
+train/eval contract; it does **not** authorize E2. Current gate:
+`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`.
+
+**Status (as frozen 2026-08-12):** CPU packet frozen + Phase A–C done. `execution_authorized=false` until an
 exact owner GPU-E receipt binds this packet self-hash and a phase ceiling.
 **Phase D (disposable 10-step GRPO smoke) launch prep is wired** in
 `launch_p5_t4_phase_d.sh` (gated; dry-run/execute split). The CPU-wave launcher

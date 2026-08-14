@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 训完（ckpt 0100）**。**step-100 look CPU packet + owner receipt 已签**（`f2a05dcd…`）。主机仍 SOP shutdown。**下一步 = owner 开机后一次窗：smoke → 720+0100 4800-ep look → shutdown**。E2 / T5 未授权。正式科学结论仍只在 T5/T6。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**（300-dev × K8，ckpt720 vs 0100；Δ +17.8pp；R2 无红；0100 `PROMOTION_INELIGIBLE`）。主机 SOP shutdown。**下一步 = CPU 起草 E2 receipt（101–200），owner 签字前不得开训。** T5 / holdout 未授权。正式科学结论仍只在 T5/T6。交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 ## Owner 关键决定（本 board 的授权前提，必须体现在全程）
@@ -287,7 +287,7 @@ P5-T0 关账 + 计划采纳（CPU）
 | P5-T3 | Data | **已拆分（owner 2026-08-07）**，见 T3a / T3b | — | — | SPLIT |
 | P5-T3a | Data | pilot 生成（**前置于 T2 GPU probe**）：FWR 破零 + cell recipe（`w1_fwr`）、pilot 生成器 + 难度阶梯 L1–L3 + 多样性 gate + 12-cell pilot（`w4_live` 真实 provider 生成，**144 条单成员**） | T1 | provider 审批（已批，receipt `d2405111…`） | **DONE / ACCEPTED**（2026-08-07，orchestrator 亲验：144/144 accepted、148 调用全 ok、cell 内零重复开场、12 family/cell、模板份额 8.33%、`may_enter_gradient=true`、144 family 永久排除 holdout；**真实重复度量化：L1/L3 组多样（min dist 0.26–0.66）、6/36 L2 无事实格模板化（closest_similarity>0.8）→ T3b 必解项**） |
 | P5-T3b | Data | 大规模有效任务生成（Step 2）：**3,100/3,100 完成并冻结**（train 1,800/dev 300/holdout 1,000，12 cell 配额精确，holdout 地板满额 G10 满足）；**learnability probe 完成并 B4 PASS**；pur×Esc L1 修复（manual→frozen，owner 批 2026-08-11）后 r2 全量 14,400 行 band 图 + 跨 freeze 合并终判 **B4 8/8 PASS**；分区断言 0 violations；member 落位 `data/plan030_p5_t3b_members_v1/`（sha 8fbc21c1…，manifest 576ed447…） | T3a + T2 | generation/provider 审批（已批）；probe GPU 审批（已批 receipt `5ccce876…`） | **DONE / ACCEPTED**（2026-08-12：Wave1 2,880 + r2 11,600 = 14,400 episodes 全量 band 图；B4 8/8 PASS；证据 `plan030_p5_t3b_learnability_probe_evidence/`（freeze/ + freeze_v2/ + merged_b4/）+ `data/plan030_p5_t3b_probe_episodes_v1/`；执行记录 18-23） |
-| P5-T4 | GPU-E | 长程 GRPO（Step 3）：ckpt720 起点，分层批，无 steps 上限（随数据集），R3/R4 审计 + entropy/dev-pass@8 监控 | T3 pool + owner GPU-E | exact owner receipt | **E1 DONE**；**look receipt SIGNED**（主机仍关机）；E2 / T5 未授权 |
+| P5-T4 | GPU-E | 长程 GRPO（Step 3）：ckpt720 起点，分层批，无 steps 上限（随数据集），R3/R4 审计 + entropy/dev-pass@8 监控 | T3 pool + owner GPU-E | exact owner receipt | **E1 DONE**；**step-100 look PASS_VERIFY**（0100 promotion-ineligible）；E2 / T5 未授权 |
 | P5-T5 | GPU-E | 全表面成对评测（Step 4）：一次预指定 look 于 final holdout，aggregate + per-stratum CI，v4 §1 判定 | T4 | owner GPU-E 审批 | BLOCKED (T4) |
 | P5-T6 | Gate | 机械判定（D-P5-7）：PASS / NOT_PROVEN_FINAL；R1–R4 逐项 audit | T5 | no auto-launch | **verdict 函数 + 契约模块 DONE**（2026-08-06，`2e1a6f4`，G1–G10 全实现、30 项合成 fixture 测试、hash 冻结 `plan030_p5_contract_v2`）；**判定执行 BLOCKED (T5)** |
 | P5-T7 | Eval | 可选 arm C：rejection-sampling SFT 对照（测 RL 是否加数据之外的东西） | T4 并行 | 低成本 | CONDITIONAL |
@@ -364,7 +364,7 @@ ckpt720 + judge parity on 上 K8 probe；per-cell baseline + headroom 图；暴�
 | P5-T3a (`w2_gen`) | orchestrator 亲验（dry-run 证据独立复核：180/180 accepted、ledger 0 字节、opening 来源 180/180 offline、模板份额 8.3%、144 family 且标 `permanently_excluded_from_holdout`）| pass | pass（修 2 处 Literal/re-export 后）| 23 passed | dryrun evidence + `verify` PASS_VERIFY | **ACCEPTED（含 orchestrator 修正）** |
 | P5-T2 (`w3_probe`) | orchestrator 亲验（篡改 `pre_probe_predictions.json` 一字节 → `verify` fail-closed 复现；再定 n 回归精确回到 1,000/16,000）| pass | pass | 39 passed | probe-spec summary self-hash `650f100b…`；packet self-hash `5596da17…` | **ACCEPTED** |
 | P5-T3b（probe 全链） | orchestrator 亲验（r1 wave1 2,880 + r2 11,600 全量 band 图；跨 freeze 合并器回归 vs 冻结 analyzer 逐字节一致；pur×Esc 剔除恰 80 行/10 任务；B4 8/8 PASS）| pass | pass | 17+2+58 passed | freeze r1 `baf923bc…` + r2 `ed50ebbb…`；merged B4 `merged_b4/`；episode 证据 `plan030_p5_t3b_probe_episodes_v1/`（pairs manifest sha `564423fa…`/`9a571739…`） | **DONE / ACCEPTED**（2026-08-12） |
-| P5-T4 | CPU packet + E1 wave + look CPU packet | pass | pass (strict new modules) | 56 look-packet tests + historical T4 packet tests | contract/schedule pins；E1 receipt `2e3d1699…`；look freeze `59c08f96…`；look receipt `f2a05dcd…` | **E1 train_completed；look receipt SIGNED；主机仍关机** |
+| P5-T4 | CPU packet + E1 wave + look CPU packet + live look | pass | pass (strict new modules) | look-packet + persist tests + historical T4 packet tests | contract/schedule pins；E1 receipt `2e3d1699…`；look freeze `59c08f96…`；look receipt `f2a05dcd…`；analysis `fef7956d…` | **E1 + step-100 look DONE；E2 未授权** |
 | P5-T5 | pending | n/a | n/a | pending | 评测报告 self-hash | BLOCKED |
 | P5-T6 | verdict 实现：orchestrator 亲验（bootstrap 为 cluster 级、单双侧取自同一批重采样）| pass | pass | 30 passed | verdict self-hash + 契约 freeze `2d3c22ba…` | **实现 ACCEPTED；判定执行 BLOCKED (T5)** |
 | P5-T8 | pending | scoped | scoped | required | closure self-hash | BLOCKED |
@@ -669,6 +669,9 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-13 | **Owner 确认 look 拓扑 = eval dedicated，非 ART train 栈、非 T3b 双瘦 worker**：GPU0 只放 frozen sim（util 0.50，smoke 可探 0.60）；GPU1 只放一份 agent dense vLLM（util 0.70 / 并发 64）；一次一臂；0100 离线 merge-to-dense 后 serve，hash 绑回 ART 0100；失败不得掉回 ckpt720。HV/format 门控 = any-of-8 二值（不改 monitor）；比率只进报告层。墙钟/调停 receipt ceiling 取宽：6h / 1 万 calls / ¥10 | **未授权开机**；派 W1 look freeze |
 | 2026-08-13 | **P5-T4 E1 step-100 look CPU packet + owner 签字 receipt**：W1 freeze（FREEZE_SHA `59c08f96…`）+ W2 driver/launcher + W3 0100 lineage；56 tests；reviewer APPROVE_WITH_NITS，I-1 已修。receipt `owner_phase_e1_look_step100_receipt.json` sha `f2a05dcd…`。主机仍关机 | 授权 look GPU 内容；**未开机** |
 | 2026-08-13 | **Rule 14 publish**：look packet commit `4efa8b22ac499e8c8f8fb2cd411209ebe0759e7c`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA | 本地=远端 |
+| 2026-08-13 | **W4 look persist/resume（Rule 8）**：每完成一条即写 JSONL + `arm_<arm>.progress.json`；按 `episode_id` append-only 续跑；live `on_episode` 在 `gather` 返回前触发。37+ 既有 look 测试仍绿。正在跑的 720 进程吃不到这次改动 | 0100 启动前 rsync；未杀 720 |
+| 2026-08-13–14 | **step-100 look 全量完成 + `PASS_VERIFY`**：720 2400/2400；0100 2400/2400（12 条 judge-infra 同 seed 重跑）；pair 300；Δ +17.8pp；R2 无红；0100 HV/format `PROMOTION_INELIGIBLE`（任务 14% = 44/2400 episode 的 any-of-8；HV∩format=44）。证据 `artifacts/plan030_p5_t4_look_step100_live/` | 主机 shutdown；E2 未授权 |
+| 2026-08-14 | **E2-gate 两份独立 expert**：Sol / Fable 共识可签 E2、冻结门非算错、「不安全/14%」过重。交接 `handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md` | 下一闸门 = E2 receipt |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
@@ -850,4 +853,16 @@ E1（steps 1–100，6400 base rollouts）已 `train_completed`。权威交接�
 HV/format：monitor 门控字段保持 0/1 = any-of-8；episode 比率只进报告层。Receipt ceiling（未签字）：4800 ep / 6h / 1 万 calls / ¥10。
 
 **本轮 CPU**：W1 freeze + W2 driver + W3 0100 lineage 已合入主树。orchestrator 亲验 56 tests + freeze verify PASS。独立 reviewer（max）`APPROVE_WITH_NITS`（0 S / 1 I / 7 NIT）。I-1 launcher 两臂分目录已改为共用 `look-step100` out-dir。**Owner 2026-08-13 签字 look receipt** `owner_phase_e1_look_step100_receipt.json`（file sha `f2a05dcd…`，`phase_E1_look_step100=true`，E2/T5/training=false）。**主机仍关机**；开机须 orchestrator 再请 owner 执行。
+
+### 28 — step-100 look 完成 → E2 闸门（2026-08-14）
+
+权威交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
+
+- 4800 valid episodes；pair 300；`analyze-looks` + `verify` = `PASS_VERIFY`
+- Δ +17.8pp（FWR +44pp）；R2 无红；0100 HV/format **PROMOTION_INELIGIBLE**
+- 诊断：0100 44/2400 format≡HV；ckpt720 自身按同一 HV 门也会 ineligible
+- Sol / Fable：可签 E2；冻结门非算错；「不安全 / 14%」过重
+- 主机证据同步后 `/usr/bin/shutdown`
+
+**未授权 E2 / T5 / holdout。** 下一动作 = CPU 修记账（`atomic_hash_bound` 接线 + lineage `merge_api`）+ 起草 E2 receipt。
 

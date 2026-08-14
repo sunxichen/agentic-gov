@@ -295,6 +295,67 @@ def fake_merge_dense(adapter_dir: Path | str, base_dir: Path | str, out_dir: Pat
     )
 
 
+def peft_merge_dense(adapter_dir: Path | str, base_dir: Path | str, out_dir: Path | str) -> None:
+    """Host-side PEFT merge of the 0100 adapter into exact ckpt720 (GPU window).
+
+    No C15 pair-gate.  Refuses to overwrite ``out_dir``.  Never writes into
+    the ckpt720 tree.
+    """
+    import tempfile
+
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM
+
+    adapter = Path(adapter_dir)
+    base = Path(base_dir)
+    out = Path(out_dir)
+    assert_not_ckpt720(out, base)
+    assert_not_ckpt720(adapter, base)
+    if out.exists():
+        raise P5T4LookServeError(f"refusing to overwrite existing dense out dir: {out}")
+    if not (adapter / "adapter_model.safetensors").is_file():
+        raise P5T4LookServeError("adapter_model.safetensors missing")
+    staging_parent = Path("/root/autodl-tmp/vt")
+    staging_parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix="p5t4_look_merge_", dir=str(staging_parent)))
+    try:
+        model = AutoModelForCausalLM.from_pretrained(
+            str(base),
+            torch_dtype=torch.bfloat16,
+            trust_remote_code=True,
+            low_cpu_mem_usage=True,
+        )
+        peft_model = PeftModel.from_pretrained(model, str(adapter))
+        merged = peft_model.merge_and_unload()
+        for name, param in merged.named_parameters():
+            if not torch.isfinite(param.detach()).all():
+                raise P5T4LookServeError(f"non-finite weights in {name}")
+        merged.save_pretrained(str(stage), safe_serialization=True)
+        for name in (
+            "chat_template.jinja",
+            "generation_config.json",
+            "config.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "special_tokens_map.json",
+            "added_tokens.json",
+            "vocab.json",
+            "merges.txt",
+        ):
+            src = base / name
+            if src.is_file() and not src.is_symlink():
+                (stage / name).write_bytes(src.read_bytes())
+        out.parent.mkdir(parents=True, exist_ok=True)
+        stage.rename(out)
+    except Exception:
+        if stage.exists():
+            import shutil
+
+            shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+
 def write_lineage_receipt(
     *,
     adapter_dir: Path | str,
@@ -430,7 +491,12 @@ def execute_merge(
         raise P5T4LookServeError(f"adapter dir missing or symlink: {adapter}")
     if not (base.is_dir() and not base.is_symlink()):
         raise P5T4LookServeError(f"base dir missing or symlink: {base}")
-    hook = merge_hook if merge_hook is not None else fake_merge_dense
+    if merge_hook is not None:
+        hook = merge_hook
+    elif os.environ.get("PLAN030_P5_T4_LOOK_REAL_MERGE", "0") == "1":
+        hook = peft_merge_dense
+    else:
+        hook = fake_merge_dense
     hook(adapter, base, out)
     adapter_sha = tree_sha256(adapter)
     base_sha = tree_sha256(base)
