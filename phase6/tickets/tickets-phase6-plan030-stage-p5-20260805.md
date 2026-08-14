@@ -677,6 +677,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-14 | **Owner：200 look 拓扑改 T3b 双 worker**（只动 look，E2 训练仍 ART dedicated）。草稿 `look_200` 已改；file sha 现 `0f6cb5d3…`。W8 实现 dual-worker look CPU 栈 | 未签字、未开机；step-100 拆卡 look 不重跑 |
 | 2026-08-14 | **W8 ACCEPTED**：T3b 双 worker 200 look CPU 栈（分片 150+150、同卡 agent+sim、launcher 认 `look_step200`）。主树 120 tests；step-100 路径未改 | 未 commit / 未开机；0200 merge 仍待 E2 训完 |
 | 2026-08-14 | **Owner 签 E2**：补抽 A（T4 总池 1600，E2 用剩余）；墙钟 A 只覆盖 E2 训练（look 另算）。receipt `owner_phase_e2_wave_receipt.json` sha `b492e44e…`；`execution_authorized=true`；禁止在此收据下开 look/T5/201+ | 授权 E2 训 101–200 resume 0100 |
+| 2026-08-14 | **E2 train launched**：resume ART `agent-grpo-p5t4e1-2e3d16996f38-20260812T161331Z` from 0100；`TRAIN_STEPS=200` lifetime；mode `t4_phase_e2`；host pid 2074；source `3289f3c` = remote. Look 未发 | 监督：`/root/autodl-tmp/agentic-gov-p5t4-inputs/phase-e2-execute-b492e44e….log` |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
