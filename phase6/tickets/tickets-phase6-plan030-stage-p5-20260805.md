@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**。**E2 SIGNED**（101–200 only）。首发 segfault rc=139 @0121 后 ART 清掉 0100；launcher 改为认最新 ckpt∈[100,200)，receipt Rule-2 重绑 `831bd043…`（授权边界未改）。下一步 = 从 0121 续训 E2。Look@200 / T5 / holdout 未发射。交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**。**E2 续训中**（101–200；receipt `831bd043…`；source `f9bc178`；从 0121 续上，已写出 0122）。Look@200 / T5 / holdout 未发射。交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 ## Owner 关键决定（本 board 的授权前提，必须体现在全程）
@@ -680,6 +680,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-14 | **E2 train launched**：resume ART `agent-grpo-p5t4e1-2e3d16996f38-20260812T161331Z` from 0100；`TRAIN_STEPS=200` lifetime；mode `t4_phase_e2`；host pid 2074；source `3289f3c` = remote. Look 未发 | 监督：`/root/autodl-tmp/agentic-gov-p5t4-inputs/phase-e2-execute-b492e44e….log` |
 | 2026-08-14 | **E2 首发死于 minloop segfault rc=139**（E1 ~step 5 同类）；写了 0121 后 ART cleanup 删掉 0100。孤儿 sim/vLLM 已清，GPU 空闲。硬要 `checkpoints/0100` 的 resume 被拒 | 可续训现场 = 仅 0121 |
 | 2026-08-14 | **Rule 2 重绑 E2 receipt**：launcher 认最新 numeric ckpt ∈[100,200)；manifest `a754489d…`；receipt file sha `831bd043…`（旧 `b492e44e…`）；授权边界未改。未开 look/T5/201+ | 下一步 = 从 0121 续训 |
+| 2026-08-14 | **E2 从 0121 续训已确认在跑**：`resume_ckpt=0121`；`TRAIN_STEPS=200`；`USE_ADJUDICATOR=1`；wandb resume 同 run；agent vLLM lora=`checkpoints/0121`；ckpt 已前进到 **0122**；gather step=121 有 reward_v3 / `call_api_count`；GPU0 28.8G trainer+sim、GPU1 44.8G util 52%。Look 未发 | 监督：`phase-e2-execute-831bd043….log` |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
