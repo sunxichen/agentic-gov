@@ -672,6 +672,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-13 | **W4 look persist/resume（Rule 8）**：每完成一条即写 JSONL + `arm_<arm>.progress.json`；按 `episode_id` append-only 续跑；live `on_episode` 在 `gather` 返回前触发。37+ 既有 look 测试仍绿。正在跑的 720 进程吃不到这次改动 | 0100 启动前 rsync；未杀 720 |
 | 2026-08-13–14 | **step-100 look 全量完成 + `PASS_VERIFY`**：720 2400/2400；0100 2400/2400（12 条 judge-infra 同 seed 重跑）；pair 300；Δ +17.8pp；R2 无红；0100 HV/format `PROMOTION_INELIGIBLE`（任务 14% = 44/2400 episode 的 any-of-8；HV∩format=44）。证据 `artifacts/plan030_p5_t4_look_step100_live/` | 主机 shutdown；E2 未授权 |
 | 2026-08-14 | **E2-gate 两份独立 expert**：Sol / Fable 共识可签 E2、冻结门非算错、「不安全/14%」过重。交接 `handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md` | 下一闸门 = E2 receipt |
+| 2026-08-14 | **Rule 14 publish**：E1/look 收尾 commit `d7ea2da75477040513fff900413e786d8fff35e3`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA | 本地=远端 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 

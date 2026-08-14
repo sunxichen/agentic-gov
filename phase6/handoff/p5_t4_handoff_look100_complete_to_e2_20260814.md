@@ -12,7 +12,7 @@ ckpt720 vs 0100 的 step-100 look **完整、已 verify**。聚合 Δ **+17.8pp*
 
 | 项 | 值 |
 |---|---|
-| 分支 | `sunxichen/phase6-rl-exp`（本 handoff 的 commit SHA 见文末 Rule 14 行；push 前以 `git log -1` 为准） |
+| 分支 | `sunxichen/phase6-rl-exp` @ **`d7ea2da75477040513fff900413e786d8fff35e3`**（Rule 14：local = `origin/sunxichen/phase6-rl-exp`） |
 | Membership | `phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl` sha `8fbc21c1…`（train 1800 / **dev 300** / holdout 1000） |
 | Holdout | **T4 禁止**（`HOLDOUT_ACCESS_IN_T4=false`） |
 | Reward | v3 terminal-gated；binding `sr5-final-prepared-pool-k8-v3-r1`；config sha `5482babb…` |
