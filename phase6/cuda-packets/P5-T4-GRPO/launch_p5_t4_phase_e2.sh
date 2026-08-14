@@ -16,7 +16,7 @@ export PYTHONPATH="$ROOT/src:$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 
 E1_RUN_ROOT="/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z"
 E1_ART_MODEL_NAME="agent-grpo-p5t4e1-2e3d16996f38-20260812T161331Z"
-CKPT0100="$E1_RUN_ROOT/.art/agentic-gov-phase6-grpo/models/$E1_ART_MODEL_NAME/checkpoints/0100"
+CKPT_DIR="$E1_RUN_ROOT/.art/agentic-gov-phase6-grpo/models/$E1_ART_MODEL_NAME/checkpoints"
 
 sha_file() { sha256sum "$1" 2>/dev/null | awk '{print $1}' || shasum -a 256 "$1" | awk '{print $1}'; }
 
@@ -101,8 +101,17 @@ fi
 
 RUN_ROOT="$E1_RUN_ROOT"
 [[ -d "$RUN_ROOT" ]] || refuse "E1 run root missing: $RUN_ROOT"
-[[ -d "$CKPT0100" ]] || refuse "ART checkpoint 0100 missing: $CKPT0100"
 [[ -d "$RUN_ROOT/.art" ]] || refuse "ART_DIR missing under E1 run root"
+[[ -d "$CKPT_DIR" ]] || refuse "ART checkpoints dir missing: $CKPT_DIR"
+LATEST_CKPT="$(ls -1 "$CKPT_DIR" 2>/dev/null | sort | tail -1 || true)"
+[[ -n "$LATEST_CKPT" ]] || refuse "no ART checkpoints under $CKPT_DIR"
+[[ "$LATEST_CKPT" =~ ^[0-9]+$ ]] || refuse "unexpected checkpoint name: $LATEST_CKPT"
+if (( 10#$LATEST_CKPT < 100 )); then
+  refuse "latest ART checkpoint $LATEST_CKPT < 0100; E2 must resume at or after 0100"
+fi
+if (( 10#$LATEST_CKPT >= 200 )); then
+  refuse "latest ART checkpoint $LATEST_CKPT already >= 0200; E2 train is done"
+fi
 
 MANIFEST_DIR="$RUN_ROOT/preflight/e2"
 mkdir -p "$MANIFEST_DIR" "$RUN_ROOT/logs" "$RUN_ROOT/ledger" "$RUN_ROOT/evidence" \
@@ -149,7 +158,7 @@ PY
 
 echo "PHASE_E2_READY"
 echo "resume_run_root=$RUN_ROOT"
-echo "resume_ckpt=0100"
+echo "resume_ckpt=$LATEST_CKPT"
 echo "art_model=$E1_ART_MODEL_NAME"
 echo "owner_receipt_sha256=$OWNER_RECEIPT_SHA256"
 echo "shape=TRAIN_STEPS=200 lifetime (ART steps 101-200) 8x8 -> 6400 base rollouts"
@@ -237,5 +246,5 @@ if [[ ! -f "$ROOT/.env" ]]; then
 fi
 [[ -f "$ROOT/.env" ]] || refuse "missing $ROOT/.env"
 
-echo "PHASE_E2_EXECUTING: resume $E1_ART_MODEL_NAME from 0100 via scripts/phase6_full_grpo.sh"
+echo "PHASE_E2_EXECUTING: resume $E1_ART_MODEL_NAME from $LATEST_CKPT via scripts/phase6_full_grpo.sh"
 exec bash "$ROOT/scripts/phase6_full_grpo.sh"
