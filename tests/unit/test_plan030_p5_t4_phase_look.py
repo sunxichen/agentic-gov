@@ -37,6 +37,7 @@ from phase6.plan030_p5_t4_look_freeze import (
     bind_look_episode_seed,
     pair_arms_to_look_delta,
 )
+from phase6.plan030_p5_t4_look_serve import E1_RECEIPT, FREEZE_ID
 from phase6.plan030_p5_t4_monitor import load_looks_from_dir
 from phase6.plan030_p5_t4_phase_look import (
     ENV_LAUNCH_APPROVAL,
@@ -898,3 +899,197 @@ def test_live_runtime_source_calls_on_episode_before_gather() -> None:
     driver_src = (REPO_ROOT / "phase6/plan030_p5_t4_phase_look.py").read_text(encoding="utf-8")
     assert "chunk = 64" not in driver_src
     assert "refusing to overwrite existing episode ledger" not in driver_src
+
+
+# ---------------------------------------------------------------------------
+# 11. atomic_hash_bound lineage wiring (W5): verified receipt -> true,
+# bad lineage -> raise with no partial write, no lineage -> false, step 200
+# ---------------------------------------------------------------------------
+
+
+ADAPTER_SHA = "419908fe93f02c750a708f1486b362d3d135141a64cf361f9eac0cb9e010dbce"
+BASE_SHA = "259e038adfd4cf0044e0285813421f84e0589370fe2c3ee7e435daf5cb09da14"
+DENSE_SHA = "1190ed48bbdb0e4b9d1f9297f660c38d7cd21fe9d51c638b901a36d0e032cb09"
+
+
+def _lineage_receipt(
+    *,
+    atomic_hash_bound: bool = True,
+    adapter_tree_sha256: str | None = ADAPTER_SHA,
+    base_tree_sha256: str | None = BASE_SHA,
+    dense_tree_sha256: str | None = DENSE_SHA,
+) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "receipt_id": "plan030_p5_t4_look_serve_lineage_v1",
+        "task_id": "P5-T4",
+        "purpose": "0100 ART adapter → dense merge derivative lineage",
+        "source_adapter_path": (
+            "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z/"
+            ".art/agentic-gov-phase6-grpo/models/agent-grpo-p5t4e1-"
+            "2e3d16996f38-20260812T161331Z/checkpoints/0100"
+        ),
+        "source_adapter_tree_sha256": adapter_tree_sha256,
+        "base_ckpt720_path": (
+            "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720"
+        ),
+        "base_tree_sha256": base_tree_sha256,
+        "dense_out_path": (
+            "/root/autodl-tmp/checkpoints/agent_p5t4e1_merged/"
+            "2e3d16996f38-20260812T161331Z_ckpt0100_merged_dense"
+        ),
+        "dense_tree_sha256": dense_tree_sha256,
+        "freeze_id": FREEZE_ID,  # serve-module pin
+        "e1_receipt": E1_RECEIPT,  # serve-module pin
+        "atomic_hash_bound": atomic_hash_bound,
+        "fallback_to_ckpt720": False,
+        "derivative_only": True,
+        "not_a_trained_checkpoint": True,
+        "enable_lora_serving_default": False,
+        "merge_api": "fake_merge_dense (CPU lineage smoke)",
+        "measured_at_utc": "2026-08-13T11:01:31Z",
+    }
+
+
+def _looks(out_dir: Path, name: str = LOOK_FILE_NAME) -> list[dict[str, Any]]:
+    path = out_dir / "looks" / name
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _pair_smoke_run(tmp_path: Path) -> Path:
+    from phase6.plan030_p5_t4_phase_look import load_arm_schedule
+
+    out_dir = tmp_path / "run"
+    rows = load_arm_schedule(ARM_CANDIDATE, smoke_n=16)
+    _run_both_arms(out_dir, {ARM_BASELINE: rows, ARM_CANDIDATE: rows})
+    return out_dir
+
+
+def test_pair_verified_lineage_stamps_all_rows_true(tmp_path: Path) -> None:
+    out_dir = _pair_smoke_run(tmp_path)
+    paired = pair_arms_to_look(
+        out_dir, require_full_panel=False, lineage_receipt=_lineage_receipt()
+    )
+    assert paired["status"] == "PAIRED"
+    assert paired["lineage_verified"] is True
+    assert paired["atomic_hash_bound"] is True
+    rows = _looks(out_dir)
+    assert rows and all(r["atomic_hash_bound"] is True for r in rows)
+
+
+def test_pair_lineage_receipt_path_stamps_true(tmp_path: Path) -> None:
+    out_dir = _pair_smoke_run(tmp_path)
+    receipt_path = tmp_path / "0100_lineage.json"
+    receipt_path.write_text(json.dumps(_lineage_receipt()), encoding="utf-8")
+    paired = pair_arms_to_look(
+        out_dir, require_full_panel=False, lineage_receipt_path=receipt_path
+    )
+    assert paired["atomic_hash_bound"] is True
+    assert all(r["atomic_hash_bound"] is True for r in _looks(out_dir))
+
+
+def test_pair_bad_lineage_raises_and_writes_no_look(tmp_path: Path) -> None:
+    out_dir = _pair_smoke_run(tmp_path)
+    # unmeasured adapter hash while claiming atomic_hash_bound=true -> verify
+    # fails closed -> pair must raise and never write a half-stamped look
+    bad = _lineage_receipt(adapter_tree_sha256=None)
+    with pytest.raises(P5T4PhaseLookError):
+        pair_arms_to_look(out_dir, require_full_panel=False, lineage_receipt=bad)
+    assert _looks(out_dir) == []
+    # wrong freeze_id also fails the verify gate
+    bad_freeze = _lineage_receipt()
+    bad_freeze["freeze_id"] = "p5-t4-e1-step100-devlook-v2"
+    with pytest.raises(P5T4PhaseLookError):
+        pair_arms_to_look(out_dir, require_full_panel=False, lineage_receipt=bad_freeze)
+    assert _looks(out_dir) == []
+    # non-64-hex hash is rejected too
+    bad_sha = _lineage_receipt(adapter_tree_sha256="abc")
+    with pytest.raises(P5T4PhaseLookError):
+        pair_arms_to_look(out_dir, require_full_panel=False, lineage_receipt=bad_sha)
+    assert _looks(out_dir) == []
+
+
+def test_pair_without_lineage_stays_false(tmp_path: Path) -> None:
+    out_dir = _pair_smoke_run(tmp_path)
+    paired = pair_arms_to_look(out_dir, require_full_panel=False)
+    assert paired["lineage_verified"] is False
+    assert paired["atomic_hash_bound"] is False
+    rows = _looks(out_dir)
+    assert rows and all(r["atomic_hash_bound"] is False for r in rows)
+
+
+def test_pair_verified_but_unbound_receipt_stays_false(tmp_path: Path) -> None:
+    """Brief §3.1: atomic_hash_bound not true -> rows must stay false.
+
+    Only a verify *failure* raises (provided-lineage-does-not-verify = config
+    error); a verified receipt that is simply not hash-bound yet leaves the
+    rows fail-closed false and still reports PAIRED with explicit flags.
+    """
+    out_dir = _pair_smoke_run(tmp_path)
+    unbound = _lineage_receipt(
+        atomic_hash_bound=False,
+        adapter_tree_sha256=None,
+        base_tree_sha256=None,
+        dense_tree_sha256=None,
+    )
+    paired = pair_arms_to_look(out_dir, require_full_panel=False, lineage_receipt=unbound)
+    assert paired["lineage_verified"] is True
+    assert paired["atomic_hash_bound"] is False
+    rows = _looks(out_dir)
+    assert rows and all(r["atomic_hash_bound"] is False for r in rows)
+
+
+def test_pair_look_step_200_filename_rows_and_stamp(tmp_path: Path) -> None:
+    out_dir = _pair_smoke_run(tmp_path)
+    paired = pair_arms_to_look(
+        out_dir,
+        require_full_panel=False,
+        lineage_receipt=_lineage_receipt(),
+        look_step=200,
+    )
+    assert paired["look_step"] == 200
+    assert str(paired["path"]).endswith("look_step200.jsonl")
+    rows = _looks(out_dir, "look_step200.jsonl")
+    assert rows and all(r["look_step"] == 200 for r in rows)
+    assert all(r["atomic_hash_bound"] is True for r in rows)
+    assert _looks(out_dir) == []  # step-100 file untouched / not created
+
+
+def test_cli_pair_with_lineage_receipt_stamps_true(tmp_path: Path) -> None:
+    out_dir = _pair_smoke_run(tmp_path)
+    receipt_path = tmp_path / "0100_lineage.json"
+    receipt_path.write_text(json.dumps(_lineage_receipt()), encoding="utf-8")
+    rc = main(
+        [
+            "pair",
+            "--out-dir",
+            str(out_dir),
+            "--allow-partial",
+            "--lineage-receipt",
+            str(receipt_path),
+        ]
+    )
+    assert rc == 0
+    assert all(r["atomic_hash_bound"] is True for r in _looks(out_dir))
+
+
+def test_cli_pair_bad_lineage_exits_fail_closed(tmp_path: Path) -> None:
+    out_dir = _pair_smoke_run(tmp_path)
+    bad_path = tmp_path / "bad_lineage.json"
+    bad_path.write_text(
+        json.dumps(_lineage_receipt(adapter_tree_sha256=None)), encoding="utf-8"
+    )
+    rc = main(
+        [
+            "pair",
+            "--out-dir",
+            str(out_dir),
+            "--allow-partial",
+            "--lineage-receipt",
+            str(bad_path),
+        ]
+    )
+    assert rc == 2
+    assert _looks(out_dir) == []

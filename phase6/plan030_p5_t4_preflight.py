@@ -103,6 +103,7 @@ P5_T4_EXECUTED_MODULE_RELS: tuple[str, ...] = (
     "phase6/plan030_p5_t4_phase_d.py",
     # Phase E1 adapter: formal wave steps 1–100 exact manifest + runtime gate
     "phase6/plan030_p5_t4_phase_e1.py",
+    "phase6/plan030_p5_t4_phase_e2.py",
     # Historical ART train path executed by Phase D/E1 (train_grpo / minloop
     # launcher / model config / simulator / sampler / stability layers).
     "phase6/art/minloop_launcher.py",
@@ -131,6 +132,7 @@ P5_T4_EXECUTED_MODULE_RELS: tuple[str, ...] = (
     # Phase D / E1 launcher shells (gated entry)
     "phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_d.sh",
     "phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_e1.sh",
+    "phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_e2.sh",
     "scripts/phase6_full_grpo.sh",
     # Shared runtime package (episode runner / simulator backends / reward glue)
     "src/agentic_gov/runtime/__init__.py",

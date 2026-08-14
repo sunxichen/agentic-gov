@@ -85,6 +85,17 @@ EVIDENCE_PLAN_FILENAME = "look_serve_cpu_plan.json"
 REFUSES_SILENT_FALLBACK = "REFUSES_SILENT_FALLBACK_TO_CKPT720"
 FAKE_DENSE_MARKER = "FAKE_DENSE_MERGE_CPU_LINEAGE_SMOKE"
 
+# merge_api descriptions (brief §3.1): the receipt must describe the hook that
+# actually ran.  fake_merge_dense keeps the CPU-smoke sentence (tests rely on
+# it to state "no 4B load"); peft_merge_dense gets the real PEFT description.
+FAKE_MERGE_API = (
+    "fake_merge_dense (CPU lineage smoke; fake dense marker; never loads 4B)"
+)
+REAL_MERGE_API = (
+    "peft.PeftModel.merge_and_unload (safe_serialization=True); "
+    "offline; exact base ckpt720"
+)
+
 # Receipt fields required by brief §3.1 plus the fail-closed flags the receipt
 # must carry.  Missing any of these makes verify_lineage fail closed.
 REQUIRED_RECEIPT_FIELDS: tuple[str, ...] = (
@@ -366,10 +377,7 @@ def write_lineage_receipt(
     dense_tree_sha256: str | None = None,
     freeze_id: str = FREEZE_ID,
     e1_receipt: str = E1_RECEIPT,
-    merge_api: str = (
-        "peft.PeftModel.merge_and_unload (safe_serialization=True); "
-        "offline; exact base ckpt720"
-    ),
+    merge_api: str = REAL_MERGE_API,
     receipt_path: Path | str | None = None,
     measured_at_utc: str | None = None,
 ) -> dict[str, Any]:
@@ -452,6 +460,28 @@ def bind_measured_hashes(
     return updated
 
 
+def _merge_api_for_hook(hook: Callable[[Path, Path, Path], None]) -> str:
+    """Return the ``merge_api`` description matching the hook that ran (brief §3.1).
+
+    ``fake_merge_dense`` keeps the CPU-smoke sentence (tests rely on it to
+    state that the 4B model was never loaded); ``peft_merge_dense`` gets the
+    real PEFT description; a caller-supplied hook is matched by identity and
+    by ``__name__`` (so aliased/wrapped stand-ins are recognized), and any
+    other hook is described by its own ``__name__`` — never blanket-labelled
+    fake.
+    """
+    if hook is fake_merge_dense:
+        return FAKE_MERGE_API
+    if hook is peft_merge_dense:
+        return REAL_MERGE_API
+    name = getattr(hook, "__name__", None)
+    if name == "fake_merge_dense":
+        return FAKE_MERGE_API
+    if name == "peft_merge_dense":
+        return REAL_MERGE_API
+    return f"{name or '<anonymous>'} (custom merge hook)"
+
+
 def execute_merge(
     adapter_dir: Path | str,
     base_dir: Path | str,
@@ -470,6 +500,12 @@ def execute_merge(
     the 4B model).  Real 4B merges belong to the GPU window and are not
     implemented here — the default host paths do not exist on this CPU machine,
     so CLI execution fails closed locally.
+
+    The returned receipt's ``merge_api`` describes the hook that actually ran:
+    :func:`fake_merge_dense` keeps the CPU-smoke sentence,
+    :func:`peft_merge_dense` / ``PLAN030_P5_T4_LOOK_REAL_MERGE=1`` get the real
+    PEFT description, and a caller-supplied hook is described by its own name
+    (brief §3.1).
     """
     env_value = (
         str(merge_execute_env)
@@ -509,7 +545,7 @@ def execute_merge(
         base_tree_sha256=base_sha,
         dense_tree_sha256=dense_sha,
         receipt_path=receipt_path,
-        merge_api="fake_merge_dense (CPU lineage smoke; fake dense marker; never loads 4B)",
+        merge_api=_merge_api_for_hook(hook),
     )
 
 

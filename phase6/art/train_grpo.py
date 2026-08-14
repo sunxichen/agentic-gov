@@ -446,7 +446,7 @@ async def train_grpo(
             # embed full CanonicalTask payloads in the manifest (no stream1).
             if (
                 train_config.exact_manifest_stream1_task_dir is None
-                and mode not in {"t4_phase_d", "t4_phase_e1"}
+                and mode not in {"t4_phase_d", "t4_phase_e1", "t4_phase_e2"}
             ):
                 raise ValueError(
                     "exact_candidate_manifest_path requires exact_manifest_stream1_task_dir"
@@ -505,6 +505,28 @@ async def train_grpo(
                         f"t4_phase_e1 exact manifest requires group_size_k={PHASE_E1_GROUP_SIZE_K}"
                     )
                 loaded = load_t4_phase_e1_scenarios(manifest_path=exact_manifest_path)
+            elif mode == "t4_phase_e2":
+                from phase6.plan030_p5_t4_phase_e2 import (
+                    PHASE_E2_ART_TRAIN_STEPS,
+                    PHASE_E2_GROUP_SIZE_K,
+                    PHASE_E2_GROUPS_PER_STEP,
+                    load_t4_phase_e2_scenarios,
+                )
+
+                if (
+                    train_config.train_steps != PHASE_E2_ART_TRAIN_STEPS
+                    or train_config.groups_per_step != PHASE_E2_GROUPS_PER_STEP
+                ):
+                    raise ValueError(
+                        "t4_phase_e2 exact manifest requires "
+                        f"train_steps={PHASE_E2_ART_TRAIN_STEPS} and "
+                        f"groups_per_step={PHASE_E2_GROUPS_PER_STEP}"
+                    )
+                if train_config.group_size_k != PHASE_E2_GROUP_SIZE_K:
+                    raise ValueError(
+                        f"t4_phase_e2 exact manifest requires group_size_k={PHASE_E2_GROUP_SIZE_K}"
+                    )
+                loaded = load_t4_phase_e2_scenarios(manifest_path=exact_manifest_path)
             else:
                 from phase6.sr6_c0_range80_manifest_loader import load_range80_scenarios
 
@@ -912,7 +934,7 @@ def _absolute_step_lr(
     step 10).  All other surfaces keep the historical per-run cosine.
     """
 
-    if train_config.exact_manifest_mode in {"t4_phase_d", "t4_phase_e1"}:
+    if train_config.exact_manifest_mode in {"t4_phase_d", "t4_phase_e1", "t4_phase_e2"}:
         from phase6.plan030_p5_t4_train_driver import lr_for_step
 
         return float(lr_for_step(step + 1))  # ART step is 0-indexed

@@ -1,0 +1,21 @@
+{
+  "checks": {
+    "attestation_references_same_sha": true,
+    "attested_is_not_fake": true,
+    "attested_mentions_peft_or_merge_and_unload": true,
+    "derivative_only": true,
+    "document_type": "P5_T4_LINEAGE_MERGE_API_ATTESTATION",
+    "measurement_fields_declared_unchanged": true,
+    "not_a_trained_checkpoint": true,
+    "original_merge_api_quoted_verbatim": true,
+    "published_lineage_sha256": "1f8d4649dfa69712c281fdd8e5c9d44ecf34ca5f2493553d557a4f3066136db1",
+    "sha_matches_pinned": true,
+    "tree_shas_rebound_verbatim": true
+  },
+  "evidence_id": "plan030_p5_t4_lineage_merge_api_attestation_verify",
+  "generated_at_utc": "2026-08-14T02:58:26Z",
+  "generated_by": "worker W6 standalone verify (brief phase6/handoff/p5_t4_brief_w6_merge_api.md)",
+  "note": "Read-only cross-check of the additive attestation against the published 0100_lineage.json bytes; no file in the live dir was modified.",
+  "result": "PASS",
+  "schema_version": 1
+}

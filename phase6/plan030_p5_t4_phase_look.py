@@ -48,6 +48,7 @@ from phase6.plan030_p5_t4_contract import (
 from phase6.plan030_p5_t4_look_freeze import (
     ARM_BASELINE,
     ARM_CANDIDATE,
+    CANDIDATE_CHECKPOINT_ID,
     DEFAULT_DATA_DIR,
     DEFAULT_PACKET,
     DEV_TASKS,
@@ -94,6 +95,16 @@ ENV_LAUNCH_APPROVAL = "PLAN030_P5_T4_LAUNCH_APPROVAL"
 ENV_LOOK_EXECUTE = "PLAN030_P5_T4_PHASE_LOOK_EXECUTE"
 ENV_LOOK_LIVE = "PLAN030_P5_T4_LOOK_LIVE_ENGINES"
 
+# Step-200 dual-worker identity (W8): the 200 candidate arm is ART 0200, not
+# the step-100 0100; its pairing carries checkpoint_id "0200" into
+# look_step200 rows and its launcher arm is "0200".  The step-100 pins
+# (ARM_CANDIDATE="0100" / CANDIDATE_CHECKPOINT_ID="0100") stay untouched.
+LOOK_STEP_200 = 200
+ARM_CANDIDATE_200 = "0200"
+CANDIDATE_CHECKPOINT_ID_200 = "0200"
+# Parallel live gate for the dual worker (step-100 uses ENV_LOOK_LIVE).
+ENV_LOOK_DUAL_LIVE = "PLAN030_P5_T4_LOOK_DUAL_LIVE_ENGINES"
+
 DEFAULT_OUT_DIR = REPO_ROOT / "phase6/artifacts/plan030_p5_t4_look_driver_v1"
 DEFAULT_SMOKE_EVIDENCE = (
     REPO_ROOT / "phase6/artifacts/plan030_p5_t4_look_evidence/driver_cpu_smoke.json"
@@ -105,9 +116,12 @@ LOOK_PREFLIGHT_CHECK = "plan030_p5_t4_phase_look_preflight"
 __all__ = [
     "ARM_BASELINE",
     "ARM_CANDIDATE",
+    "ARM_CANDIDATE_200",
+    "CANDIDATE_CHECKPOINT_ID_200",
     "DEFAULT_OUT_DIR",
     "DEFAULT_SMOKE_EVIDENCE",
     "ENV_LAUNCH_APPROVAL",
+    "ENV_LOOK_DUAL_LIVE",
     "ENV_LOOK_EXECUTE",
     "ENV_OWNER_APPROVAL",
     "EPISODE_RECORD_TYPE",
@@ -115,6 +129,7 @@ __all__ = [
     "LOOK_FILE_NAME",
     "LOOK_RECORD_TYPE",
     "LOOK_SCHEMA_VERSION",
+    "LOOK_STEP_200",
     "PACKET_SHA",
     "SCHEDULE_SHA",
     "TOPOLOGY_ENV_PINS",
@@ -437,11 +452,13 @@ def load_arm_schedule(
 ) -> list[dict[str, Any]]:
     """Read the shared 2,400-row episode schedule for one arm.
 
-    The schedule is shared by both arms (identical seeds by construction).  A
-    smoke subset takes whole K8 groups only — ``smoke_n`` must be a positive
-    multiple of 8 and a K8 group is never split (brief §3.1).
+    The schedule is shared by both arms (identical seeds by construction) and
+    is arm-independent, so the 200 candidate arm (``ARM_CANDIDATE_200``) reads
+    the same file.  A smoke subset takes whole K8 groups only — ``smoke_n``
+    must be a positive multiple of 8 and a K8 group is never split
+    (brief §3.1).
     """
-    if arm not in (ARM_BASELINE, ARM_CANDIDATE):
+    if arm not in (ARM_BASELINE, ARM_CANDIDATE, ARM_CANDIDATE_200):
         raise P5T4PhaseLookError(f"unknown arm {arm!r}")
     data_dir = Path(data_dir) if data_dir is not None else DEFAULT_DATA_DIR
     rows = _read_jsonl(data_dir / SCHEDULE_FILE, "look episode schedule")
@@ -911,6 +928,7 @@ def run_arm(
     smoke_n: int | None = None,
     agent_path: str | None = None,
     data_dir: Path | None = None,
+    shard: int | None = None,
 ) -> dict[str, Any]:
     """Drive one arm over its schedule rows (brief §3.1).
 
@@ -921,7 +939,16 @@ def run_arm(
     flushed before the next wait; live ``run_many`` persists via ``on_episode``
     as each in-flight task completes.  Existing ledger ids are skipped
     (append-only resume).  ``remaining==0`` does not start live engines.
+
+    ``shard`` (W8 dual worker): when set to ``0`` or ``1`` the ledgers and the
+    progress file are shard-suffixed (``arm_<arm>_shard{N}_episodes.jsonl`` /
+    ``arm_<arm>.shard{N}.progress.json``) so two worker processes never append
+    the same file; ``merge_arm_shards`` in ``plan030_p5_t4_look_dual`` folds
+    them into the pair-consumable ``arm_<arm>_episodes.jsonl``.  ``None`` keeps
+    the step-100 file layout byte-compatible.
     """
+    if shard is not None and shard not in (0, 1):
+        raise P5T4PhaseLookError(f"shard must be 0|1 or None, got {shard!r}")
     schedule_rows = (
         list(rows) if rows is not None else load_arm_schedule(arm, smoke_n=smoke_n, data_dir=data_dir)
     )
@@ -934,9 +961,10 @@ def run_arm(
     invalid_dir = out_dir / "invalid"
     raw_dir.mkdir(parents=True, exist_ok=True)
     invalid_dir.mkdir(parents=True, exist_ok=True)
-    raw_path = raw_dir / f"arm_{arm}_episodes.jsonl"
-    invalid_path = invalid_dir / f"arm_{arm}_invalid.jsonl"
-    progress_path = out_dir / f"arm_{arm}.progress.json"
+    shard_tag = "" if shard is None else f"_shard{int(shard)}"
+    raw_path = raw_dir / f"arm_{arm}{shard_tag}_episodes.jsonl"
+    invalid_path = invalid_dir / f"arm_{arm}{shard_tag}_invalid.jsonl"
+    progress_path = out_dir / (f"arm_{arm}.progress.json" if shard is None else f"arm_{arm}.shard{int(shard)}.progress.json")
     scheduled_ids = [str(row["episode_id"]) for row in schedule_rows]
     scheduled = len(schedule_rows)
     raw_done, invalid_done, last_episode_id = _completed_from_ledgers(
@@ -1059,35 +1087,144 @@ def merge_arm_episodes(
     *,
     arms: Sequence[str] | None = None,
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    """Load + aggregate both arms; pairing requires the full pair of arms."""
+    """Load + aggregate both arms; pairing requires the full pair of arms.
+
+    The step-100 pair is ``[ckpt720, 0100]`` (default).  The step-200 dual
+    producer passes ``arms=[ckpt720, 0200]`` (``ARM_CANDIDATE_200``) — the
+    merged candidate ledger it reads is ``arm_0200_episodes.jsonl``, produced
+    by ``merge_arm_shards``.  Any other arm set is fail-closed.
+    """
     selected = [ARM_BASELINE, ARM_CANDIDATE] if arms is None else list(arms)
-    if set(selected) != {ARM_BASELINE, ARM_CANDIDATE}:
-        raise P5T4PhaseLookError("both arms (ckpt720 + 0100) are required for pairing")
+    allowed = {
+        tuple(sorted((ARM_BASELINE, ARM_CANDIDATE))),
+        tuple(sorted((ARM_BASELINE, ARM_CANDIDATE_200))),
+    }
+    if tuple(sorted(selected)) not in allowed:
+        raise P5T4PhaseLookError(
+            f"pairing requires ckpt720 + 0100 (step-100) or ckpt720 + 0200 "
+            f"(step-200), got {selected}"
+        )
     return {arm: aggregate_arm_episodes(load_arm_episodes(out_dir, arm)) for arm in selected}
+
+
+def _resolve_lineage_receipt(
+    receipt: Mapping[str, Any] | None,
+    receipt_path: str | Path | None,
+) -> Mapping[str, Any] | None:
+    """Resolve the optional lineage receipt (object xor path; never both).
+
+    ``receipt_path`` must be a readable JSON object file; a missing / invalid
+    file or a non-object document raises (fail-closed)."""
+    if receipt is not None and receipt_path is not None:
+        raise P5T4PhaseLookError(
+            "provide lineage_receipt or lineage_receipt_path, not both"
+        )
+    if receipt_path is not None:
+        path = Path(receipt_path)
+        if not path.is_file():
+            raise P5T4PhaseLookError(f"lineage receipt missing: {path}")
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise P5T4PhaseLookError(f"lineage receipt invalid JSON: {exc}") from exc
+        if not isinstance(doc, dict):
+            raise P5T4PhaseLookError("lineage receipt must be a JSON object")
+        return doc
+    if receipt is not None and not isinstance(receipt, Mapping):
+        raise P5T4PhaseLookError("lineage_receipt must be an object")
+    return receipt
+
+
+def _lineage_atomic_hash_bound(receipt: Mapping[str, Any]) -> bool:
+    """The authoritative lineage gate (brief §3.2), fail-closed.
+
+    Runs ``look_serve.verify_lineage`` on the caller-provided receipt; a
+    verify failure raises ``P5T4PhaseLookError`` (a provided lineage that does
+    not verify is a configuration error — it is never silently stamped false
+    while returning PAIRED).  Only a receipt whose ``atomic_hash_bound`` is
+    exactly ``True`` — which post-verify implies all three tree shas are
+    present and 64-hex — stamps the rows true; a verified-but-unbound receipt
+    yields ``False`` (brief §3.1: ``atomic_hash_bound`` not true -> rows stay
+    false).
+
+    ``look_serve`` is imported lazily (CPU-only; it never pulls vLLM / the
+    trainer / agentic_gov at import time).
+    """
+    from phase6.plan030_p5_t4_look_serve import (
+        P5T4LookServeError,
+        verify_lineage,
+    )
+
+    try:
+        verified = verify_lineage(receipt)
+    except P5T4LookServeError as exc:
+        raise P5T4PhaseLookError(f"lineage verify failed: {exc}") from exc
+    return verified.get("atomic_hash_bound") is True
 
 
 def pair_arms_to_look(
     out_dir: Path,
     *,
     require_full_panel: bool = True,
+    lineage_receipt: Mapping[str, Any] | None = None,
+    lineage_receipt_path: str | Path | None = None,
+    look_step: int = LOOK_STEP,
+    checkpoint_id: str = CANDIDATE_CHECKPOINT_ID,
+    candidate_arm: str = ARM_CANDIDATE,
 ) -> dict[str, Any]:
-    """Aggregate both arms and emit ``looks/look_step100.jsonl`` via W1's
-    ``pair_arms_to_look_delta`` (brief §3.1)."""
-    merged = merge_arm_episodes(out_dir)
+    """Aggregate both arms and emit ``looks/look_step{N}.jsonl`` via W1's
+    ``pair_arms_to_look_delta`` (brief §3.1).
+
+    Optional lineage (``lineage_receipt`` object or ``lineage_receipt_path``):
+    when provided it must pass the authoritative ``look_serve.verify_lineage``
+    gate *before* any row is written, and only a receipt whose
+    ``atomic_hash_bound`` is exactly ``True`` stamps **every** row ``True``.
+    A verify failure raises — the look file is never written half-stamped.
+    Without lineage the rows stay fail-closed ``False`` (unchanged W2
+    behavior).  ``look_step`` defaults to 100 (``look_step100.jsonl``); other
+    steps write ``look_step{N}.jsonl`` so the 200 producer can reuse the path.
+
+    Step-200 (W8): ``checkpoint_id`` defaults to ``"0100"`` (step-100
+    identity); the 200 producer passes ``"0200"`` together with
+    ``candidate_arm=ARM_CANDIDATE_200`` so the merged candidate ledger read is
+    ``arm_0200_episodes.jsonl`` and every emitted row carries
+    ``checkpoint_id="0200"``.
+    """
+    if candidate_arm not in (ARM_CANDIDATE, ARM_CANDIDATE_200):
+        raise P5T4PhaseLookError(f"candidate_arm must be 0100 or 0200, got {candidate_arm!r}")
+    if not isinstance(checkpoint_id, str) or not checkpoint_id.strip():
+        raise P5T4PhaseLookError(
+            f"checkpoint_id must be a non-empty string, got {checkpoint_id!r}"
+        )
+    receipt = _resolve_lineage_receipt(lineage_receipt, lineage_receipt_path)
+    atomic_bound = False
+    lineage_verified = False
+    if receipt is not None:
+        atomic_bound = _lineage_atomic_hash_bound(receipt)
+        lineage_verified = True
+    merged = merge_arm_episodes(out_dir, arms=[ARM_BASELINE, candidate_arm])
     rows = pair_arms_to_look_delta(
         merged[ARM_BASELINE],
-        merged[ARM_CANDIDATE],
+        merged[candidate_arm],
         require_full_panel=require_full_panel,
+        look_step=look_step,
+        atomic_hash_bound=atomic_bound,
+        checkpoint_id=checkpoint_id,
     )
     looks_dir = Path(out_dir) / "looks"
-    path = looks_dir / LOOK_FILE_NAME
+    name = LOOK_FILE_NAME if look_step == LOOK_STEP else f"look_step{look_step}.jsonl"
+    path = looks_dir / name
     _write_jsonl(path, rows)
     return {
         "status": "PAIRED",
-        "look_step": LOOK_STEP,
+        "look_step": look_step,
+        "checkpoint_id": checkpoint_id,
+        "candidate_arm": candidate_arm,
         "rows": len(rows),
         "path": str(path),
         "looks_dir": str(looks_dir),
+        "lineage_verified": lineage_verified,
+        "atomic_hash_bound": atomic_bound,
     }
 
 
@@ -1232,9 +1369,42 @@ def _main_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--agent-path", default=None)
     p_run.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
 
-    p_pair = sub.add_parser("pair", help="aggregate both arms and write looks/look_step100.jsonl")
+    p_pair = sub.add_parser("pair", help="aggregate both arms and write looks/look_step{N}.jsonl")
     p_pair.add_argument("--out-dir", type=Path, required=True)
     p_pair.add_argument("--allow-partial", action="store_true")
+    p_pair.add_argument(
+        "--lineage-receipt",
+        type=Path,
+        default=None,
+        help="0100 lineage receipt JSON; verify_lineage must pass before rows are "
+        "stamped atomic_hash_bound=true (fail-closed otherwise)",
+    )
+    p_pair.add_argument("--look-step", type=int, default=LOOK_STEP)
+    p_pair.add_argument("--checkpoint-id", default=CANDIDATE_CHECKPOINT_ID)
+    p_pair.add_argument(
+        "--candidate-arm",
+        choices=(ARM_CANDIDATE, ARM_CANDIDATE_200),
+        default=ARM_CANDIDATE,
+        help="candidate arm ledger to pair (0100 step-100 | 0200 step-200)",
+    )
+
+    p_dual = sub.add_parser(
+        "run-arm-dual",
+        help="run one shard of the step-200 T3b-style dual worker (W8); "
+        "each process owns one GPU (dense agent + frozen sim in-process)",
+    )
+    p_dual.add_argument("--look-step", type=int, default=LOOK_STEP_200)
+    p_dual.add_argument(
+        "--arm",
+        choices=(ARM_BASELINE, ARM_CANDIDATE_200),
+        required=True,
+        help="arm of this worker: ckpt720 baseline | 0200 candidate (merge-to-dense)",
+    )
+    p_dual.add_argument("--shard", type=int, choices=(0, 1), required=True)
+    p_dual.add_argument("--agent-path", default=None)
+    p_dual.add_argument("--out-dir", type=Path, required=True)
+    p_dual.add_argument("--backend", choices=("synthetic", "live"), default="synthetic")
+    p_dual.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
 
     p_smoke = sub.add_parser("smoke-plan", help="full CPU smoke chain (2 arms x n_tasks x K8)")
     p_smoke.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
@@ -1277,8 +1447,44 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
             return 0
         if args.command == "pair":
-            report = pair_arms_to_look(args.out_dir, require_full_panel=not args.allow_partial)
+            report = pair_arms_to_look(
+                args.out_dir,
+                require_full_panel=not args.allow_partial,
+                lineage_receipt_path=args.lineage_receipt,
+                look_step=args.look_step,
+                checkpoint_id=args.checkpoint_id,
+                candidate_arm=args.candidate_arm,
+            )
             print(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False))
+            return 0
+        if args.command == "run-arm-dual":
+            # W8: step-200 dual worker — lazily imported so this CLI stays
+            # CPU-clean (no vLLM / agentic_gov at import time).
+            from phase6.plan030_p5_t4_look_dual import (
+                build_dual_live_backend,
+                run_shard,
+            )
+
+            backend = (
+                build_dual_live_backend(
+                    args.arm,
+                    shard=args.shard,
+                    agent_path=args.agent_path,
+                    env=os.environ,
+                )
+                if args.backend == "live"
+                else None
+            )
+            summary = run_shard(
+                args.arm,
+                shard=args.shard,
+                out_dir=args.out_dir,
+                backend=backend,
+                look_step=args.look_step,
+                agent_path=args.agent_path,
+                data_dir=args.data_dir,
+            )
+            print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
             return 0
         if args.command == "smoke-plan":
             report = smoke_plan(

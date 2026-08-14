@@ -527,16 +527,39 @@ def pair_arms_to_look_delta(
     candidate_by_task: Mapping[str, Mapping[str, Any]],
     *,
     require_full_panel: bool = True,
+    look_step: int = LOOK_STEP,
+    atomic_hash_bound: bool = False,
+    checkpoint_id: str = CANDIDATE_CHECKPOINT_ID,
 ) -> list[dict[str, Any]]:
-    """Pair per-task arm aggregates into ``p5_t4_look_delta`` rows (step 100).
+    """Pair per-task arm aggregates into ``p5_t4_look_delta`` rows.
 
     ``delta = p_candidate - p_baseline``; ``hv`` / ``format_failure`` are the
-    0100 (candidate) any-of-8 gates.  The output is validated against the
+    candidate any-of-8 gates.  The output is validated against the
     frozen monitor contract (``_validate_look_row`` + full-panel when
-    ``require_full_panel``) at ``look_step=100`` before returning, so it is
+    ``require_full_panel``) at ``look_step`` before returning, so it is
     guaranteed monitor-consumable.  No look_step=0 delta rows are produced (a
     0-vs-0 look would pollute the R2 consecutive-look count).
+
+    ``look_step`` defaults to ``LOOK_STEP`` (100) so step-200+ producers can
+    reuse this pairing path (the W1 freeze / step-100 byte replay is untouched
+    by the default).  ``checkpoint_id`` defaults to ``CANDIDATE_CHECKPOINT_ID``
+    ("0100") so step-100 producers are unchanged; the step-200 producer passes
+    ``"0200"``.  ``atomic_hash_bound`` is fail-closed: defaults ``False``
+    and must be a real ``bool`` (``1`` / ``"true"`` are rejected) — the caller
+    is responsible for passing ``True`` only after the lineage receipt has
+    passed ``look_serve.verify_lineage`` (never "a file exists -> true").
     """
+    if isinstance(look_step, bool) or not isinstance(look_step, int) or look_step <= 0:
+        raise P5T4LookFreezeError(f"look_step must be a positive int, got {look_step!r}")
+    if not isinstance(checkpoint_id, str) or not checkpoint_id.strip():
+        raise P5T4LookFreezeError(
+            f"checkpoint_id must be a non-empty string, got {checkpoint_id!r}"
+        )
+    if not isinstance(atomic_hash_bound, bool):
+        raise P5T4LookFreezeError(
+            f"atomic_hash_bound must be a bool, got {atomic_hash_bound!r} "
+            "(fail-closed; stamp True only from a verified lineage receipt)"
+        )
     base_ids = set(baseline_by_task)
     cand_ids = set(candidate_by_task)
     if base_ids != cand_ids:
@@ -561,8 +584,8 @@ def pair_arms_to_look_delta(
             {
                 "schema_version": LOOK_SCHEMA_VERSION,
                 "record_type": LOOK_RECORD_TYPE,
-                "look_step": LOOK_STEP,
-                "checkpoint_id": CANDIDATE_CHECKPOINT_ID,
+                "look_step": look_step,
+                "checkpoint_id": checkpoint_id,
                 "is_terminal": False,
                 "task_id": task_id,
                 "family_id": str(base["family_id"]),
@@ -574,15 +597,15 @@ def pair_arms_to_look_delta(
                 "hv": int(cand["hv_gate"]),
                 "format_failure": int(cand["format_gate"]),
                 "cumulative_abs_kl": 0.0,
-                "atomic_hash_bound": False,
+                "atomic_hash_bound": atomic_hash_bound,
                 "r3_r4_jra_clean": False,
                 "r2_pause_resolved": False,
             }
         )
     for row in rows:
-        _validate_look_row(row, LOOK_STEP)
+        _validate_look_row(row, look_step)
     if require_full_panel:
-        _validate_full_panel(LOOK_STEP, rows)
+        _validate_full_panel(look_step, rows)
     return rows
 
 

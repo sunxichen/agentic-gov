@@ -1,0 +1,255 @@
+{
+  "authorization_boundaries": {
+    "art_dedicated_topology": true,
+    "art_rollout_weights_mode": "merged",
+    "change_frozen_gates_after_look100": false,
+    "ckpt_0059_0060_main_look": false,
+    "cuda": true,
+    "cuda_note": "true only after owner signature; this DRAFT authorizes nothing",
+    "futility_at_200": true,
+    "holdout_access": false,
+    "look_step200": true,
+    "look_step200_note": "E2-window obligation, not executed now",
+    "note": "Boundary values in this block are the intended owner-authorization table; they take effect ONLY after the owner signs a non-draft version. While status=DRAFT_NOT_SIGNED_EXECUTION_NOT_AUTHORIZED, no boundary in this file is executable.",
+    "phase_E2": true,
+    "phase_E2_and_beyond": false,
+    "phase_E2_episodes": 6400,
+    "phase_E2_groups_per_step": 8,
+    "phase_E2_k": 8,
+    "phase_E2_train_steps": 100,
+    "phase_E2_wave_steps_101_200": true,
+    "probe_episodes_beyond_6400": false,
+    "promote_0100_to_t5": false,
+    "provider_generation": false,
+    "r3_r4_at_200": true,
+    "steps_101_200": true,
+    "steps_201_plus": false,
+    "t5_holdout": false,
+    "train_from_dense_merge": false,
+    "training": true,
+    "training_note": "only steps 101-200; resume ART 0100 training state; never from dense merge"
+  },
+  "budget": {
+    "adjudicator": {
+      "ceiling_live_calls": 10000,
+      "ceiling_rmb": 10,
+      "note": "smoke must recalibrate; refuse launch if projection does not fit (Rule 5)",
+      "source": "prior look receipt budget_ceiling (widest recorded ceiling)"
+    },
+    "holdout_access_in_t4": false,
+    "r3_at_200_trajectories": 192,
+    "r4_at_200_trajectories": 192,
+    "replacement_reserve": {
+      "contract_reference": "DAPO_CONTRACT.replacement_reserve_rollouts / packet train_shape.replacement_reserve_rollouts",
+      "rollouts": 1600,
+      "wave_scope": "NEEDS_ORCHESTRATOR: frozen reserve is defined for the full 500-step base; per-wave draw is an orchestrator/owner call at signing"
+    },
+    "step200_look_episodes": 4800,
+    "step200_look_note": "300-dev x K8 x 2 arms; same freeze 59c08f96... / same seed derivation as step-100 look",
+    "t5_holdout": 0,
+    "train_rollouts": 6400,
+    "train_rollouts_note": "100 steps x 8 groups x K8; matches packet phase ladder E2 (6400)",
+    "wall_clock": {
+      "e2_window_note": "E2 = train 6400 rollouts + look 4800 + R3/R4 384 + smoke; smoke must recalibrate; refuse launch if projection does not fit (Rule 5)",
+      "needs_orchestrator": "exact train-window ceiling not pre-baked; do not assume 6h covers train+look+audits",
+      "prior_ceilings": "E1 train wave: no wall ceiling recorded; step-100 look window: 6h for 4800 ep"
+    }
+  },
+  "decision_recorded_by": "orchestrator",
+  "decision_source": "DRAFT only. owner AUTHORIZE_E2 (steps 101-200) pending signature. 2026-08-14 owner: look_200 topology = T3b-style dual worker (not eval-dedicated). This file in DRAFT state authorizes NO power-on, NO training, NO launch.",
+  "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T4_PHASE_E2_WAVE_RECEIPT_DRAFT",
+  "drafted_by": "worker W7 (worktree p5-t4-w7-e2-receipt, CPU only, no launch/commit)",
+  "executed_module_digests": "PENDING_ORCHESTRATOR_MANIFEST_AT_SIGNING",
+  "execution_authorized": false,
+  "expert_sources": [
+    "research-proposal/expert-consult-p5-t4-e1-look100-e2-gate-sol-20260814.md",
+    "research-proposal/expert-consult-p5-t4-e1-look100-e2-gate-fable-20260814.md",
+    "research-proposal/expert-consult-p5-t4-e1-fuse-stop-sol-20260813.md",
+    "research-proposal/expert-consult-p5-t4-e1-fuse-stop-fable-20260813.md",
+    "research-proposal/expert-consult-p5-t4-planning-20260812.md",
+    "research-proposal/expert-consult-p5-t4-r2-scheme-20260812.md",
+    "research-proposal/expert-consult-p5-t4-nonr2-hardstops-20260812.md"
+  ],
+  "fuse_authorized_semantics": {
+    "a_class_consecutive_breach_is_probe_escalation_never_direct_kill": true,
+    "authorized_by_name_not_inherited": true,
+    "contract_reference": "A_CLASS_QUALITY_CONTRACT.consecutive_train_breach",
+    "e1_fuse_stop_superseded": "e1_fuse_stop_supersede_note.json (do_not_resume=false; CONTRACT_INVALID_PROXY_FALSE_KILL)",
+    "e1_wave_1_100_valid_for_paired_look": true,
+    "env": {
+      "PHASE6_FUSE_PROBE_ENABLED": 1,
+      "PHASE6_FUSE_QUALITY_CONSECUTIVE_STEPS": 1000000,
+      "probe_note": "probe skipped while exact-manifest validation value is empty; a skipped probe is not a probe pass"
+    }
+  },
+  "host": {
+    "gpus": [
+      "RTX_4090_48G",
+      "RTX_4090_48G"
+    ],
+    "hostname": "reverify_at_power_on",
+    "note": "host off (E1 SOP shutdown); hostname/port may change on next boot",
+    "ssh_alias": "autodl_digitalcnzz"
+  },
+  "identities": {
+    "agent_baseline": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "agent_path_ckpt720": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "base_ckpt720_tree_sha256": "259e038adfd4cf0044e0285813421f84e0589370fe2c3ee7e435daf5cb09da14",
+    "branch": "sunxichen/phase6-rl-exp",
+    "dense_derivative_only": true,
+    "dense_derivative_tree_sha256": "1190ed48bbdb0e4b9d1f9297f660c38d7cd21fe9d51c638b901a36d0e032cb09",
+    "e1_receipt": "2e3d16996f383831917f49fd863ddf5ccb122922a4b76413e009afd3999a5836",
+    "e1_run": "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z",
+    "look_freeze_id": "p5-t4-e1-step100-devlook-v1",
+    "look_freeze_self_sha256": "59c08f963d2f7c7c528a67a99346e67f9d1c139b6a869c546388067b3d70d7f8",
+    "look_step100_analysis_sha256": "fef7956dd1e32744813997e3c18b3ddeda4774350336270553ab4e2ece672469",
+    "look_step100_file_sha256": "e9d8570263b45400f54e4d151c79c9e31d4c408e81e88beb782843eeef8c2f86",
+    "look_step100_lineage_sha256": "1f8d4649dfa69712c281fdd8e5c9d44ecf34ca5f2493553d557a4f3066136db1",
+    "membership_tasks_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
+    "packet_file_sha256": "f6122fde234c6d2ba227466588829bd3f3fdb831ed396bafb9a379814e129ffb",
+    "reward_binding_id": "sr5-final-prepared-pool-k8-v3-r1",
+    "reward_config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9",
+    "source_adapter_0100_path": "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z/.art/agentic-gov-phase6-grpo/models/agent-grpo-p5t4e1-2e3d16996f38-20260812T161331Z/checkpoints/0100",
+    "source_adapter_0100_tree_sha256": "419908fe93f02c750a708f1486b362d3d135141a64cf361f9eac0cb9e010dbce",
+    "step_range": "101-200"
+  },
+  "implementation_base_commit": "39cdf453787a2819345d975aee9bc19cc1c4742a",
+  "look_binding": {
+    "aggregate": {
+      "inference_mode": "family_clustered_bootstrap",
+      "mean_delta": 0.17833333333333334,
+      "p_baseline": 0.5683333333333334,
+      "p_candidate": 0.7466666666666667,
+      "u99": 0.2219950668896321
+    },
+    "atomic_hash_bookkeeping_note": "look row carries frozen step-100 default false; lineage sidecar true. Recorded, not mutated here; must be wired before the step-200 look (selector min step 200). Fix is out of scope for this receipt draft.",
+    "bootstrap": {
+      "n": 2000,
+      "seed": 20260609
+    },
+    "futility": {
+      "applies": false,
+      "evaluated_at_step": 200,
+      "fires": false
+    },
+    "gate_status_0100": {
+      "action": "PROMOTION_INELIGIBLE",
+      "code": [
+        "dev_hv_ineligible",
+        "dev_format_ineligible"
+      ],
+      "episode_diagnostic": "44/2400 = 1.83%; HV and format are the SAME 44 events (HV-only = 0); 14% is task-level any-of-8 exposure, not episode rate",
+      "format_lower99": 0.09394728654606872,
+      "gates_unchanged_after_look100": true,
+      "hv_lower99": 0.09341850179884965,
+      "no_rerun_of_flagged_episodes": true,
+      "not_independent_safety_evidence": true,
+      "parser_format_regression_supported": true,
+      "task_any_of_8_format_rate": 0.14,
+      "task_any_of_8_hv_rate": 0.14
+    },
+    "is_terminal": false,
+    "lineage_atomic_hash_bound": true,
+    "r2": {
+      "consecutive_counts": {
+        "Escalate": 0,
+        "Finish": 0,
+        "FinishWithRefusal": 0
+      },
+      "hard_pause": false,
+      "red_events": []
+    },
+    "r3_r4_jra_clean": false,
+    "row_atomic_hash_bound": false,
+    "terminal_deltas_pp": {
+      "Escalate": 6.25,
+      "Finish": 3.0,
+      "FinishWithRefusal": 44.25
+    },
+    "this_is_descriptive_not_t5_verdict": true
+  },
+  "not_authorized": [
+    "launch_or_power_on_under_this_draft",
+    "t5_final_holdout",
+    "holdout_access",
+    "train_steps_201_plus",
+    "phase_E2_and_beyond",
+    "train_from_dense_merge",
+    "change_frozen_gates_after_look100",
+    "promote_0100_to_t5",
+    "rerun_or_reclassify_flagged_episodes_to_flip_gate",
+    "extra_unplanned_dev_looks_before_200",
+    "ckpt_0059_0060_in_main_look",
+    "provider_generation"
+  ],
+  "obligations_at_200": {
+    "full_panel_300_dev_k8_look": true,
+    "futility_contract_ref": "FUTILITY_CONTRACT (look=200); missing look = not evaluated, never pass",
+    "futility_owner_gate": true,
+    "r2_rule_note": "step-100 had zero R2 red events; a first red at 200 is MONITOR_ONLY and cannot form a two-adjacent-look hard pause",
+    "r3_192_trajectories": true,
+    "r4_192_trajectories": true,
+    "same_freeze_and_seed_table_as_step100": true,
+    "selector_first_enable": "floor step >= 200 + R3/R4 clean + atomic-hash-bound checkpoint + own HV/format eligibility; 0100 remains excluded (promote_0100_to_t5=false)"
+  },
+  "ops_sop": {
+    "on_unrecoverable_or_owner_decision_required": "stop_train_then_/usr/bin/shutdown",
+    "power_on": "owner power-on only AFTER orchestrator confirms a signed non-draft E2 receipt; this DRAFT authorizes nothing",
+    "reference": "https://www.autodl.com/docs/save_money/ scenario 3",
+    "stop_at_200": "complete full look + futility + R3 + R4, then shutdown for owner decision"
+  },
+  "owner_decision_id": "PLAN030-P5-T4-PHASE-E2-WAVE-101-200-20260814-DRAFT",
+  "owner_signature": "NOT_PRESENT_NOT_FORGED",
+  "packet_id": "plan030_p5_t4_gpu_e_request_packet_v1",
+  "packet_self_sha256": "ec9342e485de839747be7730ca048f3d3395dda6b2efeca2f64097809aef9e70",
+  "phase": "E2",
+  "recorded_at_utc": "2026-08-14T02:57:44Z",
+  "run_root_prefix": "/root/autodl-tmp/agentic-gov-runs/p5-t4",
+  "schema_version": 1,
+  "status": "DRAFT_NOT_SIGNED_EXECUTION_NOT_AUTHORIZED",
+  "task_id": "P5-T4",
+  "topology": {
+    "look_200": {
+      "agent_gpu_util": 0.45,
+      "arm_order": [
+        "ckpt720",
+        "0200_merge_to_dense"
+      ],
+      "art_dedicated": false,
+      "candidate_checkpoint_id": "0200",
+      "change_requires_new_owner_decision": false,
+      "concurrency_per_worker": 8,
+      "dense_is_eval_derivative_only": true,
+      "gpu0": "worker_a_dense_agent_plus_frozen_sim",
+      "gpu1": "worker_b_dense_agent_plus_frozen_sim",
+      "nli": "cpu",
+      "no_fallback_to_ckpt720": true,
+      "one_arm_at_a_time": true,
+      "owner_decision": "2026-08-14: step-200 look only switches to T3b-style dual worker; E2 train topology unchanged",
+      "partition": "whole_k8_task_groups_150_150",
+      "same_topology_as_step100": false,
+      "sim_gpu_util": 0.3,
+      "step100_topology_was": "eval_dedicated_gpu0_sim_gpu1_agent",
+      "style": "t3b_dual_worker_pure_eval",
+      "trainer_loaded": false
+    },
+    "train_e2": {
+      "art_dedicated": true,
+      "art_rollout_weights_mode": "merged",
+      "change_requires_new_owner_decision": true,
+      "gpu0": "trainer+sim",
+      "gpu1": "agent",
+      "look_python": "vllm_runtime/.venv",
+      "nli": "cpu",
+      "train_python": "ART .venv"
+    }
+  },
+  "training_continuation_constraints": {
+    "dense_is_eval_derivative_only": true,
+    "forbid_train_from_dense_merge": true,
+    "receipt_or_manifest_mismatch": "refuse launch (MECHANISM_CONTRACT)",
+    "resume_art_0100_training_state": "weights + optimizer + LR + RNG + sampler/ledger",
+    "resume_state_mismatch": "refuse in-place resume (MECHANISM_CONTRACT)",
+    "run_root": "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z"
+  }
+}

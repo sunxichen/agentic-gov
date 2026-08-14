@@ -407,3 +407,66 @@ def test_cli_verify_returns_zero(tmp_path: Path) -> None:
 def test_cli_build_returns_zero(tmp_path: Path) -> None:
     rc = main(["build", "--data-dir", str(tmp_path / "data"), "--evidence-dir", str(tmp_path / "ev")])
     assert rc == 0
+
+
+# ---------------------------------------------------------------------------
+# 12. look_step generalization + atomic_hash_bound stamp (W5)
+# ---------------------------------------------------------------------------
+
+
+def test_pair_look_step_generalization() -> None:
+    base_agg = aggregate_arm_k8([_ep(strict=True) for _ in range(K)])
+    cand_agg = aggregate_arm_k8([_ep(strict=(i < 3)) for i in range(K)])
+    # step-200 producer reuses the same pairing path
+    rows = pair_arms_to_look_delta(
+        {TASK: base_agg}, {TASK: cand_agg}, require_full_panel=False, look_step=200
+    )
+    assert len(rows) == 1
+    assert rows[0]["look_step"] == 200
+    # the row still passes the frozen monitor validator at the new step
+    _validate_look_row(rows[0], 200)
+    # default stays 100 (backward compatible; step-100 byte replay untouched)
+    rows100 = pair_arms_to_look_delta(
+        {TASK: base_agg}, {TASK: cand_agg}, require_full_panel=False
+    )
+    assert rows100[0]["look_step"] == LOOK_STEP == 100
+
+
+def test_pair_look_step_invalid_rejected() -> None:
+    base_agg = aggregate_arm_k8([_ep(strict=True) for _ in range(K)])
+    cand_agg = aggregate_arm_k8([_ep(strict=(i < 3)) for i in range(K)])
+    for bad in (0, -1, True, 1.0, "200"):
+        with pytest.raises(P5T4LookFreezeError):
+            pair_arms_to_look_delta(
+                {TASK: base_agg},
+                {TASK: cand_agg},
+                require_full_panel=False,
+                look_step=bad,
+            )
+
+
+def test_pair_atomic_hash_bound_stamp_and_fail_closed() -> None:
+    base_agg = aggregate_arm_k8([_ep(strict=True) for _ in range(K)])
+    cand_agg = aggregate_arm_k8([_ep(strict=(i < 3)) for i in range(K)])
+    # default (no lineage) -> false, unchanged
+    default = pair_arms_to_look_delta(
+        {TASK: base_agg}, {TASK: cand_agg}, require_full_panel=False
+    )
+    assert all(r["atomic_hash_bound"] is False for r in default)
+    # explicit stamp -> every row true
+    bound = pair_arms_to_look_delta(
+        {TASK: base_agg},
+        {TASK: cand_agg},
+        require_full_panel=False,
+        atomic_hash_bound=True,
+    )
+    assert len(bound) == 1 and all(r["atomic_hash_bound"] is True for r in bound)
+    # non-bool truthy values are rejected (never "a file exists -> true")
+    for bad in (1, 0, "true", 1.0):
+        with pytest.raises(P5T4LookFreezeError):
+            pair_arms_to_look_delta(
+                {TASK: base_agg},
+                {TASK: cand_agg},
+                require_full_panel=False,
+                atomic_hash_bound=bad,
+            )

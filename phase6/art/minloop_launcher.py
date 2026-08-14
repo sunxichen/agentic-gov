@@ -138,6 +138,21 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
         )
         token_ok = token == T4_PHASE_E1_V3_RUNTIME_TOKEN
         schedule_ok = schedule_sha == PHASE_E1_SCHEDULE_SHA256
+    elif mode == "t4_phase_e2":
+        from phase6.plan030_p5_t4_phase_e2 import (
+            PHASE_E2_MANIFEST_SHA256,
+            PHASE_E2_SCHEDULE_SHA256,
+            T4_PHASE_E2_V3_RUNTIME_TOKEN,
+        )
+
+        base_ok = (
+            binding_id == EXPECTED_BINDING_ID
+            and config_sha == EXPECTED_CONFIG_SHA256
+            and manifest_sha == PHASE_E2_MANIFEST_SHA256
+            and bool(manifest_path.strip())
+        )
+        token_ok = token == T4_PHASE_E2_V3_RUNTIME_TOKEN
+        schedule_ok = schedule_sha == PHASE_E2_SCHEDULE_SHA256
     elif mode == "formal_c0_c15":
         token_ok = token == FORMAL_C0_C15_V3_RUNTIME_TOKEN
         schedule_ok = (
@@ -150,6 +165,8 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
         surface = (
             "T4 Phase-D schedule-prefix surface"
             if mode == "t4_phase_d"
+            else "T4 Phase-E2 schedule-prefix surface"
+            if mode == "t4_phase_e2"
             else "T4 Phase-E1 schedule-prefix surface"
             if mode == "t4_phase_e1"
             else "Range-80 surface"
@@ -176,7 +193,7 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
         f"config_sha={EXPECTED_CONFIG_SHA256} "
         + (
             f"manifest_sha={manifest_sha} schedule_sha={schedule_sha}"
-            if mode in {"t4_phase_d", "t4_phase_e1"}
+            if mode in {"t4_phase_d", "t4_phase_e1", "t4_phase_e2"}
             else f"freeze_sha={EXPECTED_FREEZE_SHA256}"
         ),
         flush=True,
@@ -610,7 +627,7 @@ async def train() -> dict[str, Any]:
         # T4 Phase-D/E1 manifests embed full canonical task payloads (frozen
         # membership), so no stream1 task-dir join is required; the SR6
         # Range-80 skeleton does need it.
-        if exact_mode not in {"t4_phase_d", "t4_phase_e1"} and exact_stream1 is None:
+        if exact_mode not in {"t4_phase_d", "t4_phase_e1", "t4_phase_e2"} and exact_stream1 is None:
             raise RuntimeError(
                 "EXACT_CANDIDATE_MANIFEST_PATH requires EXACT_MANIFEST_STREAM1_TASK_DIR "
                 "or STREAM1_TASK_DIR"
@@ -624,7 +641,7 @@ async def train() -> dict[str, Any]:
             raise RuntimeError(
                 "formal_c0_c15 requires EXACT_FORMAL_SCHEDULE_PATH for audit schedule binding"
             )
-        if exact_mode in {"t4_phase_d", "t4_phase_e1"} and exact_schedule is None:
+        if exact_mode in {"t4_phase_d", "t4_phase_e1", "t4_phase_e2"} and exact_schedule is None:
             raise RuntimeError(
                 f"{exact_mode} requires EXACT_FORMAL_SCHEDULE_PATH for T4 schedule audit binding"
             )

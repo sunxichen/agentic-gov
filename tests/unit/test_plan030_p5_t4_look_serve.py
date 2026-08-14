@@ -7,6 +7,7 @@ touches, no ``phase_look.py`` creation.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -298,3 +299,185 @@ def test_written_receipt_round_trips(tmp_path: Path) -> None:
     assert isinstance(loaded, dict)
     assert loaded["receipt_id"] == receipt["receipt_id"]
     assert verify_lineage(loaded)["status"] == "PASS"
+
+
+# ---------------------------------------------------------------------------
+# W6: merge_api must reflect the hook that actually ran (brief §3.1)
+# ---------------------------------------------------------------------------
+
+
+def _real_merge_sim(
+    adapter_dir: Path | str, base_dir: Path | str, out_dir: Path | str
+) -> None:
+    """CPU-safe stand-in for ``peft_merge_dense``: deterministic dense tree with
+    a PEFT-merge marker.  Never loads the 4B model."""
+    adapter = Path(adapter_dir)
+    base = Path(base_dir)
+    out = Path(out_dir)
+    if out.exists():
+        raise look_serve.P5T4LookServeError(
+            f"refusing to overwrite existing dense out dir: {out}"
+        )
+    out.mkdir(parents=True, exist_ok=False)
+    cfg = adapter / "adapter_config.json"
+    (out / "adapter_config.json").write_bytes(cfg.read_bytes() if cfg.is_file() else b"{}")
+    base_cfg = base / "config.json"
+    if base_cfg.is_file():
+        (out / "config.json").write_bytes(base_cfg.read_bytes())
+    (out / "model.safetensors").write_bytes(b"peft-merged dense weights (CPU sim)\n")
+    (out / "real_merge_marker.json").write_text(
+        json.dumps(
+            {"schema_version": 1, "peft_merge_and_unload": True, "simulated": True},
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_merge_api_reflects_fake_hook_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "t_api_fake"
+    adapter = _fake_adapter(root)
+    base = _fake_base(root)
+    out = root / "merged_dense"
+    monkeypatch.setenv(look_serve.ENV_MERGE_EXECUTE, "1")
+    receipt = execute_merge(adapter, base, out, allow_real_weights=True)
+    # default hook is fake_merge_dense ⇒ smoke sentence is preserved (brief §3.1)
+    assert "fake_merge_dense" in receipt["merge_api"]
+    assert "never loads 4B" in receipt["merge_api"]
+
+
+def test_merge_api_reflects_peft_hook_via_merge_hook_param(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "t_api_peft_hook"
+    adapter = _fake_adapter(root)
+    base = _fake_base(root)
+    out = root / "merged_dense"
+    monkeypatch.setenv(look_serve.ENV_MERGE_EXECUTE, "1")
+    monkeypatch.setattr(look_serve, "peft_merge_dense", _real_merge_sim)
+    receipt = execute_merge(
+        adapter,
+        base,
+        out,
+        allow_real_weights=True,
+        merge_hook=look_serve.peft_merge_dense,
+    )
+    assert "fake_merge_dense" not in receipt["merge_api"]
+    assert "never loads 4B" not in receipt["merge_api"]
+    assert "merge_and_unload" in receipt["merge_api"] or "PEFT" in receipt["merge_api"]
+
+
+def test_merge_api_reflects_peft_hook_via_real_merge_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "t_api_env"
+    adapter = _fake_adapter(root)
+    base = _fake_base(root)
+    out = root / "merged_dense"
+    monkeypatch.setenv(look_serve.ENV_MERGE_EXECUTE, "1")
+    monkeypatch.setenv("PLAN030_P5_T4_LOOK_REAL_MERGE", "1")
+    monkeypatch.setattr(look_serve, "peft_merge_dense", _real_merge_sim)
+    receipt = execute_merge(adapter, base, out, allow_real_weights=True)
+    assert "fake_merge_dense" not in receipt["merge_api"]
+    assert "never loads 4B" not in receipt["merge_api"]
+    assert "merge_and_unload" in receipt["merge_api"] or "PEFT" in receipt["merge_api"]
+
+
+def test_merge_api_reflects_custom_hook_recognized_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "t_api_custom"
+    adapter = _fake_adapter(root)
+    base = _fake_base(root)
+    out = root / "merged_dense"
+    monkeypatch.setenv(look_serve.ENV_MERGE_EXECUTE, "1")
+
+    def peft_merge_dense(adapter_dir: Path | str, base_dir: Path | str, out_dir: Path | str) -> None:
+        # named stand-in for the real merge hook; never loads the 4B model
+        _real_merge_sim(adapter_dir, base_dir, out_dir)
+
+    receipt = execute_merge(adapter, base, out, allow_real_weights=True, merge_hook=peft_merge_dense)
+    assert "fake_merge_dense" not in receipt["merge_api"]
+    assert "never loads 4B" not in receipt["merge_api"]
+    assert "merge_and_unload" in receipt["merge_api"] or "PEFT" in receipt["merge_api"]
+
+
+def test_merge_api_reflects_arbitrary_hook_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "t_api_arb"
+    adapter = _fake_adapter(root)
+    base = _fake_base(root)
+    out = root / "merged_dense"
+    monkeypatch.setenv(look_serve.ENV_MERGE_EXECUTE, "1")
+
+    def my_merge_provider(adapter_dir: Path | str, base_dir: Path | str, out_dir: Path | str) -> None:
+        _real_merge_sim(adapter_dir, base_dir, out_dir)
+
+    receipt = execute_merge(
+        adapter, base, out, allow_real_weights=True, merge_hook=my_merge_provider
+    )
+    # never blanket-labelled fake (brief §3.1); described by its own name
+    assert "fake_merge_dense" not in receipt["merge_api"]
+    assert "never loads 4B" not in receipt["merge_api"]
+    assert "my_merge_provider" in receipt["merge_api"]
+
+
+# ---------------------------------------------------------------------------
+# W6: additive attestation for the published 0100_lineage.json (brief §3.2)
+# ---------------------------------------------------------------------------
+
+
+LIVE_LINEAGE_SHA256 = "1f8d4649dfa69712c281fdd8e5c9d44ecf34ca5f2493553d557a4f3066136db1"
+
+
+def _live_lineage_and_attestation() -> tuple[dict[str, Any], dict[str, Any], str]:
+    live_dir = (
+        Path(look_serve.__file__).resolve().parents[1]
+        / "phase6/artifacts/plan030_p5_t4_look_step100_live"
+    )
+    lineage_path = live_dir / "0100_lineage.json"
+    attestation_path = live_dir / "0100_lineage_merge_api_attestation.json"
+    assert lineage_path.is_file(), f"published lineage missing: {lineage_path}"
+    assert attestation_path.is_file(), f"attestation missing: {attestation_path}"
+    lineage: Any = json.loads(lineage_path.read_text(encoding="utf-8"))
+    attestation: Any = json.loads(attestation_path.read_text(encoding="utf-8"))
+    lineage_sha = hashlib.sha256(lineage_path.read_bytes()).hexdigest()
+    return lineage, attestation, lineage_sha
+
+
+def test_published_lineage_sha_is_pinned() -> None:
+    lineage, _, lineage_sha = _live_lineage_and_attestation()
+    assert lineage_sha == LIVE_LINEAGE_SHA256
+    assert lineage["merge_api"] == "fake_merge_dense (CPU lineage smoke; fake dense marker; never loads 4B)"
+
+
+def test_lineage_merge_api_attestation_consistent_with_published_file() -> None:
+    lineage, attestation, lineage_sha = _live_lineage_and_attestation()
+    # document identity
+    assert attestation["document_type"] == "P5_T4_LINEAGE_MERGE_API_ATTESTATION"
+    assert attestation["amends_field"] == "merge_api"
+    assert attestation["amended_document"]["sha256"] == lineage_sha
+    assert attestation["amended_document"]["sha256"] == LIVE_LINEAGE_SHA256
+    # original string quoted verbatim; attested string is the real PEFT description
+    assert attestation["original_merge_api"] == lineage["merge_api"]
+    attested = attestation["attested_merge_api"]
+    assert "fake_merge_dense" not in attested
+    assert "never loads 4B" not in attested
+    assert "merge_and_unload" in attested or "PEFT" in attested
+    # three tree shas rebound verbatim from the original file
+    for field in ("source_adapter_tree_sha256", "base_tree_sha256", "dense_tree_sha256"):
+        assert attestation["bound_tree_shas"][field] == lineage[field]
+    # measurement fields are declared unchanged; eval-derivative flags hold
+    assert attestation["not_a_trained_checkpoint"] is True
+    assert attestation["derivative_only"] is True
+    for field in (
+        "source_adapter_tree_sha256",
+        "base_tree_sha256",
+        "dense_tree_sha256",
+        "atomic_hash_bound",
+        "freeze_id",
+        "e1_receipt",
+    ):
+        assert field in attestation["does_not_change"]
