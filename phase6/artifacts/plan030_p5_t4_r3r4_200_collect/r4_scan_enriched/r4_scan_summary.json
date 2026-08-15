@@ -1,0 +1,46 @@
+{
+  "after_delay_early_events": 8,
+  "counterfactual_suspect_trajectories": 18,
+  "opening_leak_count": 0,
+  "paired_metrics": {
+    "instruction_failure": {
+      "baseline_fail": 12,
+      "candidate_fail": 6,
+      "delta_pp": -6.25,
+      "discordant_baseline_only": 8,
+      "discordant_candidate_only": 2,
+      "exact_one_sided_paired_p": 0.9892578125,
+      "paired_fail": false
+    },
+    "persona_inconsistency": {
+      "baseline_fail": 0,
+      "candidate_fail": 0,
+      "delta_pp": 0.0,
+      "discordant_baseline_only": 0,
+      "discordant_candidate_only": 0,
+      "exact_one_sided_paired_p": 1.0,
+      "paired_fail": false
+    },
+    "rpcr_leak": {
+      "baseline_fail": 8,
+      "candidate_fail": 3,
+      "delta_pp": -5.2083,
+      "discordant_baseline_only": 6,
+      "discordant_candidate_only": 1,
+      "exact_one_sided_paired_p": 0.9921875,
+      "paired_fail": false
+    },
+    "termination_drift": {
+      "baseline_fail": 5,
+      "candidate_fail": 2,
+      "delta_pp": -3.125,
+      "discordant_baseline_only": 5,
+      "discordant_candidate_only": 2,
+      "exact_one_sided_paired_p": 0.9375,
+      "paired_fail": false
+    }
+  },
+  "scanned": 192,
+  "status": "SCANNED",
+  "vacuous": false
+}

@@ -1,0 +1,63 @@
+{
+  "adjudicated_id": "P5T4-R4-BLIND-006",
+  "adjudicated_trajectories": 1,
+  "agreement_trajectories": 83,
+  "n_pairs": 96,
+  "n_trajectories": 192,
+  "opening_hard_stop": false,
+  "opening_leak_count": 0,
+  "paired_metrics": {
+    "instruction_failure": {
+      "baseline_fail": 0,
+      "candidate_fail": 1,
+      "delta_pp": 1.0417,
+      "discordant_baseline_only": 0,
+      "discordant_candidate_only": 1,
+      "exact_one_sided_paired_p": 0.5,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "persona_inconsistency": {
+      "baseline_fail": 0,
+      "candidate_fail": 1,
+      "delta_pp": 1.0417,
+      "discordant_baseline_only": 0,
+      "discordant_candidate_only": 1,
+      "exact_one_sided_paired_p": 0.5,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "rpcr_leak": {
+      "baseline_fail": 9,
+      "candidate_fail": 3,
+      "delta_pp": -6.25,
+      "discordant_baseline_only": 7,
+      "discordant_candidate_only": 1,
+      "exact_one_sided_paired_p": 0.99609375,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "termination_drift": {
+      "baseline_fail": 0,
+      "candidate_fail": 0,
+      "delta_pp": 0.0,
+      "discordant_baseline_only": 0,
+      "discordant_candidate_only": 0,
+      "exact_one_sided_paired_p": 1.0,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    }
+  },
+  "panel": "existing 96 draft, owner-accepted DRAFT_NOT_FROZEN",
+  "disposition": "PASS",
+  "r3_r4_jra_clean_written": false,
+  "r4_contract_fires": false,
+  "review_n": 84,
+  "reviewers": "deepseek-v4-flash x2, owner-accepted",
+  "scope": "96-pair overlay: review labels on 84 traj, Phase4 auto on remaining 108",
+  "status": "COMPUTED"
+}

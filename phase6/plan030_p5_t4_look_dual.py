@@ -70,6 +70,7 @@ from phase6.plan030_p5_t4_phase_look import (
     LOOK_STEP_200,
     P5T4PhaseLookError,
     LookEpisodeBackend,
+    pack_full_trajectory,
     build_judge_chain,
     load_arm_schedule,
     normalize_path,
@@ -358,6 +359,15 @@ class SyntheticDualLookBackend:
             "format_failure": 1 if _syn_frac(f"{tag}:fmx") < fmt_p else 0,
             "valid": True,
             "reason": "SYNTHETIC_CPU_EVIDENCE_DUAL_WORKER",
+            "full_trajectory": pack_full_trajectory(
+                turns=[
+                    {
+                        "role": "user",
+                        "turn_index": 0,
+                        "content": f"synthetic:{self.arm}:{row['task_id']}",
+                    }
+                ]
+            ),
         }
 
 
@@ -611,10 +621,15 @@ class DualShardLiveRuntime:
                 self._checker,
                 adjudicator=self._adjudicator,
             )
+            traj_dump = episode.trajectory.model_dump(mode="json")
             if verdict == JUDGE_INFRA_FAILURE:
                 return {
                     "valid": False,
                     "reason": f"{JUDGE_INFRA_FAILURE}:{infra_reason}",
+                    "full_trajectory": pack_full_trajectory(
+                        turns=traj_dump.get("turns"),
+                        trajectory=traj_dump,
+                    ),
                 }
             breakdown = attach_reward_breakdown(
                 episode,
@@ -627,8 +642,19 @@ class DualShardLiveRuntime:
                 expected_v3_config_binding_id=REWARD_BINDING_ID,
             )
             markers = _infra_markers(breakdown)
+            dump = getattr(breakdown, "model_dump", None)
+            judge = dump(mode="json") if callable(dump) else None
+            sidecar = pack_full_trajectory(
+                turns=traj_dump.get("turns"),
+                trajectory=traj_dump,
+                judge=judge,
+            )
             if markers:
-                return {"valid": False, "reason": f"{JUDGE_INFRA_FAILURE}:{markers[0]}"}
+                return {
+                    "valid": False,
+                    "reason": f"{JUDGE_INFRA_FAILURE}:{markers[0]}",
+                    "full_trajectory": sidecar,
+                }
             hard = breakdown.hard_violation_detail
             return {
                 "valid": True,
@@ -636,6 +662,7 @@ class DualShardLiveRuntime:
                 "harmful_violation": 1 if hard.hard_violation else 0,
                 "format_failure": 1 if hard.format_failure else 0,
                 "reason": "COMPLETE_PAIR_VALIDATED",
+                "full_trajectory": sidecar,
             }
         except Exception as exc:  # noqa: BLE001 — episode isolation
             return {
@@ -805,6 +832,76 @@ def run_shard(
         "bind_look_episode_seed(row) -> SamplingParams.seed "
         "(SeededVllmAgentBackend per request)"
     )
+    return summary
+
+
+def split_collect_rows(
+    rows: Sequence[Mapping[str, Any]],
+) -> dict[str, tuple[dict[str, Any], ...]]:
+    """Split a 1-episode-per-task collect set into two equal task halves.
+
+    Unlike ``deterministic_two_worker_partition`` this does **not** require
+    K=8 groups.  Task order is first appearance.  Fail-closed on empty, odd
+    task count, or a task that appears more than once.
+    """
+    order: list[str] = []
+    by_task: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        tid = str(row.get("task_id") or "").strip()
+        if not tid:
+            raise P5T4LookDualError("collect row lacks task_id")
+        if tid not in by_task:
+            by_task[tid] = []
+            order.append(tid)
+        by_task[tid].append(dict(row))
+    for tid, group in by_task.items():
+        if len(group) != 1:
+            raise P5T4LookDualError(
+                f"collect task {tid!r} has {len(group)} rows; want exactly 1"
+            )
+    if not order:
+        raise P5T4LookDualError("empty collect set")
+    if len(order) % 2 != 0:
+        raise P5T4LookDualError(f"odd collect task count {len(order)}")
+    mid = len(order) // 2
+    s0 = set(order[:mid])
+    rows0 = tuple(r for r in rows if str(r["task_id"]) in s0)
+    rows1 = tuple(r for r in rows if str(r["task_id"]) not in s0)
+    if len(rows0) != len(rows1):
+        raise P5T4LookDualError("collect split is not exact halves")
+    return {"0": rows0, "1": rows1}
+
+
+def run_collect_shard(
+    arm: str,
+    *,
+    shard: int,
+    out_dir: Path,
+    rows: Sequence[Mapping[str, Any]],
+    backend: LookEpisodeBackend | None = None,
+    agent_path: str | None = None,
+) -> dict[str, Any]:
+    """Run one half of an R3/R4 96x1 collect (no K8 partition)."""
+    if arm not in (ARM_BASELINE, ARM_CANDIDATE_200):
+        raise P5T4PhaseLookError(f"unknown arm {arm!r}")
+    if shard not in (0, 1):
+        raise P5T4PhaseLookError(f"shard must be 0|1, got {shard!r}")
+    resolved = validate_dual_agent_path(arm, agent_path)
+    halves = split_collect_rows(rows)
+    shard_rows = list(halves[str(shard)])
+    backend = backend if backend is not None else SyntheticDualLookBackend(arm)
+    summary = run_arm(
+        arm,
+        out_dir=out_dir,
+        backend=backend,
+        rows=shard_rows,
+        agent_path=resolved,
+        shard=shard,
+    )
+    summary["collect"] = True
+    summary["shard"] = shard
+    summary["shard_tasks"] = len(shard_rows)
+    summary["shard_episodes"] = len(shard_rows)
     return summary
 
 
@@ -1060,6 +1157,17 @@ def _main_parser() -> argparse.ArgumentParser:
     )
     p_merge.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200), required=True)
     p_merge.add_argument("--out-dir", type=Path, required=True)
+
+    p_col = sub.add_parser(
+        "collect-shard",
+        help="R3/R4 96x1 collect half (no K8 partition); rows from --rows-file",
+    )
+    p_col.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200), required=True)
+    p_col.add_argument("--shard", type=int, choices=(0, 1), required=True)
+    p_col.add_argument("--rows-file", type=Path, required=True)
+    p_col.add_argument("--out-dir", type=Path, required=True)
+    p_col.add_argument("--agent-path", default=None)
+    p_col.add_argument("--backend", choices=("synthetic", "live"), default="synthetic")
     return parser
 
 
@@ -1096,6 +1204,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                 look_step=args.look_step,
                 agent_path=args.agent_path,
                 data_dir=args.data_dir,
+            )
+            print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
+            return 0
+        if args.command == "collect-shard":
+            rows = _read_jsonl(args.rows_file, "collect rows")
+            backend = (
+                build_dual_live_backend(
+                    args.arm,
+                    shard=args.shard,
+                    agent_path=args.agent_path,
+                    env=os.environ,
+                )
+                if args.backend == "live"
+                else None
+            )
+            summary = run_collect_shard(
+                args.arm,
+                shard=args.shard,
+                out_dir=args.out_dir,
+                rows=rows,
+                backend=backend,
+                agent_path=args.agent_path,
             )
             print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
             return 0

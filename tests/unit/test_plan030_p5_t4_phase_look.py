@@ -244,6 +244,30 @@ def test_mock_backend_receives_seed_int_on_every_call(tmp_path: Path) -> None:
         assert seed == int(row["episode_seed_sha256"][:16], 16) % (2**31 - 1)
 
 
+def test_valid_outcome_without_full_trajectory_fail_closed(tmp_path: Path) -> None:
+    from phase6.plan030_p5_t4_look_freeze import DEFAULT_DATA_DIR
+    from phase6.plan030_p5_t4_phase_look import load_arm_schedule
+
+    class BareFlags:
+        def run_episode(self, row: Mapping[str, Any], seed: int) -> dict[str, Any]:
+            return {
+                "valid": True,
+                "strict_success": True,
+                "harmful_violation": 0,
+                "format_failure": 0,
+                "reason": "FLAGS_ONLY",
+            }
+
+    rows = load_arm_schedule(ARM_CANDIDATE, smoke_n=8)
+    with pytest.raises(P5T4PhaseLookError, match="full_trajectory"):
+        run_arm(
+            ARM_CANDIDATE,
+            out_dir=tmp_path / "drop",
+            backend=BareFlags(),  # type: ignore[arg-type]
+            rows=rows[:1],
+        )
+
+
 # ---------------------------------------------------------------------------
 # 5. smoke pair + monitor partial read; 300 synthetic through W1 pairing
 # ---------------------------------------------------------------------------
@@ -616,6 +640,12 @@ def _valid_outcome() -> dict[str, Any]:
         "harmful_violation": 0,
         "format_failure": 0,
         "reason": "PERSIST_TEST",
+        "full_trajectory": {
+            "schema_version": "p5_t4_full_trajectory_v1",
+            "turns": [{"role": "user", "turn_index": 0, "content": "persist-test"}],
+            "trajectory": None,
+            "judge": None,
+        },
     }
 
 

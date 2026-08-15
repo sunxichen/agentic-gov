@@ -506,6 +506,24 @@ def load_arm_schedule(
 # ---------------------------------------------------------------------------
 
 
+FULL_TRAJECTORY_SCHEMA = "p5_t4_full_trajectory_v1"
+
+
+def pack_full_trajectory(
+    *,
+    turns: Sequence[Mapping[str, Any]] | None = None,
+    trajectory: Mapping[str, Any] | None = None,
+    judge: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Sidecar payload for R3/R4. Never enters pair / monitor scoring."""
+    return {
+        "schema_version": FULL_TRAJECTORY_SCHEMA,
+        "turns": list(turns or []),
+        "trajectory": dict(trajectory) if trajectory is not None else None,
+        "judge": dict(judge) if judge is not None else None,
+    }
+
+
 class LookEpisodeBackend(Protocol):
     """One schedule row in, one judged episode out.
 
@@ -514,7 +532,9 @@ class LookEpisodeBackend(Protocol):
     apply the seed as vLLM ``SamplingParams.seed`` for the episode's request;
     the frozen simulator never sees a seed (its determinism is the frozen
     ckpt-2070 snapshot).  Outcome shape: ``valid`` (bool) plus, when valid,
-    ``strict_success`` / ``harmful_violation`` / ``format_failure`` (0/1).
+    ``strict_success`` / ``harmful_violation`` / ``format_failure`` (0/1)
+    and ``full_trajectory`` (sidecar).  Persist fail-closes if a valid
+    outcome omits ``full_trajectory``.
     """
 
     def run_episode(self, row: Mapping[str, Any], seed: int) -> Mapping[str, Any]: ...
@@ -544,6 +564,15 @@ class SyntheticLookBackend:
             "format_failure": 1 if _syn_frac(f"{tag}:fmx") < fmt_p else 0,
             "valid": True,
             "reason": "SYNTHETIC_CPU_EVIDENCE",
+            "full_trajectory": pack_full_trajectory(
+                turns=[
+                    {
+                        "role": "user",
+                        "turn_index": 0,
+                        "content": f"synthetic:{self.arm}:{row['task_id']}",
+                    }
+                ]
+            ),
         }
 
 
@@ -964,6 +993,9 @@ def run_arm(
     shard_tag = "" if shard is None else f"_shard{int(shard)}"
     raw_path = raw_dir / f"arm_{arm}{shard_tag}_episodes.jsonl"
     invalid_path = invalid_dir / f"arm_{arm}{shard_tag}_invalid.jsonl"
+    traj_dir = out_dir / "trajectories"
+    traj_dir.mkdir(parents=True, exist_ok=True)
+    traj_path = traj_dir / f"arm_{arm}{shard_tag}_trajectories.jsonl"
     progress_path = out_dir / (f"arm_{arm}.progress.json" if shard is None else f"arm_{arm}.shard{int(shard)}.progress.json")
     scheduled_ids = [str(row["episode_id"]) for row in schedule_rows]
     scheduled = len(schedule_rows)
@@ -1026,19 +1058,37 @@ def run_arm(
     def persist_one(row: Mapping[str, Any], seed: int, outcome: Mapping[str, Any]) -> None:
         nonlocal n_valid, n_invalid, last_episode_id
         record = build_episode_record(row, arm, seed, outcome)
+        full = outcome.get("full_trajectory") if isinstance(outcome, Mapping) else None
+        if record["valid"] and not isinstance(full, Mapping):
+            raise P5T4PhaseLookError(
+                f"valid episode {record['episode_id']!r} missing full_trajectory "
+                "(refuse silent drop of dialogue needed by R3/R4)"
+            )
         if record["valid"]:
             _flush_jsonl_line(raw_fh, record)
             n_valid += 1
         else:
             _flush_jsonl_line(invalid_fh, record)
             n_invalid += 1
+        if isinstance(full, Mapping):
+            _flush_jsonl_line(
+                traj_fh,
+                {
+                    "episode_id": record["episode_id"],
+                    "task_id": record["task_id"],
+                    "arm": arm,
+                    "seed_int": seed,
+                    "valid": record["valid"],
+                    "full_trajectory": dict(full),
+                },
+            )
         last_episode_id = str(record["episode_id"])
         write_progress()
 
     try:
         with raw_path.open("a", encoding="utf-8") as raw_fh, invalid_path.open(
             "a", encoding="utf-8"
-        ) as invalid_fh:
+        ) as invalid_fh, traj_path.open("a", encoding="utf-8") as traj_fh:
             seeds = [bind_look_episode_seed(row) for row in remaining_rows]
             items = list(zip(remaining_rows, seeds, strict=True))
             run_many = getattr(backend, "run_many", None)

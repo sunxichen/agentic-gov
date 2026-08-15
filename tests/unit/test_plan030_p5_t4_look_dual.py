@@ -264,6 +264,14 @@ def test_dual_shard_run_merge_and_200_pair(tmp_path: Path) -> None:
     shard0_path = out_dir / "raw_episodes" / "arm_0200_shard0_episodes.jsonl"
     shard1_path = out_dir / "raw_episodes" / "arm_0200_shard1_episodes.jsonl"
     assert shard0_path.is_file() and shard1_path.is_file()
+    traj0 = out_dir / "trajectories" / "arm_0200_shard0_trajectories.jsonl"
+    traj1 = out_dir / "trajectories" / "arm_0200_shard1_trajectories.jsonl"
+    assert traj0.is_file() and traj1.is_file()
+    t0 = _read_jsonl_lines(traj0)
+    assert t0 and "full_trajectory" in t0[0]
+    assert "turns" in t0[0]["full_trajectory"]
+    compact = _read_jsonl_lines(shard0_path)[0]
+    assert "full_trajectory" not in compact
     assert not (out_dir / "raw_episodes" / "arm_0200_episodes.jsonl").exists()
     # per-shard progress files
     assert (out_dir / "arm_0200.shard0.progress.json").is_file()
@@ -350,6 +358,26 @@ def test_0200_never_lands_in_0100_files_or_ids(tmp_path: Path) -> None:
     assert str(paired["path"]).endswith("look_step200.jsonl")
     assert not (out_dir / "looks" / "look_step100.jsonl").exists()
     assert all(r["checkpoint_id"] == "0200" for r in _looks(out_dir, "look_step200.jsonl"))
+
+
+def test_collect_shard_96x1_writes_sidecar(tmp_path: Path) -> None:
+    from phase6.plan030_p5_t4_look_dual import run_collect_shard, split_collect_rows
+    from phase6.plan030_p5_t4_r3r4_packet import export_collect_schedule
+
+    rows = export_collect_schedule()
+    assert len(rows) == 96
+    halves = split_collect_rows(rows)
+    assert len(halves["0"]) == 48 and len(halves["1"]) == 48
+    dense = _dense_dir(tmp_path)
+    out = tmp_path / "r3r4col"
+    s0 = run_collect_shard(
+        ARM_CANDIDATE_200, shard=0, out_dir=out, rows=rows, agent_path=str(dense)
+    )
+    assert s0["collect"] is True
+    assert s0["shard_episodes"] == 48
+    traj = out / "trajectories" / "arm_0200_shard0_trajectories.jsonl"
+    assert traj.is_file()
+    assert len(_read_jsonl_lines(traj)) == 48
 
 
 # ---------------------------------------------------------------------------

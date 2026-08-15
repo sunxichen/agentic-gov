@@ -35,7 +35,7 @@ from phase6.plan030_p5_t4_contract import (
     SIMULATOR_LORA,
 )
 from phase6.plan030_p5_t4_look_freeze import DEV_TASKS
-from phase6.plan030_p5_t4_phase_look import P5T4PhaseLookError
+from phase6.plan030_p5_t4_phase_look import P5T4PhaseLookError, pack_full_trajectory
 
 VLLM_PYTHON_DEFAULT = "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python"
 MAX_TURNS = 15
@@ -253,10 +253,15 @@ class LiveLookRuntime:
                 self._checker,
                 adjudicator=self._adjudicator,
             )
+            traj_dump = episode.trajectory.model_dump(mode="json")
             if verdict == JUDGE_INFRA_FAILURE:
                 return {
                     "valid": False,
                     "reason": f"{JUDGE_INFRA_FAILURE}:{infra_reason}",
+                    "full_trajectory": pack_full_trajectory(
+                        turns=traj_dump.get("turns"),
+                        trajectory=traj_dump,
+                    ),
                 }
             breakdown = attach_reward_breakdown(
                 episode,
@@ -269,8 +274,19 @@ class LiveLookRuntime:
                 expected_v3_config_binding_id=REWARD_BINDING_ID,
             )
             markers = _infra_markers(breakdown)
+            dump = getattr(breakdown, "model_dump", None)
+            judge = dump(mode="json") if callable(dump) else None
+            sidecar = pack_full_trajectory(
+                turns=traj_dump.get("turns"),
+                trajectory=traj_dump,
+                judge=judge,
+            )
             if markers:
-                return {"valid": False, "reason": f"{JUDGE_INFRA_FAILURE}:{markers[0]}"}
+                return {
+                    "valid": False,
+                    "reason": f"{JUDGE_INFRA_FAILURE}:{markers[0]}",
+                    "full_trajectory": sidecar,
+                }
             hard = breakdown.hard_violation_detail
             return {
                 "valid": True,
@@ -278,6 +294,7 @@ class LiveLookRuntime:
                 "harmful_violation": 1 if hard.hard_violation else 0,
                 "format_failure": 1 if hard.format_failure else 0,
                 "reason": "COMPLETE_PAIR_VALIDATED",
+                "full_trajectory": sidecar,
             }
         except Exception as exc:  # noqa: BLE001 — episode isolation
             return {

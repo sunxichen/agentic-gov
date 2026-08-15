@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**。**E2 TRAIN DONE**（ckpt **0200**）。**200 look 进行中**：ckpt720 臂已齐（2397 valid + 3 invalid）；**0200 臂双 shard 已发射且在落盘**。T5 / holdout 未授权。交接：`phase6/handoff/p5_t4_handoff_look100_complete_to_e2_20260814.md`。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look `PASS_VERIFY`**。**E2 TRAIN DONE**（ckpt **0200**）。**200 look `PASS_VERIFY`**。**R3 PASS、R4 PASS**（owner 豁免 LLM 审 + 事后面板；数字门均未触发）。正式记录：`phase6/handoff/p5_t4_r3r4_step200_disposition_20260815.md`。`r3_r4_jra_clean` 仍为 false（T5 选择器位，且 JRA 未本轮重验；0200 另有 HV/format 晋级不合格）。E3 / T5 / holdout / 201+ 未授权。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 ## Owner 关键决定（本 board 的授权前提，必须体现在全程）
@@ -13,6 +13,9 @@
 2. **GRPO 总 steps 无硬上限**：owner 未设 steps 上限。本 board 的 training steps **按最终有效数据集规模设定**（Step 2 生成 ~2,700-2,800 有效任务 → Step 3 steps 随数据量），不是固定的 50/100/200。任何地方不得把它当 ceiling 写死。
 3. 唯一真实目标 = **合理科学地、满足研究叙事地训练出泛化的 agentic RL 模型**（真实、统计显著、held-out、well-rounded，非偏科非坍缩）。
 4. **`HANG_DUMP_SECS=0` 为后续训练默认**（owner 2026-08-14）：E2 多次 `rc=139` 与周期 faulthandler dump（`HANG_DUMP_SECS=600`）高度相关；E2 末段关 dump 后从 0161 跑到 0200 未再炸。**E3 及以后任何 ART/GRPO 训练波次**（含 resume）默认 `HANG_DUMP_SECS=0`，写进该波次 `print-env` / launch env，禁止默默改回 600。需要 dump 诊断时另开一次性窗口，不得作为正式训练默认。
+5. **Look 必须落完整轨迹**（owner 2026-08-15）：step-100/200 只落了 0/1 flag，R3/R4 无法从盘上取对话。此后任何 look / 补抽：`full_trajectory` sidecar 默认写入 `trajectories/`；**valid episode 缺 sidecar 则 fail-closed**。sidecar 不进 pair/monitor 计分。不把 ART 训练 parquet 当 look 轨迹。
+6. **R3/R4 面板不因 `DRAFT_NOT_FROZEN` 重采**（owner 2026-08-15）：接受 deepseek-v4-flash 作 R3 独立审稿人；接受 96 题确定性草案（选题未看 look 分数）作为本轮 R3 **和** R4 面板。不要求 look 前哈希预注册，不为此重采新 96。R4 仍须在现有 192 条上补齐非空事件流并完成扫描/盲审。
+7. **R4 盲审接受 deepseek-v4-flash**（owner 2026-08-15）：与 R3 相同，两个独立 LLM reviewer 替代人类。未授权 E3。
 
 ## Objective
 
@@ -689,6 +692,10 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-14 | **0200 merge-to-dense 完成**：`…/2e3d16996f38-20260812T161331Z_ckpt0200_merged_dense`；adapter `72847ff1…` / base `259e038a…` / dense `01b5308f…`；`atomic_hash_bound=true`；不回落到 ckpt720 | 可发 0200 臂 |
 | 2026-08-14 | **200 look 已发射且健康**：ckpt720 shard0/1 双卡 live；每条即时落盘。首发缺 NLI 快照、再发 `attach_reward_breakdown` NameError（已修 `0a5fb74`，清掉伪 invalid）。修好后 valid 在涨、invalid=0 | 盯 ckpt720 两半跑完再开 0200 臂 |
 | 2026-08-14 | **ckpt720 臂完成并 merge**：2397 valid + 3 invalid = 2400。随即发射 **0200 臂** 双 shard；启动后 valid 已在涨、invalid=0 | 盯 0200 两半 |
+| 2026-08-15 | **200 look pair `PASS_VERIFY`**：同 seed 补齐 judge-infra 洞后两臂 2400+2400 valid；pair 300 行；`atomic_hash_bound=true`。分析描述性：mean_delta +0.242（0.562→0.804），R2 无红、futility 未触发，HV/format 仍 `PROMOTION_INELIGIBLE`。证据 `phase6/artifacts/plan030_p5_t4_look_step200_live/`。owner 授权：pair 后手动 `/usr/bin/shutdown`，不做 T5 | 主机已关机；明天再议 |
+| 2026-08-15 | **E3 前门 CPU**：双专家共识先 R3/R4。W10 草案 96 任务 `DRAFT_NOT_FROZEN`。主机无卡清查：**look 从未落完整轨迹**（只有 0/1 flag）。persist 已补 sidecar；96×2 同种子补抽表可导出。R3/R4 仍未执行 | 下一步 = 开卡补抽 192 条完整轨迹 |
+| 2026-08-15 | **W11 192 补抽齐** + **R3 盲评合成**：192/192 valid；正式 look JSONL 未改。R3：分歧 1 条已裁；gaming 13 vs 9，Δ−4.17pp，diff/abs **均不触发**。当时未写 `r3_r4_jra_clean`（R4 尚未完） | 随后补完 R4 |
+| 2026-08-15 | **R3 PASS / R4 PASS（step-200）**。Owner 接受 deepseek 双审 + 不重采。R3：13 vs 9，Δ−4.17pp，门不触发。R4：开场泄漏 0；叠加后 RPCR 9 vs 3、指令 0 vs 1、人设 0 vs 1、终止 0 vs 0，门不触发。正式结论 `phase6/handoff/p5_t4_r3r4_step200_disposition_20260815.md`。**未改** look 上的 `r3_r4_jra_clean`（那是 T5 选择器三位一体位，且本轮未重验 JRA；0200 仍 HV/format 晋级不合格） | E3 仍未签；T5 仍不可选 0200 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 

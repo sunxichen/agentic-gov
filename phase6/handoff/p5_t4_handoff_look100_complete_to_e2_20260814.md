@@ -1,5 +1,7 @@
 # P5-T4 Handoff — step-100 look 完成后交给新 Orchestrator（2026-08-14）
 
+> **SUPERSEDED for next-step authority.** E2 + 200 look + R2/R3/R4 are done. Current handoff: `phase6/handoff/p5_t4_handoff_e2_r3r4_complete_to_e3_20260815.md`. Keep this file for the step-100 look pins.
+
 > 前 Orchestrator 交接。**E1（steps 1–100）+ 冻结 300-dev × K=8 双臂 look 已测完并 `PASS_VERIFY`。** 你的任务是 **CPU 收口 + 起草 E2（101–200）continuation receipt，等 owner 签字后再开机训。** 正式科学结论仍只在 T5/T6。勿从零摸索。
 
 权威前序交接（E1 刚训完、look 尚未跑）：`phase6/handoff/p5_t4_handoff_e1_complete_to_devlook_20260813.md`。本文取代它对「下一步」的权威；E1 审计事实仍以那份为准。
