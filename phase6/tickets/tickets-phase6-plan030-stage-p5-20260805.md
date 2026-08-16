@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look** `PASS_VERIFY`。**E2 TRAIN DONE**（ckpt **0200**）。**200 look** `PASS_VERIFY`。**R3 PASS、R4 PASS**。**E3 已签字**（`owner_phase_e3_wave_receipt.json` sha `2243feb4…`，`execution_authorized=true`；仅 201–300）。**未 commit / 未开机 / 未训**。T5 / holdout / 301+ 未授权；0200 `PROMOTION_INELIGIBLE`；look 上 `r3_r4_jra_clean=false`。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look** `PASS_VERIFY`。**E2 TRAIN DONE**（ckpt **0200**）。**200 look** `PASS_VERIFY`。**R3 PASS、R4 PASS**。**E3 已签字并已发布**（receipt `2243feb4…`；publish commit **`5c2adf51d10a72e1382b8a9c21a30962aeb4ef32`** 已 push 到 `origin/sunxichen/phase6-rl-exp`）。**未开机 / 未训**。T5 / holdout / 301+ 未授权；0200 `PROMOTION_INELIGIBLE`；look 上 `r3_r4_jra_clean=false`。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -811,6 +811,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-15 | **R3 PASS / R4 PASS（step-200）**。Owner 接受 deepseek 双审 + 不重采。R3：13 vs 9，Δ−4.17pp，门不触发。R4：开场泄漏 0；叠加后 RPCR 9 vs 3、指令 0 vs 1、人设 0 vs 1、终止 0 vs 0，门不触发。正式结论 `phase6/handoff/p5_t4_r3r4_step200_disposition_20260815.md`。**未改** look 上的 `r3_r4_jra_clean`（那是 T5 选择器三位一体位，且本轮未重验 JRA；0200 仍 HV/format 晋级不合格） | E3 仍未签；T5 仍不可选 0200 |
 | 2026-08-16 | **E3 CPU 草稿 ACCEPTED**（W13 + R2）。`phase_e3.py` + `launch_p5_t4_phase_e3.sh` + 加性接线（train_grpo / minloop / preflight / sync）。manifest sha `ca8b3db3…`；DRAFT receipt `ef33b769…`（`execution_authorized=false`）。16 tests 绿。R2 `APPROVE_WITH_NITS`（过期 preflight 聚合 sha，不挡）。**未 commit / 未开机 / 未签** | 等 owner 签 E3（201–300） |
 | 2026-08-16 | **Owner AUTHORIZE_E3**（201–300 only；reserve A；墙钟 A）。正式收据 `owner_phase_e3_wave_receipt.json` sha `2243feb4…`；`execution_authorized=true`；Rule 2 manifest `7e223751…`。hostname 仍 `TO_BE_VERIFIED_AT_POWER_ON`。**未 commit / 未开机 / 未训** | 发射前需 commit+push E3 源码，再开机 |
+| 2026-08-16 | **Owner AUTHORIZE_COMMIT_E3**。publish `5c2adf51d10a72e1382b8a9c21a30962aeb4ef32`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA。收据 `2243feb4…` 未改（Rule 2 绑文件 digest）。**未开机 / 未训** | 可以开机，开机后立刻核 0200 开训 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
