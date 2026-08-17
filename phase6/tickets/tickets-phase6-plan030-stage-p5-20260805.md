@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**未执行的 E4 look 已改 96-task steering**（`STRATIFIED_96_STEERING_CHECK`，1536 eps）；STEERING96 DRAFT sha `dfa9cdb8…` **未签**。已签 4800 收据 `2ded3dbc…` 作废发射权、文件不改。0400 merge hash 待开机实测。T5 / holdout / 401+ / R3/R4 发射未授权。CUDA 已关。**下一步 = owner 签 STEERING96 → 开机补 merge → off-peak 发 96 look**。下一审计点 = **400**。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**STEERING96 look 已签**（receipt sha `e97155ac…`）；DRAFT `dfa9cdb8…` 保留不改。已签 4800 `2ded3dbc…` 不作废文件、不发射。hostname 不卡。T5 / holdout / 401+ / R3/R4 发射未授权。**现况 = 开机窗口：先备份 0400 LoRA → 量/补 merge → 发 96 look**。下一审计点 = **400**。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -1200,3 +1200,16 @@ Worker 三 lane（orchestrator 只拆/收/合，不写实现）：
 **下一步：** owner 签 STEERING96（可改 0400 hash 占位）→ Rule 14 → 开机补 0400 merge → 量 hash → **off-peak** 发 96 look（两臂 fresh）→ 再议 E5。
 
 Publish：`1cc6d18b5bba9c1e862deadd165e6c9a66f0f6c9`（local = `git ls-remote origin refs/heads/sunxichen/phase6-rl-exp`）。
+
+### 39 — Owner 签 STEERING96，开机发 96 look（2026-08-17）
+
+**取代 §38 作为现况。** §38 是 CPU 草稿快照，不改写。owner 当场签发并开机。hostname 换了不卡。
+
+- 正式收据 `owner_phase_e4_look_step400_receipt.STEERING96.json` sha **`e97155ac222ae481b7920c50d9d5a44b8d3dfbee0ed343482942a50cefa116a0`**
+- DRAFT sha `dfa9cdb8…` 保留不改写；已签 4800 `2ded3dbc…` 文件不改、不发射
+- `execution_authorized=true`；`owner_signature=OWNER_RECORDED_BY_ORCHESTRATOR_20260817`
+- 标签 `STRATIFIED_96_STEERING_CHECK`；1536 eps；两臂 fresh
+- 先备份 ART 0400 LoRA，再量/补 0400 dense，再发 look
+- 未授权：T5、holdout、401+、R3/R4 发射、把 96 当 full-300 R2/selector
+
+**下一步：** 备份 LoRA → 量 hash → 发 ckpt720 双 shard → 健康后再发 0400。
