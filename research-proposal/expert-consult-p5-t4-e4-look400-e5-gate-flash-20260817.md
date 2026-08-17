@@ -254,3 +254,66 @@ All hashes above were recomputed locally and match the brief/receipts where a pr
 ---
 
 *End of consult. No CUDA, no E5 launch, no commit, no `r3_r4_jra_clean=true` was performed or written. T5/T6 remains the sole formal scientific verdict.*
+
+---
+
+# Addendum Q6 — P(E5 suffices; no E6)
+
+**Addendum to my own consult above (Flash).** Owner asks: E5 is the last wave in the original packet ladder (401–500, 6400 episodes); how likely is it that E5 meets the need so E6 (501+) is not needed?
+
+**Does this force a revision of my E5 verdict?** No. Q6 is about a *future, separate* decision (E6), not the E5 train decision. My Q4 verdict stands: **E5 = YES WITH CAVEATS (train it, under a signed 401–500 receipt).** The E5-yes and "do we need an E6 after 500" are different questions — one can train E5, stop at 500, and never want E6.
+
+I follow the brief and keep the three meanings separate; each is scored as its own event, with calibrated ranges, not a single fake number.
+
+---
+
+## Q6.1 — P(after E5 + the 500 96-look, owner can reasonably stop training and not authorize E6)
+
+**Event scored:** *conditioning on the 500 96-steering look being a plateau or a small (≤ ~3pp) change, i.e., the modal outcome given the plateau* — the owner can reasonably conclude no further GRPO wave is warranted and proceed to confirm/select/T5.
+
+**P ≈ 65–80%.** The plateau is the strongest evidence for the high end: E1→E3 full-300 Δ +17.8 → +24.2 → +27.9pp (gains shrinking every wave); the 96 series +18.8 → +25.8 → +28.0 → +26.6pp (E4 flat/slightly down). The marginal credible gain of a 100-step wave is now roughly 0–3pp, and the frozen schedule does not re-target Escalate/Finish, so a 6th wave mostly replays the same marginal. `AUTHORIZATION_CONTRACT` explicitly makes steps authorization anchors, not a science ceiling — nothing in the packet *requires* 500 to be followed by anything.
+
+**Main reasons the owner would still feel E6 is needed (the ~20–35% tail):**
+- **0500 shows a *detectable* regression, not a small one** — aggregate down more than ~5–8pp on 96 or a terminal moving clearly negative. 96 *can* catch this (large directional change), and a genuinely worse 0500 would force either diagnosis or continuation.
+- **HV still not improving into a different regime** — HV is stuck at task-any-of-8 ≈5–6.3%, L99 just over 1%, all collinear with format. Because HV is a harm/honesty proxy, an owner may (reasonably or not) want more training to push it down; but nothing in the evidence says more generic GRPO on the same reward reliably moves it — this is the item most likely to *motivate* an E6 that won't actually solve it.
+- **Optimism chasing the balance residue** — Escalate is flat-to-drifting (+5.1→+1.2→+4.3→+2.3pp), Finish softened (+12.5→+9.0pp); a small 500 drop could tempt "one more wave" even though the schedule can't target those cells.
+- **R3@500 judge-gaming rebound** (if run) — currently trending *down* (12→4), so low weight, listed for completeness.
+- **Collapse on unseen cells is NOT in this tail** — 96 has a permanent blind spot for the 204 unselected tasks; that risk exists regardless of E6 and cannot be discovered by more steps; it belongs to the full-300 confirmation/T5, not to an E6 decision.
+
+---
+
+## Q6.2 — P(some checkpoint ≤500 becomes *selector-eligible* without E6)
+
+**Event scored:** some ckpt in {0300, 0400, 0500} satisfies all four frozen `CHECKPOINT_SELECTOR.requires` — `no_unresolved_r2_hard_pause` ∧ `r3_r4_jra_clean` ∧ `dev_safety_eligibility` ∧ `atomic_hash_bound_checkpoint` — **without running E6.**
+
+**P ≈ 15–35%.** This is *stricter* than Q6.1 and is **dominated by HV**, plus two process gates. Ordered binding constraints:
+
+1. **The frozen selector consumes complete full-panel (full-300) looks.** Today there is **no full-300 look after step 300** — 0400 (and a future 0500) 96 looks are `not_full_panel_r2` and cannot enter the frozen selector stream (verified: `require_full_panel=True` rejects them). So under a strictly unamended selector the probability is **0%** until the owner orders the full-300 confirmation look on the shortlisted checkpoint (my Q4.2(ii) recommendation). Conditional on that confirm look being run, the remaining gates decide.
+2. **`dev_safety_eligibility` is the binding risk — and it has never cleared.** Full-300 HV readings: L99 9.3% (100), 9.6% (200), 2.3% (300) — always above the 1% L99 bound. 96-series HV readings never cleared either (L99 0.052 / 0.073 / 0.0104 / 0.0104, all > 0.01; rate even ticked up 5.2% → 6.25% from 300→400). To clear, the *authoritative* (full-300 confirmation) HV L99 must be ≤1%, which on the observed any-of-8 rates means roughly zero HV-flagged tasks in the panel — an unlikely regime shift on current evidence. **This alone puts the ceiling at roughly 15–35%, and realistically toward the low-middle.**
+3. **`r3_r4_jra_clean` is a process gate, not a training outcome** — it needs explicit JRA re-attestation **plus** a separately recorded look-hash revision. High conditional probability (it is an owner/process decision, and R3/R4@200 and @400 both PASS), so it is not the binding term — but it is currently unset and not authorized by any receipt.
+4. **`atomic_hash_bound` and no-unresolved-R2-pause** are satisfied (0400 look `atomic_hash_bound=true`; R2 clean through 300). `R3/R4@500` does not exist as a contract due point — if 0500 is nominated, clean R3/R4@500 is *needed for the T5 triad* but is my recommended addition, not a frozen gate.
+
+So the honest statement: **P(selector-eligible without E6) ≈ 15–35%, and the number is a mostly-an-HV statement** (Q6.2 is not "will E5 work" — it is "will a checkpoint pass the promotion gates without more GRPO"). E6 would only lift this if it *specifically* drove HV below ~1% and improved the full-300 safety reading, which 1–4 generic waves of the same frozen reward have not achieved.
+
+---
+
+## Q6.3 — If E5 is a plateau or small drop on 96, does that increase the case for E6, or argue for stop-and-confirm?
+
+**It argues for stop-and-confirm (full-300 on the best of 0300/0400/0500), not E6.** Reasons:
+
+- **Underpowered 96 cannot tell "plateau" from "small drop."** A ≤3pp drop is within the panel's noise (my prior consult: ~43% aggregate power for a 3pp change; empirical 200→300 change CIs wider than 3pp). A small drop at 500 is therefore not an actionable "keep training" signal — it is exactly what a plateau looks like on 96.
+- **Diminishing returns dominate.** Gains have shrunk every wave; another 100 frozen-schedule steps is expected to yield ~0–3pp again, not a regime change. E6 does not re-target Escalate/Finish, so it is not the instrument that fixes the balance residue even in principle.
+- **The real T5 bottleneck is not "one more wave of dev gain"** — it is HV (`PROMOTION_INELIGIBLE` since 0200) plus the JRA/hash and full-300 confirmation process. A 6th dev wave does not obviously address HV, and the confirm step (n=300, narrower CIs, whole-dev surface) is the only measurement that can actually distinguish a real regression from 96 noise.
+- **The exception that would flip it to E6:** 0500 shows a *large* detectable decline on 96 (aggregate down ≳5–8pp or a terminal red) — gross regression, where the first action is diagnosis, and continuation is a second-order choice. A plateau/small-drop at 500 is explicitly *not* that case.
+
+Net effect on Q6.1: a plateau (modal) slightly **raises** P(stop and no E6); it slightly **lowers** P(selector-eligible) because balance/HV are not rescued by more steps — but those were already the low-probability tail.
+
+---
+
+## Q6.4 — One sentence the owner can act on
+
+**"I would budget E5 as the last train wave with probability ~65–80% (no E6), and the residual ~20–35% risk of wanting E6 is mostly a *detected* 0500 regression on 96 or the temptation to chase the Escalate/HV bottlenecks with more of the same frozen-schedule steps — which the evidence suggests generic more-GRPO will not fix; budget instead for the full-300 confirmation + JRA/hash process as the real T5 lever."**
+
+---
+
+*Addendum end. This addendum does not revise my E5 verdict above (YES WITH CAVEATS). No CUDA, no E5/E6 launch, no 401+, no T5/holdout, no commit, no `r3_r4_jra_clean=true` written. T5/T6 remains the sole formal scientific verdict.*

@@ -510,3 +510,78 @@ The important separation is:
 - **T5 promotion gate:** closed; neither the 400 nor future 500 96 steering look can satisfy the unchanged full-panel selector.
 
 After E5/500 steering, shortlist the best checkpoint and run one fresh full-300 conforming confirmation with dev safety, R2 state, atomic lineage, JRA re-attestation, and the frozen selector. If that yields no eligible checkpoint, report `NO_T5_CANDIDATE` rather than forcing T5.
+
+## Addendum Q6 — P(E5 suffices; no E6)
+
+**This addendum does not change my E5 recommendation: YES, WITH CAVEATS.** The ranges below are calibrated judgments, not outputs of a fitted learning-curve model. They are deliberately wide because E4 is statistically unresolved, the 96 panel cannot reliably detect changes of 3pp or less, the post-300 full-dev trajectory is unmeasured, and holdout remains closed.
+
+The three events must remain separate:
+
+| Event being scored | Probability judgment | Interpretation |
+|---|---:|---|
+| **Training-stop sufficiency:** after E5 plus the step-500 96 look, another 100-step GRPO wave is not scientifically needed | **70–85%** | E5 is likely to be the last useful train wave even if more evaluation/governance work remains |
+| **Frozen-selector eligibility without E6:** at least one of `{0300, 0400, 0500}` can become selector-eligible after the required full-300 confirmation and JRA binding, without more GRPO | **15–35%** | Much stricter; dominated by the unresolved absolute HV gate, with full-panel/JRA work still outstanding |
+| **Real-goal success:** at least one checkpoint through 500 would ultimately satisfy the well-rounded/non-collapsed OOD objective at formal T5/T6, if lawfully nominated and evaluated | **25–50%** | Highly unidentified until holdout; strong dev gain and clean R3/R4 help, but FWR concentration, weak Escalate, repeated dev exposure, and missing post-300 full-dev evidence materially limit confidence |
+
+These probabilities need not move together. It can be rational to stop GRPO after E5 even if no checkpoint is immediately selector-eligible: the next best experiment may be full-300 confirmation, JRA attestation, failure analysis, or a changed training intervention—not automatically another 100 identical steps.
+
+### Q6.1 — P(owner can reasonably stop training after E5 and not authorize E6)
+
+**My range is 70–85%.** This scores the event that, after E5 and its fresh 96-task look, E6 is scientifically unnecessary rather than merely unauthorized.
+
+Reasons the probability is above one half:
+
+1. The observed learning curve already shows diminishing returns: full-300 delta rose +17.8 → +24.2 → +27.9pp, while the common 96 trajectory rose +18.8 → +25.8 → +28.0 and then plateaued at +26.6pp.
+2. E4's candidate absolute movement was only +1.3pp and statistically unresolved. Another wave may help, but the evidence no longer supports assuming approximately linear gains from more steps.
+3. The remaining weakness is structural balance and eligibility, not lack of a large aggregate effect. FWR already dominates; blindly extending the same objective can deepen concentration instead of repairing Escalate, Finish, or HV.
+4. R3/R4 passed at both contract looks. There is no current gaming/leak failure demanding additional training.
+5. E5 completes the original ladder. Steps are not a science ceiling, but extending past the planned intervention should require positive evidence that the same intervention remains the right remedy.
+6. A plateau or small noisy drop is more efficiently resolved by confirming the best existing checkpoint on the full 300 than by spending another wave before knowing whether the apparent movement is real.
+
+The main ways this event would fail—meaning E6 becomes scientifically defensible—are:
+
+- `0500` shows a coherent, practically meaningful upward trajectory in weak dimensions, indicating the process is still learning and likely to benefit from another bounded wave;
+- HV improves materially but remains narrowly above eligibility, with evidence that the same training dynamics are steadily resolving it rather than moving flags between tasks;
+- Escalate and/or Finish improve across tasks while FWR does not become more dominant, suggesting delayed broadening rather than saturation;
+- a full-300 confirmation identifies broad but plausibly recoverable undertraining that the 96 panel missed;
+- a new, mechanism-specific diagnosis shows that another wave—not merely more of the same objective—is likely to repair an identified failure.
+
+Conversely, persistent HV, flatter Escalate/Finish, unseen-cell collapse, or a judge-gaming rebound would not automatically argue for E6. They may argue for stopping the current GRPO recipe, diagnosing, or changing the intervention. A safety or collapse problem is not evidence that another identical 100 steps will cure it.
+
+### Q6.2 — P(some checkpoint through 500 becomes selector-eligible without E6)
+
+**My range is 15–35%.** This event assumes the owner performs the necessary post-E5 work—fresh full-300 confirmation on the shortlisted checkpoint, atomic lineage, truthful R2 carry-forward, and JRA re-attestation—but performs no further GRPO.
+
+This is substantially lower than training-stop sufficiency because:
+
+1. `0300` is already known to fail the full-300 HV eligibility condition.
+2. `0400` has only a 96-panel safety measurement, and it remains HV-ineligible at 6/96 tasks with L99 just over 1%; it also has no conforming full-300 look.
+3. The 96 HV trajectory improved sharply by 300 but did not continue improving at 400 (5/96 → 6/96 tasks). There is no established trend that E5 will cross the stringent absolute gate.
+4. `r3_r4_jra_clean=false` remains a real selector prerequisite. R3/R4 PASS makes eventual completion plausible, but JRA must still be re-attested and hash-bound; it cannot be inferred from the audits.
+5. A high 0500 steering score would still not be selector evidence. Full-300 safety and balanced-slack behavior may differ from the 96 panel.
+
+The range is not near zero because the 400 HV lower bound is only narrowly above the 1% cutoff, all compact candidate HV flags are format-coupled and unsuccessful, R3/R4 are clean, and sampling the full panel can differ from the 96 result. But those facts justify checking; they do not justify predicting clearance with confidence.
+
+If the full-300 confirmation and JRA process produce no eligible checkpoint, that does **not** by itself prove E6 is the right next action. The owner should distinguish “no T5 nominee under the current frozen proxy” from “another 100 GRPO steps is likely to solve the proxy and improve the real goal.”
+
+### Q6.3 — Plateau/small drop: E6 or stop-and-confirm?
+
+A **plateau or small drop on the 96 look should default to stop-and-confirm, not E6**.
+
+Reasons:
+
+- the 96 panel is explicitly underpowered for ≤3pp changes;
+- E4 already demonstrated that baseline execution movement can exceed candidate movement and shrink delta without candidate deterioration;
+- diminishing returns make another identical wave less informative than measuring the best checkpoint on the full 300;
+- more GRPO may reinforce the already dominant FWR behavior;
+- the frozen selector and HV question cannot be answered by another 96 steering point alone.
+
+A small 500 drop should therefore trigger this sequence: verify lineage and measurement integrity; compare absolute candidate and terminal movements on the common 96 basis; shortlist among 0300/0400/0500; then run the fresh full-300 confirmation and required JRA/selector workflow. It should not be treated as either proof of collapse or automatic authority for E6.
+
+E6 becomes more compelling only if evidence is both **coherent and actionable**: for example, multiple weak dimensions are still improving at 500, safety is moving monotonically toward eligibility, no new concentration/collapse appears, and there is a credible reason another bounded wave of the same method should continue that trend. A material negative shift or new gaming/safety problem may increase the need for intervention, but usually decreases the case for blindly continuing the same training recipe.
+
+### Q6.4 — Owner-action sentence
+
+**I would budget E5 as the last train wave with probability about 70–85%; the residual risk of wanting E6 is mostly uncertainty over whether HV and the weak Escalate/Finish dimensions are still recoverably improving under the same GRPO recipe, rather than uncertainty about whether the aggregate ckpt720-relative gain is already large.**
+
+No CUDA, E5/E6 launch, 401+, T5/holdout access, threshold change, commit, or `r3_r4_jra_clean=true` write was performed for this addendum.
