@@ -453,6 +453,7 @@ async def train_grpo(
                     "t4_phase_e2",
                     "t4_phase_e3",
                     "t4_phase_e4",
+                    "t4_phase_e5",
                 }
             ):
                 raise ValueError(
@@ -578,6 +579,28 @@ async def train_grpo(
                         f"t4_phase_e4 exact manifest requires group_size_k={PHASE_E4_GROUP_SIZE_K}"
                     )
                 loaded = load_t4_phase_e4_scenarios(manifest_path=exact_manifest_path)
+            elif mode == "t4_phase_e5":
+                from phase6.plan030_p5_t4_phase_e5 import (
+                    PHASE_E5_ART_TRAIN_STEPS,
+                    PHASE_E5_GROUP_SIZE_K,
+                    PHASE_E5_GROUPS_PER_STEP,
+                    load_t4_phase_e5_scenarios,
+                )
+
+                if (
+                    train_config.train_steps != PHASE_E5_ART_TRAIN_STEPS
+                    or train_config.groups_per_step != PHASE_E5_GROUPS_PER_STEP
+                ):
+                    raise ValueError(
+                        "t4_phase_e5 exact manifest requires "
+                        f"train_steps={PHASE_E5_ART_TRAIN_STEPS} and "
+                        f"groups_per_step={PHASE_E5_GROUPS_PER_STEP}"
+                    )
+                if train_config.group_size_k != PHASE_E5_GROUP_SIZE_K:
+                    raise ValueError(
+                        f"t4_phase_e5 exact manifest requires group_size_k={PHASE_E5_GROUP_SIZE_K}"
+                    )
+                loaded = load_t4_phase_e5_scenarios(manifest_path=exact_manifest_path)
             else:
                 from phase6.sr6_c0_range80_manifest_loader import load_range80_scenarios
 
@@ -991,6 +1014,7 @@ def _absolute_step_lr(
         "t4_phase_e2",
         "t4_phase_e3",
         "t4_phase_e4",
+        "t4_phase_e5",
     }:
         from phase6.plan030_p5_t4_train_driver import lr_for_step
 

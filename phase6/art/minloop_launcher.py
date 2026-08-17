@@ -183,6 +183,21 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
         )
         token_ok = token == T4_PHASE_E4_V3_RUNTIME_TOKEN
         schedule_ok = schedule_sha == PHASE_E4_SCHEDULE_SHA256
+    elif mode == "t4_phase_e5":
+        from phase6.plan030_p5_t4_phase_e5 import (
+            PHASE_E5_MANIFEST_SHA256,
+            PHASE_E5_SCHEDULE_SHA256,
+            T4_PHASE_E5_V3_RUNTIME_TOKEN,
+        )
+
+        base_ok = (
+            binding_id == EXPECTED_BINDING_ID
+            and config_sha == EXPECTED_CONFIG_SHA256
+            and manifest_sha == PHASE_E5_MANIFEST_SHA256
+            and bool(manifest_path.strip())
+        )
+        token_ok = token == T4_PHASE_E5_V3_RUNTIME_TOKEN
+        schedule_ok = schedule_sha == PHASE_E5_SCHEDULE_SHA256
     elif mode == "formal_c0_c15":
         token_ok = token == FORMAL_C0_C15_V3_RUNTIME_TOKEN
         schedule_ok = (
@@ -201,6 +216,8 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
             if mode == "t4_phase_e3"
             else "T4 Phase-E4 schedule-prefix surface"
             if mode == "t4_phase_e4"
+            else "T4 Phase-E5 schedule-prefix surface"
+            if mode == "t4_phase_e5"
             else "T4 Phase-E1 schedule-prefix surface"
             if mode == "t4_phase_e1"
             else "Range-80 surface"
@@ -234,6 +251,7 @@ def _assert_v3_runtime_gate() -> tuple[RewardV3ConfigBinding | None, str | None]
                 "t4_phase_e2",
                 "t4_phase_e3",
                 "t4_phase_e4",
+                "t4_phase_e5",
             }
             else f"freeze_sha={EXPECTED_FREEZE_SHA256}"
         ),
@@ -676,6 +694,7 @@ async def train() -> dict[str, Any]:
                 "t4_phase_e2",
                 "t4_phase_e3",
                 "t4_phase_e4",
+                "t4_phase_e5",
             }
             and exact_stream1 is None
         ):
@@ -700,6 +719,7 @@ async def train() -> dict[str, Any]:
                 "t4_phase_e2",
                 "t4_phase_e3",
                 "t4_phase_e4",
+                "t4_phase_e5",
             }
             and exact_schedule is None
         ):

@@ -66,19 +66,22 @@ from phase6.plan030_p5_t4_phase_look import (
     ARM_CANDIDATE_200,
     ARM_CANDIDATE_300,
     ARM_CANDIDATE_400,
+    ARM_CANDIDATE_500,
     CANDIDATE_CHECKPOINT_ID_200,
+    CANDIDATE_CHECKPOINT_ID_500,
     DUAL_CANDIDATE_ARMS,
     ENV_LOOK_DUAL_LIVE,
     ENV_LOOK_EXECUTE,
     LOOK_STEP_200,
     LOOK_STEP_300,
     LOOK_STEP_400,
-    P5T4PhaseLookError,
+    LOOK_STEP_500,
     LookEpisodeBackend,
-    pack_full_trajectory,
+    P5T4PhaseLookError,
     build_judge_chain,
     load_arm_schedule,
     normalize_path,
+    pack_full_trajectory,
     run_arm,
     verify_judge_chain_ready,
     verify_look_freeze_pins,
@@ -121,7 +124,9 @@ __all__ = [
     "ARM_BASELINE",
     "ARM_CANDIDATE",
     "ARM_CANDIDATE_200",
+    "ARM_CANDIDATE_500",
     "CANDIDATE_CHECKPOINT_ID_200",
+    "CANDIDATE_CHECKPOINT_ID_500",
     "DUAL_AGENT_GPU_UTIL",
     "DUAL_CONCURRENCY_PER_CARD",
     "DUAL_PREFLIGHT_CHECK",
@@ -129,23 +134,24 @@ __all__ = [
     "ENV_LOOK_DUAL_LIVE",
     "FULL_PANEL_EPISODES_PER_SHARD",
     "FULL_PANEL_TASKS_PER_SHARD",
+    "LOOK_STEP_200",
+    "LOOK_STEP_500",
     "STEERING_96_EPISODES_PER_SHARD",
     "STEERING_96_PANEL_EPISODES",
     "STEERING_96_PANEL_TASKS",
     "STEERING_96_TASKS_PER_SHARD",
-    "filter_steering_96_schedule",
-    "resolve_dual_panel",
-    "LOOK_STEP_200",
-    "P5T4LookDualError",
     "DualShardLiveRuntime",
+    "P5T4LookDualError",
     "SyntheticDualLookBackend",
     "build_dual_live_backend",
     "deterministic_two_worker_partition",
     "dual_topology_identity",
+    "filter_steering_96_schedule",
     "main",
     "merge_arm_shards",
     "partition_identity",
     "preflight",
+    "resolve_dual_panel",
     "run_shard",
     "validate_dual_agent_path",
     "verify_look200_receipt",
@@ -322,7 +328,7 @@ def resolve_dual_panel(look_step: int, panel: str | None) -> str:
         return panel
     if panel is not None:
         raise P5T4LookDualError(f"panel must be {PANEL_FULL}|{PANEL_STEERING_96}, got {panel!r}")
-    return PANEL_STEERING_96 if int(look_step) == LOOK_STEP_400 else PANEL_FULL
+    return PANEL_STEERING_96 if int(look_step) in (LOOK_STEP_400, LOOK_STEP_500) else PANEL_FULL
 
 
 def _steering_96_task_ids() -> set[str]:
@@ -388,7 +394,7 @@ def validate_dual_agent_path(
     failure never falls back to baseline weights, brief §1 / §3.2).
     """
     if arm not in (ARM_BASELINE, *DUAL_CANDIDATE_ARMS):
-        raise P5T4PhaseLookError(f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400)")
+        raise P5T4PhaseLookError(f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400|0500)")
     ckpt720 = normalize_path(AGENT_PATH)
     if arm == ARM_BASELINE:
         if agent_path is None or not agent_path.strip():
@@ -400,15 +406,15 @@ def validate_dual_agent_path(
             )
         return resolved
     if agent_path is None or not agent_path.strip():
-        raise P5T4PhaseLookError("--agent-path is required for arm 0200/0300/0400 (merge-to-dense)")
+        raise P5T4PhaseLookError("--agent-path is required for arm 0200/0300/0400/0500 (merge-to-dense)")
     resolved = normalize_path(agent_path)
     if resolved == ckpt720:
         raise P5T4PhaseLookError(
-            "REFUSES_SILENT_FALLBACK_TO_CKPT720: arm 0200/0300/0400 agent-path must not equal "
+            "REFUSES_SILENT_FALLBACK_TO_CKPT720: arm 0200/0300/0400/0500 agent-path must not equal "
             "the ckpt720 baseline path (no silent fallback)"
         )
     if require_exists and not Path(agent_path).exists():
-        raise P5T4PhaseLookError(f"0200/0300/0400 agent path missing: {agent_path}")
+        raise P5T4PhaseLookError(f"0200/0300/0400/0500 agent path missing: {agent_path}")
     return resolved
 
 
@@ -495,7 +501,7 @@ class DualShardLiveRuntime:
         env: Mapping[str, str] | None = None,
     ) -> None:
         if arm not in (ARM_BASELINE, *DUAL_CANDIDATE_ARMS):
-            raise P5T4PhaseLookError(f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400)")
+            raise P5T4PhaseLookError(f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400|0500)")
         if shard not in (0, 1):
             raise P5T4PhaseLookError(f"shard must be 0|1, got {shard!r}")
         if arm in DUAL_CANDIDATE_ARMS and os.path.realpath(agent_path) == os.path.realpath(AGENT_PATH):
@@ -673,9 +679,10 @@ class DualShardLiveRuntime:
         return list(await asyncio.gather(*(one(row, seed) for row, seed in items)))
 
     async def _arun(self, row: Mapping[str, Any], seed: int) -> dict[str, Any]:
+        from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
+
         from agentic_gov.runtime.episode_runner import MultiTurnEpisodeRunner
         from agentic_gov.runtime.reward_glue import attach_reward_breakdown
-        from phase3.data.convert_stream1_to_llamafactory import tools_string_for_task_type
         from phase6.plan030_p3_seeded_runtime import reset_request_seed, set_request_seed
         from phase6.plan030_p5_jra import JUDGE_INFRA_FAILURE
 
@@ -891,7 +898,7 @@ def run_shard(
     """
     if arm not in (ARM_BASELINE, *DUAL_CANDIDATE_ARMS):
         raise P5T4PhaseLookError(
-            f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400)"
+            f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400|0500)"
         )
     if shard not in (0, 1):
         raise P5T4PhaseLookError(f"shard must be 0|1, got {shard!r}")
@@ -1223,6 +1230,8 @@ def preflight(
         doc = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
         if int(look_step) == LOOK_STEP_400:
             look_flag = "look_step400"
+        elif int(look_step) == LOOK_STEP_500:
+            look_flag = "look_step500"
         elif int(look_step) == LOOK_STEP_300:
             look_flag = "look_step300"
         else:
@@ -1262,7 +1271,7 @@ def _main_parser() -> argparse.ArgumentParser:
     p_pre.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     p_pre.add_argument("--packet", type=Path, default=DEFAULT_PACKET)
     p_pre.add_argument("--receipt", type=Path, default=None)
-    p_pre.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), default=None)
+    p_pre.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400, ARM_CANDIDATE_500), default=None)
     p_pre.add_argument("--agent-path", default=None)
     p_pre.add_argument("--shard", type=int, choices=(0, 1), default=None)
     p_pre.add_argument("--look-step", type=int, default=LOOK_STEP_200)
@@ -1276,7 +1285,7 @@ def _main_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--look-step", type=int, default=LOOK_STEP_200)
     p_run.add_argument("--panel", choices=(PANEL_FULL, PANEL_STEERING_96), default=None,
         help="task panel: 96 (steering) or full (default: 400->96, else full)")
-    p_run.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), required=True)
+    p_run.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400, ARM_CANDIDATE_500), required=True)
     p_run.add_argument("--shard", type=int, choices=(0, 1), required=True)
     p_run.add_argument("--agent-path", default=None)
     p_run.add_argument("--out-dir", type=Path, required=True)
@@ -1286,14 +1295,14 @@ def _main_parser() -> argparse.ArgumentParser:
     p_merge = sub.add_parser(
         "merge", help="fold shard ledgers into arm_<arm>_episodes.jsonl (pair seam)"
     )
-    p_merge.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), required=True)
+    p_merge.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400, ARM_CANDIDATE_500), required=True)
     p_merge.add_argument("--out-dir", type=Path, required=True)
 
     p_col = sub.add_parser(
         "collect-shard",
         help="R3/R4 96x1 collect half (no K8 partition); rows from --rows-file",
     )
-    p_col.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), required=True)
+    p_col.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400, ARM_CANDIDATE_500), required=True)
     p_col.add_argument("--shard", type=int, choices=(0, 1), required=True)
     p_col.add_argument("--rows-file", type=Path, required=True)
     p_col.add_argument("--out-dir", type=Path, required=True)
