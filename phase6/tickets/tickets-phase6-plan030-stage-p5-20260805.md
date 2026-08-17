@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E3 DONE**；100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**E4 已签**（301–400 only；receipt sha `d7838798…`；`execution_authorized=true`；Rule 2 manifest `cd43389b…`）。Owner 2026-08-17：无小时/DeepSeek/RMB cap。400 look 收据仍 DRAFT（`3e9e001b…`；0400 hash 待训后实测）。T5 / holdout / 401+ 未授权。CUDA 已关。**下一步 = Rule 14 publish 后请 owner 开机训 301–400**。下一审计点 = **400**。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E3 DONE**；100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**E4 已签并 published**（301–400 only；receipt sha `d7838798…`；commit `91a0f9fd…` = remote）。Owner 2026-08-17：无小时/DeepSeek/RMB cap。400 look 收据仍 DRAFT。T5 / holdout / 401+ 未授权。CUDA 已关。**下一步 = owner 开机，核 ART 0300 后训到 400**。下一审计点 = **400**。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -824,6 +824,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-17 | **Owner：E4 训 + 400 look 不设墙钟小时 cap，不设 DeepSeek/调停调用或 RMB cap** | 收据字段必须为 null；不抄 E2/E3 的 10000/10 |
 | 2026-08-17 | **E4 CPU 包 ACCEPTED**。W14（训：`phase_e4.py` + launcher + DRAFT `f6d308a2…`）+ W15（look-400 launcher + DRAFT `3e9e001b…`）+ R3 `APPROVE_WITH_NITS`（nit 不改代码）。合入主树后 74 passed。`HANG_DUMP_SECS=0`；resume ART 0300；无 futility@300 抄写；0400 hash=`TO_BE_MEASURED_AFTER_E4_TRAIN`。**未签 / 未 commit / 未开机** | 下一步 = 签 E4 训收据 |
 | 2026-08-17 | **Owner AUTHORIZE_E4 + AUTHORIZE_COMMIT_E4**（301–400 only）。正式收据 `owner_phase_e4_wave_receipt.json` sha **`d7838798af86b4a5dfed48de8ec1c2821851a586db5598a5fbc946311551f56b`**；`execution_authorized=true`；Rule 2 manifest `cd43389b…`（61 modules）。无小时/DeepSeek/RMB cap。hostname 仍 `TO_BE_VERIFIED_AT_POWER_ON`。400 look 仍 DRAFT | Rule 14 后请 owner 开机 |
+| 2026-08-17 | **Rule 14 publish** E4 `91a0f9fd76d11535f068d85748d21095cbe1e16c`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA | 可以请 owner 开机 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
@@ -1124,6 +1125,8 @@ W13（Pi `opencode-go/deepseek-v4-flash` high）照 E2 抄出 E3；R2 reviewer�
 - 400 look 收据仍 DRAFT（`3e9e001b…`）；0400 hash 待训后实测
 - hostname 开机当场核
 
-**现况未授权：** 开机（等本 commit push 完再请 owner 开）、训 401+、400 look 发射、T5、holdout、写 `r3_r4_jra_clean=true`。
+**现况未授权：** 训 401+、400 look 发射、T5、holdout、写 `r3_r4_jra_clean=true`。
 
-**下一步：** Rule 14 commit+push+`ls-remote` → 请 owner 开机 → 核 ART 0300 同 run root 后训到 400。
+**下一步：** owner 开机 → 核 ART 0300 同 run root、`HANG_DUMP_SECS=0`、源码 = `91a0f9fd…` → 训 301–400 → 硬停 400。
+
+Publish：`91a0f9fd76d11535f068d85748d21095cbe1e16c`（local = `git ls-remote origin refs/heads/sunxichen/phase6-rl-exp`）。
