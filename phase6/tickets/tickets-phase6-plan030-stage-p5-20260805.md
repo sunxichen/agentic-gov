@@ -1198,3 +1198,5 @@ Worker 三 lane（orchestrator 只拆/收/合，不写实现）：
 **现况未授权：** 开机、本草稿下发 look、复用 300 baseline、训 401+、T5、holdout、发射 R3/R4、写 `r3_r4_jra_clean=true`、把 96 当 full-300 R2/selector。
 
 **下一步：** owner 签 STEERING96（可改 0400 hash 占位）→ Rule 14 → 开机补 0400 merge → 量 hash → **off-peak** 发 96 look（两臂 fresh）→ 再议 E5。
+
+Publish：`1cc6d18b5bba9c1e862deadd165e6c9a66f0f6c9`（local = `git ls-remote origin refs/heads/sunxichen/phase6-rl-exp`）。
