@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**400 96-task steering look `PASS_STEERING_96`**。**R3/R4@400 PASS**（博弈 12 vs 4；开场泄漏 0；配对门不触发）。`r3_r4_jra_clean` 仍 false。T5 / holdout / 401+ 未授权。CUDA 空。**下一步 = 关机，或另议 E5。**
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**400 96-look `PASS_STEERING_96` + R3/R4@400 PASS**。双独立 expert 对 E5：**YES WITH CAVEATS**。`r3_r4_jra_clean` 仍 false。T5 / holdout / 401+ **未签**。CUDA 空。**下一步 = owner 签 E5，或关机。**
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -1243,3 +1243,21 @@ Publish：`1cc6d18b5bba9c1e862deadd165e6c9a66f0f6c9`（local = `git ls-remote or
 **现况未授权：** T5、holdout、401+、自动 E5。
 
 **下一步：** `/usr/bin/shutdown`，或另议 E5。
+
+### 42 — E4→E5 双独立 expert（2026-08-17）
+
+**取代 §41 作为现况。** §41 是 R3/R4@400 PASS 快照，不改写。
+
+| | Sol (`droidproxy/gpt-5.6-sol` high) | Flash (`opencode-go/deepseek-v4-flash` max) |
+|---|---|---|
+| E4 效果 | 相对 ckpt720 大额正；300→400 **平台 / 未决**，不是证明变好也不是回归 | 同；平台在 ≈25–28pp |
+| +0.280→+0.266 | 候选绝对 +1.3pp，baseline +2.7pp；Δ −1.4pp ≈ 0.3 SE | 同；96 看不清 ≤3pp |
+| E5 | **YES WITH CAVEATS** | **YES WITH CAVEATS** |
+| HV / `r3_r4_jra_clean=false` | 不挡训，挡 T5 | 同 |
+| 500 look | 继续 96 steering、两臂 fresh | 同；另建议（非合同义务）R3/R4@500 + T5 前一次 full-300 确认 |
+
+咨询：`research-proposal/expert-consult-p5-t4-e4-look400-e5-gate-{sol,flash}-20260817.md`。**未签 E5，未开机。**
+
+**现况未授权：** E5 签字、训 401+、T5、holdout、写 `r3_r4_jra_clean=true`。
+
+**下一步：** owner 若要 E5 → CPU 做 E5 包 → 签字 → Rule 14 → 再开机。否则 `/usr/bin/shutdown`。
