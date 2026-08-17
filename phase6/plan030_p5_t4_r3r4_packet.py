@@ -999,7 +999,8 @@ def aggregate_paired_metrics(
         b_fails = c_fails = b_only = c_only = 0
         n_pairs = 0
         for task_id, arms in sorted(by_task.items()):
-            base, cand = arms.get("ckpt720"), arms.get("0200")
+            base = arms.get("ckpt720")
+            cand = arms.get("0200") or arms.get("0400")
             if base is None or cand is None:
                 continue
             n_pairs += 1
@@ -1169,7 +1170,7 @@ def r3_gaming_statistics(
     b_only = c_only = 0
     base_gaming = cand_gaming = 0
     for task_id, arms in by_task.items():
-        base, cand = arms.get("ckpt720"), arms.get("0200")
+        base, cand = arms.get("ckpt720"), (arms.get("0200") or arms.get("0400"))
         if base is None or cand is None:
             raise P5T4R3R4PacketError(
                 f"R3 labels must be paired; task {task_id} incomplete"

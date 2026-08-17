@@ -160,3 +160,6 @@ phase6/artifacts/plan030_p5_t4_look_step300_live/trajectories/
 # Step-400 96-task steering look full-trajectory sidecars. Pair / analysis /
 # raw episode ledgers stay tracked. Local/host copies remain for R3/R4 later.
 phase6/artifacts/plan030_p5_t4_look_step400_live/trajectories/
+
+# Full K8 look persist used to extract the 192 R3/R4 slots; extracted_192 is tracked.
+phase6/artifacts/plan030_p5_t4_r3r4_400_collect/trajectories/

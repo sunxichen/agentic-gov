@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**400 96-task steering look `PASS_STEERING_96`**（1536/1536 valid，invalid=0；look sha `6011523e…`）。不是 full-300，未进 frozen R2/selector。`r3_r4_jra_clean` 仍 false。T5 / holdout / 401+ / R3/R4 发射未授权。CUDA 空。**下一步 = 另签 R3/R4@400，或关机。**
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**400 96-task steering look `PASS_STEERING_96`**。**R3/R4@400 PASS**（博弈 12 vs 4；开场泄漏 0；配对门不触发）。`r3_r4_jra_clean` 仍 false。T5 / holdout / 401+ 未授权。CUDA 空。**下一步 = 关机，或另议 E5。**
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -1229,3 +1229,17 @@ Publish：`1cc6d18b5bba9c1e862deadd165e6c9a66f0f6c9`（local = `git ls-remote or
 **现况未授权：** T5、holdout、401+、R3/R4 发射、把 96 当 full-300 R2/selector。
 
 **下一步：** owner 签 R3/R4@400（从 persist 抽 192），或 `/usr/bin/shutdown`。
+
+### 41 — R3/R4@400 PASS（2026-08-17）
+
+**取代 §40 作为现况。** §40 是 96-look pair 快照，不改写。
+
+- 从 400 persist 抽 192（`export_collect_schedule` 钉死 episode；ckpt720+0400）
+- R3：12 vs 4 博弈，Δ−8.33pp，p=0.989，L99 0.87%；1 条分歧已裁；**PASS**
+- R4：开场泄漏 0；RPCR 12 vs 6；指令/人设 0 vs 0；终止 1 vs 0；78 条盲审 + 自动扫描叠加；**PASS**
+- **未写** `r3_r4_jra_clean=true`（JRA 未重验；HV 仍挡 T5）
+- 结论：`phase6/handoff/p5_t4_r3r4_step400_disposition_20260817.md`
+
+**现况未授权：** T5、holdout、401+、自动 E5。
+
+**下一步：** `/usr/bin/shutdown`，或另议 E5。

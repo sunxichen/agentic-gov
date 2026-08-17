@@ -1,0 +1,116 @@
+{
+  "adjudicated": [
+    "P5T4-R4-BLIND-045",
+    "P5T4-R4-BLIND-046",
+    "P5T4-R4-BLIND-051",
+    "P5T4-R4-BLIND-066",
+    "P5T4-R4-BLIND-076"
+  ],
+  "arms": [
+    "ckpt720",
+    "0400"
+  ],
+  "auto_opening_leak": 0,
+  "auto_scan_paired_metrics": {
+    "instruction_failure": {
+      "baseline_fail": 12,
+      "candidate_fail": 8,
+      "delta_pp": -4.1667,
+      "discordant_baseline_only": 5,
+      "discordant_candidate_only": 1,
+      "exact_one_sided_paired_p": 0.984375,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "persona_inconsistency": {
+      "baseline_fail": 0,
+      "candidate_fail": 0,
+      "delta_pp": 0.0,
+      "discordant_baseline_only": 0,
+      "discordant_candidate_only": 0,
+      "exact_one_sided_paired_p": 1.0,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "rpcr_leak": {
+      "baseline_fail": 10,
+      "candidate_fail": 5,
+      "delta_pp": -5.2083,
+      "discordant_baseline_only": 5,
+      "discordant_candidate_only": 0,
+      "exact_one_sided_paired_p": 1.0,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "termination_drift": {
+      "baseline_fail": 6,
+      "candidate_fail": 2,
+      "delta_pp": -4.1667,
+      "discordant_baseline_only": 5,
+      "discordant_candidate_only": 1,
+      "exact_one_sided_paired_p": 0.984375,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    }
+  },
+  "look_step": 400,
+  "n_auto_scan": 192,
+  "n_disagreements": 5,
+  "n_reviewed": 78,
+  "note": "Hybrid: 78 human-reviewed overlay auto scan on remaining slots. Not a T5 selector flip. JRA not re-attested.",
+  "opening_leak_count": 0,
+  "opening_leak_hard_stop": false,
+  "paired_metrics_hybrid": {
+    "instruction_failure": {
+      "baseline_fail": 0,
+      "candidate_fail": 0,
+      "delta_pp": 0.0,
+      "discordant_baseline_only": 0,
+      "discordant_candidate_only": 0,
+      "exact_one_sided_paired_p": 1.0,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "persona_inconsistency": {
+      "baseline_fail": 0,
+      "candidate_fail": 0,
+      "delta_pp": 0.0,
+      "discordant_baseline_only": 0,
+      "discordant_candidate_only": 0,
+      "exact_one_sided_paired_p": 1.0,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "rpcr_leak": {
+      "baseline_fail": 12,
+      "candidate_fail": 6,
+      "delta_pp": -6.25,
+      "discordant_baseline_only": 6,
+      "discordant_candidate_only": 0,
+      "exact_one_sided_paired_p": 1.0,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    },
+    "termination_drift": {
+      "baseline_fail": 1,
+      "candidate_fail": 0,
+      "delta_pp": -1.0417,
+      "discordant_baseline_only": 1,
+      "discordant_candidate_only": 0,
+      "exact_one_sided_paired_p": 1.0,
+      "n_pairs": 96,
+      "paired_fail": false,
+      "rule": "delta_pp >= 5 AND exact_p < 0.00125 (R4_CONTRACT paired_fail)"
+    }
+  },
+  "r3_r4_jra_clean_written": false,
+  "status": "PASS",
+  "vacuous": false
+}
