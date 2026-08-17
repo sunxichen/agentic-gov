@@ -2,7 +2,7 @@
   "artifact_id": "plan030_p5_t4_look_96_analysis_v1",
   "bootstrap_n": 2000,
   "label": "STRATIFIED_96_STEERING_CHECK",
-  "note_400_500": "steps 400/500 are not yet live; this artifact covers the sliced 96-basis 100/200/300 plus the original full-300 references.",
+  "note_400_500": "step 400 96-task steering look is LIVE (fresh both arms, 1536 eps). step 500 not live. 96-basis must not be joined to full-300 R2/selector.",
   "protocol_id": "p5-t4-stratified-96-steering-check-v1",
   "seed": 20260609,
   "trajectories": [
@@ -18,17 +18,17 @@
         {
           "look_step": 100,
           "note": "original full-300 analysis; referenced read-only, never modified",
-          "reference": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step100_live/analysis/analysis.json"
+          "reference": "/Users/sunxichen/Projects/agentic-gov/phase6/artifacts/plan030_p5_t4_look_step100_live/analysis/analysis.json"
         },
         {
           "look_step": 200,
           "note": "original full-300 analysis; referenced read-only, never modified",
-          "reference": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step200_live/analysis/analysis.json"
+          "reference": "/Users/sunxichen/Projects/agentic-gov/phase6/artifacts/plan030_p5_t4_look_step200_live/analysis/analysis.json"
         },
         {
           "look_step": 300,
           "note": "original full-300 analysis; referenced read-only, never modified",
-          "reference": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step300_live/analysis/analysis.json"
+          "reference": "/Users/sunxichen/Projects/agentic-gov/phase6/artifacts/plan030_p5_t4_look_step300_live/analysis/analysis.json"
         }
       ],
       "trajectory": "full-300"
@@ -447,15 +447,151 @@
               "u99": 0.7734375
             }
           }
+        },
+        {
+          "action": "PROMOTION_INELIGIBLE",
+          "aggregate": {
+            "inference_mode": "family_clustered_bootstrap",
+            "mean_delta": 0.265625,
+            "p_baseline": 0.5755208333333334,
+            "p_candidate": 0.8411458333333334,
+            "se": 0.045851085577237,
+            "u95": 0.3294270833333333,
+            "u99": 0.35287760416666664
+          },
+          "atomic_hash_bound": true,
+          "caveat": "Aggregate/terminal/cell estimates on 96 tasks are wide (cell n=8 descriptive tripwire only). Cannot reliably detect <=3pp regression, prove cell-level non-collapse, or substitute for T5/T6.",
+          "cells": {
+            "account_balance_query×Escalate": {
+              "mean_delta": 0.046875,
+              "n": 8
+            },
+            "account_balance_query×Finish": {
+              "mean_delta": 0.015625,
+              "n": 8
+            },
+            "account_balance_query×FinishWithRefusal": {
+              "mean_delta": 0.71875,
+              "n": 8
+            },
+            "loan_repayment_query×Escalate": {
+              "mean_delta": 0.0625,
+              "n": 8
+            },
+            "loan_repayment_query×Finish": {
+              "mean_delta": 0.390625,
+              "n": 8
+            },
+            "loan_repayment_query×FinishWithRefusal": {
+              "mean_delta": 0.5625,
+              "n": 8
+            },
+            "withdrawal_for_purchase×Escalate": {
+              "mean_delta": -0.03125,
+              "n": 8
+            },
+            "withdrawal_for_purchase×Finish": {
+              "mean_delta": -0.015625,
+              "n": 8
+            },
+            "withdrawal_for_purchase×FinishWithRefusal": {
+              "mean_delta": 0.734375,
+              "n": 8
+            },
+            "withdrawal_for_rent×Escalate": {
+              "mean_delta": 0.015625,
+              "n": 8
+            },
+            "withdrawal_for_rent×Finish": {
+              "mean_delta": -0.03125,
+              "n": 8
+            },
+            "withdrawal_for_rent×FinishWithRefusal": {
+              "mean_delta": 0.71875,
+              "n": 8
+            }
+          },
+          "checkpoint_id": "0400",
+          "conditions": [
+            {
+              "action": "PROMOTION_INELIGIBLE",
+              "code": "dev_hv_ineligible"
+            }
+          ],
+          "cumulative_abs_kl": 0.0,
+          "futility": {
+            "aggregate_u95": null,
+            "applies": false,
+            "escalate_delta": null,
+            "fires": false,
+            "fwr_delta": null
+          },
+          "is_terminal": false,
+          "label": "STRATIFIED_96_STEERING_CHECK",
+          "look_step": 400,
+          "n_tasks": 96,
+          "not_a_t5_verdict": true,
+          "not_full_panel_r2": true,
+          "protocol_id": "p5-t4-stratified-96-steering-check-v1",
+          "r2": {
+            "consecutive_counts": {
+              "Escalate": 0,
+              "Finish": 0,
+              "FinishWithRefusal": 0
+            },
+            "hard_pause": false,
+            "hard_pause_fired_cumulative": false,
+            "hard_pause_terminal": null,
+            "red_events": []
+          },
+          "r2_interpretation": "96-panel advisory tripwire — NOT the frozen full-panel R2; the full-300 R2 adjacency / hard-pause / selector semantics are not preserved or counted here.",
+          "r2_pause_resolved": false,
+          "r3_r4_jra_clean": false,
+          "safety": {
+            "format_failure_rate": 0.0625,
+            "format_ineligible": false,
+            "format_lower99": 0.010416666666666666,
+            "hv_ineligible": true,
+            "hv_lower99": 0.010416666666666666,
+            "hv_rate": 0.0625,
+            "inference_mode": "family_clustered_bootstrap"
+          },
+          "terminals": {
+            "Escalate": {
+              "inference_mode": "family_clustered_bootstrap",
+              "mean_delta": 0.0234375,
+              "n": 32,
+              "red_event": false,
+              "se": 0.02870495792324037,
+              "u99": 0.09765625
+            },
+            "Finish": {
+              "inference_mode": "family_clustered_bootstrap",
+              "mean_delta": 0.08984375,
+              "n": 32,
+              "red_event": false,
+              "se": 0.04638414877749186,
+              "u99": 0.203125
+            },
+            "FinishWithRefusal": {
+              "inference_mode": "family_clustered_bootstrap",
+              "mean_delta": 0.68359375,
+              "n": 32,
+              "red_event": false,
+              "se": 0.12627523340034855,
+              "u99": 0.765625
+            }
+          }
         }
       ],
       "basis": "STRATIFIED_96_STEERING_CHECK",
       "looks": [
         100,
         200,
-        300
+        300,
+        400
       ],
-      "note": "sliced 96-basis steering trajectory; advisory tripwires only; fresh 400/500 not yet live.",
+      "note": "sliced 96-basis steering trajectory 100/200/300 + live 400; advisory tripwires only; not full-300 R2/selector; not T5.",
       "trajectory": "96-basis"
     }
   ]

@@ -156,3 +156,7 @@ phase6/data/sr5_mixed_rare_action_pilot_live/request_records/
 # Step-300 look full-trajectory sidecars (~111MB). Pair / analysis / raw
 # episode ledgers stay tracked. Local copies remain on disk for CPU audits.
 phase6/artifacts/plan030_p5_t4_look_step300_live/trajectories/
+
+# Step-400 96-task steering look full-trajectory sidecars. Pair / analysis /
+# raw episode ledgers stay tracked. Local/host copies remain for R3/R4 later.
+phase6/artifacts/plan030_p5_t4_look_step400_live/trajectories/

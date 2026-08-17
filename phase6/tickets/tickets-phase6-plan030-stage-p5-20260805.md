@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**STEERING96 look 已签**（receipt sha `e97155ac…`）；DRAFT `dfa9cdb8…` 保留不改。已签 4800 `2ded3dbc…` 不作废文件、不发射。hostname 不卡。T5 / holdout / 401+ / R3/R4 发射未授权。**现况 = 开机窗口：先备份 0400 LoRA → 量/补 merge → 发 96 look**。下一审计点 = **400**。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**400 96-task steering look `PASS_STEERING_96`**（1536/1536 valid，invalid=0；look sha `6011523e…`）。不是 full-300，未进 frozen R2/selector。`r3_r4_jra_clean` 仍 false。T5 / holdout / 401+ / R3/R4 发射未授权。CUDA 空。**下一步 = 另签 R3/R4@400，或关机。**
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -1213,3 +1213,19 @@ Publish：`1cc6d18b5bba9c1e862deadd165e6c9a66f0f6c9`（local = `git ls-remote or
 - 未授权：T5、holdout、401+、R3/R4 发射、把 96 当 full-300 R2/selector
 
 **下一步：** 备份 LoRA → 量 hash → 发 ckpt720 双 shard → 健康后再发 0400。
+
+### 40 — 400 96-look `PASS_STEERING_96`（2026-08-17）
+
+**取代 §39 作为现况。** §39 是签字/开跑快照，不改写。
+
+- 两臂 fresh：ckpt720 768/768 + 0400 768/768，**invalid=0**；host `LOOK_BOTH_ARMS_DONE` 13:24:41Z
+- pair 96 行；`atomic_hash_bound=true`；`PASS_STEERING_96`
+- full-300 `require_full_panel=True` 仍拒这份 96 look；frozen R2/selector **未**更新
+- 96 描述性：mean_delta **+0.266**（0.576→0.841），U99 +0.353；Esc +0.023 / FWR +0.684 / Finish +0.090
+- R2-like 无红（仅 96 advisory）；futility 不适用；HV `PROMOTION_INELIGIBLE`（rate 0.0625，L99 0.0104>1%）
+- **未写** `r3_r4_jra_clean=true`；未 pair 进 full-300；未发 R3/R4
+- look sha `6011523e…`；96-analysis `b6a14144…`
+
+**现况未授权：** T5、holdout、401+、R3/R4 发射、把 96 当 full-300 R2/selector。
+
+**下一步：** owner 签 R3/R4@400（从 persist 抽 192），或 `/usr/bin/shutdown`。
