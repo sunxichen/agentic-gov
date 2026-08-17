@@ -152,3 +152,7 @@ phase6/data/sr5_curriculum_wave1/attempt_history/
 # payloads plus compact authorization, validation, hash, and summary evidence are retained.
 phase6/data/sr5_mixed_rare_action_pilot_live/attempts/
 phase6/data/sr5_mixed_rare_action_pilot_live/request_records/
+
+# Step-300 look full-trajectory sidecars (~111MB). Pair / analysis / raw
+# episode ledgers stay tracked. Local copies remain on disk for CPU audits.
+phase6/artifacts/plan030_p5_t4_look_step300_live/trajectories/

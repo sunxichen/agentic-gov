@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look** `PASS_VERIFY`。**E2 TRAIN DONE**（ckpt **0200**）。**200 look** `PASS_VERIFY`。**R3 PASS、R4 PASS**。**E3 已签字并已发布**（receipt `2243feb4…`；publish commit **`5c2adf51d10a72e1382b8a9c21a30962aeb4ef32`** 已 push 到 `origin/sunxichen/phase6-rl-exp`）。**未开机 / 未训**。T5 / holdout / 301+ 未授权；0200 `PROMOTION_INELIGIBLE`；look 上 `r3_r4_jra_clean=false`。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1 DONE + step-100 look** `PASS_VERIFY`。**E2 TRAIN DONE**（ckpt **0200**）。**200 look** `PASS_VERIFY`。**R3 PASS、R4 PASS**（step-200）。**E3 TRAIN DONE**（ckpt **0300**，minloop rc=0）。**300 look** `PASS_VERIFY`（+27.9pp；sha `9aa4d5cb…`）。**E4 门双专家 YES WITH CAVEATS**。交接 `handoff/p5_t4_handoff_e3_look300_complete_to_e4_20260817.md`。T5 / holdout / 301+ 未授权；0300 仍 HV `PROMOTION_INELIGIBLE`；`r3_r4_jra_clean=false`；选择器 `NO_T5_CANDIDATE`。CUDA 已关。**下一步 = 起草并请 owner 签 E4（301–400）**。下一审计点 = **400**。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -812,6 +812,12 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-16 | **E3 CPU 草稿 ACCEPTED**（W13 + R2）。`phase_e3.py` + `launch_p5_t4_phase_e3.sh` + 加性接线（train_grpo / minloop / preflight / sync）。manifest sha `ca8b3db3…`；DRAFT receipt `ef33b769…`（`execution_authorized=false`）。16 tests 绿。R2 `APPROVE_WITH_NITS`（过期 preflight 聚合 sha，不挡）。**未 commit / 未开机 / 未签** | 等 owner 签 E3（201–300） |
 | 2026-08-16 | **Owner AUTHORIZE_E3**（201–300 only；reserve A；墙钟 A）。正式收据 `owner_phase_e3_wave_receipt.json` sha `2243feb4…`；`execution_authorized=true`；Rule 2 manifest `7e223751…`。hostname 仍 `TO_BE_VERIFIED_AT_POWER_ON`。**未 commit / 未开机 / 未训** | 发射前需 commit+push E3 源码，再开机 |
 | 2026-08-16 | **Owner AUTHORIZE_COMMIT_E3**。publish `5c2adf51d10a72e1382b8a9c21a30962aeb4ef32`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA。收据 `2243feb4…` 未改（Rule 2 绑文件 digest）。**未开机 / 未训** | 可以开机，开机后立刻核 0200 开训 |
+| 2026-08-16 | **E3 开训健康**：hostname 已换（不卡流程）；resume ART 0200 同 run `2e3d16996f38-20260812T161331Z`；`TRAIN_STEPS=300`；`HANG_DUMP_SECS=0` | 过夜盯训 |
+| 2026-08-17 | **E3 `train_completed`**：0200→**0300**；minloop rc=0；无 139。0300 merge-to-dense 完成 | 发 300 look |
+| 2026-08-17 | **300 look pair** `PASS_VERIFY`：首轮 0300 有 149 judge-infra（欠费）+ ckpt720 2 洞；同 seed GPU 补齐后两臂 **2400+2400** valid；pair 300；`atomic_hash_bound=true`。分析描述性：mean_delta **+0.279**（0.558→0.837），U99 +0.334；R2 无红；futility 本步不适用；HV 仍 `PROMOTION_INELIGIBLE`（rate 0.05，L99 0.023>1%）；format L99 0.021 已不再 format-ineligible。**未写** `r3_r4_jra_clean=true`。证据 `phase6/artifacts/plan030_p5_t4_look_step300_live/`（look `9aa4d5cb…` / analysis `3ba5d996…` / lineage `f770870c…`） | 关机前拉齐 sidecar |
+| 2026-08-17 | **CUDA 关机** `/usr/bin/shutdown` ≈ 03:00Z / 11:00 CST。轨迹 sidecar 已同步本地后 gitignore（~111MB） | 主机已关 |
+| 2026-08-17 | **E4 门双独立 expert**：**YES WITH CAVEATS**。Sol `gpt-5.6-sol` · Flash `opencode-go/deepseek-v4-flash` max（Fable 额度失败已换）。HV / `r3_r4_jra_clean=false` / 无 T5 **不挡 E4**；下一 R3/R4 = **400**；不要抄 E3 收据「300 再评 futility」。选择器 `NO_T5_CANDIDATE`。咨询 `research-proposal/expert-consult-p5-t4-e3-look300-e4-gate-{sol,flash}-20260817.md` | 下一步 = 签 E4 |
+| 2026-08-17 | **E3 关闭交接** `phase6/handoff/p5_t4_handoff_e3_look300_complete_to_e4_20260817.md`。新 orchestrator：CPU 做 E4 packet → owner 签 → Rule 14 后再开机训 301–400 | 未签 E4；未开机 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
