@@ -30,7 +30,7 @@ Board：`phase6/tickets/tickets-phase6-plan030-stage-p5-20260805.md`
 
 | 项 | 值 |
 |---|---|
-| 分支 | `sunxichen/phase6-rl-exp`；本 handoff 之前 tip **`b453ecdb65e75dba826dd80c3b97e96c25bcc5cd`**（E5-sufficiency addendum）。本 closeout 的 SHA 以 `git ls-remote` 为准 |
+| 分支 | `sunxichen/phase6-rl-exp`；本 closeout **`e79c412cc6e4554df4e3c14010bf3f3a0875e951`**（`git ls-remote` 已核，与 local HEAD 同）。上一 tip `b453ecdb65e75dba826dd80c3b97e96c25bcc5cd`（E5-sufficiency addendum） |
 | Membership | `phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl` sha `8fbc21c1…`（train 1800 / **dev 300** / holdout 1000） |
 | Holdout | **T4 禁止**（`HOLDOUT_ACCESS_IN_T4=false`） |
 | Reward | v3 terminal-gated；binding `sr5-final-prepared-pool-k8-v3-r1`；config sha `5482babb…` |

@@ -831,6 +831,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-17 | **Owner AUTHORIZE_LOOK_400**。正式收据 `owner_phase_e4_look_step400_receipt.json` sha **`2ded3dbc5c5104ee58112822c15bf86cb83e480510139ba1ed264d366a59327d`**；`execution_authorized=true`。0400 tree 仍 `TO_BE_MEASURED_AFTER_MERGE_AT_POWER_ON`。CPU dry-run `PHASE_LOOK_400_READY`。交接 `handoff/p5_t4_handoff_e4_complete_to_look400_20260817.md` | 下次开机发 look |
 | 2026-08-17 | **Owner 改 E4/E5 look 为 96-task 分层 steering**（`STRATIFIED_96_STEERING_CHECK`，非 full-300）。W16 冻结 `build_panel(seed_root=20260609)` 96 面板 + 100/200/300 切片；W17 改 400 launcher/`look_dual` + 未签 STEERING96 DRAFT `dfa9cdb8…`；W18 `ARMS_STEP400=(ckpt720,0400)` + persist 抽 192。full-300 路径未削弱。**未签 / 未开机 / 未发 look** | 等 owner 签 STEERING96 后再开机发 96 look |
 | 2026-08-17 | **E4 CLOSED + 交接新 Orchestrator**。400 96-look `PASS_STEERING_96` + R3/R4@400 PASS + 双 expert E5 YES WITH CAVEATS（Q6：停训不开 E6 Sol 70–85% / Flash 65–80%；选择器 15–35%）已入仓。Herdr worker/expert tab 已关；worktree 已清。交接 `phase6/handoff/p5_t4_handoff_e4_complete_to_e5_20260817.md`。**未签 E5 / 未训 401+** | 下一步 = owner 签 E5，或关机 |
+| 2026-08-17 | **Rule 14 publish** E4 closeout `e79c412cc6e4554df4e3c14010bf3f3a0875e951`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA | 本地=远端 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
@@ -1267,7 +1268,7 @@ Publish：`1cc6d18b5bba9c1e862deadd165e6c9a66f0f6c9`（local = `git ls-remote or
 
 **取代 §42 作为现况。** §42 是 E4→E5 expert 快照，不改写。其后：写交接、清 Herdr worker/expert tab、清残留 worktree 空目录、本条入账。
 
-- 交接：`phase6/handoff/p5_t4_handoff_e4_complete_to_e5_20260817.md`
+- 交接：`phase6/handoff/p5_t4_handoff_e4_complete_to_e5_20260817.md`；Rule 14 closeout `e79c412cc6e4554df4e3c14010bf3f3a0875e951`（后续 tip 以 `ls-remote` 为准）
 - E4 科学账（不改写 §40–§42 数字）：0400 vs ckpt720 96-panel **+26.6pp**；300→400 平台/未决；R3/R4@400 PASS；选择器 `NO_T5_CANDIDATE`；`r3_r4_jra_clean` 仍 false
 - 双独立 expert：**E5 YES WITH CAVEATS**。Q6 停训不开 E6：Sol 70–85% / Flash 65–80%；不靠 E6 过选择器：15–35%（HV 主导）
 - 工作区：无 git worktree；E4 tab t48–t4J 已关；新 session 自开 Orchestrator tab
