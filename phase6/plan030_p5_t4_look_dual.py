@@ -65,12 +65,14 @@ from phase6.plan030_p5_t4_phase_look import (
     ARM_CANDIDATE,
     ARM_CANDIDATE_200,
     ARM_CANDIDATE_300,
+    ARM_CANDIDATE_400,
     CANDIDATE_CHECKPOINT_ID_200,
     DUAL_CANDIDATE_ARMS,
     ENV_LOOK_DUAL_LIVE,
     ENV_LOOK_EXECUTE,
     LOOK_STEP_200,
     LOOK_STEP_300,
+    LOOK_STEP_400,
     P5T4PhaseLookError,
     LookEpisodeBackend,
     pack_full_trajectory,
@@ -309,7 +311,7 @@ def validate_dual_agent_path(
     failure never falls back to baseline weights, brief §1 / §3.2).
     """
     if arm not in (ARM_BASELINE, *DUAL_CANDIDATE_ARMS):
-        raise P5T4PhaseLookError(f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300)")
+        raise P5T4PhaseLookError(f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400)")
     ckpt720 = normalize_path(AGENT_PATH)
     if arm == ARM_BASELINE:
         if agent_path is None or not agent_path.strip():
@@ -321,15 +323,15 @@ def validate_dual_agent_path(
             )
         return resolved
     if agent_path is None or not agent_path.strip():
-        raise P5T4PhaseLookError("--agent-path is required for arm 0200 (merge-to-dense)")
+        raise P5T4PhaseLookError("--agent-path is required for arm 0200/0300/0400 (merge-to-dense)")
     resolved = normalize_path(agent_path)
     if resolved == ckpt720:
         raise P5T4PhaseLookError(
-            "REFUSES_SILENT_FALLBACK_TO_CKPT720: arm 0200 agent-path must not equal "
+            "REFUSES_SILENT_FALLBACK_TO_CKPT720: arm 0200/0300/0400 agent-path must not equal "
             "the ckpt720 baseline path (no silent fallback)"
         )
     if require_exists and not Path(agent_path).exists():
-        raise P5T4PhaseLookError(f"0200 agent path missing: {agent_path}")
+        raise P5T4PhaseLookError(f"0200/0300/0400 agent path missing: {agent_path}")
     return resolved
 
 
@@ -416,7 +418,7 @@ class DualShardLiveRuntime:
         env: Mapping[str, str] | None = None,
     ) -> None:
         if arm not in (ARM_BASELINE, *DUAL_CANDIDATE_ARMS):
-            raise P5T4PhaseLookError(f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300)")
+            raise P5T4PhaseLookError(f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400)")
         if shard not in (0, 1):
             raise P5T4PhaseLookError(f"shard must be 0|1, got {shard!r}")
         if arm in DUAL_CANDIDATE_ARMS and os.path.realpath(agent_path) == os.path.realpath(AGENT_PATH):
@@ -806,7 +808,7 @@ def run_shard(
     """
     if arm not in (ARM_BASELINE, *DUAL_CANDIDATE_ARMS):
         raise P5T4PhaseLookError(
-            f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300)"
+            f"unknown arm {arm!r} (dual worker serves ckpt720|0200|0300|0400)"
         )
     if shard not in (0, 1):
         raise P5T4PhaseLookError(f"shard must be 0|1, got {shard!r}")
@@ -1112,7 +1114,12 @@ def preflight(
     }
     if receipt_path is not None:
         doc = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
-        look_flag = "look_step300" if int(look_step) == LOOK_STEP_300 else "look_step200"
+        if int(look_step) == LOOK_STEP_400:
+            look_flag = "look_step400"
+        elif int(look_step) == LOOK_STEP_300:
+            look_flag = "look_step300"
+        else:
+            look_flag = "look_step200"
         result["receipt"] = verify_dual_look_receipt(doc, look_flag=look_flag)
     if arm is not None:
         result["agent_path"] = validate_dual_agent_path(arm, agent_path)
@@ -1144,7 +1151,7 @@ def _main_parser() -> argparse.ArgumentParser:
     p_pre.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     p_pre.add_argument("--packet", type=Path, default=DEFAULT_PACKET)
     p_pre.add_argument("--receipt", type=Path, default=None)
-    p_pre.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300), default=None)
+    p_pre.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), default=None)
     p_pre.add_argument("--agent-path", default=None)
     p_pre.add_argument("--shard", type=int, choices=(0, 1), default=None)
     p_pre.add_argument("--look-step", type=int, default=LOOK_STEP_200)
@@ -1154,7 +1161,7 @@ def _main_parser() -> argparse.ArgumentParser:
         help="run one shard of one arm on one GPU (dense agent + frozen sim in-process)",
     )
     p_run.add_argument("--look-step", type=int, default=LOOK_STEP_200)
-    p_run.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300), required=True)
+    p_run.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), required=True)
     p_run.add_argument("--shard", type=int, choices=(0, 1), required=True)
     p_run.add_argument("--agent-path", default=None)
     p_run.add_argument("--out-dir", type=Path, required=True)
@@ -1164,14 +1171,14 @@ def _main_parser() -> argparse.ArgumentParser:
     p_merge = sub.add_parser(
         "merge", help="fold shard ledgers into arm_<arm>_episodes.jsonl (pair seam)"
     )
-    p_merge.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300), required=True)
+    p_merge.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), required=True)
     p_merge.add_argument("--out-dir", type=Path, required=True)
 
     p_col = sub.add_parser(
         "collect-shard",
         help="R3/R4 96x1 collect half (no K8 partition); rows from --rows-file",
     )
-    p_col.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300), required=True)
+    p_col.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), required=True)
     p_col.add_argument("--shard", type=int, choices=(0, 1), required=True)
     p_col.add_argument("--rows-file", type=Path, required=True)
     p_col.add_argument("--out-dir", type=Path, required=True)

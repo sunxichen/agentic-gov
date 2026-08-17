@@ -105,7 +105,10 @@ CANDIDATE_CHECKPOINT_ID_200 = "0200"
 LOOK_STEP_300 = 300
 ARM_CANDIDATE_300 = "0300"
 CANDIDATE_CHECKPOINT_ID_300 = "0300"
-DUAL_CANDIDATE_ARMS = (ARM_CANDIDATE_200, ARM_CANDIDATE_300)
+LOOK_STEP_400 = 400
+ARM_CANDIDATE_400 = "0400"
+CANDIDATE_CHECKPOINT_ID_400 = "0400"
+DUAL_CANDIDATE_ARMS = (ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400)
 # Parallel live gate for the dual worker (step-100 uses ENV_LOOK_LIVE).
 ENV_LOOK_DUAL_LIVE = "PLAN030_P5_T4_LOOK_DUAL_LIVE_ENGINES"
 
@@ -122,8 +125,10 @@ __all__ = [
     "ARM_CANDIDATE",
     "ARM_CANDIDATE_200",
     "ARM_CANDIDATE_300",
+    "ARM_CANDIDATE_400",
     "CANDIDATE_CHECKPOINT_ID_200",
     "CANDIDATE_CHECKPOINT_ID_300",
+    "CANDIDATE_CHECKPOINT_ID_400",
     "DUAL_CANDIDATE_ARMS",
     "DEFAULT_OUT_DIR",
     "DEFAULT_SMOKE_EVIDENCE",
@@ -138,6 +143,7 @@ __all__ = [
     "LOOK_SCHEMA_VERSION",
     "LOOK_STEP_200",
     "LOOK_STEP_300",
+    "LOOK_STEP_400",
     "PACKET_SHA",
     "SCHEDULE_SHA",
     "TOPOLOGY_ENV_PINS",
@@ -1157,11 +1163,12 @@ def merge_arm_episodes(
         tuple(sorted((ARM_BASELINE, ARM_CANDIDATE))),
         tuple(sorted((ARM_BASELINE, ARM_CANDIDATE_200))),
         tuple(sorted((ARM_BASELINE, ARM_CANDIDATE_300))),
+        tuple(sorted((ARM_BASELINE, ARM_CANDIDATE_400))),
     }
     if tuple(sorted(selected)) not in allowed:
         raise P5T4PhaseLookError(
-            f"pairing requires ckpt720 + 0100 (step-100) or ckpt720 + 0200 "
-            f"(step-200), got {selected}"
+            f"pairing requires ckpt720 + 0100 (step-100) or ckpt720 + 0200/0300/0400 "
+            f"(step-200+), got {selected}"
         )
     return {arm: aggregate_arm_episodes(load_arm_episodes(out_dir, arm)) for arm in selected}
 
@@ -1250,7 +1257,9 @@ def pair_arms_to_look(
     ``checkpoint_id="0200"``.
     """
     if candidate_arm not in (ARM_CANDIDATE, *DUAL_CANDIDATE_ARMS):
-        raise P5T4PhaseLookError(f"candidate_arm must be 0100 or 0200, got {candidate_arm!r}")
+        raise P5T4PhaseLookError(
+            f"candidate_arm must be 0100/0200/0300/0400, got {candidate_arm!r}"
+        )
     if not isinstance(checkpoint_id, str) or not checkpoint_id.strip():
         raise P5T4PhaseLookError(
             f"checkpoint_id must be a non-empty string, got {checkpoint_id!r}"
@@ -1442,9 +1451,9 @@ def _main_parser() -> argparse.ArgumentParser:
     p_pair.add_argument("--checkpoint-id", default=CANDIDATE_CHECKPOINT_ID)
     p_pair.add_argument(
         "--candidate-arm",
-        choices=(ARM_CANDIDATE, ARM_CANDIDATE_200, ARM_CANDIDATE_300),
+        choices=(ARM_CANDIDATE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400),
         default=ARM_CANDIDATE,
-        help="candidate arm ledger to pair (0100 step-100 | 0200 step-200 | 0300 step-300)",
+        help="candidate arm ledger to pair (0100 step-100 | 0200 step-200 | 0300 step-300 | 0400 step-400)",
     )
 
     p_dual = sub.add_parser(
@@ -1455,9 +1464,9 @@ def _main_parser() -> argparse.ArgumentParser:
     p_dual.add_argument("--look-step", type=int, default=LOOK_STEP_200)
     p_dual.add_argument(
         "--arm",
-        choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300),
+        choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400),
         required=True,
-        help="arm of this worker: ckpt720 baseline | 0200/0300 candidate (merge-to-dense)",
+        help="arm of this worker: ckpt720 baseline | 0200/0300/0400 candidate (merge-to-dense)",
     )
     p_dual.add_argument("--shard", type=int, choices=(0, 1), required=True)
     p_dual.add_argument("--agent-path", default=None)

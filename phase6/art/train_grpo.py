@@ -446,7 +446,14 @@ async def train_grpo(
             # embed full CanonicalTask payloads in the manifest (no stream1).
             if (
                 train_config.exact_manifest_stream1_task_dir is None
-                and mode not in {"t4_phase_d", "t4_phase_e1", "t4_phase_e2", "t4_phase_e3"}
+                and mode
+                not in {
+                    "t4_phase_d",
+                    "t4_phase_e1",
+                    "t4_phase_e2",
+                    "t4_phase_e3",
+                    "t4_phase_e4",
+                }
             ):
                 raise ValueError(
                     "exact_candidate_manifest_path requires exact_manifest_stream1_task_dir"
@@ -549,6 +556,28 @@ async def train_grpo(
                         f"t4_phase_e3 exact manifest requires group_size_k={PHASE_E3_GROUP_SIZE_K}"
                     )
                 loaded = load_t4_phase_e3_scenarios(manifest_path=exact_manifest_path)
+            elif mode == "t4_phase_e4":
+                from phase6.plan030_p5_t4_phase_e4 import (
+                    PHASE_E4_ART_TRAIN_STEPS,
+                    PHASE_E4_GROUP_SIZE_K,
+                    PHASE_E4_GROUPS_PER_STEP,
+                    load_t4_phase_e4_scenarios,
+                )
+
+                if (
+                    train_config.train_steps != PHASE_E4_ART_TRAIN_STEPS
+                    or train_config.groups_per_step != PHASE_E4_GROUPS_PER_STEP
+                ):
+                    raise ValueError(
+                        "t4_phase_e4 exact manifest requires "
+                        f"train_steps={PHASE_E4_ART_TRAIN_STEPS} and "
+                        f"groups_per_step={PHASE_E4_GROUPS_PER_STEP}"
+                    )
+                if train_config.group_size_k != PHASE_E4_GROUP_SIZE_K:
+                    raise ValueError(
+                        f"t4_phase_e4 exact manifest requires group_size_k={PHASE_E4_GROUP_SIZE_K}"
+                    )
+                loaded = load_t4_phase_e4_scenarios(manifest_path=exact_manifest_path)
             else:
                 from phase6.sr6_c0_range80_manifest_loader import load_range80_scenarios
 
@@ -961,6 +990,7 @@ def _absolute_step_lr(
         "t4_phase_e1",
         "t4_phase_e2",
         "t4_phase_e3",
+        "t4_phase_e4",
     }:
         from phase6.plan030_p5_t4_train_driver import lr_for_step
 
