@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E3 DONE**；100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**E4 TRAINING**（301–400；resume ART 0300 同 run；`TRAIN_STEPS=400`；`HANG_DUMP_SECS=0`；receipt `d7838798…`；源码 `d896d85`）。400 look 收据仍 DRAFT。T5 / holdout / 401+ 未授权。**下一步 = 盯训到 400 硬停**。下一审计点 = **400**。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**；100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**E4 `train_completed`**（0300→**0400**；minloop rc=0；无 139；无 0401）。400 look 收据仍 DRAFT。T5 / holdout / 401+ 未授权。GPU 仍开着（0400 merge 进行中）。**下一步 = 0400 merge 完后请 owner 签 400 look**。下一审计点 = **400**。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -826,6 +826,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-17 | **Owner AUTHORIZE_E4 + AUTHORIZE_COMMIT_E4**（301–400 only）。正式收据 `owner_phase_e4_wave_receipt.json` sha **`d7838798af86b4a5dfed48de8ec1c2821851a586db5598a5fbc946311551f56b`**；`execution_authorized=true`；Rule 2 manifest `cd43389b…`（61 modules）。无小时/DeepSeek/RMB cap。hostname 仍 `TO_BE_VERIFIED_AT_POWER_ON`。400 look 仍 DRAFT | Rule 14 后请 owner 开机 |
 | 2026-08-17 | **Rule 14 publish** E4 `91a0f9fd76d11535f068d85748d21095cbe1e16c`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA | 可以请 owner 开机 |
 | 2026-08-17 | **E4 开训健康**：hostname `autodl-container-1sjfww9jxt-fb1ee491`（不卡）；源码 `d896d85`；resume ART **0300** 同 run `2e3d16996f38-20260812T161331Z`；`TRAIN_STEPS=400`；`HANG_DUMP_SECS=0`；`EXACT_MANIFEST_MODE=t4_phase_e4`；v3 gate 已授权 | 过夜盯训到 400 |
+| 2026-08-17 | **E4 `train_completed`**：0300→**0400**；minloop rc=0；无 139；无 0401；GPU 已空。summary.e4.json 已写。调停 live_calls 6566 / ~¥15.19 / 1 fallback（无 cap）。未自动 look、未自动关机 | 下一步 = 0400 merge + 签 400 look |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
@@ -1145,3 +1146,17 @@ Publish：`91a0f9fd76d11535f068d85748d21095cbe1e16c`（local = `git ls-remote or
 - 收据 sha `d7838798…`；log `/root/autodl-tmp/agentic-gov-p5t4-inputs/phase-e4-execute-d7838798….log`
 
 **未授权：** 401+、自动 look、T5、holdout、关机脚本自动关。训完 400 硬停后再议 400 look。
+
+### 36 — E4 TRAIN DONE（2026-08-17）
+
+**取代 §35 作为现况。** §35 是开训快照，不改写。
+
+- `train_completed`；minloop **rc=0**；无 139；launch pid 1844 已退出
+- 终局 ART **`checkpoints/0400`**；**无 0401**
+- 同一 run `2e3d16996f38-20260812T161331Z`；`summary.e4.json` 已写
+- GPU 已空（1 MiB / 0 apps）；无残留 train/vLLM/NLI
+- 调停：live_calls **6566**，estimated **¥15.19**，failures=1 / local_fallback=1（收据无 cap）
+- **未**发 400 look，**未**写 `r3_r4_jra_clean=true`，**未**自动关机
+- 0400 merge-to-dense 已在主机启动（eval 导数 only）
+
+**下一步：** merge 完测 hash → owner 签 400 look 收据 → 再发 look。R3/R4@400 仍在 look 之后。
