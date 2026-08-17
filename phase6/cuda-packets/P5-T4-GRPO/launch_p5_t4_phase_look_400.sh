@@ -1,40 +1,51 @@
 #!/usr/bin/env bash
-# P5-T4 step-400 look launcher: T3b-style dual worker (owner 2026-08-17, brief §4.3).
+# P5-T4 E4 (step-400) look launcher: 96-task stratified × K8 steering look
+# (owner decision 2026-08-17; consult p5-t4-e4e5-look-96task; W17).
 #
+#   label       = STRATIFIED_96_STEERING_CHECK (NOT a full-dev look)
+#   panel       = frozen 96-task stratified panel (12 cell × 8, family-unique)
+#                 from panel_manifest.json (W16), PINNED by this receipt
 #   every GPU card = ONE worker process running the dense agent + frozen sim
-#                    IN THE SAME PROCESS (T3b same-card shape), NOT the
-#                    step-100 eval-dedicated split (GPU0 sim / GPU1 agent)
-#   shard 0 = first 150 dev tasks (whole K8 groups, 1,200 episodes)
-#   shard 1 = last 150 dev tasks (whole K8 groups, 1,200 episodes)
-#   order   = one arm at a time (--arm ckpt720, then --arm 0400)
-#   0400    = ART 0400 merge-to-dense (candidate; the merge itself is NOT
-#             implemented here — the worker only receives --agent-path and a
-#             failure NEVER falls back to ckpt720).  0400 exists only after
-#             the parallel E4 train wave (301-400) completes; its dense path /
-#             tree hash are TO_BE_MEASURED_AFTER_E4_TRAIN and are pinned by
-#             the unsigned step-400 look receipt, not invented here.
-#   util    = agent 0.45 / sim 0.30 per card (T3b same-card evidence)
+#                    IN THE SAME PROCESS (T3b same-card shape)
+#   shard 0    = first 48 of the 96 frozen tasks (whole K8 groups, 384 episodes)
+#   shard 1    = last 48 of the 96 frozen tasks (whole K8 groups, 384 episodes)
+#   episodes   = 768 + 768 = 1536 live episodes (vs 4,800 full-300; −68%)
+#   arms       = fresh ckpt720 + fresh 0400, one arm at a time; baseline reuse
+#                is PROHIBITED (fresh_both_arms=1, baseline_reuse=0)
+#   order      = one arm at a time (--arm ckpt720, then --arm 0400)
+#   0400       = ART 0400 merge-to-dense (candidate; the merge itself is NOT
+#                 implemented here — the worker only receives --agent-path and
+#                 a failure NEVER falls back to ckpt720).  0400 exists only
+#                 after the E4 train wave (301-400) completes; its dense path /
+#                 tree hash are TO_BE_MEASURED_AFTER_MERGE_AT_POWER_ON and are
+#                 pinned by the unsigned steering-96 look receipt, not invented.
+#   util        = agent 0.45 / sim 0.30 per card (T3b same-card evidence)
 #   concurrency = 8 per card (NOT the step-100 64 split-card number)
-#   seeds   = consumed per request: bind_look_episode_seed(row) ->
-#             SamplingParams.seed (SeededVllmAgentBackend)
+#   seeds       = consumed per request: bind_look_episode_seed(row) ->
+#                 SamplingParams.seed (SeededVllmAgentBackend)
 #   NLI = cpu, adjudicator = remote deepseek-v4-flash
+#   off-peak    = preferred (Beijing peak 09-12 / 14-18 excluded) to cut cost
 # The step-100 look (launch_p5_t4_phase_look.sh / LiveLookRuntime) is untouched.
 #
-# Approval layers (all fail closed, mirroring the step-300 launcher):
+# Approval layers (all fail closed):
 #   L1 owner receipt + dual env vars + --i-have-owner-approval
-#   L2 the E4 look receipt (draft or signed) must authorize look_step400=true and
-#      keep t5_holdout=false / holdout_access=false.  It must NOT require the
-#      step-300 look flag (E4 has moved on) and must NOT require
-#      training=false (the E4 look receipt can legitimately note the E4 wave —
-#      this launcher still never sets a training env).
-#      If present, train_from_dense_merge=true / promote_0300_to_t5=true /
+#   L2 the E4 look receipt (draft or signed) must authorize look_step400=true
+#      and keep t5_holdout=false / holdout_access=false.  It must NOT require
+#      the step-300 look flag and must NOT require training=false.  If the
+#      receipt already carries the STEERING96 amendment (steering_96=true /
+#      document_type ..._STEERING96_DRAFT) its steering pins must hold:
+#      look_episodes==1536, label=STRATIFIED_96_STEERING_CHECK,
+#      baseline_reuse!=true.  Legacy full-400 receipts without those keys
+#      remain acceptable (look_step400 is still required).
+#      train_from_dense_merge=true / promote_0300_to_t5=true /
 #      promote_0400_to_t5=true are rejected outright.
 #   L3 --execute additionally requires PLAN030_P5_T4_PHASE_LOOK_EXECUTE=1
 #      --arm ckpt720|0400 --agent-path PATH --shard 0|1
 #
 # Without --execute this launcher performs the full CPU dry preflight and
 # prints PHASE_LOOK_400_READY (0 CUDA); it never starts training.  This brief
-# (P5-T4 W15) prepares the launcher only — no --execute run is authorized.
+# (P5-T4 W17) prepares the launcher only — no --execute run is authorized
+# (execution_authorized=false until the owner signs the steering-96 receipt).
 set -euo pipefail
 
 ROOT="${REPO_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}"
@@ -138,6 +149,10 @@ fi
 # step-300 look flag (E4 has moved on) and must NOT require training=false
 # (the E4 wave trains 301-400).  If present, train_from_dense_merge=true /
 # promote_0300_to_t5=true / promote_0400_to_t5=true are rejected outright.
+# W17 steering-96 addendum: when the receipt already declares the STEERING96
+# amendment (steering_96=true or document_type ..._STEERING96_DRAFT) its
+# steering pins must hold (look_episodes==1536, label, baseline_reuse!=true).
+# Legacy full-400 receipts carry none of those keys and remain acceptable.
 "$PYTHON_BIN" - <<'PY' || refuse "receipt does not authorize look_step400=true (L2)"
 import json
 import os
@@ -153,8 +168,23 @@ for flag in ("t5_holdout", "holdout_access"):
 for flag in ("train_from_dense_merge", "promote_0300_to_t5", "promote_0400_to_t5"):
     if boundaries.get(flag) is True:
         sys.exit(1)
+# W17 steering-96 addendum (additive, backward compatible).
+steer = boundaries.get("steering_96")
+if steer is not None and steer is not True:
+    sys.exit(1)
+doc_type = str(receipt.get("document_type", ""))
+is_steering = steer is True or "STEERING96" in doc_type
+if is_steering:
+    if receipt.get("label") not in (None, "STRATIFIED_96_STEERING_CHECK"):
+        sys.exit(1)
+    if receipt.get("baseline_reuse") is True or receipt.get("fresh_both_arms") is False:
+        sys.exit(1)
+    budget = receipt.get("budget", {}) or {}
+    if budget.get("look_episodes") not in (None, 1536):
+        sys.exit(1)
 print(
     "look_step400=1 (receipt-bound)",
+    "steering96=" + ("1" if is_steering else "0"),
     "t5_holdout=0 holdout_access=0",
     "no_step300_flag_required no_training_false_required",
     flush=True,
@@ -189,10 +219,13 @@ fi
   || refuse "CPU dry preflight failed (freeze pins / E4 look receipt / agent path)"
 
 echo "PHASE_LOOK_400_READY"
-echo "look_step=400 dev_tasks=300 k=8"
-echo "arms=ckpt720_baseline+0400_candidate one_arm_at_a_time"
+echo "look_step=400 label=STRATIFIED_96_STEERING_CHECK not_full_dev_look=1"
+echo "dev_tasks=96 k=8 (frozen stratified 96-task panel; 12 cell x 8, family-unique)"
+echo "arms=ckpt720_baseline+0400_candidate one_arm_at_a_time fresh_both_arms=1 baseline_reuse=0"
+echo "episodes=768+768=1536 (vs 4800 full-300; steering-96 panel)"
 echo "topology=dual_worker (one GPU per process: dense agent + frozen sim in-process, agent_util=0.45 sim_util=0.30 concurrency=8)"
-echo "shards=150_tasks+1200_episodes_per_card whole_K8_groups"
+echo "shards=48_tasks+384_episodes_per_card whole_K8_groups (96_task_panel)"
+echo "off_peak=preferred (Beijing peak 09-12 / 14-18 excluded; no hour/DeepSeek cap)"
 echo "nli=cpu adjudicator=remote_deepseek-v4-flash"
 echo "reward_binding=sr5-final-prepared-pool-k8-v3-r1"
 echo "0 CUDA (dry path)"

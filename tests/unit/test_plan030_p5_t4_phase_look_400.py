@@ -329,3 +329,124 @@ def test_draft_receipt_unsigned_no_caps_no_fabricated_hashes() -> None:
     # 0400 hashes are placeholders, not fabricated trees
     assert doc["identities"]["source_adapter_0400_tree_sha256"] == "TO_BE_MEASURED_AFTER_E4_TRAIN"
     assert doc["identities"]["dense_0400_tree_sha256"] == "TO_BE_MEASURED_AFTER_E4_TRAIN"
+
+
+# ---------------------------------------------------------------------------
+# 6. W17 steering-96 additive tests (brief §5)
+# ---------------------------------------------------------------------------
+
+STEERING96_DRAFT_RECEIPT = (
+    REPO_ROOT
+    / "phase6/artifacts/plan030_p5_t4_packet_evidence/owner_phase_e4_look_step400_receipt.STEERING96.DRAFT.json"
+)
+
+
+def test_w17_look400_preflight_partition_96_48_48(tmp_path: Path) -> None:
+    """look_step=400 preflight reports the steering-96 partition (96 tasks,
+    48+48 shards, 384+384 episodes)."""
+    report = preflight(receipt_path=STEERING96_DRAFT_RECEIPT, look_step=LOOK_STEP_400)
+    assert report["status"] == "PASS"
+    assert report["panel"] == "96"
+    assert report["look_step"] == 400
+    p = report["partition"]
+    assert p["total_tasks"] == 96
+    assert p["total_episodes"] == 96 * 8 == 768
+    assert p["shard0"]["tasks"] == 48 and p["shard0"]["episodes"] == 384
+    assert p["shard1"]["tasks"] == 48 and p["shard1"]["episodes"] == 384
+    topos = report["topology"]
+    assert topos["panel"] == "96"
+    assert topos["label"] == "STRATIFIED_96_STEERING_CHECK"
+    assert [pr["episodes"] for pr in topos["processes"]] == [384, 384]
+
+
+def test_w17_look200_preflight_still_full_300_150_150() -> None:
+    """Regression: look_step=200 preflight stays the full 300 / 150+150 path."""
+    report = preflight(look_step=LOOK_STEP_200)
+    assert report["status"] == "PASS"
+    assert report["panel"] == "full"
+    assert report["look_step"] == 200
+    p = report["partition"]
+    assert p["total_tasks"] == 300
+    assert p["total_episodes"] == 2400
+    assert p["shard0"]["tasks"] == 150 and p["shard0"]["episodes"] == 1200
+    assert p["shard1"]["tasks"] == 150 and p["shard1"]["episodes"] == 1200
+    assert [pr["episodes"] for pr in report["topology"]["processes"]] == [1200, 1200]
+
+
+def test_w17_steering96_draft_execution_not_authorized() -> None:
+    """The new STEERING96 DRAFT receipt is unsigned and not executable."""
+    doc = json.loads(STEERING96_DRAFT_RECEIPT.read_text(encoding="utf-8"))
+    assert doc["execution_authorized"] is False
+    assert doc["owner_signature"] == "NOT_PRESENT_NOT_FORGED"
+    assert doc["status"] == "DRAFT_NOT_SIGNED_EXECUTION_NOT_AUTHORIZED"
+    assert "STEERING96" in doc["document_type"] and doc["document_type"].endswith("_DRAFT")
+    assert doc["label"] == "STRATIFIED_96_STEERING_CHECK"
+    assert doc["not_full_dev_look"] is True
+    assert doc["supersedes_receipt_sha256"] == "2ded3dbc5c5104ee58112822c15bf86cb83e480510139ba1ed264d366a59327d"
+    assert doc["look"]["look_episodes"] == 1536
+    assert doc["look"]["episodes_per_arm"] == 768
+    assert doc["look"]["n_tasks"] == 96 and doc["look"]["k"] == 8
+    assert doc["look"]["fresh_both_arms"] is True
+    assert doc["look"]["baseline_reuse"] is False
+    assert doc["look"]["off_peak_preferred"] is True
+    assert doc["look"]["panel"]["task_id_list_sha256"] == "d05071cc79325c3b571c370833be62d21d07c0bb7545d36ef4b3580676d7a220"
+    assert doc["look"]["panel"]["manifest_file_sha256"] == "c48f287a3627360f6de65e7128c61c51b35e2bca954537ff93e2987d752f0083"
+    assert doc["look"]["panel"]["manifest_self_sha256"] == "ad68d81101e8c8bffb9950c0f78403bd033eff1b21cea830514c91ed7510981d"
+    b = doc["authorization_boundaries"]
+    assert b["look_step400"] is True and b["training"] is False
+    assert b["steering_96"] is True
+    assert b["t5_holdout"] is False and b["holdout_access"] is False
+    assert b["steps_401_plus"] is False and b["phase_E4_and_beyond"] is False
+    assert b["r3_r4_at_400"] is True and b["r3_r4_executed_by_this_receipt"] is False
+    assert doc["look"]["r3_r4"]["r3_r4_extract"] == "export_collect_schedule"
+    assert doc["look"]["r3_r4"]["r3_r4_slots"] == 192
+    assert doc["identities"]["dense_0400_tree_sha256"] == "TO_BE_MEASURED_AFTER_MERGE_AT_POWER_ON"
+    assert doc["identities"]["source_adapter_0400_tree_sha256"] == "TO_BE_MEASURED_AFTER_MERGE_AT_POWER_ON"
+    assert all(x is None for x in (doc["budget"]["hardcoded_look_hours"], doc["budget"]["deepseek_adjudicator_ceiling_live_calls"], doc["budget"]["deepseek_adjudicator_ceiling_rmb"]))
+    na = doc["not_authorized"]
+    for item in (
+        "launch_or_power_on_under_this_draft",
+        "reuse_step300_ckpt720_baseline_instead_of_rerunning",
+        "t5_final_holdout",
+        "holdout_access",
+        "write_r3_r4_jra_clean_true_without_jra_reattest",
+        "treat_96_steering_look_as_full_300_r2_or_selector",
+        "commit_or_push",
+    ):
+        assert item in na
+
+
+def test_w17_launcher400_dry_run_prints_steering_96(tmp_path: Path) -> None:
+    """steering-96 launcher dry-run prints 96 tasks / 1536 episodes / STEERING_96."""
+    dense = _dense_dir(tmp_path)
+    receipt_sha = hashlib.sha256(STEERING96_DRAFT_RECEIPT.read_bytes()).hexdigest()
+    env = {
+        **os.environ,
+        ENV_OWNER_APPROVAL: "1",
+        ENV_LAUNCH_APPROVAL: "1",
+        "OWNER_RECEIPT": str(STEERING96_DRAFT_RECEIPT),
+        "OWNER_RECEIPT_SHA256": receipt_sha,
+    }
+    result = _run_bash(
+        [
+            str(LAUNCHER_400),
+            "--i-have-owner-approval",
+            "--dry-run",
+            "--arm",
+            "0400",
+            "--shard",
+            "0",
+            "--agent-path",
+            str(dense),
+        ],
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    out = result.stdout
+    assert "PHASE_LOOK_400_READY" in out
+    assert "dev_tasks=96" in out
+    assert "768+768=1536" in out
+    assert "label=STRATIFIED_96_STEERING_CHECK" in out
+    assert "STEERING96" in out.upper()  # steering-96 amendment marker from L2
+    assert "fresh_both_arms=1 baseline_reuse=0" in out
+    assert "48_tasks+384_episodes" in out

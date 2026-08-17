@@ -101,6 +101,17 @@ DUAL_CONCURRENCY_PER_CARD = 8
 FULL_PANEL_TASKS_PER_SHARD = 150
 FULL_PANEL_EPISODES_PER_SHARD = FULL_PANEL_TASKS_PER_SHARD * K  # 1200
 
+# W17 steering-96 (E4/E5 look amendment, decision 2026-08-17): when the E4
+# (step-400) look runs on the frozen 96-task stratified panel it is cut into
+# 48 + 48 task shards (96 x K8 = 768 whole panel; 384 episodes per shard).
+# The 200/300 default full-panel shape (150 + 150 / 1200) is untouched.
+STEERING_96_TASKS_PER_SHARD = 48
+STEERING_96_EPISODES_PER_SHARD = STEERING_96_TASKS_PER_SHARD * K  # 384
+STEERING_96_PANEL_TASKS = 96
+STEERING_96_PANEL_EPISODES = STEERING_96_PANEL_TASKS * K  # 768
+PANEL_FULL = "full"
+PANEL_STEERING_96 = "96"
+
 DEFAULT_OUT_DIR_200 = REPO_ROOT / "phase6/artifacts/plan030_p5_t4_look_step200_driver_v1"
 DEFAULT_SMOKE_EVIDENCE_200 = (
     REPO_ROOT / "phase6/artifacts/plan030_p5_t4_look_evidence/driver_cpu_smoke_200.json"
@@ -118,6 +129,12 @@ __all__ = [
     "ENV_LOOK_DUAL_LIVE",
     "FULL_PANEL_EPISODES_PER_SHARD",
     "FULL_PANEL_TASKS_PER_SHARD",
+    "STEERING_96_EPISODES_PER_SHARD",
+    "STEERING_96_PANEL_EPISODES",
+    "STEERING_96_PANEL_TASKS",
+    "STEERING_96_TASKS_PER_SHARD",
+    "filter_steering_96_schedule",
+    "resolve_dual_panel",
     "LOOK_STEP_200",
     "P5T4LookDualError",
     "DualShardLiveRuntime",
@@ -287,6 +304,66 @@ def partition_identity(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     if sum(result[f"shard{s}"]["episodes"] for s in ("0", "1")) != len(total_ids):
         raise P5T4LookDualError("partition identity episode sum drifted")
     return result
+
+
+# ---------------------------------------------------------------------------
+# W17 steering-96 additive filter (E4/E5 look amendment, additive only)
+# ---------------------------------------------------------------------------
+
+
+def resolve_dual_panel(look_step: int, panel: str | None) -> str:
+    """Decide the dual-worker panel for a look step (W17 additive).
+
+    Explicit ``--panel full|96`` wins; otherwise the default is ``96`` for the
+    step-400 (E4) look and ``full`` for 200/300, keeping the prior default path
+    untouched.
+    """
+    if panel in (PANEL_FULL, PANEL_STEERING_96):
+        return panel
+    if panel is not None:
+        raise P5T4LookDualError(f"panel must be {PANEL_FULL}|{PANEL_STEERING_96}, got {panel!r}")
+    return PANEL_STEERING_96 if int(look_step) == LOOK_STEP_400 else PANEL_FULL
+
+
+def _steering_96_task_ids() -> set[str]:
+    """The frozen 96-task footer task ids (read-only, from the W16 manifest)."""
+    from phase6.plan030_p5_t4_look_96 import build_or_load_manifest
+
+    manifest = build_or_load_manifest()
+    return {str(p["task_id"]) for p in manifest["ordered_tasks"]}
+
+
+def filter_steering_96_schedule(
+    rows: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Filter a full schedule to the frozen 96-task steering panel (W17).
+
+    Pure/additive: consumes whole K8 groups for exactly the 96 frozen task ids
+    (768 rows).  Fail-closed on anything other than 96 tasks / exactly K rows
+    per task.
+    """
+    task_ids = _steering_96_task_ids()
+    if len(task_ids) != STEERING_96_PANEL_TASKS:
+        raise P5T4LookDualError(
+            f"steering-96 panel has {len(task_ids)} tasks, want {STEERING_96_PANEL_TASKS}"
+        )
+    filtered = [dict(r) for r in rows if str(r.get("task_id")) in task_ids]
+    per_task: dict[str, int] = {}
+    for r in filtered:
+        tid = str(r["task_id"])
+        per_task[tid] = per_task.get(tid, 0) + 1
+    if len(per_task) != STEERING_96_PANEL_TASKS or any(
+        c != K for c in per_task.values()
+    ):
+        raise P5T4LookDualError(
+            f"steering-96 filtered set not exactly {STEERING_96_PANEL_TASKS} tasks x K={K}: "
+            f"{len(per_task)} tasks, per-task counts drifted: {sorted(per_task.items())}"
+        )
+    if len(filtered) != STEERING_96_PANEL_EPISODES:
+        raise P5T4LookDualError(
+            f"steering-96 filtered rows {len(filtered)} != {STEERING_96_PANEL_EPISODES} (768)"
+        )
+    return filtered
 
 
 # ---------------------------------------------------------------------------
@@ -793,6 +870,7 @@ def run_shard(
     look_step: int = LOOK_STEP_200,
     agent_path: str | None = None,
     data_dir: Path | None = None,
+    panel: str | None = None,
 ) -> dict[str, Any]:
     """Run one shard of one arm (brief §3.3) — one process, one GPU.
 
@@ -805,6 +883,11 @@ def run_shard(
     A ``backend`` of None selects the deterministic CPU
     ``SyntheticDualLookBackend``; the live path goes through
     ``build_dual_live_backend`` (gated).
+
+    W17 additive: when ``rows`` is None and the resolved panel is ``96``
+    (default for ``look_step==400``), the full 2,400-row schedule is filtered
+    to the frozen 96-task steering panel before partitioning (48+48 tasks /
+    384+384 episodes).  200/300 default to the full 150+150 path untouched.
     """
     if arm not in (ARM_BASELINE, *DUAL_CANDIDATE_ARMS):
         raise P5T4PhaseLookError(
@@ -813,8 +896,11 @@ def run_shard(
     if shard not in (0, 1):
         raise P5T4PhaseLookError(f"shard must be 0|1, got {shard!r}")
     resolved_agent_path = validate_dual_agent_path(arm, agent_path)
+    resolved_panel = resolve_dual_panel(look_step, panel)
     if rows is None:
         schedule_rows = load_arm_schedule(arm, data_dir=data_dir)
+        if resolved_panel == PANEL_STEERING_96:
+            schedule_rows = filter_steering_96_schedule(schedule_rows)
         partition = deterministic_two_worker_partition(schedule_rows)
     else:
         partition = deterministic_two_worker_partition(list(rows))
@@ -830,6 +916,7 @@ def run_shard(
     )
     summary["look_step"] = look_step
     summary["shard"] = shard
+    summary["panel"] = resolved_panel
     summary["shard_tasks"] = len({str(r["task_id"]) for r in shard_rows})
     summary["shard_episodes"] = len(shard_rows)
     summary["topology"] = "t3b_style_dual_worker_one_gpu_per_process"
@@ -1046,13 +1133,22 @@ def verify_dual_look_receipt(
 # ---------------------------------------------------------------------------
 
 
-def dual_topology_identity() -> dict[str, Any]:
+def dual_topology_identity(panel: str | None = None) -> dict[str, Any]:
     """Step-200 dual-worker topology (brief §3.2) — printed by preflight.
 
     Two processes, one GPU each; every process holds dense agent + frozen sim
     in-process.  The step-100 eval-dedicated topology (GPU0 sim / GPU1 agent)
-    is NOT declared here and is left untouched.
+    is NOT declared here and is left untouched.  W17 additive: for the
+    steering-96 panel (``96``) each process reports 48 tasks / 384 episodes
+    instead of the full-panel 150 / 1200; the full-panel default is unchanged.
     """
+    if panel not in (None, PANEL_FULL, PANEL_STEERING_96):
+        raise P5T4LookDualError(f"panel must be {PANEL_FULL}|{PANEL_STEERING_96}, got {panel!r}")
+    steering = panel == PANEL_STEERING_96
+    tasks_per_shard = STEERING_96_TASKS_PER_SHARD if steering else FULL_PANEL_TASKS_PER_SHARD
+    episodes_per_shard = (
+        STEERING_96_EPISODES_PER_SHARD if steering else FULL_PANEL_EPISODES_PER_SHARD
+    )
     return {
         "mode": "t3b_style_dual_worker",
         "gpu_per_process": 1,
@@ -1061,18 +1157,20 @@ def dual_topology_identity() -> dict[str, Any]:
         "agent_gpu_util": DUAL_AGENT_GPU_UTIL,
         "sim_gpu_util": DUAL_SIM_GPU_UTIL,
         "concurrency_per_card": DUAL_CONCURRENCY_PER_CARD,
+        "panel": PANEL_STEERING_96 if steering else PANEL_FULL,
+        "label": "STRATIFIED_96_STEERING_CHECK" if steering else "full_300_dev_look",
         "processes": [
             {
                 "shard": 0,
                 "gpu": 0,
-                "tasks_full_panel": FULL_PANEL_TASKS_PER_SHARD,
-                "episodes_full_panel": FULL_PANEL_EPISODES_PER_SHARD,
+                "tasks": tasks_per_shard,
+                "episodes": episodes_per_shard,
             },
             {
                 "shard": 1,
                 "gpu": 1,
-                "tasks_full_panel": FULL_PANEL_TASKS_PER_SHARD,
-                "episodes_full_panel": FULL_PANEL_EPISODES_PER_SHARD,
+                "tasks": tasks_per_shard,
+                "episodes": episodes_per_shard,
             },
         ],
         "arm_schedule": "one_arm_at_a_time_ckpt720_then_0200_merge_to_dense",
@@ -1096,11 +1194,18 @@ def preflight(
     agent_path: str | None = None,
     shard: int | None = None,
     look_step: int = LOOK_STEP_200,
+    panel: str | None = None,
 ) -> dict[str, Any]:
     """CPU dry preflight (brief §3.5): freeze pins + look receipt + agent path +
-    dual topology + partition identity.  No CUDA, no LLM construction."""
+    dual topology + partition identity.  No CUDA, no LLM construction.
+
+    W17 additive: when ``look_step==400`` (or explicit ``--panel 96``) the
+    partition identity is computed on the frozen 96-task steering panel
+    (96 tasks -> 48+48 shards / 384+384 episodes); 200/300 stay 300 / 150+150.
+    """
     if shard is not None and shard not in (0, 1):
         raise P5T4PhaseLookError(f"shard must be 0|1, got {shard!r}")
+    resolved_panel = resolve_dual_panel(look_step, panel)
     pins = verify_look_freeze_pins(data_dir=data_dir, packet_path=packet_path)
     result: dict[str, Any] = {
         "status": "PASS",
@@ -1110,7 +1215,9 @@ def preflight(
         "packet_sha256": pins["packet_sha256"],
         "reward_binding_id": pins["reward_binding_id"],
         "reward_config_sha256": pins["reward_config_sha256"],
-        "topology": dual_topology_identity(),
+        "panel": resolved_panel,
+        "look_step": int(look_step),
+        "topology": dual_topology_identity(panel=resolved_panel),
     }
     if receipt_path is not None:
         doc = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
@@ -1125,9 +1232,13 @@ def preflight(
         result["agent_path"] = validate_dual_agent_path(arm, agent_path)
     if shard is not None:
         result["shard"] = int(shard)
-    # The 200 look reuses the same 2,400-row schedule (same seed table, §2.2);
-    # the partition identity is computed from it (whole K8 groups, exact halves).
+    # The look reuses the same 2,400-row schedule (same seed table, §2.2); the
+    # partition identity is computed from it (whole K8 groups, exact halves).
+    # W17 additive: for the steering-96 panel the schedule is first filtered to
+    # the frozen 96 tasks, so identity reports 96 / 48+48 / 384+384.
     schedule = load_arm_schedule(ARM_CANDIDATE, data_dir=data_dir)
+    if resolved_panel == PANEL_STEERING_96:
+        schedule = filter_steering_96_schedule(schedule)
     result["partition"] = partition_identity(schedule)
     return result
 
@@ -1155,12 +1266,16 @@ def _main_parser() -> argparse.ArgumentParser:
     p_pre.add_argument("--agent-path", default=None)
     p_pre.add_argument("--shard", type=int, choices=(0, 1), default=None)
     p_pre.add_argument("--look-step", type=int, default=LOOK_STEP_200)
+    p_pre.add_argument("--panel", choices=(PANEL_FULL, PANEL_STEERING_96), default=None,
+        help="task panel: 96 (steering) or full (default: 400->96, else full)")
 
     p_run = sub.add_parser(
         "run-shard",
         help="run one shard of one arm on one GPU (dense agent + frozen sim in-process)",
     )
     p_run.add_argument("--look-step", type=int, default=LOOK_STEP_200)
+    p_run.add_argument("--panel", choices=(PANEL_FULL, PANEL_STEERING_96), default=None,
+        help="task panel: 96 (steering) or full (default: 400->96, else full)")
     p_run.add_argument("--arm", choices=(ARM_BASELINE, ARM_CANDIDATE_200, ARM_CANDIDATE_300, ARM_CANDIDATE_400), required=True)
     p_run.add_argument("--shard", type=int, choices=(0, 1), required=True)
     p_run.add_argument("--agent-path", default=None)
@@ -1199,6 +1314,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 agent_path=args.agent_path,
                 shard=args.shard,
                 look_step=args.look_step,
+                panel=args.panel,
             )
             print(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False))
             return 0
@@ -1221,6 +1337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 look_step=args.look_step,
                 agent_path=args.agent_path,
                 data_dir=args.data_dir,
+                panel=args.panel,
             )
             print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
             return 0

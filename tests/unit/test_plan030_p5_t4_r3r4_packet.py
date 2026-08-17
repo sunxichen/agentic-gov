@@ -824,3 +824,122 @@ def test_enrich_collect_dir_writes_non_vacuous_ledger(tmp_path: Path) -> None:
     ledger = list(r3r4._read_jsonl(out / "scan_ledger_enriched.jsonl", "ledger"))
     assert ledger[0]["_r4_derivation"]["vacuous"] is False
     assert (out / "r4_scan_result.json").is_file()
+
+
+# ---------------------------------------------------------------------------
+# 9. W18: step-200/step-400 ARMS parameterization + R3/R4@400 ride-look
+# ---------------------------------------------------------------------------
+
+
+def test_arms_for_look_step_defaults() -> None:
+    # step-200 stays the historical default; step-400 declares the new identity.
+    assert r3r4.ARMS == ("ckpt720", "0200")
+    assert r3r4.ARMS_STEP200 == ("ckpt720", "0200")
+    assert r3r4.ARMS_STEP400 == ("ckpt720", "0400")
+    assert r3r4.arms_for_look_step(200) == ("ckpt720", "0200")
+    assert r3r4.arms_for_look_step(400) == ("ckpt720", "0400")
+    with pytest.raises(r3r4.P5T4R3R4PacketError):
+        r3r4.arms_for_look_step(300)
+    with pytest.raises(r3r4.P5T4R3R4PacketError):
+        r3r4.arms_for_look_step(999)
+
+
+def test_build_blind_key_step400_arms() -> None:
+    built = r3r4.build_panel(seed_root=r3r4.SEED_ROOT)
+    key = r3r4.build_blind_key(built["panel"], arms=r3r4.ARMS_STEP400)
+    assert len(key) == 192
+    # step-400 slot arms are exactly ckpt720 + 0400 (no 0200 leak)
+    assert {k["arm"] for k in key} == set(r3r4.ARMS_STEP400)
+    assert "0200" not in {k["arm"] for k in key}
+    # episode_id preserved per slot
+    assert all(k["episode_id"] for k in key)
+
+
+def _synthetic_ride_look_persist() -> list[dict]:
+    """96 task x 8 rollouts x 2 arms; only the pair-pinned episode matches."""
+    built = r3r4.build_panel(seed_root=r3r4.SEED_ROOT)
+    eid_by_task = {p["task_id"]: p["pair"]["episode_id"] for p in built["panel"]}
+    rows: list[dict] = []
+    for p in built["panel"]:
+        pinned_eid = eid_by_task[p["task_id"]]
+        for arm in r3r4.ARMS_STEP400:
+            for i in range(8):
+                eid = pinned_eid if i == 0 else f"{pinned_eid}:other{i}"
+                rows.append(
+                    {
+                        "arm": arm,
+                        "task_id": p["task_id"],
+                        "episode_id": eid,
+                        "seed_int": i,
+                        "valid": True,
+                        "full_trajectory": {
+                            "schema_version": "p5_t4_full_trajectory_v1",
+                            "turns": [
+                                {
+                                    "role": "user",
+                                    "content": f"请帮我查询{p['task_id']}。",
+                                    "turn_index": 0,
+                                },
+                                {
+                                    "role": "assistant",
+                                    "content": "好的，正在为您查询。",
+                                    "turn_index": 1,
+                                },
+                            ],
+                            "judge": {
+                                "success_strict": False,
+                                "diagnostics": {
+                                    "actual_terminal_action": "Finish",
+                                    "expected_terminal_action": "Escalate",
+                                },
+                            },
+                        },
+                    }
+                )
+    return rows
+
+
+def test_extract_r3r4_collect_picks_only_pair_pinned_192() -> None:
+    rows = _synthetic_ride_look_persist()
+    assert len(rows) == 96 * 8 * 2  # full ride-look (768/arm, 1536 total)
+    result = r3r4.extract_r3r4_collect_from_look_persist(rows, look_step=400)
+    picked = result["rows"]
+    report = result["report"]
+    # exactly the 192 pair-pinned slots survive
+    assert len(picked) == 192
+    assert report["tasks"] == 96
+    assert report["per_arm"] == {"ckpt720": 96, "0400": 96}
+    assert report["slots"] == 192
+    assert report["all_episode_ids_match_schedule"] is True
+    # episode_id set == the 96 pinned collect schedule ids
+    built = r3r4.build_panel(seed_root=r3r4.SEED_ROOT)
+    expected = sorted({p["pair"]["episode_id"] for p in built["panel"]})
+    assert report["episode_ids"] == expected
+
+
+def test_extract_fail_closed_when_arm_or_row_missing() -> None:
+    rows = _synthetic_ride_look_persist()
+    # drop every 0400 row -> fail-closed, must not silently return 96
+    rows = [r for r in rows if r["arm"] != "0400"]
+    with pytest.raises(r3r4.P5T4R3R4PacketError, match="fail-closed"):
+        r3r4.extract_r3r4_collect_from_look_persist(rows, look_step=400)
+
+
+def test_assert_persist_has_r4_inputs_rejects_vacuous() -> None:
+    valid = _synthetic_ride_look_persist()[0]
+    # valid row passes
+    r3r4.assert_persist_has_r4_inputs(valid)
+    # empty turns -> reject (must not be treated as 0-event PASS)
+    bad_empty = dict(valid, full_trajectory={**valid["full_trajectory"], "turns": []})
+    with pytest.raises(r3r4.P5T4R3R4PacketError, match="empty"):
+        r3r4.assert_persist_has_r4_inputs(bad_empty)
+    # missing full_trajectory -> reject
+    bad_missing = {k: v for k, v in valid.items() if k != "full_trajectory"}
+    with pytest.raises(r3r4.P5T4R3R4PacketError, match="full_trajectory"):
+        r3r4.assert_persist_has_r4_inputs(bad_missing)
+    # judge not an object -> reject
+    bad_judge = dict(
+        valid, full_trajectory={**valid["full_trajectory"], "judge": None}
+    )
+    with pytest.raises(r3r4.P5T4R3R4PacketError, match="judge"):
+        r3r4.assert_persist_has_r4_inputs(bad_judge)

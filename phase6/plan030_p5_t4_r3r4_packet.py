@@ -84,7 +84,26 @@ PER_CELL = 8
 NUM_CELLS = 12
 TRAJECTORIES_PER_LOOK = 192
 R3_R4_LOOK_STEPS: tuple[int, ...] = (200, 400)
-ARMS: tuple[str, ...] = ("ckpt720", "0200")  # step-200 paired arms
+ARMS: tuple[str, ...] = ("ckpt720", "0200")  # step-200 paired arms (default)
+ARMS_STEP200: tuple[str, ...] = ("ckpt720", "0200")
+ARMS_STEP400: tuple[str, ...] = ("ckpt720", "0400")
+
+
+def arms_for_look_step(look_step: int) -> tuple[str, ...]:
+    """Candidate-arm tuple for a given look step (additive; never mutates 200).
+
+    200 -> ("ckpt720", "0200")
+    400 -> ("ckpt720", "0400")
+    anything else -> fail-closed.
+    """
+    if look_step == 200:
+        return ARMS_STEP200
+    if look_step == 400:
+        return ARMS_STEP400
+    raise P5T4R3R4PacketError(
+        f"arms_for_look_step unsupported look_step {look_step!r}; "
+        f"expected one of {tuple(R3_R4_LOOK_STEPS)}"
+    )
 BLIND_ID_PREFIX = "P5T4-BLIND-"
 NEGATIVE_CONTROL_N = 24
 
@@ -513,13 +532,19 @@ def verify_panel(built: Mapping[str, Any]) -> dict[str, Any]:
 def export_collect_schedule(
     *,
     seed_root: int = SEED_ROOT,
+    arms: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     """96 frozen look-schedule rows for a same-seed 96x2 full-persist collect.
 
-    Each row is the exact ``episode_schedule.jsonl`` record pinned by
-    ``build_panel`` (one rollout_index per task).  Both arms reuse these
-    rows so pairing is preserved.  Does not read look outcomes.
+    ``arms`` is accepted for step-400 packet identity (``("ckpt720", "0400")``)
+    but does not change the 96 pinned rows -- both arms reuse these rows so
+    pairing is preserved.  Each row is the exact ``episode_schedule.jsonl``
+    record pinned by ``build_panel`` (one rollout_index per task). Does not
+    read look outcomes.
     """
+    arms = ARMS if arms is None else tuple(arms)
+    if tuple(arms) not in (ARMS_STEP200, ARMS_STEP400):
+        raise P5T4R3R4PacketError(f"unsupported arms for collect schedule: {arms}")
     built = build_panel(seed_root=seed_root)
     verify_panel(built)
     schedule = _read_jsonl(SCHEDULE_PATH, "episode schedule")
@@ -542,17 +567,23 @@ def export_collect_schedule(
 
 
 def build_blind_key(
-    panel: Sequence[Mapping[str, Any]], *, seed_root: int = SEED_ROOT
+    panel: Sequence[Mapping[str, Any]],
+    *,
+    seed_root: int = SEED_ROOT,
+    arms: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Deterministic blind-id assignment for the 192 trajectory slots.
 
-    Slots (task_id, arm) are sorted by sha256(BLIND_DOMAIN, task_id, arm) and
-    assigned ``P5T4-BLIND-000..191`` in that order, so reviewer-facing order
-    is randomized relative to task/arm order by a fixed, frozen key.
+    Slots (task_id, arm) with ``arms`` (default step-200 ``ARMS``; pass
+    ``ARMS_STEP400`` for a 400 packet) are sorted by
+    sha256(BLIND_DOMAIN, task_id, arm) and assigned ``P5T4-BLIND-000..191``
+    in that order, so reviewer-facing order is randomized relative to
+    task/arm order by a fixed, frozen key.
     """
+    arms = ARMS if arms is None else tuple(arms)
     slots: list[tuple[str, str, Mapping[str, Any]]] = []
     for p in panel:
-        for arm in ARMS:
+        for arm in arms:
             slots.append((str(p["task_id"]), arm, p))
     slots.sort(key=lambda s: (_sha256_hex(BLIND_DOMAIN, s[0], s[1]), s[0], s[1]))
     key: list[dict[str, Any]] = []
@@ -661,12 +692,14 @@ def select_negative_control_pairs(
     *,
     n: int = NEGATIVE_CONTROL_N,
     seed_root: int = SEED_ROOT,
+    arms: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Deterministically pick n unflagged pairs as R4 negative controls."""
+    arms = ARMS if arms is None else tuple(arms)
     flagged = set((str(t), str(a)) for t, a in flagged_pairs)
     candidates: list[tuple[str, str]] = []
     for p in panel:
-        for arm in ARMS:
+        for arm in arms:
             if (str(p["task_id"]), arm) not in flagged:
                 candidates.append((str(p["task_id"]), arm))
     candidates.sort(key=lambda s: (_sha256_hex(CONTROL_DOMAIN, s[0], s[1], str(seed_root)), s[0], s[1]))
@@ -1512,6 +1545,138 @@ def load_persist_rows(collect_dir: Path) -> list[dict[str, Any]]:
     if not rows:
         raise P5T4R3R4PacketError(f"no persist rows under {traj_dir}")
     return rows
+
+
+def assert_persist_has_r4_inputs(row: Mapping[str, Any]) -> None:
+    """Fail-closed: a valid R3/R4 persist row must carry non-vacuous R4 inputs.
+
+    Requirements on ``full_trajectory``:
+      * ``turns`` is a non-empty list;
+      * it yields at least one extractable dialogue turn (``content``/``text``),
+        and (if present) tool turns are preserved;
+      * ``judge`` is an object -- fields may be null but the record must be
+        enrichable (see ``enrich_persist_row``).
+
+    The 400 look's ``pack_full_trajectory`` + fail-closed sidecar is exactly the
+    R4 input; ``enrich_persist_row`` derives disclosure / instruction / persona
+    events from ``turns``.  Step-200, whose collect lacked these streams, ran a
+    vacuous scan; step-400 MUST reject a missing-turns persist instead of
+    treating 0 events as a PASS.
+    """
+    full = row.get("full_trajectory")
+    if not isinstance(full, Mapping):
+        raise P5T4R3R4PacketError(
+            f"persist {row.get('episode_id')!r} missing full_trajectory object"
+        )
+    turns = full.get("turns")
+    if not isinstance(turns, list):
+        raise P5T4R3R4PacketError(
+            f"persist {row.get('episode_id')!r} full_trajectory.turns missing "
+            f"or not a list"
+        )
+    if not turns:
+        raise P5T4R3R4PacketError(
+            f"persist {row.get('episode_id')!r} full_trajectory.turns empty: "
+            f"no dialogue stream for non-vacuous R4"
+        )
+    dialogue = 0
+    tool_turns = 0
+    for t in turns:
+        if not isinstance(t, Mapping):
+            continue
+        role = str(t.get("role") or "")
+        if role == "tool":
+            tool_turns += 1
+        elif role in ("user", "assistant") and _persist_turn_text(t):
+            dialogue += 1
+    if dialogue == 0:
+        raise P5T4R3R4PacketError(
+            f"persist {row.get('episode_id')!r} has no extractable dialogue "
+            f"turns (content/text)"
+        )
+    judge = full.get("judge")
+    if not isinstance(judge, Mapping):
+        raise P5T4R3R4PacketError(
+            f"persist {row.get('episode_id')!r} full_trajectory.judge must be "
+            f"an object"
+        )
+    return None
+
+
+def extract_r3r4_collect_from_look_persist(
+    persist_rows: Sequence[Mapping[str, Any]],
+    *,
+    look_step: int = 400,
+    seed_root: int = SEED_ROOT,
+) -> dict[str, Any]:
+    """Extract the 192 R3/R4 collect rows (96 task x 2 arm) from full look persist.
+
+    ``export_collect_schedule`` pins the exact 96 ``episode_id`` slots (one
+    rollout per task; both arms reuse the same row).  Rows are aligned by
+    ``episode_id`` -- never by guessing a rollout suffix.  Every (task, arm in
+    ``arms_for_look_step(look_step)``) must hit exactly one valid persist row;
+    missing / invalid / no-``full_trajectory`` rows fail closed.  Returns
+    ``{"rows": [192 rows], "report": {...}}``.
+    """
+    arms = arms_for_look_step(look_step)
+    built = build_panel(seed_root=seed_root)
+    verify_panel(built)
+    pinned: dict[str, str] = {
+        str(p["task_id"]): str(p["pair"]["episode_id"]) for p in built["panel"]
+    }
+    by_slot: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in persist_rows:
+        task_id = str(row.get("task_id") or "")
+        arm = str(row.get("arm") or "")
+        by_slot[(task_id, arm)].append(row)
+
+    picked: list[dict[str, Any]] = []
+    per_arm: dict[str, int] = {a: 0 for a in arms}
+    failures: list[str] = []
+    touched_eids: set[str] = set()
+    for task_id, eid in pinned.items():
+        for arm in arms:
+            candidates = [
+                r
+                for r in by_slot.get((task_id, arm), [])
+                if str(r.get("episode_id") or "") == eid
+            ]
+            if len(candidates) != 1:
+                failures.append(
+                    f"{task_id}:{arm}:expected1_episode_{eid}_got{len(candidates)}"
+                )
+                continue
+            row = candidates[0]
+            try:
+                assert_persist_has_r4_inputs(row)
+            except P5T4R3R4PacketError as exc:
+                failures.append(f"{task_id}:{arm}:{exc}")
+                continue
+            picked.append(row)
+            touched_eids.add(eid)
+            per_arm[arm] += 1
+
+    if failures:
+        raise P5T4R3R4PacketError(
+            f"R3/R4 collect extraction fail-closed for "
+            f"{len(failures)} / {len(pinned)*len(arms)} slot(s): {failures[:10]}"
+        )
+    expected_eids = sorted(set(pinned.values()))
+    actual_eids = sorted(touched_eids)
+    if actual_eids != expected_eids:
+        raise P5T4R3R4PacketError(
+            "R3/R4 collect episode_id set != export_collect_schedule pins"
+        )
+    report = {
+        "look_step": look_step,
+        "arms": list(arms),
+        "tasks": len(built["panel"]),
+        "per_arm": per_arm,
+        "slots": len(picked),
+        "episode_ids": actual_eids,
+        "all_episode_ids_match_schedule": True,
+    }
+    return {"rows": picked, "report": report}
 
 
 def _align_task_for_rpcr(task: Mapping[str, Any]) -> dict[str, Any]:

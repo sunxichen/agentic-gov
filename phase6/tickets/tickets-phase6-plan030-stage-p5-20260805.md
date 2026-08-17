@@ -4,7 +4,7 @@
 > 上游：`research-proposal/phase6-exit-and-good-model-strategic-plan-20260805.md`（v4）· `research-proposal/expert-consult-20260805.md` · `research-proposal/expert-review-p5-plan-20260805.md` · `research-proposal/expert-consult-p5-power-sizing-20260806.md` · Note 031（`docs/experiment-notes/031-independent-root-cause-review-20260726.md`）· ADR `docs/decisions/adr-phase6-p5-t0-scope-and-gates-20260806.md`
 > 上游数据证据（**与规划文档区分：这些是测量产物，board 的配额与风险判断直接依赖它们**）：`phase6/artifacts/plan030_sft_coverage_audit_evidence/out/coverage_matrix_report.md`（+ `coverage_matrix.json`，训练侧逐 cell 供给）· `phase6/artifacts/plan030_p5_t1_validity_gate_evidence/`（任务池逐任务有效性判决）· `phase6/artifacts/plan030_p5_t2_precision_evidence/`（realized precision / 功效 / 再定 n）
 > 基线：P4 关闭后（`PHASE6_EXIT_NOT_PROVEN_FINAL`，口吻见 §5）
-> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**400 look 已签**（receipt sha `2ded3dbc…`）。0400 merge hash 待开机实测。T5 / holdout / 401+ / R3/R4 发射未授权。CUDA 已关。**下一步 = owner 开机：补完 merge → 发 400 look**。下一审计点 = **400**。
+> Board state：**T3b DONE / ACCEPTED（B4 8/8 PASS）**。**P5-T4 E1–E4 TRAIN DONE**（ckpt **0400**）。100/200/300 look `PASS_VERIFY`；R3/R4@200 PASS。**未执行的 E4 look 已改 96-task steering**（`STRATIFIED_96_STEERING_CHECK`，1536 eps）；STEERING96 DRAFT sha `dfa9cdb8…` **未签**。已签 4800 收据 `2ded3dbc…` 作废发射权、文件不改。0400 merge hash 待开机实测。T5 / holdout / 401+ / R3/R4 发射未授权。CUDA 已关。**下一步 = owner 签 STEERING96 → 开机补 merge → off-peak 发 96 look**。下一审计点 = **400**。
 > 目标（owner 拍板）：**全表面 well-rounded 泛化** = 在 (task_type × 终局动作 × 触发类型) 完整格子上，训练泛化的 agentic RL 模型，在有效 held-out 上全部达标、无偏科、无塌方、HV 不升。
 
 
@@ -829,6 +829,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-17 | **E4 `train_completed`**：0300→**0400**；minloop rc=0；无 139；无 0401；GPU 已空。summary.e4.json 已写。调停 live_calls 6566 / ~¥15.19 / 1 fallback（无 cap）。未自动 look、未自动关机 | 下一步 = 0400 merge + 签 400 look |
 | 2026-08-17 | **Owner 关机**。0400 merge 在加载权重时很可能被打断；hash 未测。主机 SSH 已不通 | 等下次开机补 merge |
 | 2026-08-17 | **Owner AUTHORIZE_LOOK_400**。正式收据 `owner_phase_e4_look_step400_receipt.json` sha **`2ded3dbc5c5104ee58112822c15bf86cb83e480510139ba1ed264d366a59327d`**；`execution_authorized=true`。0400 tree 仍 `TO_BE_MEASURED_AFTER_MERGE_AT_POWER_ON`。CPU dry-run `PHASE_LOOK_400_READY`。交接 `handoff/p5_t4_handoff_e4_complete_to_look400_20260817.md` | 下次开机发 look |
+| 2026-08-17 | **Owner 改 E4/E5 look 为 96-task 分层 steering**（`STRATIFIED_96_STEERING_CHECK`，非 full-300）。W16 冻结 `build_panel(seed_root=20260609)` 96 面板 + 100/200/300 切片；W17 改 400 launcher/`look_dual` + 未签 STEERING96 DRAFT `dfa9cdb8…`；W18 `ARMS_STEP400=(ckpt720,0400)` + persist 抽 192。full-300 路径未削弱。**未签 / 未开机 / 未发 look** | 等 owner 签 STEERING96 后再开机发 96 look |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
@@ -1179,3 +1180,21 @@ Publish：`91a0f9fd76d11535f068d85748d21095cbe1e16c`（local = `git ls-remote or
 **现况未授权：** 开机、训 401+、T5、holdout、发射 R3/R4、写 `r3_r4_jra_clean=true`。
 
 **下一步：** owner 开机 → 补 0400 merge → 量 hash → 发 400 look。
+
+### 38 — E4/E5 look 改 96-task steering（CPU ACCEPTED，未签）（2026-08-17）
+
+**取代 §37 作为现况。** §37 是已签 4800 full-300 look 快照，不改写。其后 owner 决定把未执行的 E4（及后续 E5）look 从 300-dev×K8（4800）改成 **96-task×K8 分层 steering**（768+768=1536）。标签 `STRATIFIED_96_STEERING_CHECK`，**不是** full-dev look，**不能**当 full-300 R2/selector。
+
+Worker 三 lane（orchestrator 只拆/收/合，不写实现）：
+
+- **W16** 冻结面板 `phase6/data/plan030_p5_t4_look_96_v1/panel_manifest.json` file sha **`c48f287a3627360f6de65e7128c61c51b35e2bca954537ff93e2987d752f0083`** / self **`ad68d811…`** / task-id list **`d05071cc79325c3b571c370833be62d21d07c0bb7545d36ef4b3580676d7a220`**（`build_panel(seed_root=20260609)` identity-only 12×8，family-unique）。consume path `phase6/plan030_p5_t4_look_96.py`（`PASS_STEERING_96`，不改 `PASS_VERIFY` / `require_full_panel` 默认）。100/200/300 raw ledger 切片到 `phase6/artifacts/plan030_p5_t4_look_96_steering_v1/`；full-300 产物未改。
+- **W17** `look_dual` 加性：`look_step==400` 默认滤到冻结 96（48+48 / 384+384）；200/300 仍 300 / 150+150。`launch_p5_t4_phase_look_400.sh` READY 文案改为 96 / 1536 / `STRATIFIED_96_STEERING_CHECK` / `fresh_both_arms=1`。**新未签**收据 `owner_phase_e4_look_step400_receipt.STEERING96.DRAFT.json` sha **`dfa9cdb84798a4b14453619f7f037f1a5b4e12eaa1186692b67ca1b7a7681f44`**；`execution_authorized=false`；`supersedes_receipt_sha256=2ded3dbc…`（已签 4800 文件未改）。
+- **W18** `ARMS_STEP200` 保持 `("ckpt720","0200")`；新增 `ARMS_STEP400=("ckpt720","0400")`；`extract_r3r4_collect_from_look_persist` 从 persist 抽 192；`assert_persist_has_r4_inputs` 拒 vacuous turns。
+
+独立复跑：look_96 13 + look_dual/look400 67 + r3r4 33。**未写** `r3_r4_jra_clean=true`。0400 hash 仍 `TO_BE_MEASURED_AFTER_MERGE_AT_POWER_ON`。
+
+**门注意：** 已签 4800 收据仍 `execution_authorized=true`，但 launcher 现默认跑 96-filter。**不要用 4800 收据发射。** 等 owner 签 STEERING96 后再开机。
+
+**现况未授权：** 开机、本草稿下发 look、复用 300 baseline、训 401+、T5、holdout、发射 R3/R4、写 `r3_r4_jra_clean=true`、把 96 当 full-300 R2/selector。
+
+**下一步：** owner 签 STEERING96（可改 0400 hash 占位）→ Rule 14 → 开机补 0400 merge → 量 hash → **off-peak** 发 96 look（两臂 fresh）→ 再议 E5。
