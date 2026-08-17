@@ -820,6 +820,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-17 | **E3 关闭交接** `phase6/handoff/p5_t4_handoff_e3_look300_complete_to_e4_20260817.md`。新 orchestrator：CPU 做 E4 packet → owner 签 → Rule 14 后再开机训 301–400 | 未签 E4；未开机 |
 | 2026-08-17 | **Rule 14 publish** E3 closeout `ae3053d039045b46ab7a90dcaee270a52359e70f`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA | 本地=远端 |
 | 2026-08-17 | **补更新任务表 / 验收账本 P5-T4 状态格**：从「E3 收据未签」改为 **E3 CLOSED；E4 收据未签**（与顶部 board state / 交接一致） | 表头不再误导 |
+| 2026-08-17 | **加执行记录 §32**（E3 训完 + 300 look + E4 门）。§31 保持 8-16 草稿快照不改写 | 文末现况不再停在「E3 未签」 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
@@ -1068,3 +1069,22 @@ W13（Pi `opencode-go/deepseek-v4-flash` high）照 E2 抄出 E3；R2 reviewer�
 - 签字前：Rule 2 填 `executed_module_digests`；hostname 开机当场核；replacement reserve 在 launch 时量剩余（不 reset 1600 池）
 
 **未授权：** 签字、commit/push、开机、E3 训、300 look、T5、holdout、301+。
+
+### 32 — E3 训完 + 300 look PASS_VERIFY + E4 门（2026-08-17）
+
+**取代 §31 作为现况。** §31 是 2026-08-16 的 CPU 草稿快照，不改写。其后：owner 签 E3、commit+push、开机训到 0300、300 look、双专家 E4 门、关机、交接。权威下一步：`phase6/handoff/p5_t4_handoff_e3_look300_complete_to_e4_20260817.md`。
+
+已完成（相对 §31）：
+
+- 正式 E3 训收据 `owner_phase_e3_wave_receipt.json` sha **`2243feb4…`**；`execution_authorized=true`；Rule 2 manifest `7e223751…`
+- publish `5c2adf51…` 后开训；resume ART **0200** 同 run `2e3d16996f38-20260812T161331Z`；`TRAIN_STEPS=300`；`HANG_DUMP_SECS=0`
+- **E3 `train_completed`**：0200→**0300**；minloop rc=0；无 139
+- 0300 merge-to-dense（只服务 look）：adapter `dffb111d…` / dense `164313fe…` / base `259e038a…`
+- look 收据 `owner_phase_e3_look_step300_receipt.json` sha **`d0906be5…`**
+- **300 look `PASS_VERIFY`**：两臂 2400+2400；pair 300；look sha `9aa4d5cb…` / analysis `3ba5d996…` / lineage `f770870c…`。Δ **+27.9pp**（0.558→0.837）。R2 无红。format 门过；HV 仍 `PROMOTION_INELIGIBLE`。`r3_r4_jra_clean=false`。选择器 `NO_T5_CANDIDATE`
+- 双独立 expert（Sol / Flash）：**E4 YES WITH CAVEATS**。咨询 `research-proposal/expert-consult-p5-t4-e3-look300-e4-gate-{sol,flash}-20260817.md`
+- CUDA `/usr/bin/shutdown` 2026-08-17T03:00Z。worktree 无残留。closeout `ae3053d` / 其后 tip 以 `ls-remote` 为准
+
+**现况未授权：** E4 签字、开机、训 301+、400 look、T5、holdout、写 `r3_r4_jra_clean=true`、在 300 补做 R3/R4。
+
+**下一步：** CPU 起草 E4 packet（301–400 only，resume ART 0300，不用 dense）→ owner 签 → Rule 14 后再开机。R3/R4 下一到期仍是 **400**。
