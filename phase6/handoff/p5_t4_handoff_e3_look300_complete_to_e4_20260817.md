@@ -24,7 +24,7 @@ Board：`phase6/tickets/tickets-phase6-plan030-stage-p5-20260805.md`
 
 | 项 | 值 |
 |---|---|
-| 分支 | `sunxichen/phase6-rl-exp`（以本交接后的 origin tip 为准；见 board changelog 的 publish SHA） |
+| 分支 | `sunxichen/phase6-rl-exp`；E3 closeout **`ae3053d039045b46ab7a90dcaee270a52359e70f`**（`git ls-remote` 已核） |
 | Membership | `phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl` sha `8fbc21c1…`（train 1800 / **dev 300** / holdout 1000） |
 | Holdout | **T4 禁止**（`HOLDOUT_ACCESS_IN_T4=false`） |
 | Reward | v3 terminal-gated；binding `sr5-final-prepared-pool-k8-v3-r1`；config sha `5482babb…` |

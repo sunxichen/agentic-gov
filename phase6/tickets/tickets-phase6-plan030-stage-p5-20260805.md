@@ -818,6 +818,7 @@ docstring 已声明排除既有 out-of-scope 错误），或保持红并在 ledg
 | 2026-08-17 | **CUDA 关机** `/usr/bin/shutdown` ≈ 03:00Z / 11:00 CST。轨迹 sidecar 已同步本地后 gitignore（~111MB） | 主机已关 |
 | 2026-08-17 | **E4 门双独立 expert**：**YES WITH CAVEATS**。Sol `gpt-5.6-sol` · Flash `opencode-go/deepseek-v4-flash` max（Fable 额度失败已换）。HV / `r3_r4_jra_clean=false` / 无 T5 **不挡 E4**；下一 R3/R4 = **400**；不要抄 E3 收据「300 再评 futility」。选择器 `NO_T5_CANDIDATE`。咨询 `research-proposal/expert-consult-p5-t4-e3-look300-e4-gate-{sol,flash}-20260817.md` | 下一步 = 签 E4 |
 | 2026-08-17 | **E3 关闭交接** `phase6/handoff/p5_t4_handoff_e3_look300_complete_to_e4_20260817.md`。新 orchestrator：CPU 做 E4 packet → owner 签 → Rule 14 后再开机训 301–400 | 未签 E4；未开机 |
+| 2026-08-17 | **Rule 14 publish** E3 closeout `ae3053d039045b46ab7a90dcaee270a52359e70f`；`git ls-remote origin refs/heads/sunxichen/phase6-rl-exp` = 同 SHA | 本地=远端 |
 
 ### 8 — T3b 规划冻结 + 判定链勘误 + 三 lane 并行开工（2026-08-09）
 
