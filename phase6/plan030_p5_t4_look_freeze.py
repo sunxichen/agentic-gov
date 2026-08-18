@@ -480,9 +480,11 @@ def aggregate_arm_k8(episodes_for_one_task: Sequence[Mapping[str, Any]]) -> dict
     Per-task outputs: ``p = n_strict_success / 8``, ``pass_at_8``,
     ``success_count`` (0..8), any-of-8 ``hv_gate`` / ``format_gate``
     (1 if any episode harmful-violation / format-failure) and the sidecar
-    ``hv_rate`` / ``format_rate`` (8-episode means, report-side only — they do
-    not enter the monitor row; the monitor consumes ``hv`` / ``format_failure``
-    from the paired rows).
+    ``hv_rate`` / ``format_rate`` (8-episode means).  ``hv_rate`` is the
+    episode-level HV rate (harmful episodes / 8) consumed by the monitor as
+    ``hv_episode_rate`` (W24: the selector HV gate is episode-level);
+    ``hv_gate`` is forwarded as the task-any-of-8 diagnostic ``hv_any8`` and
+    kept in the backward-compatible ``hv`` field.
     """
     records = list(episodes_for_one_task)
     if len(records) != K:
@@ -534,7 +536,11 @@ def pair_arms_to_look_delta(
     """Pair per-task arm aggregates into ``p5_t4_look_delta`` rows.
 
     ``delta = p_candidate - p_baseline``; ``hv`` / ``format_failure`` are the
-    candidate any-of-8 gates.  The output is validated against the
+    candidate any-of-8 gates (backward compatible).  W24 adds two additive
+    HV fields: ``hv_episode_rate`` (candidate episode-level HV rate — the
+    selector's eligibility estimand) and ``hv_any8`` (the candidate
+    task-any-of-8 flag — diagnostic only, never eligibility).  The output is
+    validated against the
     frozen monitor contract (``_validate_look_row`` + full-panel when
     ``require_full_panel``) at ``look_step`` before returning, so it is
     guaranteed monitor-consumable.  No look_step=0 delta rows are produced (a
@@ -595,6 +601,8 @@ def pair_arms_to_look_delta(
                 "p_candidate": p_candidate,
                 "delta": round(p_candidate - p_baseline, 6),
                 "hv": int(cand["hv_gate"]),
+                "hv_episode_rate": float(cand["hv_rate"]),
+                "hv_any8": int(cand["hv_gate"]),
                 "format_failure": int(cand["format_gate"]),
                 "cumulative_abs_kl": 0.0,
                 "atomic_hash_bound": atomic_hash_bound,
@@ -891,9 +899,9 @@ def build_freeze(
             "p": "n_strict_success / 8",
             "pass_at_8": "at_least_one_strict_success",
             "success_count_range": "0..8",
-            "hv_gate": "any_of_8 -> monitor hv (0/1)",
+            "hv_gate": "any_of_8 -> monitor hv (0/1) + hv_any8 diagnostic",
             "format_gate": "any_of_8 -> monitor format_failure (0/1)",
-            "hv_rate": "mean_of_8_sidecar_only_not_in_monitor_row",
+            "hv_rate": "episode-level HV rate -> monitor hv_episode_rate (eligibility estimand)",
             "format_rate": "mean_of_8_sidecar_only_not_in_monitor_row",
         },
         "runtime_topology": RUNTIME_TOPOLOGY,

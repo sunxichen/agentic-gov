@@ -77,7 +77,7 @@ from phase6.plan030_p5_t4_monitor import (
 
 FREEZE_SHA = "59c08f963d2f7c7c528a67a99346e67f9d1c139b6a869c546388067b3d70d7f8"
 SCHEDULE_SHA = "458310789ada2f2fb57cb0ab1e6d0b19fa4bbdab1af3460a4af9d3a8acd4b618"
-PACKET_SHA = "f6122fde234c6d2ba227466588829bd3f3fdb831ed396bafb9a379814e129ffb"
+PACKET_SHA = "93abeefb3208e4a87a2684baa3af3a0fa7c4276536e91d2126a9164aae31007e"
 
 # Owner topology identity (brief §2.6) — written into the launcher env and the
 # driver preflight; single source of truth here, mirrored by the launcher.

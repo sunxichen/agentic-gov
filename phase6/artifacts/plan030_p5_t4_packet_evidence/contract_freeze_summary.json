@@ -25,6 +25,6 @@
   ],
   "membership_manifest_self_sha256": "576ed447c4b8688b1ebec5a93fa95d205f998f6c3814c3966e5332de98227281",
   "membership_tasks_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
-  "self_sha256": "a3343a6d2da7854e285c0b75664c87ed7eaa65fdaa645459b69599ae560b0fd7",
+  "self_sha256": "708a728c0e39bb97fd2be58245a61c846fd5e7e777a51fd58087c1b259b458d1",
   "status": "FROZEN"
 }

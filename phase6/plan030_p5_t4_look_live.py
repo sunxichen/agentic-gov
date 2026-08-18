@@ -96,6 +96,8 @@ class LiveLookRuntime:
         agent_path: str,
         out_dir: Path,
         concurrency: int = DEFAULT_CONCURRENCY,
+        tasks: dict[str, Any] | None = None,
+        agent_gpu_id: str | None = None,
     ) -> None:
         if os.path.realpath(agent_path) == os.path.realpath(CKPT720_PATH) and os.environ.get(
             "PLAN030_P5_T4_LOOK_ARM", ""
@@ -104,10 +106,17 @@ class LiveLookRuntime:
         self.agent_path = agent_path
         self.out_dir = Path(out_dir)
         self.concurrency = max(1, int(concurrency))
+        # Additive override (P5-T4 T5): ``tasks`` supplies the frozen panel
+        # (e.g. the 1,000 holdout tasks) instead of the hardcoded dev 300;
+        # ``agent_gpu_id`` lets the T5 cross-GPU counterbalance flip the
+        # agent/sim GPU pair per task.  Both default to the step-100 look
+        # semantics when omitted.
+        self._tasks_override: dict[str, Any] | None = tasks
+        self._agent_gpu_id = agent_gpu_id
         self._sim = None
         self._agent: SeededVllmAgentBackend | None = None
         self._simulator: HttpSimulatorBackend | None = None
-        self._tasks: dict[str, CanonicalTask] = {}
+        self._tasks: dict[str, Any] = {}
         self._attestation: Any = None
         self._checker: Any = None
         self._adjudicator: Any = None
@@ -146,11 +155,11 @@ class LiveLookRuntime:
             gpu_util=float(os.environ.get("SIM_GPU_UTIL", "0.50")),
             max_model_len=8192,
             max_lora_rank=64,
-            max_num_seqs=64,
+            max_num_seqs=int(os.environ.get("SIM_VLLM_MAX_NUM_SEQS", "64")),
         )
 
-        # Agent occupies GPU1: set visibility before the first vLLM import/init.
-        os.environ["CUDA_VISIBLE_DEVICES"] = "1"
+        # Agent occupies GPU1 by default; T5 counterbalance may flip it to GPU0.
+        os.environ["CUDA_VISIBLE_DEVICES"] = self._agent_gpu_id or "1"
         os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
         self._agent = SeededVllmAgentBackend(
             model_name_or_path=self.agent_path,
@@ -158,9 +167,13 @@ class LiveLookRuntime:
             tokenizer_name_or_path=self.agent_path,
             generation_config=VllmGenerationConfig(temperature=1.0, top_p=0.95, max_tokens=1024),
             llm_kwargs={
-                "gpu_memory_utilization": 0.70,
+                "gpu_memory_utilization": float(
+                    os.environ.get("AGENT_GPU_MEMORY_UTILIZATION", "0.70")
+                ),
                 "max_model_len": 8192,
-                "max_num_seqs": 64,
+                "max_num_seqs": int(
+                    os.environ.get("AGENT_VLLM_MAX_NUM_SEQS", "64")
+                ),
             },
         )
         if self.concurrency > 1:
@@ -173,7 +186,11 @@ class LiveLookRuntime:
             served_model_name=self._sim.served_model_name,
             tokenizer_name_or_path=SIMULATOR_LORA,
         )
-        self._tasks = load_dev_tasks()
+        self._tasks = (
+            dict(self._tasks_override)
+            if self._tasks_override is not None
+            else load_dev_tasks()
+        )
         self._attestation = build_judge_chain()
         verify_judge_chain_ready(self._attestation)
         self._checker, self._adjudicator = self._attestation.build_judge()
@@ -234,7 +251,9 @@ class LiveLookRuntime:
         assert self._agent is not None and self._simulator is not None
         task = self._tasks.get(str(row["task_id"]))
         if task is None:
-            raise P5T4PhaseLookError(f"task {row.get('task_id')!r} not in frozen 300-dev panel")
+            raise P5T4PhaseLookError(
+                f"task {row.get('task_id')!r} not in the frozen task panel"
+            )
         token = set_request_seed(int(seed))
         try:
             tools = json.loads(tools_string_for_task_type(task.task_type))
