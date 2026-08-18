@@ -45,6 +45,30 @@
   用 `T5_SMOKE_EPS_PER_SEC`/preflight 实测定标后回填 `budget.expected_runtime_hours`（当前 null）。
 - owner 决策已 pin **NO_HOUR_CAP_NO_DEEPSEEK_CAP**（receipt），本冒烟亦在其授权内（GPU 冒烟）。
 
+### 3b. 并发调优定标（owner 指示 agent+adjudicator 均 128，2026-08-18）
+
+**关键架构发现**：
+- 应用层并发由 `AGENT_CONCURRENCY`（asyncio.Semaphore）控制同时在飞 episode 数；`adjudicate()`
+  发生在该 Semaphore 同步块内 → **agent 并发是上游封顶者**。
+- brief 宣称的 `ADJUDICATOR_CONCURRENCY`/`REWARD_CONCURRENCY`（64-128）**从未被消费，是死参数**。
+- judge 链真正的 adjudicator 并发限流是 **`ADJUDICATOR_MAX_CONCURRENCY`（默认仅 4）**
+  （`plan030_p5_jra.py:79`，`LimitedAdjudicator` threading.BoundedSemaphore）。
+- DeepSeek 官方账号级并发上限 2500；本地满并发（agent≤128）距限流差 ~20×，无 429 风险。
+
+**定标实测（host，干净 GPU，arm A ckpt720）**：
+| 配置 | adjudicator 并发 | episodes | 执行耗时 | 吞吐 |
+|---|---|---|---|---|
+| 基线（默认） | 4 | 8 | ~60s | ~0.13 eps/s |
+| C128（owner 决定） | 128（+agent 128） | 32 | ~135s（含加载~30s） | **~0.24 eps/s** |
+
+- C128 提升约 **1.8×**（与既往“8→64 仅 ~1.7× 非线性”一致，judge 并发收益递减）。
+- 32 行全 valid、hv=0、fmt=0、seeds 32 唯一（证据 `smoke_c128_live/arm_arm_a_c128_32eps.jsonl`）。
+- 真实全量吞吐受 adjudicator 网络延迟制约；planning 8–10h 偏乐观，全量 16,000 eps 实测需在全量
+  首程定标回填（预计 10–20h 量级，owner NO_CAP 已知接受）。
+
+**全量 out-dir 卫生**：冒烟与全量必须用**不同 `T5_OUT_DIR`**（冒烟残留 32/8 行在同一 `t5-holdout`
+下会污染 append-only resume）；全量用新目录从 0 跑满 8,000 行/臂。
+
 ## 4. 冒烟证明
 
 - 整条 T5 live 链路（launcher gate → sim/agent 双引擎 → seed 配对 → run_arm → judge → full-trajectory
