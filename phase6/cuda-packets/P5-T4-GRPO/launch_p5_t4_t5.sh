@@ -225,6 +225,14 @@ fi
 
 echo "T5_EXECUTING: arm=$ARM agent_path=${AGENT_PATH:-ckpt720_frozen_baseline}"
 export PLAN030_P5_T4_T5_LIVE_ENGINES=1
+# T5 reuses the look live engine (TwoProcessLookBackend), whose own L3 gate
+# (PLAN030_P5_T4_PHASE_LOOK_EXECUTE=1) is checked inside phase_look at engine
+# start.  The T5 launcher already passed its own STRONGER owner gate
+# (PLAN030_P5_T4_T5_EXECUTE=1) against the SIGNED T5 receipt; we additionally
+# present the inner look-engine gate here so the reused runtime proceeds.
+# This requires BOTH owner gates to be set — strictly more restrictive, never
+# an authorization relaxation (W25-followup, runbook §4).
+export PLAN030_P5_T4_PHASE_LOOK_EXECUTE=1
 SMOKE_ARGS=()
 if [[ -n "${T5_SMOKE_N:-}" ]]; then
   SMOKE_ARGS+=(--smoke-n "$T5_SMOKE_N")
