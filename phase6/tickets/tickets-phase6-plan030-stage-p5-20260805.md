@@ -1301,8 +1301,51 @@ Publish：`1cc6d18b5bba9c1e862deadd165e6c9a66f0f6c9`（local = `git ls-remote or
 - Rule 14：`b76613c` / `f842b2a` / `1c576d5` / `afbc35b` / `022af24` 均已 push+`ls-remote` 核
 - **主机已关机**（E5+E5 look 完成后按 SOP；GPU 空 + 0 残留确认后）
 
-**现况未授权：** E6 / 501+ / R3-R4@500 / full-300 confirm / 写 `r3_r4_jra_clean=true`。
-**T5 执行包未建**（新评测执行器 1,000×K8×2→verdict 报告 + launcher + T5 receipt 均待建）。
+**T5 执行包已建 + 已签 + 已合并（2026-08-18）：**
 
-**下一步：** 派 worker 建 T5 执行包 → owner 签 T5 receipt（holdout_access=true, 16,000 eps,
-ckpt720 vs 0500）→ Rule 14 → 开机 → 快同步 → 跑 T5 → verdict G1–G10 → 按结果关闭。
+**(a) W23 T5 执行器 + W24 dev-HV 门修订（§45）**：`plan030_p5_t4_t5.py` +
+`launch_p5_t4_t5.sh` + 38 测试（T5）+ 11 测试（HV 门）+ W25 独立 review PASS（0 blocking，Finish
+占位改 task-unique `finish_no_trigger:<task_id>` 使 G7 永不判定 400 Finish 行，D-P5-8 一致）→
+合并 `dc5c574`（W25 review md 落档 `handoff/p5_t4_w25_review.md`）。
+
+**(b) T5 receipt 已签（owner 2026-08-18）**：`owner_phase_t5_receipt.json`
+（从 DRAFT `2d5c3108…` 签署 → `05b41250…`；base `dc5c574`；`execution_authorized=true`；
+holdout 1,000 × K8 × 2 = 16,000 eps；arm A ckpt720 FRESH / arm B 0500 dense FRESH；NO hour/
+DeepSeek/RMB cap；`r3_r4_jra_clean=false`；`judge_audit_clean` 由 orchestrator 在报告落定时注入）
+→ commit `0bac26a`；manifest 重算（Rule 2）→ `0bc3428`。
+
+**launcher 本地 CPU 全链已验证（T5_READY）**：L1 双 env + L2 receipt 内容 + 模块 preflight +
+smoke-plan 都过；`verify_t5_receipt(require_execution_authorized=True)` PASS。
+
+**现况未授权：** E6 / 501+ / R3-R4@500 / full-300 confirm / 写 `r3_r4_jra_clean=true`。
+
+**下一步（最后一公里，等待主机开机）：** 快同步 host → `remote-t5-preflight` → 冒烟定标（Rule 15，
+≤8 eps/卡，回填 `expected_runtime_hours`）→ `remote-t5-launch`（arm_a 后 arm_b，串行；`report`
+折叠）→ `verdict` G1–G10 → 按结果关闭。全部命令见 `handoff/p5_t4_t5_execution_runbook.md`。
+
+### 45 — T5 执行包已建 + dev-HV 门 episode 修订 + receipt 已签 + 合并（2026-08-18）
+
+§44 owner 决策（HV 门改 episode 级、跳过 full-300 直接 T5）的落地：
+
+- **W23（T5 执行器）**：`plan030_p5_t4_t5.py`（load holdout 1,000×K8 ×2 arms，split-card
+  counterbalance 500/500，seed 配对不依赖臂，verdict-schema report 写前过 `parse_report`，
+  full-trajectory fail-closed）+ `launch_p5_t4_t5.sh`（L1 双 env + L2 receipt 内容 + L3
+  `--execute` 需 `PLAN030_P5_T4_T5_EXECUTE=1`+signed receipt）+ 38 测试；`look_live.py` 仅加性
+  （tasks/agent_gpu_id 可选 + env 化并发）；`sync_and_preflight.sh` 加 `remote-t5-*` case。
+- **W24（dev-HV 门 episode 口径）**：any-of-8 任务级 → episode 级 family-clustered L99>1%（同 G8）；
+  `hv_any8` 降诊断；契约文本钉死 denominator；**阈值/G8/verdict 零改动**；契约 self-hash
+  `a3343a6d→708a728c`、packet `f6122fde→93abeefb`（官方 freeze/verify PASS）；0500 回放
+  0.260% episode 门 pass。
+- **W25 独立 review PASS（0 blocking）**：两 lane 交付 hash 逐字吻合、交接（`run_arm`/`PACKET_SHA`）
+  兼容、集成 257 passed；Finish `finish_no_trigger` 占位经量化论证不改变 verdict（假塌方必与
+  G6/G2 重合、G7 是纯否决门），采纳其 1 行建议改 **task-unique**（n=1<8 → G7 永不判定）。
+- **合并**：`dc5c574`（W23+W24+W25 合入）→ 签 receipt `0bac26a`（`owner_phase_t5_receipt.json`，
+  DRAFT `2d5c3108…`→签名 `05b41250…`，`execution_authorized=true`）→ manifest 重算 `0bc3428`。
+  Rule 14：三者均 push + `ls-remote` 核一致。
+- **本地 CPU 全链验证**：`launch_p5_t4_t5.sh --dry-run` → `T5_READY`；`verify_t5_receipt`
+  （execute-authorized）PASS；`smoke-plan --n-tasks 2` SMOKE_PASS。
+- **待办（主机开机后）**：快同步 → `remote-t5-preflight` → 冒烟定标（Rule 15）→ `remote-t5-launch` →
+  `report` → `verdict` G1–G10。命令见 `handoff/p5_t4_t5_execution_runbook.md`。
+
+**authorization：** `0bac26a`（receipt 签名 commit）为 T5 授权锚点；边界=§44 owner 决策 + 签名
+receipt 全表。主机仍关机；未 launch。
