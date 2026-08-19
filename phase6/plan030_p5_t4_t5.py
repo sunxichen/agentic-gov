@@ -862,6 +862,9 @@ class T5LiveBackend:
         os.environ["SIM_GPU_ID"] = str(sim_gpu)
         try:
             runtime.start()
+        except Exception:
+            runtime.close()
+            raise
         finally:
             if previous_sim_gpu is None:
                 os.environ.pop("SIM_GPU_ID", None)
@@ -897,11 +900,13 @@ class T5LiveBackend:
             if not group_items:
                 continue
             agent_gpu = LAYOUT_AGENT_GPU[layout]
-            runtime = self._new_runtime(agent_gpu)
+            runtime = None
             try:
+                runtime = self._new_runtime(agent_gpu)
                 runtime.run_many(group_items, on_episode=on_episode)
             finally:
-                runtime.close()
+                if runtime is not None:
+                    runtime.close()
         return []
 
 
