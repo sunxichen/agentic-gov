@@ -8,6 +8,7 @@ the CPU dry path.  Seeds are applied via ``set_request_seed`` /
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import json
 import os
 from collections.abc import Mapping, Sequence
@@ -205,15 +206,24 @@ class LiveLookRuntime:
             self._loop.run_until_complete(self._agent._batch_queue.start())  # noqa: SLF001
 
     def close(self) -> None:
-        if self._loop is not None and self._agent is not None:
-            closer = getattr(self._agent, "aclose_batch_queue", None)
-            if callable(closer):
-                with suppress_async(self._loop, closer()):
-                    pass
-            self._loop.close()
+        if self._agent is not None:
+            if self._loop is not None:
+                closer = getattr(self._agent, "aclose_batch_queue", None)
+                if callable(closer):
+                    with suppress(Exception), suppress_async(self._loop, closer()):
+                        pass
+            agent_close = getattr(self._agent, "close", None)
+            if callable(agent_close):
+                with suppress(Exception):
+                    agent_close()
+            self._agent = None
+        if self._loop is not None:
+            with suppress(Exception):
+                self._loop.close()
             self._loop = None
         if self._sim is not None:
-            self._sim.terminate()
+            with suppress(Exception):
+                self._sim.terminate()
             self._sim = None
 
     def run_episode(self, row: Mapping[str, Any], seed: int) -> dict[str, Any]:
