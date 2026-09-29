@@ -96,6 +96,7 @@ phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/*
 
 # Scratch / working copies synced from CUDA server (not version-controlled assets)
 tmp/
+.scratch/
 
 # Agent-generated session scratch files
 context.md
