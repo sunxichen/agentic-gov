@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # P5-T2 difficulty-calibration K8 probe: exact 144x8 = 1152 episodes, dual GPU.
-# Single arm: pre-RL SFT ckpt720. Owner receipt bound; host-bound to autodl_digitalcnzz.
+# Single arm: pre-RL SFT ckpt720. Owner receipt bound; host-bound to YOUR_REMOTE_HOST.
 set -euo pipefail
 
 REPO_ROOT="${REPO_ROOT:-/root/autodl-tmp/agentic-gov-p5-source}"

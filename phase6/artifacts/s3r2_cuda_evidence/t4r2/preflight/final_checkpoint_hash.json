@@ -1,9 +1,0 @@
-{
-  "path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/checkpoints/0015/adapter_model.safetensors",
-  "relative_path": ".art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/checkpoints/0015/adapter_model.safetensors",
-  "sha256": "ef3389856fbf5e8657e4cb68eae8a7ff0132f6149d5271bc080a282742f1bc98",
-  "size_bytes": 1057033224,
-  "copied_to_compact_evidence": false,
-  "note": "Hash recorded only; checkpoint weights not copied into compact evidence tree",
-  "generated_at": "2026-07-17T08:06:27Z"
-}

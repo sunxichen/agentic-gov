@@ -1,1 +1,0 @@
-arm_sft_start shard_exit_codes pid0=8673 ec0=0 pid1=8674 ec1=0 method=poll_artifact_failclosed

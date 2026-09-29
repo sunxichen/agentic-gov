@@ -1,5 +1,0 @@
-index, memory.used [MiB], utilization.gpu [%]
-0, 1 MiB, 0 %
-1, 1 MiB, 0 %
-
-2026-07-17T04:22:04Z

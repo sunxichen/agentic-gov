@@ -98,6 +98,26 @@ phase2/releases/phase2_v1.0-rc4/stream3_nli_calibration/*
 tmp/
 .scratch/
 
+# Local-only process/ops content kept out of the public tree: phase handoffs,
+# tickets, ADRs/decisions, experiment notes, research proposals, execution
+# evidence packages, and owner authorization receipts stay local only.
+/handoff/
+/research-proposal/
+/docs/experiment-notes/
+/docs/decisions/
+/docs/review-notes/
+/phase6/handoff/
+/phase6/tickets/
+/phase6/artifacts/
+/phase6/packets/plan030_p4_t2c_evidence/
+phase6/cuda-packets/**/owner_*.json
+phase6/data/**/authorization_receipt.json
+phase6/data/**/authorization_receipts/
+phase6/data/**/authorization_receipt_schema.json
+phase6/data/**/cpu_prep_receipt.json
+phase6/data/**/style_policy_owner_decision_receipt.json
+phase6/data/**/owner_gpu_c_receipt_template.json
+
 # Agent-generated session scratch files
 context.md
 progress.md

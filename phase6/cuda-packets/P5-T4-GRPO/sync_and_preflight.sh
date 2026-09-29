@@ -6,7 +6,7 @@
 # is the CPU-wave gate — it refuses without the owner receipt and dual envs.
 set -euo pipefail
 ROOT="${REPO_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}"
-REMOTE_HOST="${REMOTE_HOST:-autodl_digitalcnzz}"
+REMOTE_HOST="${REMOTE_HOST:-YOUR_REMOTE_HOST}"
 REMOTE_BASE="${REMOTE_BASE:-/root/autodl-tmp}"
 REMOTE_PYTHON_BIN="${REMOTE_PYTHON_BIN:-/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python}"
 quote() { printf '%q' "$1"; }

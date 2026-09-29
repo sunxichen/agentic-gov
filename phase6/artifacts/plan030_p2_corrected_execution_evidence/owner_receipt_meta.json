@@ -1,9 +1,0 @@
-{
-  "approval_source": "user_message_P2_T14_explicit_compute_approval_20260729",
-  "implementation_commit": "5a8b4222c290d01016b65b5bdc649e39ca11b67e",
-  "owner_receipt_path": "phase6/artifacts/plan030_p2_corrected_execution_evidence/owner_receipt_beadc172079832550f588d553b1e1c7cda2d2f8ed382c8d86f6177ec26124cc0.json",
-  "owner_receipt_sha256": "beadc172079832550f588d553b1e1c7cda2d2f8ed382c8d86f6177ec26124cc0",
-  "packet_sha256": "163f52e88a34141b2ed3736ac48b8f8207215012497a37ee20db39be78cc54ed",
-  "run_root": "/root/autodl-tmp/agentic-gov-runs/plan030-p2-corrected-5a8b4222c290-20260729T022500Z",
-  "scope": "PLAN030-P2-CORRECTED-PROBE exact 32xK8=256 episodes only"
-}

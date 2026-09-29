@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Run on the laptop (owner-authorized). Syncs freeze+code+tasks to autodl_digitalcnzz.
+# Run on the laptop (owner-authorized). Syncs freeze+code+tasks to YOUR_REMOTE_HOST.
 # GPU rollout stays gated by BRIDGE_L1_K8_ALLOW_GPU_ROLLOUT + owner receipt env.
 set -euo pipefail
-HOST="${HOST:-autodl_digitalcnzz}"
+HOST="${HOST:-YOUR_REMOTE_HOST}"
 LOCAL_REPO="${LOCAL_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"
 REMOTE_REPO="${REMOTE_REPO:-/root/agentic-gov}"
 

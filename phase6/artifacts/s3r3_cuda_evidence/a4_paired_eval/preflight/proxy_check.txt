@@ -1,9 +1,0 @@
-generated_at_utc=2026-07-17T13:09:43Z
-ALL_PROXY=socks5h://127.0.0.1:7890
-HTTPS_PROXY=http://127.0.0.1:7890
-HTTP_PROXY=http://127.0.0.1:7890
-NO_PROXY=localhost,127.0.0.1
-all_proxy=socks5h://127.0.0.1:7890
-http_proxy=http://127.0.0.1:7890
-https_proxy=http://127.0.0.1:7890
-no_proxy=localhost,127.0.0.1

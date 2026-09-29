@@ -1,1 +1,0 @@
-arm_a_launched_at=2026-07-17T13:10:12Z

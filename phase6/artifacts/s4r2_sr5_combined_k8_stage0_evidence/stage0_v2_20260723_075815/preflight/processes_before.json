@@ -1,1 +1,0 @@
-{"active_compute_applications":[],"argv":["/usr/bin/nvidia-smi","--query-compute-apps=pid,process_name","--format=csv,noheader"],"exit_code":0,"status":"IDLE"}

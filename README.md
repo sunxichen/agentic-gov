@@ -6,9 +6,11 @@ Current domain scope: **公积金** (housing fund). Designed to extend to
 additional 政务 domains (social security, tax, household registration, ...)
 in later phases.
 
-See [`research-proposal/`](./research-proposal/) for the full research
-design. `research-proposal/phase1-sandbox-environment.md` is the
-authoritative spec for the current phase.
+> **Synthetic data notice / 合成数据声明**: All citizen-facing records in this
+> repository (including 18-digit ID-card-format strings) are programmatically
+> generated synthetic data for research simulation. They do **not** correspond
+> to real individuals. 本仓库中的所有公民侧数据（含身份证格式字符串）均为程序
+> 生成的仿真数据，不对应任何真实个人。
 
 ## Requirements
 
@@ -57,7 +59,7 @@ agentic-gov/
 │   ├── integration/
 │   └── fixtures/tasks/     # Per-task JSON fixtures (happy / error paths)
 ├── docs/schemas/           # Auto-exported JSON Schemas (v1.0 frozen)
-└── research-proposal/      # Research design documents
+└── research-proposal/      # Research design documents (local-only, not in repo)
 ```
 
 ## Phase 2 — RL data synthesis pipeline
@@ -200,9 +202,4 @@ uv run pytest tests/release/ -v
 
 ## Git remote
 
-The repository is local-only for now. Create a remote later, e.g.:
-
-```bash
-git remote add origin <your-remote-url>
-git push -u origin main
-```
+Development happens on the `sunxichen/phase6-rl-exp` branch.

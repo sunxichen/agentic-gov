@@ -1,8 +1,0 @@
-run_name=s3r3_a4_paired_eval_20260717_130916
-run_dir=/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_130916
-tmp_root=/tmp/p6s3r3_20260717_130916
-run_stamp=20260717_130916
-claimed_at_utc=2026-07-17T13:09:16Z
-agent=cuda-s3r3-a4-paired-eval
-ticket=S3-R3
-unit=A4-paired-eval

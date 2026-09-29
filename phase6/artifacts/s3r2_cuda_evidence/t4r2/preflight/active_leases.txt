@@ -1,2 +1,0 @@
-active_leases none
-all_scanned_released_or_absent_active=yes

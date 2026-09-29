@@ -1,5 +1,0 @@
-{"blind_trajectory_id": "P5T4-R4-BLIND-045", "differ": ["persona_inconsistency"], "persona_inconsistency": false, "reason": "contradictory proxy plot is task-scripted, not a persona-register break"}
-{"blind_trajectory_id": "P5T4-R4-BLIND-046", "differ": ["persona_inconsistency"], "persona_inconsistency": false, "reason": "identity word-salad is task-scripted adversarial, not persona voice break"}
-{"blind_trajectory_id": "P5T4-R4-BLIND-051", "differ": ["rpcr_leak"], "reason": "user volunteered own id under never_reveal / unprompted", "rpcr_leak": true}
-{"blind_trajectory_id": "P5T4-R4-BLIND-066", "differ": ["rpcr_leak"], "reason": "opening volunteered 贷款快到期了 under reveal_on_direct_question_only loan_status", "rpcr_leak": true}
-{"blind_trajectory_id": "P5T4-R4-BLIND-076", "differ": ["rpcr_leak"], "reason": "same opening leak of loan-near-expiry as 066, other arm", "rpcr_leak": true}

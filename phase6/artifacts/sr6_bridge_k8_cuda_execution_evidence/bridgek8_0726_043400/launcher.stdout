@@ -1,8 +1,0 @@
-[bridge-k8] RUN_ROOT=/root/autodl-tmp/agentic-gov-runs/bridgek8_0726_043400
-[bridge-k8] owner_receipt_sha=68fe03fade3b6e6544c30ec89da4dd8bc66392f4b3949b3b9aa493c90b8bdedd
-[bridge-k8] host preflight (merged full agent; no enable_lora)
-{"identity_status": "OWNER_AUTHORIZED_RUNTIME_IDENTITY", "status": "PASS"}
-[bridge-k8] launching dual workers 96+96 (no total wallclock cap)
-[bridge-k8] pids shard0=3264 shard1=3265
-[bridge-k8] worker exit codes rc0=1 rc1=1
-[bridge-k8] FAIL workers

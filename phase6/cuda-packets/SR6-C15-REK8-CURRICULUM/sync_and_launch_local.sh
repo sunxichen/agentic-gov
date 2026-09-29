@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run on the laptop (owner-authorized). Syncs freeze+code to autodl_digitalcnzz and launches C15 re-K8.
+# Run on the laptop (owner-authorized). Syncs freeze+code to YOUR_REMOTE_HOST and launches C15 re-K8.
 set -euo pipefail
-HOST="${HOST:-autodl_digitalcnzz}"
+HOST="${HOST:-YOUR_REMOTE_HOST}"
 LOCAL_REPO="${LOCAL_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"
 REMOTE_REPO="${REMOTE_REPO:-/root/autodl-tmp/agentic-gov}"
 # Prefer project venv; fall back to ART venv used by formal C0→C15.

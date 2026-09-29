@@ -146,7 +146,7 @@ export OWNER_RECEIPT=... OWNER_RECEIPT_SHA256=...
 bash phase6/cuda-packets/P5-T4-GRPO/sync_and_preflight.sh --sync-only
 
 # dry run on host (no CUDA, no train)
-ssh autodl_digitalcnzz 'cd <repo> && PLAN030_P5_T4_OWNER_APPROVAL=1 PLAN030_P5_T4_LAUNCH_APPROVAL=1 \
+ssh YOUR_REMOTE_HOST 'cd <repo> && PLAN030_P5_T4_OWNER_APPROVAL=1 PLAN030_P5_T4_LAUNCH_APPROVAL=1 \
   OWNER_RECEIPT=... OWNER_RECEIPT_SHA256=... \
   bash phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_d.sh --i-have-owner-approval --dry-run'
 

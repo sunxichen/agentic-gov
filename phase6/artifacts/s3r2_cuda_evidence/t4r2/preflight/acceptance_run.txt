@@ -1,8 +1,0 @@
-{
-  "verdict": "REJECT",
-  "hard_failed": [
-    "mean_residual_11_15_gt_0"
-  ],
-  "soft_failed": [],
-  "n_steps": 15
-}
