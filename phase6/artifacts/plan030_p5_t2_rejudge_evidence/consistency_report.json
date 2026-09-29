@@ -1,0 +1,9 @@
+{
+ "disc_score_mismatches": [],
+ "matched": 1152,
+ "mismatched": 0,
+ "missing_in_reference": [],
+ "reference_path": "phase6/artifacts/plan030_p5_t2_judge_chain_recompute_evidence/recomputed_rows.jsonl",
+ "reference_rows": 1152,
+ "strict_mismatches": []
+}

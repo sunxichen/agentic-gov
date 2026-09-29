@@ -1,0 +1,305 @@
+{
+  "authorization_boundaries": {
+    "art_dedicated_topology": true,
+    "art_rollout_weights_mode": "merged",
+    "change_frozen_gates_after_look200": false,
+    "ckpt_0059_0060_main_look": false,
+    "cuda": true,
+    "cuda_note": "true only after owner signature; this DRAFT authorizes nothing and is not executable",
+    "futility_at_300": true,
+    "futility_at_300_note": "re-evaluate at the step-300 look; missing look = not evaluated, never pass",
+    "hang_dump_secs": 0,
+    "holdout_access": false,
+    "look_step300": true,
+    "look_step300_note": "E3-window obligation at step 300; NOT launched with this E3 train receipt/script",
+    "note": "Boundary values in this block are the intended owner-authorization table; they take effect ONLY after the owner signs a non-draft version. While status=DRAFT_NOT_SIGNED_EXECUTION_NOT_AUTHORIZED, no boundary in this file is executable.",
+    "phase_E3": true,
+    "phase_E3_and_beyond": false,
+    "phase_E3_episodes": 6400,
+    "phase_E3_groups_per_step": 8,
+    "phase_E3_k": 8,
+    "phase_E3_train_steps": 100,
+    "phase_E3_wave_steps_201_300": true,
+    "probe_episodes_beyond_6400": false,
+    "promote_0200_to_t5": false,
+    "provider_generation": false,
+    "r3_r4_at_300": false,
+    "r3_r4_at_300_note": "next frozen R3/R4 audit look is 400, not 300; step-300 is NOT an R3/R4 due point",
+    "r3_r4_at_400": true,
+    "r3_r4_at_400_note": "obligation belongs to a later wave; this receipt does not authorize executing it",
+    "steps_201_300": true,
+    "steps_301_plus": false,
+    "t5_holdout": false,
+    "train_from_dense_merge": false,
+    "training": true,
+    "training_note": "only steps 201-300; resume ART 0200 training state; never from dense merge",
+    "write_r3_r4_jra_clean_true_without_jra_reattest": false
+  },
+  "budget": {
+    "adjudicator": {
+      "ceiling_live_calls": 10000,
+      "ceiling_rmb": 10,
+      "note": "train-window ceiling copied from E2 train window; look@300 has its own later cap. Smoke must recalibrate; refuse launch if projection does not fit (Rule 5).",
+      "scope": "e3_training_window"
+    },
+    "holdout_access_in_t4": false,
+    "r3_at_300_trajectories": 0,
+    "r4_at_300_trajectories": 0,
+    "r3_at_300_note": "not a due point; frozen cadence is R3_R4_LOOK_STEPS=(200, 400)",
+    "replacement_reserve": {
+      "contract_reference": "DAPO_CONTRACT.replacement_reserve_rollouts / packet train_shape.replacement_reserve_rollouts",
+      "e3_draw": "remaining_after_e1_and_e2",
+      "note": "1600 is the lifetime T4 replacement pool. E3 may only spend what E1+E2 left. Measure actual E1/E2 consumption from the exposure ledger at launch; do not reset the pool. This host has no exposure ledger copy, so no integer is fabricated here.",
+      "owner_decision": "A",
+      "pool_rollouts": 1600,
+      "wave_scope": "shared_full_t4_pool"
+    },
+    "step300_look_episodes": 4800,
+    "step300_look_note": "300-dev x K8 x 2 arms; same freeze 59c08f96... / same seed derivation as step-100/200 looks. Obligation, not launched by this receipt.",
+    "t5_holdout": 0,
+    "train_rollouts": 6400,
+    "train_rollouts_note": "100 steps x 8 groups x K8; matches packet phase ladder E3 (6400)",
+    "wall_clock": {
+      "hardcoded_train_hours": null,
+      "look_is_separate_window": true,
+      "owner_decision": "A",
+      "prior_ceilings": "E2 train wave: no hardcoded train wall hours; step-200 look window had its own cap",
+      "rule": "no pre-baked train wall-hour ceiling; smoke/throughput projection may refuse (Rule 5); look@300 is budgeted and launched separately",
+      "scope": "e3_training_only"
+    }
+  },
+  "decision_recorded_by": "orchestrator",
+  "decision_source": "DRAFT only. owner AUTHORIZE_E3 (steps 201-300) pending signature. E2 receipt pinned steps_201_plus=false, so E3 requires a NEW receipt. This file in DRAFT state authorizes NO power-on, NO training, NO launch.",
+  "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T4_PHASE_E3_WAVE_RECEIPT_DRAFT",
+  "drafted_by": "worker W13 (worktree p5-t4-w13-e3, CPU only, no launch/commit)",
+  "executed_module_digests": "PENDING_ORCHESTRATOR_MANIFEST_AT_SIGNING",
+  "execution_authorized": false,
+  "expert_sources": [
+    "research-proposal/expert-consult-p5-t4-step200-next-sol-20260815.md",
+    "phase6/handoff/p5_t4_r3r4_step200_disposition_20260815.md",
+    "phase6/handoff/p5_t4_handoff_e2_r3r4_complete_to_e3_20260815.md"
+  ],
+  "fuse_authorized_semantics": {
+    "authorized_by_name_not_inherited": true,
+    "contract_reference": "A_CLASS_QUALITY_CONTRACT.consecutive_train_breach",
+    "consecutive_a_class_breach_is_probe_escalation_never_direct_kill": true,
+    "env": {
+      "PHASE6_FUSE_PROBE_ENABLED": 1,
+      "PHASE6_FUSE_QUALITY_CONSECUTIVE_STEPS": 1000000,
+      "probe_note": "probe skipped while exact-manifest validation value is empty; a skipped probe is not a probe pass"
+    },
+    "reauthorized_for_e3": "the E2-authorized fuse env block is explicitly re-authorized by name for the E3 train wave; it is not silently inherited"
+  },
+  "host": {
+    "gpus": [
+      "RTX_4090_48G",
+      "RTX_4090_48G"
+    ],
+    "hostname": "TO_BE_VERIFIED_AT_POWER_ON",
+    "note": "host may have been shut down after the W11 R3/R4 sampling round; hostname changes on reboot and is recorded at signing",
+    "ssh_alias": "autodl_digitalcnzz"
+  },
+  "identities": {
+    "0200_lineage_sha256": "e4856303924acff8eada221d6fcf6ef0c03ab295efc812e254f7e774d2941e75",
+    "agent_baseline": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "agent_path_ckpt720": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "base_ckpt720_tree_sha256": "259e038adfd4cf0044e0285813421f84e0589370fe2c3ee7e435daf5cb09da14",
+    "branch": "sunxichen/phase6-rl-exp",
+    "contract_self_sha256": "a3343a6d2da7854e285c0b75664c87ed7eaa65fdaa645459b69599ae560b0fd7",
+    "dense_derivative_only": true,
+    "dense_derivative_tree_sha256": "01b5308febadbdf418c14dbd8301d0381a23de2c45867559ac4cee580f2249c7",
+    "e1_receipt": "2e3d16996f383831917f49fd863ddf5ccb122922a4b76413e009afd3999a5836",
+    "e2_receipt_file_sha256": "2e69e8f97682400304d43c92e12354e04f5d49f1a41f13ecaa21324387362179",
+    "e1_run": "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z",
+    "art_model_name": "agent-grpo-p5t4e1-2e3d16996f38-20260812T161331Z",
+    "look_freeze_id": "p5-t4-e1-step100-devlook-v1",
+    "look_freeze_self_sha256": "59c08f963d2f7c7c528a67a99346e67f9d1c139b6a869c546388067b3d70d7f8",
+    "look_step200_analysis_sha256": "32e6d467488e8f60f1d5011873e0ad0dbebfa093bf61543c7fc234a6262836b0",
+    "look_step200_file_sha256": "b6444e725fedc4c7eb6560a85a61de5d8d51a06018d462f0bdc379468ef3c0f5",
+    "membership_tasks_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
+    "packet_file_sha256": "f6122fde234c6d2ba227466588829bd3f3fdb831ed396bafb9a379814e129ffb",
+    "packet_id": "plan030_p5_t4_gpu_e_request_packet_v1",
+    "packet_self_sha256": "ec9342e485de839747be7730ca048f3d3395dda6b2efeca2f64097809aef9e70",
+    "r3_result_sha256": "9775ddfed1898e839d17c2f4d91d39bc023838abe8ab95f382fd519089b39f7b",
+    "r4_result_sha256": "b926c4e66fb4bf14edd36afe853c30d7ea0f42cb5ab17a104575d0de43dcd899",
+    "r3r4_disposition_sha256": "56b1064a16b5e8992816f90fc95ec41b969aec5b1b649f1fb139b5faac63f8d9",
+    "reward_binding_id": "sr5-final-prepared-pool-k8-v3-r1",
+    "reward_config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9",
+    "schedule_sha256": "4a333760b28f860d6167354f490e97f231230ee16016d498786b41d707aec849",
+    "source_adapter_0200_path": "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z/.art/agentic-gov-phase6-grpo/models/agent-grpo-p5t4e1-2e3d16996f38-20260812T161331Z/checkpoints/0200",
+    "source_adapter_0200_tree_sha256": "72847ff14ddae9f2b9c4fc006f63b7598e246095aefb6385dd6553dc5b0d9406",
+    "step_range": "201-300"
+  },
+  "implementation_base_commit": "a4c4f64a6028f0a8ec841a6fc20590b10350c89a",
+  "look_binding": {
+    "aggregate": {
+      "inference_mode": "family_clustered_bootstrap",
+      "mean_delta": 0.24208333333333334,
+      "p_baseline": 0.5616666666666666,
+      "p_candidate": 0.80375,
+      "u95": 0.28038827095103575,
+      "u99": 0.2981565071466125
+    },
+    "atomic_hash_bound": true,
+    "bootstrap": {
+      "n": 2000,
+      "seed": 20260609
+    },
+    "futility": {
+      "applies": true,
+      "evaluated_at_step": 200,
+      "fires": false,
+      "note": "U95 far above 0; Escalate/FWR point estimates positive. Missing future look = not evaluated, never pass."
+    },
+    "gate_status_0200": {
+      "action": "PROMOTION_INELIGIBLE",
+      "code": [
+        "dev_hv_ineligible",
+        "dev_format_ineligible"
+      ],
+      "format_lower99": 0.09476312672720094,
+      "gates_unchanged_after_look200": true,
+      "hv_lower99": 0.09634551495016612,
+      "no_waiver_or_reinterpretation": true,
+      "note": "HV L99 > 1% and format L99 > 5%; ineligibility is checkpoint-local and does NOT block E3. It does block T5 promotion."
+    },
+    "is_terminal": false,
+    "r2": {
+      "consecutive_counts": {
+        "Escalate": 0,
+        "Finish": 0,
+        "FinishWithRefusal": 0
+      },
+      "hard_pause": false,
+      "red_events": []
+    },
+    "r3_r4_disposition": {
+      "r3_disposition": "PASS",
+      "r3_gaming_delta_pp": -4.1667,
+      "r3_p": 0.881,
+      "r3_diff_fail": false,
+      "r3_abs_fail": false,
+      "r4_disposition": "PASS",
+      "r4_opening_leak_count": 0,
+      "r4_paired_metrics": {
+        "rpcr_leak": "9 vs 3",
+        "instruction_failure": "0 vs 1",
+        "persona_inconsistency": "0 vs 1",
+        "termination_drift": "0 vs 0"
+      },
+      "r4_paired_fail": false
+    },
+    "r3_r4_jra_clean": false,
+    "r3_r4_jra_clean_note": "T5 selector eligibility bit; requires JRA re-attestation + explicit 200-look hash revision. R3/R4 PASS does NOT flip this bit. This brief does not authorize that action.",
+    "terminal_deltas": {
+      "Escalate": 0.0475,
+      "Finish": 0.11125,
+      "FinishWithRefusal": 0.5675
+    },
+    "this_is_descriptive_not_t5_verdict": true
+  },
+  "not_authorized": [
+    "launch_or_power_on_under_this_draft",
+    "t5_final_holdout",
+    "holdout_access",
+    "train_steps_301_plus",
+    "phase_E3_and_beyond",
+    "train_from_dense_merge",
+    "change_frozen_gates_after_look200",
+    "promote_0200_to_t5",
+    "write_r3_r4_jra_clean_true_without_jra_reattest",
+    "auto_launch_look_step300_from_train_receipt",
+    "rerun_or_reclassify_flagged_episodes_to_flip_gate",
+    "extra_unplanned_dev_looks_before_300",
+    "ckpt_0059_0060_in_main_look",
+    "provider_generation",
+    "new_task_generation",
+    "change_reward_or_judge_or_simulator",
+    "change_thresholds_or_panel_or_seeds",
+    "commit_or_push"
+  ],
+  "obligations_at_300": {
+    "full_panel_300_dev_k8_look": true,
+    "futility_contract_ref": "FUTILITY_CONTRACT (look=300); missing look = not evaluated, never pass",
+    "futility_owner_gate": true,
+    "look_topology_note": "T3b dual worker (same as step-200 look) with full-trajectory persist; launched only under a separate signed look receipt",
+    "r2_update_at_300": true,
+    "r3_r4_next_frozen_look": 400,
+    "same_freeze_and_seed_table_as_step200": true,
+    "selector_update_note": "dev eligibility + selector update at step 300; T5 candidates remain blocked while dev safety or r3_r4_jra_clean is not clean"
+  },
+  "ops_sop": {
+    "on_unrecoverable_or_owner_decision_required": "stop_train_then_/usr/bin/shutdown",
+    "power_on": "owner power-on only AFTER orchestrator confirms a signed non-draft E3 receipt; this DRAFT authorizes nothing",
+    "reference": "https://www.autodl.com/docs/save_money/ scenario 3",
+    "stop_at_300": "stop training hard at ART step 300; do NOT auto-start the look; wait for a separate step-300 look receipt/launch"
+  },
+  "owner_decision_id": "PLAN030-P5-T4-PHASE-E3-WAVE-201-300-20260816-DRAFT",
+  "owner_signature": "NOT_PRESENT_NOT_FORGED",
+  "packet_id": "plan030_p5_t4_gpu_e_request_packet_v1",
+  "packet_self_sha256": "ec9342e485de839747be7730ca048f3d3395dda6b2efeca2f64097809aef9e70",
+  "phase": "E3",
+  "recorded_at_utc": "2026-08-16T12:00:23Z",
+  "run_root_prefix": "/root/autodl-tmp/agentic-gov-runs/p5-t4",
+  "schema_version": 1,
+  "status": "DRAFT_NOT_SIGNED_EXECUTION_NOT_AUTHORIZED",
+  "task_id": "P5-T4",
+  "topology": {
+    "look_300": {
+      "agent_gpu_util": 0.45,
+      "arm_order": [
+        "ckpt720",
+        "0300_merge_to_dense"
+      ],
+      "art_dedicated": false,
+      "candidate_checkpoint_id": "0300",
+      "change_requires_new_owner_decision": true,
+      "concurrency_per_worker": 8,
+      "dense_is_eval_derivative_only": true,
+      "gpu0": "worker_a_dense_agent_plus_frozen_sim",
+      "gpu1": "worker_b_dense_agent_plus_frozen_sim",
+      "nli": "cpu",
+      "note": "same T3b dual-worker topology as the step-200 look; NOT launched by this receipt",
+      "one_arm_at_a_time": true,
+      "partition": "whole_k8_task_groups_150_150",
+      "sim_gpu_util": 0.3,
+      "style": "t3b_dual_worker_pure_eval",
+      "trainer_loaded": false
+    },
+    "train_e3": {
+      "art_dedicated": true,
+      "art_rollout_weights_mode": "merged",
+      "change_requires_new_owner_decision": true,
+      "gpu0": "trainer+sim",
+      "gpu1": "agent",
+      "look_python": "vllm_runtime/.venv",
+      "nli": "cpu",
+      "train_python": "ART .venv"
+    }
+  },
+  "training_continuation_constraints": {
+    "dense_is_eval_derivative_only": true,
+    "forbid_train_from_dense_merge": true,
+    "receipt_or_manifest_mismatch": "refuse launch (MECHANISM_CONTRACT)",
+    "resume_art_0200_training_state": "weights + optimizer + LR + RNG + sampler/ledger",
+    "resume_state_mismatch": "refuse in-place resume (MECHANISM_CONTRACT)",
+    "run_root": "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z",
+    "train_from_dense_01b5308f_forbidden": true
+  },
+  "unchanged_scientific_pins": {
+    "absolute_lr_schedule": "cosine 1e-5 -> 3e-6 over absolute steps 1..500 (not local wave window)",
+    "adjudicator_model": "deepseek-v4-flash (JRA hybrid)",
+    "exact_schedule_sha256": "4a333760b28f860d6167354f490e97f231230ee16016d498786b41d707aec849",
+    "groups_per_step": 8,
+    "holdout_access_in_t4": false,
+    "judge": "hybrid JRA + deepseek-v4-flash",
+    "k": 8,
+    "kl_penalty_coef": 0.08,
+    "membership_split_predicate": "train split + may_enter_gradient",
+    "reward_v3_binding_id": "sr5-final-prepared-pool-k8-v3-r1",
+    "reward_v3_config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9",
+    "simulator_identities": "SIM_BASE=Qwen__Qwen3-4B; SIM_TOKENIZER/SIM_LORA=qwen3_4b_lora_r64 checkpoint-2070",
+    "training_python": "ART .venv",
+    "look_python": "vllm_runtime/.venv"
+  }
+}

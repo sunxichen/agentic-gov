@@ -1,0 +1,323 @@
+{
+  "authorization_boundary": {
+    "admission": false,
+    "c30": false,
+    "cuda_rerun": false,
+    "final_eval": false,
+    "final_holdout": false,
+    "training": false
+  },
+  "checks": [
+    {
+      "detail": {
+        "actual": "767be5be60c6e25007e1a240175614843ab9527359815a37868e304365c8cda2"
+      },
+      "id": "freeze_sha",
+      "passed": true
+    },
+    {
+      "detail": {
+        "actual": "c90bb90f05072b686e71f413f67624403effd79a2c47dd1d7faacc52afef77ba"
+      },
+      "id": "skeleton_sha",
+      "passed": true
+    },
+    {
+      "detail": {
+        "actual": "28d0f7e2cacb20ac2bd5cf7bb795964785e49dc3cdbdd86731c9c7adf7575cb0"
+      },
+      "id": "schedule_sha",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "serving_mode_merged",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "merged_tree_in_freeze",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "reward_binding",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "reward_config",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "contract_load",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "partition_632",
+      "passed": true
+    },
+    {
+      "detail": {
+        "actual": {
+          "HOLD": 68,
+          "P1_PROMOTION_CANDIDATE_ONLY": 6,
+          "REGRESSION_HOLD": 8,
+          "RETAIN_CANDIDATE_ONLY": 41,
+          "SATURATED_MONITORING": 25,
+          "UNKNOWN": 10
+        }
+      },
+      "id": "classification_counts",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "candidate_count_158",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "freeze_sha_in_classification",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "no_admission_training",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "generated_total_47",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "generated_promoted_0",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "transition_no_causal",
+      "passed": true
+    },
+    {
+      "detail": {
+        "actual": 1254
+      },
+      "id": "pair_ledger_1254",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "pair_ledger_unique_episodes",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "pair_ledger_unique_pair_sha",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "pair_ledger_unique_file_sha",
+      "passed": true
+    },
+    {
+      "detail": {
+        "r0": 6,
+        "r1": 4,
+        "rej": 10
+      },
+      "id": "rejects_total_10",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "ledger_plus_reject_equals_schedule",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "no_ledger_reject_overlap",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "ledger_union_reject_covers_schedule",
+      "passed": true
+    },
+    {
+      "detail": {
+        "led0": 626,
+        "led1": 628
+      },
+      "id": "ledger_by_shard",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "p1_selected_35",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "p1_max_range_35",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "p1_max_center_29",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "p1_c30_false",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "p1_abf_zero",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "p1_skeleton_rows_35",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "p1_no_weight",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "p1_abf_finish_none",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "preflight_enable_lora_false",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "identity_enable_lora_false",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "identity_merged_tree",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "receipt_written_1254",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "receipt_c30_false",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "receipt_no_holdout",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "provider_calls_0",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "summary_matches_classification",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "summary_generated",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "freeze_abf_finish_0",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "panel_roles",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "unknown_count_10",
+      "passed": true
+    },
+    {
+      "detail": {},
+      "id": "unknown_incomplete",
+      "passed": true
+    }
+  ],
+  "checks_passed": 46,
+  "checks_total": 46,
+  "errors": [],
+  "exact_counts": {
+    "authorized_generated_hard": {
+      "promoted_P1_2_to_6": 0,
+      "total": 47
+    },
+    "candidates": 158,
+    "classification_counts": {
+      "HOLD": 68,
+      "P1_PROMOTION_CANDIDATE_ONLY": 6,
+      "REGRESSION_HOLD": 8,
+      "RETAIN_CANDIDATE_ONLY": 41,
+      "SATURATED_MONITORING": 25,
+      "UNKNOWN": 10
+    },
+    "p1": {
+      "actions": {
+        "Escalate": 10,
+        "Finish": 18,
+        "FinishWithRefusal": 7
+      },
+      "max_center_n": 29,
+      "max_range_n": 35,
+      "selected": 35
+    },
+    "panel": {
+      "promotion_queue": 78,
+      "retention_saturation": 80
+    },
+    "rejected_episodes": 10,
+    "scheduled_episodes": 1264,
+    "shards": {
+      "0": {
+        "rejected": 6,
+        "written": 626
+      },
+      "1": {
+        "rejected": 4,
+        "written": 628
+      }
+    },
+    "written_pairs": 1254
+  },
+  "identity": {
+    "binding_id": "sr5-final-prepared-pool-k8-v3-r1",
+    "config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9",
+    "enable_lora_agent": false,
+    "freeze_sha256": "767be5be60c6e25007e1a240175614843ab9527359815a37868e304365c8cda2",
+    "merged_agent_tree_sha256": "78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f",
+    "schedule_sha256": "28d0f7e2cacb20ac2bd5cf7bb795964785e49dc3cdbdd86731c9c7adf7575cb0",
+    "skeleton_sha256": "c90bb90f05072b686e71f413f67624403effd79a2c47dd1d7faacc52afef77ba"
+  },
+  "run": "c15rek8_0724_102800",
+  "schema_version": 1,
+  "status": "CPU_VALIDATE_PASS"
+}

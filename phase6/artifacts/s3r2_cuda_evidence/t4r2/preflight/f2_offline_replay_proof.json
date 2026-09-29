@@ -1,0 +1,299 @@
+{
+  "pool_version": "learnability-v2-6dcd1ed7-r3-2af03118",
+  "route_sha256": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+  "amendment": "A3",
+  "train_steps": 15,
+  "groups_per_step": 8,
+  "runtime_group_k": 8,
+  "seed": 20260609,
+  "w_floor_ratio": 0.1,
+  "ineligible_core_task_count": 25,
+  "ineligible_core_task_ids": [
+    "BD-C4-001_B",
+    "BD-C4-002_B",
+    "BD-C4-003_B",
+    "BD-C4-005_B",
+    "BD-C5-000_B",
+    "BD-C5-000_B__nat",
+    "BD-C5-001_B",
+    "BD-C5-001_B__nat",
+    "BD-C5-002_B",
+    "BD-C5-003_B",
+    "BD-C5-004_B",
+    "BD-C7-003_A",
+    "BD-N2-005_A",
+    "BD-N2-008_B",
+    "BD-N2-010_A",
+    "BD-N4-003_A",
+    "BD-N5-003_A",
+    "BD-N5-010_B",
+    "BD-N6-009_A",
+    "BD-N7-001_B",
+    "BD-N7-002_B",
+    "BD-N7-003_B",
+    "BD-N7-006_A",
+    "BD-N7-007_B",
+    "BD-N7-011_B"
+  ],
+  "ineligible_unit_count": 25,
+  "eligible_core_unit_count": 769,
+  "d6_derivation": {
+    "d6_promoted_total": 26,
+    "d6_promoted_by_individual_bucket": {
+      "diagnostic_queue": 1,
+      "easy_canary": 25
+    },
+    "d6_promoted_p_ge_7_8": 25,
+    "d6_promoted_p_lt_7_8": 1,
+    "d6_promoted_p_lt_7_8_task_ids": [
+      "BD-N2-007_A"
+    ],
+    "gradient_ineligible_core_count": 25,
+    "ticket_narrative_26": 26,
+    "rca_d6_promoted_total_matches_26": true,
+    "ticket_p_ge_7_8_count_is_25_not_26": true,
+    "derivation_note": "RCA/ticket '26' = D6-promoted total into core (26). Ticket rule 'individual_bucket != core AND p >= 7/8' selects 25 tasks on the frozen post-R3 route; the remaining 1 promoted diagnostic member(s) have p < 7/8 and stay gradient-eligible. Implementation follows the rule, not a hard-coded count of 26 ineligible task_ids."
+  },
+  "selection_counts": {
+    "core": 105,
+    "easy_canary": 15,
+    "curriculum": 0
+  },
+  "overall_expected_all_pass": 0.15873111188605737,
+  "overall_expected_all_fail": 0.013157509517623112,
+  "observational_overall": {
+    "overall_expected_all_pass": 0.15873111188605737,
+    "overall_expected_all_fail": 0.013157509517623112,
+    "overall_expected_all_pass_lt_0_08": false,
+    "overall_expected_all_fail_lt_0_02": true,
+    "role": "observational_only_per_amendment_a3"
+  },
+  "gradient_selected_count": 105,
+  "gradient_expected_all_pass": 0.05730387313247082,
+  "gradient_expected_all_fail": 0.015037152031436563,
+  "gates": {
+    "gradient_expected_all_pass_lt_0_08": true,
+    "gradient_expected_all_fail_lt_0_02": true,
+    "ineligible_core_tasks_excluded": true,
+    "pair_atomic": true,
+    "d6_promoted_total_is_26": true,
+    "d6_rule_hit_p_ge_7_8_is_25": true,
+    "d6_exception_is_bd_n2_007_a": true
+  },
+  "gradient_gates": {
+    "gradient_expected_all_pass_lt_0_08": true,
+    "gradient_expected_all_fail_lt_0_02": true
+  },
+  "accepted_gradient_surface": true,
+  "accepted": true,
+  "blocker": null,
+  "evidence_note": "F2 gradient_eligible / difficulty weights reference only frozen T2/T7/R3 probe evidence via V2RouteRow.effective_probe_evidence; no T4-R drop/reward/selection outcomes are used.",
+  "canary_note": "Amendment A3: F2 offline <8% all-pass / <2% all-fail gates apply to gradient-eligible non-canary groups only. Overall (with the frozen 1/step easy canary) is observational. Canary remains selected and audited, excluded from gradient and drop-gate numerator/denominator, reported separately by polarity.",
+  "d6_live_derivation": {
+    "d6_promoted_total": 26,
+    "d6_promoted_by_individual_bucket": {
+      "diagnostic_queue": 1,
+      "easy_canary": 25
+    },
+    "d6_promoted_p_ge_7_8": 25,
+    "d6_promoted_p_lt_7_8": 1,
+    "d6_promoted_p_lt_7_8_task_ids": [
+      "BD-N2-007_A"
+    ],
+    "gradient_ineligible_core_count": 25,
+    "ticket_narrative_26": 26,
+    "rca_d6_promoted_total_matches_26": true,
+    "ticket_p_ge_7_8_count_is_25_not_26": true,
+    "derivation_note": "RCA/ticket '26' = D6-promoted total into core (26). Ticket rule 'individual_bucket != core AND p >= 7/8' selects 25 tasks on the frozen post-R3 route; the remaining 1 promoted diagnostic member(s) have p < 7/8 and stay gradient-eligible. Implementation follows the rule, not a hard-coded count of 26 ineligible task_ids.",
+    "promoted_members": [
+      {
+        "task_id": "BD-C4-001_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C4-002_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C4-003_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C4-005_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C5-000_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C5-000_B__nat",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C5-001_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C5-001_B__nat",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C5-002_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C5-003_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C5-004_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-C7-003_A",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N2-005_A",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N2-007_A",
+        "individual_bucket": "diagnostic_queue",
+        "effective_pass_rate": 0.0,
+        "p_ge_7_8": false,
+        "gradient_eligible": true
+      },
+      {
+        "task_id": "BD-N2-008_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N2-010_A",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N4-003_A",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N5-003_A",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N5-010_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N6-009_A",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N7-001_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N7-002_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N7-003_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N7-006_A",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 1.0,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N7-007_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      },
+      {
+        "task_id": "BD-N7-011_B",
+        "individual_bucket": "easy_canary",
+        "effective_pass_rate": 0.875,
+        "p_ge_7_8": true,
+        "gradient_eligible": false
+      }
+    ]
+  },
+  "runtime_bucket_counts": {
+    "core": 858,
+    "easy_canary": 1915,
+    "curriculum": 0,
+    "diagnostic_queue": 19
+  }
+}

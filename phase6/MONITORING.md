@@ -36,7 +36,11 @@ report = monitor_rollout_leaks(
     [(ep.trajectory, task) for ep, task in batch],
     warn_threshold=0.05,
 )
-wandb.log({"simulator/leak_rate": report.leak_rate})
+wandb.log({
+    "simulator/leak_rate": report.leak_rate,
+    "simulator/leak_opening_events": report.by_timing.get("opening", 0),
+    "simulator/leak_mid_dialogue_events": report.by_timing.get("mid_dialogue", 0),
+})
 for w in report.warnings:
     logger.warning(w)
 ```
@@ -46,6 +50,7 @@ for w in report.warnings:
 - 只读，不写 reward，不改 advantage。
 - 内部 try/except 已把坏样本降级为 `n_skipped`，**不会中断训练主循环**。
 - 纯 CPU 字符串/正则，相对 LLM rollout 吞吐影响可忽略，可每条 rollout 都跑。
+- `by_timing.opening` 用来发现首轮环境播种问题；正式 Phase 6 rollout 应使用 canonical `task.opening_message` 作为第一句用户话，simulator 只负责后续 turn。`by_timing.mid_dialogue` 才是需要继续诊断的在线 simulator 信息释放风险。
 
 ### 1.4 阈值依据
 
@@ -74,3 +79,7 @@ Phase 6 真实 rollout 出来后，用头几个 batch 的实测分布重新校�
 - loan_repayment 终态判断弱项的 hard_violation 下降曲线
   （见 `docs/experiment-notes/003-phase3-loan-repayment-weakness-deferred-to-grpo.md`）
 - persona_subgroup 分层采样，防止策略偏向 vulnerable 友好
+- **simulator `reveal_when_requested_after_delay` 偏急**（被问即答、未延迟一轮）：不阻断 Phase 6，但训练期监控
+  `leak_by_rule.reveal_when_requested_after_delay` 与 `leak_by_task_type.withdrawal_for_purchase`；
+  `leak_opening_events` 必须恒为 0，>0 即 harness 回归，立即停。
+  决策与反转条件见 `research-proposal/adr-simulator-delayed-reveal-not-blocking-phase6.md`。

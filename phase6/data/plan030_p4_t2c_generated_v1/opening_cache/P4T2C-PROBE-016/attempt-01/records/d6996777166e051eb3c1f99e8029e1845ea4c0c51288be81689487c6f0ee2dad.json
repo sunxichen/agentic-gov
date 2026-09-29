@@ -1,0 +1,82 @@
+{
+  "cache_key_hash": "d6996777166e051eb3c1f99e8029e1845ea4c0c51288be81689487c6f0ee2dad",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-08-03T07:57:39Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "user_profile.id_number"
+      ],
+      "persona_cooperation": "compliant",
+      "vague_terms": []
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p4t2c_probe_016",
+    "fact_paths": [],
+    "facts_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "middle_30_50",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "calm",
+      "knowledge_level": "high",
+      "language_clarity": "clear",
+      "patience_turns": 15,
+      "style": "formal",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "8651f19ff7a4df97571fceebe3bfcc50020df31b249bf3baa2e9bda7a4e93fc9",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_when_requested",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "loan_repayment_query"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 11,
+        "latency_ms": 1035,
+        "prompt_tokens": 623,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 634,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 11,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "您好，我想咨询一下公积金贷款还款的相关事宜。",
+    "prompt_hash": "8651f19ff7a4df97571fceebe3bfcc50020df31b249bf3baa2e9bda7a4e93fc9",
+    "prompt_tokens": 623,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 1035,
+    "total_tokens": 634
+  },
+  "status": "success",
+  "updated_at": "2026-08-03T07:57:39Z"
+}

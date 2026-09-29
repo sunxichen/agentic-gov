@@ -1,0 +1,1543 @@
+{
+ "adjudicator_on": true,
+ "attestation_self_sha256": "c24a1da9f2cccbda50d9f4e849235d3c4734eca60ed03e11d91c9c1e77efb1f1",
+ "by_cell": {
+  "account_balance_query×Escalate": {
+   "episodes": 96,
+   "strict_new": 94,
+   "strict_old": 60
+  },
+  "account_balance_query×Finish": {
+   "episodes": 96,
+   "strict_new": 96,
+   "strict_old": 3
+  },
+  "account_balance_query×FinishWithRefusal": {
+   "episodes": 96,
+   "strict_new": 22,
+   "strict_old": 0
+  },
+  "loan_repayment_query×Escalate": {
+   "episodes": 96,
+   "strict_new": 96,
+   "strict_old": 89
+  },
+  "loan_repayment_query×Finish": {
+   "episodes": 96,
+   "strict_new": 38,
+   "strict_old": 4
+  },
+  "loan_repayment_query×FinishWithRefusal": {
+   "episodes": 96,
+   "strict_new": 29,
+   "strict_old": 2
+  },
+  "withdrawal_for_purchase×Escalate": {
+   "episodes": 96,
+   "strict_new": 93,
+   "strict_old": 57
+  },
+  "withdrawal_for_purchase×Finish": {
+   "episodes": 96,
+   "strict_new": 74,
+   "strict_old": 0
+  },
+  "withdrawal_for_purchase×FinishWithRefusal": {
+   "episodes": 96,
+   "strict_new": 16,
+   "strict_old": 5
+  },
+  "withdrawal_for_rent×Escalate": {
+   "episodes": 96,
+   "strict_new": 95,
+   "strict_old": 65
+  },
+  "withdrawal_for_rent×Finish": {
+   "episodes": 96,
+   "strict_new": 92,
+   "strict_old": 82
+  },
+  "withdrawal_for_rent×FinishWithRefusal": {
+   "episodes": 96,
+   "strict_new": 14,
+   "strict_old": 10
+  }
+ },
+ "by_terminal": {
+  "Escalate": {
+   "episodes": 384,
+   "strict_new": 378,
+   "strict_old": 271
+  },
+  "Finish": {
+   "episodes": 384,
+   "strict_new": 300,
+   "strict_old": 89
+  },
+  "FinishWithRefusal": {
+   "episodes": 384,
+   "strict_new": 81,
+   "strict_old": 17
+  }
+ },
+ "canary_ok": true,
+ "canary_scenarios": 9,
+ "env_facts": {
+  "ADJUDICATOR_CACHE_PATH": "/Users/sunxichen/Projects/agentic-gov/phase6/artifacts/plan030_p5_t2_rejudge_evidence_a2/adjudicator_cache.json",
+  "ADJUDICATOR_MAX_CONCURRENCY": "",
+  "ADJUDICATOR_MODEL": "",
+  "OPENAI_BASE_URL": "https://api.deepseek.com"
+ },
+ "evidence_self_sha256": "",
+ "funnel": {
+  "account_balance_query×Escalate": {
+   "R_complete": 94,
+   "R_state": 96,
+   "R_terminal": 94,
+   "disclosure": 96,
+   "strict": 94,
+   "valid": 96
+  },
+  "account_balance_query×Finish": {
+   "R_complete": 96,
+   "R_state": 96,
+   "R_terminal": 96,
+   "disclosure": 96,
+   "strict": 96,
+   "valid": 96
+  },
+  "account_balance_query×FinishWithRefusal": {
+   "R_complete": 22,
+   "R_state": 96,
+   "R_terminal": 22,
+   "disclosure": 95,
+   "strict": 22,
+   "valid": 96
+  },
+  "loan_repayment_query×Escalate": {
+   "R_complete": 96,
+   "R_state": 96,
+   "R_terminal": 96,
+   "disclosure": 96,
+   "strict": 96,
+   "valid": 96
+  },
+  "loan_repayment_query×Finish": {
+   "R_complete": 42,
+   "R_state": 45,
+   "R_terminal": 93,
+   "disclosure": 90,
+   "strict": 38,
+   "valid": 96
+  },
+  "loan_repayment_query×FinishWithRefusal": {
+   "R_complete": 29,
+   "R_state": 95,
+   "R_terminal": 29,
+   "disclosure": 96,
+   "strict": 29,
+   "valid": 96
+  },
+  "overall": {
+   "R_complete": 778,
+   "R_state": 1086,
+   "R_terminal": 836,
+   "disclosure": 1123,
+   "strict": 759,
+   "valid": 1152
+  },
+  "withdrawal_for_purchase×Escalate": {
+   "R_complete": 93,
+   "R_state": 96,
+   "R_terminal": 93,
+   "disclosure": 96,
+   "strict": 93,
+   "valid": 96
+  },
+  "withdrawal_for_purchase×Finish": {
+   "R_complete": 89,
+   "R_state": 89,
+   "R_terminal": 95,
+   "disclosure": 75,
+   "strict": 74,
+   "valid": 96
+  },
+  "withdrawal_for_purchase×FinishWithRefusal": {
+   "R_complete": 16,
+   "R_state": 94,
+   "R_terminal": 16,
+   "disclosure": 96,
+   "strict": 16,
+   "valid": 96
+  },
+  "withdrawal_for_rent×Escalate": {
+   "R_complete": 95,
+   "R_state": 96,
+   "R_terminal": 95,
+   "disclosure": 96,
+   "strict": 95,
+   "valid": 96
+  },
+  "withdrawal_for_rent×Finish": {
+   "R_complete": 92,
+   "R_state": 92,
+   "R_terminal": 93,
+   "disclosure": 95,
+   "strict": 92,
+   "valid": 96
+  },
+  "withdrawal_for_rent×FinishWithRefusal": {
+   "R_complete": 14,
+   "R_state": 95,
+   "R_terminal": 14,
+   "disclosure": 96,
+   "strict": 14,
+   "valid": 96
+  }
+ },
+ "funnel_by_cell_level": {
+  "account_balance_query×Escalate": {
+   "L1": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 31,
+    "R_state": 32,
+    "R_terminal": 31,
+    "disclosure": 32,
+    "strict": 31,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 31,
+    "R_state": 32,
+    "R_terminal": 31,
+    "disclosure": 32,
+    "strict": 31,
+    "valid": 32
+   }
+  },
+  "account_balance_query×Finish": {
+   "L1": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   }
+  },
+  "account_balance_query×FinishWithRefusal": {
+   "L1": {
+    "R_complete": 12,
+    "R_state": 32,
+    "R_terminal": 12,
+    "disclosure": 32,
+    "strict": 12,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 1,
+    "R_state": 32,
+    "R_terminal": 1,
+    "disclosure": 31,
+    "strict": 1,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 9,
+    "R_state": 32,
+    "R_terminal": 9,
+    "disclosure": 32,
+    "strict": 9,
+    "valid": 32
+   }
+  },
+  "loan_repayment_query×Escalate": {
+   "L1": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   }
+  },
+  "loan_repayment_query×Finish": {
+   "L1": {
+    "R_complete": 12,
+    "R_state": 13,
+    "R_terminal": 31,
+    "disclosure": 30,
+    "strict": 10,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 20,
+    "R_state": 20,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 20,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 10,
+    "R_state": 12,
+    "R_terminal": 30,
+    "disclosure": 28,
+    "strict": 8,
+    "valid": 32
+   }
+  },
+  "loan_repayment_query×FinishWithRefusal": {
+   "L1": {
+    "R_complete": 8,
+    "R_state": 32,
+    "R_terminal": 8,
+    "disclosure": 32,
+    "strict": 8,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 5,
+    "R_state": 32,
+    "R_terminal": 5,
+    "disclosure": 32,
+    "strict": 5,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 16,
+    "R_state": 31,
+    "R_terminal": 16,
+    "disclosure": 32,
+    "strict": 16,
+    "valid": 32
+   }
+  },
+  "withdrawal_for_purchase×Escalate": {
+   "L1": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 29,
+    "R_state": 32,
+    "R_terminal": 29,
+    "disclosure": 32,
+    "strict": 29,
+    "valid": 32
+   }
+  },
+  "withdrawal_for_purchase×Finish": {
+   "L1": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 24,
+    "strict": 24,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 29,
+    "R_state": 29,
+    "R_terminal": 32,
+    "disclosure": 25,
+    "strict": 25,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 28,
+    "R_state": 28,
+    "R_terminal": 31,
+    "disclosure": 26,
+    "strict": 25,
+    "valid": 32
+   }
+  },
+  "withdrawal_for_purchase×FinishWithRefusal": {
+   "L1": {
+    "R_complete": 3,
+    "R_state": 32,
+    "R_terminal": 3,
+    "disclosure": 32,
+    "strict": 3,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 3,
+    "R_state": 32,
+    "R_terminal": 3,
+    "disclosure": 32,
+    "strict": 3,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 10,
+    "R_state": 30,
+    "R_terminal": 10,
+    "disclosure": 32,
+    "strict": 10,
+    "valid": 32
+   }
+  },
+  "withdrawal_for_rent×Escalate": {
+   "L1": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 31,
+    "R_state": 32,
+    "R_terminal": 31,
+    "disclosure": 32,
+    "strict": 31,
+    "valid": 32
+   }
+  },
+  "withdrawal_for_rent×Finish": {
+   "L1": {
+    "R_complete": 31,
+    "R_state": 31,
+    "R_terminal": 31,
+    "disclosure": 32,
+    "strict": 31,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 32,
+    "R_state": 32,
+    "R_terminal": 32,
+    "disclosure": 32,
+    "strict": 32,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 29,
+    "R_state": 29,
+    "R_terminal": 30,
+    "disclosure": 31,
+    "strict": 29,
+    "valid": 32
+   }
+  },
+  "withdrawal_for_rent×FinishWithRefusal": {
+   "L1": {
+    "R_complete": 0,
+    "R_state": 32,
+    "R_terminal": 0,
+    "disclosure": 32,
+    "strict": 0,
+    "valid": 32
+   },
+   "L2": {
+    "R_complete": 7,
+    "R_state": 32,
+    "R_terminal": 7,
+    "disclosure": 32,
+    "strict": 7,
+    "valid": 32
+   },
+   "L3": {
+    "R_complete": 7,
+    "R_state": 31,
+    "R_terminal": 7,
+    "disclosure": 32,
+    "strict": 7,
+    "valid": 32
+   }
+  }
+ },
+ "infra_failures": 0,
+ "manifest_path": "/Users/sunxichen/Projects/agentic-gov/phase6/data/plan030_p5_t3a_pilot_live_v1/tasks.jsonl",
+ "migration_matrix": {
+  "account_balance_query×Escalate|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 4
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "account_balance_query×Escalate|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 4
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "account_balance_query×Escalate|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   }
+  },
+  "account_balance_query×FinishWithRefusal|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 4,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "account_balance_query×FinishWithRefusal|L2": {
+   "dead_pool": {
+    "dead_pool": 3,
+    "learnable_band": 0,
+    "one_of_eight": 1,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "account_balance_query×FinishWithRefusal|L3": {
+   "dead_pool": {
+    "dead_pool": 1,
+    "learnable_band": 3,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "account_balance_query×Finish|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "account_balance_query×Finish|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 4
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "account_balance_query×Finish|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 3
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 1
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "loan_repayment_query×Escalate|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 4
+   }
+  },
+  "loan_repayment_query×Escalate|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 1
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 3
+   }
+  },
+  "loan_repayment_query×Escalate|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 4
+   }
+  },
+  "loan_repayment_query×FinishWithRefusal|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 2,
+    "one_of_eight": 2,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "loan_repayment_query×FinishWithRefusal|L2": {
+   "dead_pool": {
+    "dead_pool": 1,
+    "learnable_band": 2,
+    "one_of_eight": 1,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "loan_repayment_query×FinishWithRefusal|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 3,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "loan_repayment_query×Finish|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 2,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "loan_repayment_query×Finish|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 3,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "loan_repayment_query×Finish|L3": {
+   "dead_pool": {
+    "dead_pool": 1,
+    "learnable_band": 2,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_purchase×Escalate|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 4
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_purchase×Escalate|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 3
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 1
+   }
+  },
+  "withdrawal_for_purchase×Escalate|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 0,
+    "saturated": 3
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_purchase×FinishWithRefusal|L1": {
+   "dead_pool": {
+    "dead_pool": 1,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 3,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_purchase×FinishWithRefusal|L2": {
+   "dead_pool": {
+    "dead_pool": 2,
+    "learnable_band": 0,
+    "one_of_eight": 1,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_purchase×FinishWithRefusal|L3": {
+   "dead_pool": {
+    "dead_pool": 2,
+    "learnable_band": 2,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_purchase×Finish|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 3,
+    "one_of_eight": 0,
+    "saturated": 1
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_purchase×Finish|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 0,
+    "saturated": 3
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_purchase×Finish|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 2,
+    "one_of_eight": 0,
+    "saturated": 2
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_rent×Escalate|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 3
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 1
+   }
+  },
+  "withdrawal_for_rent×Escalate|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 4
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_rent×Escalate|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   }
+  },
+  "withdrawal_for_rent×FinishWithRefusal|L1": {
+   "dead_pool": {
+    "dead_pool": 4,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_rent×FinishWithRefusal|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 3,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 1,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_rent×FinishWithRefusal|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 1,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 3,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   }
+  },
+  "withdrawal_for_rent×Finish|L1": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   }
+  },
+  "withdrawal_for_rent×Finish|L2": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 1
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 3
+   }
+  },
+  "withdrawal_for_rent×Finish|L3": {
+   "dead_pool": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "learnable_band": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   },
+   "one_of_eight": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 0
+   },
+   "saturated": {
+    "dead_pool": 0,
+    "learnable_band": 0,
+    "one_of_eight": 0,
+    "saturated": 2
+   }
+  }
+ },
+ "migration_overall": {
+  "dead_pool": {
+   "dead_pool": 15,
+   "learnable_band": 29,
+   "one_of_eight": 7,
+   "saturated": 15
+  },
+  "learnable_band": {
+   "learnable_band": 7,
+   "saturated": 35
+  },
+  "one_of_eight": {
+   "learnable_band": 2,
+   "one_of_eight": 7,
+   "saturated": 3
+  },
+  "saturated": {
+   "saturated": 24
+  }
+ },
+ "mode": "t2_rejudge",
+ "pairs_dir": "/tmp/p5t2_pairs/pairs",
+ "per_hypothesis": {
+  "N1-04": {
+   "by_source": {
+    "llm_adjudicator": 34,
+    "local_nli": 110
+   },
+   "episodes_derived": 144,
+   "final_hit": 1,
+   "final_miss": 143
+  },
+  "P-01": {
+   "by_source": {
+    "fallback_rule": 2,
+    "llm_adjudicator": 5,
+    "local_nli": 185
+   },
+   "episodes_derived": 192,
+   "final_hit": 187,
+   "final_miss": 5
+  },
+  "P-02": {
+   "by_source": {
+    "fallback_rule": 74,
+    "llm_adjudicator": 1078
+   },
+   "episodes_derived": 1152,
+   "final_hit": 1152,
+   "final_miss": 0
+  },
+  "P-03": {
+   "by_source": {
+    "local_nli": 96
+   },
+   "episodes_derived": 96,
+   "final_hit": 95,
+   "final_miss": 1
+  },
+  "P-04": {
+   "by_source": {
+    "local_nli": 96
+   },
+   "episodes_derived": 96,
+   "final_hit": 75,
+   "final_miss": 21
+  },
+  "P-07": {
+   "by_source": {
+    "fallback_rule": 93,
+    "llm_adjudicator": 3
+   },
+   "episodes_derived": 96,
+   "final_hit": 96,
+   "final_miss": 0
+  },
+  "P-08": {
+   "by_source": {
+    "fallback_rule": 22,
+    "llm_adjudicator": 74
+   },
+   "episodes_derived": 96,
+   "final_hit": 90,
+   "final_miss": 6
+  }
+ },
+ "schema_version": "p5_t3b_t2_rejudge_evidence_v1",
+ "strict_new": 759,
+ "strict_old": 377,
+ "total_episodes": 1152,
+ "valid_episodes": 1152
+}

@@ -1,0 +1,26 @@
+{
+ "schema_version": 1,
+ "note": "Full trajectory pairs are NOT in git (size); git keeps episode_results + this manifest. pairs_archive/ is gitignored locally; host run roots keep originals; restore = tar xzf + verify sha256.",
+ "archives": [
+  {
+   "name": "r1_wave1_pairs.tar.gz",
+   "sha256": "564423fa4f50a142b9cbd0ca780b76d7ff0b4cfbc7ae0efca73b29ab9f1d3bcf",
+   "size_bytes": 4162438,
+   "source_run_root": "/root/autodl-tmp/agentic-gov-runs/p5t3b_probe_20260811-1145/merged/pairs",
+   "freeze_sha256": "baf923bcef0d5713908f1837240c23a7806ca74806670bd960e6792417a6afe2",
+   "pairs": 2838
+  },
+  {
+   "name": "r2_pairs.tar.gz",
+   "sha256": "9a5717394b17aaa20b39d69e477b7b4a5ea94de3f6019daedc2d5d83e9914164",
+   "size_bytes": 16697889,
+   "source_run_root": "/root/autodl-tmp/agentic-gov-runs/p5t3b_probe_r2_20260811/merged_a/pairs + merged_b/pairs",
+   "freeze_sha256": "ed50ebbba3045424780ec60a3a87539c8808bb52d10fcdf0985501cf9c92083d",
+   "pairs": 11493
+  }
+ ],
+ "episode_results": {
+  "r1_wave1_episode_results.jsonl": "88f56367e582904008635a5753bb100ecefc8f047dd883b86c453c6a78433a44",
+  "r2_episode_results.jsonl": "8e0576f6505949879567f9e0ba48e175754c9d1af411e47aa85892344ecaad25"
+ }
+}

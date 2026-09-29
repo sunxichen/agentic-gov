@@ -64,6 +64,7 @@ from agentic_gov.task_factory.invariants import (  # noqa: F401
     patience_vs_min_required_turns as _patience_vs_min_required_turns,
     persona_age_group_vs_id_birth_year as _persona_age_group_vs_id_birth_year,
     reveal_reachability_for_golden as _reveal_reachability_for_golden,
+    terminal_action_vs_observable_evidence as _terminal_action_vs_observable_evidence,
 )
 
 

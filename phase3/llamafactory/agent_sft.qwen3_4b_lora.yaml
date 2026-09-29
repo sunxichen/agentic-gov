@@ -1,0 +1,55 @@
+# Phase 6 — Agent SFT (Qwen3-4B + LoRA r128).
+#
+# Aligned copy of agent_sft.qwen3_8b_lora.yaml for the 4B-vs-8B capability
+# comparison (handoff-phase6-4b-agent-sft-vs-8b-eval-comparison-20260629).
+# Only model_name_or_path and output_dir differ from the 8B config.
+# Do NOT tune the recipe — any further deviation must be explicitly flagged.
+
+### model
+model_name_or_path: /root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B
+trust_remote_code: true
+
+### method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 128
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target: q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj
+
+### dataset
+dataset: agent_sft_main_train,agent_sft_contrast_pairs_train,agent_sft_naturalized_pairs_train,agent_sft_adversarial_train
+dataset_dir: /root/autodl-tmp/data/stream1_v1.0/llamafactory
+template: qwen
+cutoff_len: 8192
+mix_strategy: interleave_over
+interleave_probs: 0.85,0.08,0.02,0.05
+preprocessing_num_workers: 16
+packing: false
+mask_history: false
+
+### eval split
+val_size: 0
+eval_dataset: agent_sft_val,agent_sft_val,agent_sft_val,agent_sft_val
+eval_steps: 200
+eval_strategy: steps
+
+### output
+output_dir: /root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128
+logging_steps: 10
+save_steps: 200
+save_total_limit: 2
+
+### train
+per_device_train_batch_size: 2
+per_device_eval_batch_size: 2
+gradient_accumulation_steps: 8
+learning_rate: 1.0e-4
+num_train_epochs: 3
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+bf16: true
+gradient_checkpointing: true
+flash_attn: sdpa
+ddp_timeout: 180000000

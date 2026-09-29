@@ -1,0 +1,22 @@
+{
+  "namespace": "fam_hard_val_v1_",
+  "seed": 20260711,
+  "new_family_count": 180,
+  "reserved_sources": {
+    "hard_train": {
+      "manifest": "phase6/data/hard_instances_v1/generation_manifest.jsonl",
+      "family_count": 400,
+      "overlap_count": 0,
+      "overlap_sample": []
+    },
+    "stream1_val_eval_holdout": {
+      "dataset_root": "external",
+      "family_count": 312,
+      "overlap_count": 0,
+      "overlap_sample": []
+    }
+  },
+  "total_reserved": 712,
+  "total_overlap": 0,
+  "ok": true
+}

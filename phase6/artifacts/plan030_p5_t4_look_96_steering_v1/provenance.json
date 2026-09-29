@@ -1,0 +1,96 @@
+{
+  "label": "STRATIFIED_96_STEERING_CHECK",
+  "membership_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
+  "module_sha256": "836b6b2091f4317299aad31b98f4e60c7418013521918722aa5ef07948b32df4",
+  "outputs": {
+    "analysis": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/analysis/analysis_96.json",
+      "sha256": "5adee796124b7ff926272a2e6a4edfe66c7f7c8bed07ecab6d6e25d041b23976"
+    },
+    "looks/look_step100.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/looks/look_step100.jsonl",
+      "sha256": "5a4720b680880fad8ff8f3b88a68acd6450f371fb4052543078114d825eb7b58"
+    },
+    "looks/look_step200.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/looks/look_step200.jsonl",
+      "sha256": "47b27752621012345a8b7f5fc78b78e4d4c09a8872e8a53a33f11298c787de79"
+    },
+    "looks/look_step300.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/looks/look_step300.jsonl",
+      "sha256": "995b834409827436b6c6e39676cfb71a2e23ab9b5464b34738db50493d03e35d"
+    },
+    "panel_manifest": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/panel_manifest.json",
+      "sha256": "c48f287a3627360f6de65e7128c61c51b35e2bca954537ff93e2987d752f0083"
+    },
+    "slice/look100/arm_0100_episodes.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/slice/look100/arm_0100_episodes.jsonl",
+      "sha256": "2629903150e6a1a5ad2737c518317c7d94c8d3f601a6ae26de8ab76e78dde059"
+    },
+    "slice/look100/arm_ckpt720_episodes.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/slice/look100/arm_ckpt720_episodes.jsonl",
+      "sha256": "d11a10d7034ffd0757460ada6f0c5e3e6081e4962afc788ac0bba92ed77d587a"
+    },
+    "slice/look200/arm_0200_episodes.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/slice/look200/arm_0200_episodes.jsonl",
+      "sha256": "fd425fb21fe4919d193e5c6412b77fec7a6924174aefb3f4a303226c7127e71c"
+    },
+    "slice/look200/arm_ckpt720_episodes.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/slice/look200/arm_ckpt720_episodes.jsonl",
+      "sha256": "42b7e35883d425a153696b801df41fe987c27984875b5c25e0f457afecca0da6"
+    },
+    "slice/look300/arm_0300_episodes.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/slice/look300/arm_0300_episodes.jsonl",
+      "sha256": "67424235d6977036832eb305501433eadc483d1b78f3fc6e2b6cb421ba2e52c8"
+    },
+    "slice/look300/arm_ckpt720_episodes.jsonl": {
+      "rel": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_96_steering_v1/slice/look300/arm_ckpt720_episodes.jsonl",
+      "sha256": "ad6d6890aa507d5106bc5fc4602ca3e4d3e93c4e3297461288b2a8cbbb1a2b67"
+    }
+  },
+  "panel_manifest_path": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/data/plan030_p5_t4_look_96_v1/panel_manifest.json",
+  "panel_manifest_sha256": "c48f287a3627360f6de65e7128c61c51b35e2bca954537ff93e2987d752f0083",
+  "protocol_id": "p5-t4-stratified-96-steering-check-v1",
+  "rank_domain": "P5T4_R3R4_PANEL_RANK",
+  "schedule_sha256": "458310789ada2f2fb57cb0ab1e6d0b19fa4bbdab1af3460a4af9d3a8acd4b618",
+  "seed_root": 20260609,
+  "selection_rule": "rank identity-only candidates within each cell by sha256(P5T4_R3R4_PANEL_RANK:cell:task_id:seed_root); greedily accept while the family is unused globally; exactly 8 per cell; identity-only selection, no outcome read, no first-8-of-membership.",
+  "skeleton_sha256": "c991aeaed07e0045c7d959016700cd2ce685d78bb8ea7723cbc4a780abb022c2",
+  "source_ledgers": [
+    {
+      "baseline": {
+        "path": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step100_live/raw_episodes/arm_ckpt720_episodes.jsonl",
+        "sha256": "ec3a67469806b6eee101e414b2941a057ff0e2871a34ef0dcaf03a2970f51930"
+      },
+      "candidate": {
+        "path": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step100_live/raw_episodes/arm_0100_episodes.jsonl",
+        "sha256": "bffc0b6abed4de4428f2f837a71c9a6f60109093bc882411747f521d24aaeba3"
+      },
+      "look_step": 100
+    },
+    {
+      "baseline": {
+        "path": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step200_live/raw_episodes/arm_ckpt720_episodes.jsonl",
+        "sha256": "7a6de9f6797ab7670cf5ab62a6778a5b5f4c79e932c439784381186ca5056176"
+      },
+      "candidate": {
+        "path": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step200_live/raw_episodes/arm_0200_episodes.jsonl",
+        "sha256": "c023820554b3d3a40562492d9159dc83c3019b4653d02d9dcf76fcb8cb296856"
+      },
+      "look_step": 200
+    },
+    {
+      "baseline": {
+        "path": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step300_live/raw_episodes/arm_ckpt720_episodes.jsonl",
+        "sha256": "81966f70f8c59602919ae358cbaa50bbfe8dd6ec41da9b11810d8ce0b1d8f536"
+      },
+      "candidate": {
+        "path": "/Users/sunxichen/Projects/agentic-gov-wt-p5-t4-w16-look96/phase6/artifacts/plan030_p5_t4_look_step300_live/raw_episodes/arm_0300_episodes.jsonl",
+        "sha256": "f9584fa0cf20f3d5191d54f7adb1039eb22f26f1ce1bfe3c48f1aefaa7296d69"
+      },
+      "look_step": 300
+    }
+  ],
+  "task_id_list_sha256": "d05071cc79325c3b571c370833be62d21d07c0bb7545d36ef4b3580676d7a220",
+  "zero_outcome_based_exclusions": true
+}

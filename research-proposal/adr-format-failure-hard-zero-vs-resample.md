@@ -1,7 +1,7 @@
 # ADR: 输出格式/解析失败的处理——hard-zero vs 拒采重采
 
 > 日期: 2026-06-07
-> 状态: **Open（开放设计点，待 Phase 5 reward 实现时定稿）**
+> 状态: **Accepted（2026-06-10：采 A，格式/解析失败继续 hard-zero；不做 GRPO 拒采重采）**
 > 影响范围: `src/agentic_gov/reward/`（待建）、`src/agentic_gov/runtime/episode_runner.py`、Phase 6 GRPO reward
 > 相关: `adr-sandbox-error-hard-vs-efficiency.md`、`adr-phase5-reward-divergence-from-final-proposal.md`、`research-proposal/phase5-reward-pipeline.md` §4.6
 
@@ -31,16 +31,37 @@
 - **B 小固定负分**：格式失败给一个小的固定负 reward（不归零整条其余信号）。保留部分 shaping，但引入一个需调的超参，且语义含糊（格式失败时其余子项还可信吗？）。
 - **C GRPO 拒采重采**：malformed rollout 不计入 reward，直接从 group 丢弃并重采。把 hard_violation 的语义收拢为**只剩真安全/越权**，与 `adr-sandbox-error-hard-vs-efficiency` 的拆分精神一脉相承。代价：重采增加 rollout 开销；需定义重采上限与"连续 malformed 即判失败"的兜底。
 
-## 暂定倾向（未定稿，真正开放）
+## 决策（2026-06-10）
 
-两条路都有立足点，不预设结论：
+采 **A：维持 hard-zero**。输出 envelope 解析/格式失败继续留在 hard-violation hard-zero 桶：episode 即时终止，`R_total=0`。不引入 GRPO 拒采重采；`hard_violation` 语义仍包含真安全/越权错误与格式/action-contract 错误，但运行时必须用 `metrics.failure_class` 把二者分开观测。
 
-- **A（hard-zero）**有**大规模实证先例**（DeepSeek-R1 parse error → reward=0）且实现最简；若 SFT 后格式失败率确实 <5%，继续硬零是合理的默认。
-- **C（拒采重采）**在复杂分支早期格式不稳、格式失败率高时更能保住组内方差；代价是重采开销 + 需设重采上限。
+**运行时要求**：`episode_runner.py` 对 parse/envelope 失败写入 `failure_class="format_failure"`，对 action 缺失 / unknown tool / hard sandbox error 写入各自分类。这样 reward 仍可 hard-zero，Phase 6 监控仍可单独看格式地板。
 
-**定稿判据（单一）**：Phase 5 自由 rollout 的 **per-task_type 格式失败率**。若普遍 <5%（尤其 loan/purchase 这类复杂分支）→ 采 A（跟随 R1 先例，不增复杂度）；若复杂分支格式失败率高、明显塌组 → 采 C。在拿到该数据前不预先锁定。
+## 证据
 
-## 待定稿前的记录义务
+Phase 6 前置自由 rollout 已完成（frozen Agent SFT checkpoint-720 + frozen simulator checkpoint-2070；`rollouts_per_task=4`）：
 
-- Phase 5 reward eval 必须产出 **per-task_type 的格式失败率 / hard-violation 率**（见 `phase5-reward-pipeline.md` §7），作为本 ADR 定稿的数据依据。
-- 本 ADR 定稿后，更新 `phase5-reward-pipeline.md` §4.6 与 `episode_runner.py` 的 hard_violation 归类。
+| task_type | n_episode | strict_success | hard_violation | format_failure | strict-success turn median |
+|---|---:|---:|---:|---:|---:|
+| `account_balance_query` | 124 | 83.87% | 2.42% | 2.42% | 8 |
+| `withdrawal_for_rent` | 240 | 73.75% | 0.83% | 0.83% | 10 |
+| `withdrawal_for_purchase` | 136 | 47.79% | 1.47% | 1.47% | 14 |
+| `loan_repayment_query` | 124 | 33.87% | 4.84% | 4.84% | 14 |
+| **合计** | **624** | — | — | **2.08%** | — |
+
+判据结论：四个 task_type 的 format_failure 均低于 5%；复杂分支中 `loan_repayment_query=4.84%` 接近阈值但未超过，且未观察到“复杂分支格式失败率高导致组内全 0 / 方差塌缩”的证据。因此不值得为少量 malformed rollout 引入拒采重采的训练复杂度和偏差。
+
+证据文件：
+
+- `phase6/runs/free_rollout_loan_k4/free_rollout_report.json`
+- `phase6/runs/free_rollout_nonloan_k4_ctx8192/free_rollout_report.json`
+- 汇总记录见 `phase6/free-rollout-readiness-report.md`
+
+## 后续监控
+
+- Phase 6 正式 GRPO 仍需记录 per-task_type / persona_subgroup / source_file 的 `format_failure_rate`。
+- 若在线 rollout 出现任一 task_type `format_failure_rate > 7%` 或连续多个 GRPO group 因 format failure 近似全 0，可重新打开本 ADR 并评估方案 C。
+- 目前观察到的 format failure 多来自两类：
+  1. 模型生成非法等待动作（`Wait_For_User` / `Wait_For_API_RESULT`）；
+  2. `<analysis>` 内字面提到 `<action>` / `</action>`，触发严格 parser 拒绝。
+  这属于输出契约问题，不需要放宽 parser，也不需要重采；hard-zero 可直接惩罚。

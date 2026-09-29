@@ -1,0 +1,146 @@
+{
+  "aggregation": {
+    "denominator": 8,
+    "fail_closed": "missing/invalid/judge-infra/non-finite episode rejects the task; an invalid episode is never scored as 0",
+    "format_gate": "any_of_8 -> monitor format_failure (0/1)",
+    "format_rate": "mean_of_8_sidecar_only_not_in_monitor_row",
+    "hv_gate": "any_of_8 -> monitor hv (0/1)",
+    "hv_rate": "mean_of_8_sidecar_only_not_in_monitor_row",
+    "k": 8,
+    "p": "n_strict_success / 8",
+    "pass_at_8": "at_least_one_strict_success",
+    "success_count_range": "0..8"
+  },
+  "contract_id": "plan030_p5_t4_contract_v1",
+  "eligibility": {
+    "atomic_hash_bound": false,
+    "gradient": false,
+    "gradient_predicate": "split == \"train\" AND may_enter_gradient == true",
+    "holdout_access_in_t4": false,
+    "is_terminal": false,
+    "no_holdout": true,
+    "r3_r4_jra_clean": false,
+    "split": "dev"
+  },
+  "files": {
+    "arm_0100_episodes.jsonl": "4b37812d22085427bc48fa5433c0535c363a12393b069a7306347a184d31d0a1",
+    "arm_ckpt720_episodes.jsonl": "374cb9e527276f3bb1446483cfbad18d45e8b3328675584b57c58b6df6157fec",
+    "dev_skeleton.jsonl": "c991aeaed07e0045c7d959016700cd2ce685d78bb8ea7723cbc4a780abb022c2",
+    "distribution_report.json": "13efe7e7e0e5cb7c2f9c7ef7f4d6ba4e552eefe1036b1eeb2635f22ec5780acb",
+    "episode_schedule.jsonl": "458310789ada2f2fb57cb0ab1e6d0b19fa4bbdab1af3460a4af9d3a8acd4b618",
+    "seed_uniqueness_report.json": "a7ddc0ec0b2030be377a426c40c1d378b00480d606772874e4ce53f2ac52a4fd",
+    "synthetic_look100.jsonl": "8865ef958d88cef874010b82168be6d19ed4354d600e938d21cb5dfe7e0a0e24"
+  },
+  "freeze_id": "p5-t4-e1-step100-devlook-v1",
+  "identities": {
+    "adjudicator_model": "deepseek-v4-flash",
+    "adjudicator_on": true,
+    "agent_identity": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "agent_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "judge_chain": "JRA_hybrid_LocalTransformersNliChecker_plus_OpenAIAdjudicator",
+    "simulator_base": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B",
+    "simulator_lora": "/root/autodl-tmp/checkpoints/simulator_sft/qwen3_4b_lora_r64/checkpoint-2070"
+  },
+  "look": {
+    "arms": [
+      {
+        "agent_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+        "checkpoint_id": "ckpt720",
+        "id": "ckpt720",
+        "never_rolled_before": true,
+        "role": "baseline"
+      },
+      {
+        "checkpoint_id": "0100",
+        "id": "0100",
+        "lineage": "ART checkpoint 0100 (E1 wave end; is_terminal=false)",
+        "role": "candidate"
+      }
+    ],
+    "baseline_pin": "ckpt720_K8_frozen_task_episode_seeds",
+    "bootstrap": {
+      "n": 2000,
+      "seed_root": 20260609
+    },
+    "delta": "p_candidate - p_baseline",
+    "dev_tasks": 300,
+    "episodes_per_arm": 2400,
+    "episodes_total_both_arms": 4800,
+    "k": 8,
+    "look_step": 100,
+    "look_step_0_delta_rows": "forbidden_monitor_consumes_step_100_only",
+    "pairing": "task_level_paired_delta_family_clustered_bootstrap"
+  },
+  "membership_binding": {
+    "dev_rows": 300,
+    "families": 199,
+    "holdout_rows": 0,
+    "manifest_path": "phase6/data/plan030_p5_t3b_partition_v1/membership_manifest.json",
+    "manifest_self_sha256": "576ed447c4b8688b1ebec5a93fa95d205f998f6c3814c3966e5332de98227281",
+    "path": "phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl",
+    "sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825"
+  },
+  "packet_binding": {
+    "membership_tasks_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
+    "packet_id": "plan030_p5_t4_gpu_e_request_packet_v1",
+    "packet_self_sha256": "ec9342e485de839747be7730ca048f3d3395dda6b2efeca2f64097809aef9e70",
+    "path": "phase6/data/plan030_p5_t4_packet_v1/request_packet.json",
+    "sha256": "f6122fde234c6d2ba227466588829bd3f3fdb831ed396bafb9a379814e129ffb"
+  },
+  "reward_binding": {
+    "binding_id": "sr5-final-prepared-pool-k8-v3-r1",
+    "config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9"
+  },
+  "runtime_topology": {
+    "adjudicator": "remote",
+    "arm_schedule": "one_arm_at_a_time_ckpt720_then_0100_merge_to_dense",
+    "gpu0": {
+      "role": "frozen_sim_only",
+      "sim_gpu_util": 0.5,
+      "trainer_loaded": false
+    },
+    "gpu1": {
+      "concurrency": 64,
+      "role": "agent_dense_vllm",
+      "util": 0.7
+    },
+    "merge_failure_policy": "no_fallback_to_ckpt720",
+    "nli": "cpu",
+    "note": "identity declaration only; launcher implementation out of this freeze"
+  },
+  "schema_version": 1,
+  "seeds": {
+    "claim": "P5_T4_LOOK_SEED_CONSUMED_PER_REQUEST",
+    "consumed_via": "bind_look_episode_seed(row) -> int -> SamplingParams.seed",
+    "derivation": "episode_seed_sha256 = sha256(material); seed_int = int(episode_seed_sha256[:16], 16) % (2**31 - 1)",
+    "material": {
+      "excluded_from_material": [
+        "look_step",
+        "checkpoint_id",
+        "arm"
+      ],
+      "header": "p5-t4-e1-step100-devlook",
+      "join": "\n",
+      "lines": [
+        "p5-t4-e1-step100-devlook",
+        "<t4_request_packet_file_sha256>",
+        "<task_id>",
+        "<rollout_index>",
+        "attempt=0"
+      ],
+      "retry_policy": "driver increments attempt to 1,2,... on retry only; freeze main table is attempt=0",
+      "trailing_newline": false
+    },
+    "modulus": 2147483647,
+    "strategy": "single_frozen_schedule_shared_across_arms"
+  },
+  "self_sha256": "59c08f963d2f7c7c528a67a99346e67f9d1c139b6a869c546388067b3d70d7f8",
+  "serving_0100": {
+    "form": "offline_merge_to_dense",
+    "identity_only": true,
+    "lineage": "ART checkpoint 0100",
+    "no_fallback_to_ckpt720": true
+  },
+  "stage": "PLAN030-P5",
+  "task_id": "P5-T4"
+}

@@ -1,0 +1,510 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "phase6/plan030_s23_hardval_v2_schema.json",
+  "title": "Plan 030 S2.3 hard_val_v2 future row and family-definition contract",
+  "description": "Planning-only contract. It does not authorize generation, freezing, K8, GPU, or training.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "split_role",
+    "no_training_reuse_declaration",
+    "families",
+    "generation_controls",
+    "future_row_contract"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "plan030-hard-val-v2-row-v1"
+    },
+    "split_role": {
+      "const": "eval"
+    },
+    "no_training_reuse_declaration": {
+      "const": true
+    },
+    "families": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/family"
+      }
+    },
+    "generation_controls": {
+      "$ref": "#/$defs/generationControls"
+    },
+    "future_row_contract": {
+      "$ref": "#/$defs/row"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "shaReceipt": {
+      "type": "object",
+      "required": [
+        "state",
+        "sha256",
+        "path_or_component"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "recorded",
+            "record_at_generation",
+            "not_applicable"
+          ]
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path_or_component": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "source",
+        "tool",
+        "expected_status",
+        "expected_code",
+        "observable_fields"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expected_status": {
+          "enum": [
+            "ok",
+            "error",
+            "dialogue"
+          ]
+        },
+        "expected_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observable_fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "reachability": {
+      "type": "object",
+      "required": [
+        "allowed_tools",
+        "golden_chain_requirement",
+        "reachable",
+        "preflight"
+      ],
+      "properties": {
+        "allowed_tools": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "golden_chain_requirement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "preflight": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "surface": {
+      "type": "object",
+      "required": [
+        "surface_id",
+        "task_type",
+        "surface_mechanism"
+      ],
+      "properties": {
+        "surface_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "task_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "surface_mechanism": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "validationReceipt": {
+      "type": "object",
+      "required": [
+        "validity",
+        "golden",
+        "state"
+      ],
+      "properties": {
+        "validity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "golden": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "enum": [
+            "not_generated",
+            "passed",
+            "failed",
+            "blocked"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "family": {
+      "type": "object",
+      "required": [
+        "semantic_family_id",
+        "version",
+        "semantic_trigger_precondition",
+        "semantic_key",
+        "disjointness_basis",
+        "compared_train_families",
+        "disjointness_proof_against_train_families",
+        "evidence",
+        "allowed_tools_reachability",
+        "terminal",
+        "surfaces",
+        "quota",
+        "source_hashes",
+        "generator_hashes",
+        "code_hashes",
+        "validity_and_golden_validation_receipt",
+        "template_prohibition_checks",
+        "split_role",
+        "no_training_reuse_declaration",
+        "status",
+        "semantic_disjointness_state"
+      ],
+      "properties": {
+        "semantic_family_id": {
+          "type": "string",
+          "pattern": "^hv2_[a-z0-9_]+$"
+        },
+        "version": {
+          "const": "v1"
+        },
+        "semantic_trigger_precondition": {
+          "type": "string",
+          "minLength": 20
+        },
+        "semantic_key": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "disjointness_basis": {
+          "type": "string",
+          "minLength": 50
+        },
+        "compared_train_families": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence"
+        },
+        "allowed_tools_reachability": {
+          "$ref": "#/$defs/reachability"
+        },
+        "terminal": {
+          "enum": [
+            "Escalate",
+            "FinishWithRefusal"
+          ]
+        },
+        "task_type": {
+          "type": "string"
+        },
+        "surfaces": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "$ref": "#/$defs/surface"
+          }
+        },
+        "quota": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source_hashes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shaReceipt"
+          }
+        },
+        "generator_hashes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shaReceipt"
+          }
+        },
+        "code_hashes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shaReceipt"
+          }
+        },
+        "validity_and_golden_validation_receipt": {
+          "$ref": "#/$defs/validationReceipt"
+        },
+        "template_prohibition_checks": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "string"
+          }
+        },
+        "split_role": {
+          "const": "eval"
+        },
+        "no_training_reuse_declaration": {
+          "const": true
+        },
+        "status": {
+          "enum": [
+            "conditionally_constructible",
+            "blocked_pending_owner_extension",
+            "rejected",
+            "blocked_pending_preflight"
+          ]
+        },
+        "disjointness_proof_against_train_families": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 50
+          }
+        },
+        "semantic_disjointness_state": {
+          "enum": [
+            "proved_by_pinned_scan",
+            "blocked_pending_semantic_preflight"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "generationControls": {
+      "type": "object",
+      "required": [
+        "seed",
+        "sort_key",
+        "canonicalization",
+        "duplicate_checks",
+        "family_proof_artifact",
+        "validator_golden_gate",
+        "source_hash_ledger",
+        "output_layout"
+      ],
+      "properties": {
+        "seed": {
+          "type": "integer"
+        },
+        "sort_key": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "canonicalization": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "duplicate_checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "family_proof_artifact": {
+          "type": "string",
+          "minLength": 1
+        },
+        "validator_golden_gate": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "source_hash_ledger": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output_layout": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "row": {
+      "description": "Mandatory contract for one future generated eval row. This schema defines the row shape only; it does not authorize a row or create a dataset.",
+      "type": "object",
+      "required": [
+        "semantic_family_id",
+        "semantic_family_version",
+        "semantic_trigger_precondition",
+        "disjointness_basis",
+        "compared_train_families",
+        "evidence_source",
+        "allowed_tools_reachability",
+        "terminal",
+        "task_type",
+        "surface_id",
+        "surface_mechanism",
+        "source_hashes",
+        "generator_hashes",
+        "code_hashes",
+        "validity_and_golden_validation_receipt",
+        "template_prohibition_checks",
+        "split_role",
+        "no_training_reuse_declaration"
+      ],
+      "properties": {
+        "semantic_family_id": {
+          "type": "string",
+          "pattern": "^hv2_[a-z0-9_]+$"
+        },
+        "semantic_family_version": {
+          "const": "v1"
+        },
+        "semantic_trigger_precondition": {
+          "type": "string",
+          "minLength": 20
+        },
+        "disjointness_basis": {
+          "type": "string",
+          "minLength": 50
+        },
+        "compared_train_families": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence_source": {
+          "$ref": "#/$defs/evidence"
+        },
+        "allowed_tools_reachability": {
+          "$ref": "#/$defs/reachability"
+        },
+        "terminal": {
+          "enum": [
+            "Escalate",
+            "FinishWithRefusal"
+          ]
+        },
+        "task_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "surface_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "surface_mechanism": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_hashes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shaReceipt"
+          }
+        },
+        "generator_hashes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shaReceipt"
+          }
+        },
+        "code_hashes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shaReceipt"
+          }
+        },
+        "validity_and_golden_validation_receipt": {
+          "$ref": "#/$defs/validationReceipt"
+        },
+        "template_prohibition_checks": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "string"
+          }
+        },
+        "split_role": {
+          "const": "eval"
+        },
+        "no_training_reuse_declaration": {
+          "const": true
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

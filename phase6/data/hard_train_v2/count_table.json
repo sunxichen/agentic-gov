@@ -1,0 +1,74 @@
+[
+  {
+    "task_type": "account_balance_query",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "cell_stratified",
+    "count": 10
+  },
+  {
+    "task_type": "account_balance_query",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "cell_stratified",
+    "count": 18
+  },
+  {
+    "task_type": "account_balance_query",
+    "expected_terminal_action": "FinishWithRefusal",
+    "synthesis_dimension": "cell_stratified",
+    "count": 11
+  },
+  {
+    "task_type": "loan_repayment_query",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "cell_stratified",
+    "count": 25
+  },
+  {
+    "task_type": "loan_repayment_query",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "cell_stratified",
+    "count": 94
+  },
+  {
+    "task_type": "loan_repayment_query",
+    "expected_terminal_action": "FinishWithRefusal",
+    "synthesis_dimension": "cell_stratified",
+    "count": 20
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "cell_stratified",
+    "count": 15
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "cell_stratified",
+    "count": 31
+  },
+  {
+    "task_type": "withdrawal_for_purchase",
+    "expected_terminal_action": "FinishWithRefusal",
+    "synthesis_dimension": "cell_stratified",
+    "count": 15
+  },
+  {
+    "task_type": "withdrawal_for_rent",
+    "expected_terminal_action": "Escalate",
+    "synthesis_dimension": "cell_stratified",
+    "count": 15
+  },
+  {
+    "task_type": "withdrawal_for_rent",
+    "expected_terminal_action": "Finish",
+    "synthesis_dimension": "cell_stratified",
+    "count": 31
+  },
+  {
+    "task_type": "withdrawal_for_rent",
+    "expected_terminal_action": "FinishWithRefusal",
+    "synthesis_dimension": "cell_stratified",
+    "count": 15
+  }
+]

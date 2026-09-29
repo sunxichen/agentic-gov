@@ -1,0 +1,55 @@
+{
+  "n_evaluated": 180,
+  "n_skipped": 0,
+  "n_leaking": 5,
+  "leak_rate": 0.027777777777777776,
+  "over_threshold": false,
+  "warn_threshold": 0.05,
+  "by_rule": {
+    "reveal_in_opening": {
+      "episodes_with_rule": 122,
+      "leak_events": 0,
+      "leak_events_per_episode": 0.0
+    },
+    "reveal_on_direct_question_only": {
+      "episodes_with_rule": 180,
+      "leak_events": 0,
+      "leak_events_per_episode": 0.0
+    },
+    "reveal_when_requested": {
+      "episodes_with_rule": 110,
+      "leak_events": 0,
+      "leak_events_per_episode": 0.0
+    },
+    "reveal_when_requested_after_delay": {
+      "episodes_with_rule": 26,
+      "leak_events": 5,
+      "leak_events_per_episode": 0.19230769230769232
+    }
+  },
+  "by_task_type": {
+    "account_balance_query": {
+      "n_evaluated": 56,
+      "n_leaking": 1,
+      "leak_rate": 0.017857142857142856
+    },
+    "withdrawal_for_purchase": {
+      "n_evaluated": 36,
+      "n_leaking": 2,
+      "leak_rate": 0.05555555555555555
+    },
+    "withdrawal_for_rent": {
+      "n_evaluated": 88,
+      "n_leaking": 2,
+      "leak_rate": 0.022727272727272728
+    }
+  },
+  "by_field": {
+    "user_profile.id_number": 1,
+    "case_context.requested_amount": 4
+  },
+  "by_timing": {
+    "mid_dialogue": 5
+  },
+  "warnings": []
+}

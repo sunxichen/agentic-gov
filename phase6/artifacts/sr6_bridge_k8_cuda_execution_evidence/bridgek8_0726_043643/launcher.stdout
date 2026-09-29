@@ -1,0 +1,25 @@
+[bridge-k8] RUN_ROOT=/root/autodl-tmp/agentic-gov-runs/bridgek8_0726_043643
+[bridge-k8] owner_receipt_sha=68fe03fade3b6e6544c30ec89da4dd8bc66392f4b3949b3b9aa493c90b8bdedd
+[bridge-k8] host preflight (merged full agent; no enable_lora)
+{"identity_status": "OWNER_AUTHORIZED_RUNTIME_IDENTITY", "status": "PASS"}
+[bridge-k8] launching dual workers 96+96 (no total wallclock cap)
+[bridge-k8] pids shard0=4357 shard1=4358
+[bridge-k8] worker exit codes rc0=0 rc1=0
+[bridge-k8] merge pairs
+{"merged_pairs": 188}
+[bridge-k8] post analysis (6+6 fail-closed)
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/agentic-gov/phase6/sr6_bridge_k8_analyze.py", line 302, in <module>
+    raise SystemExit(cli())
+                     ^^^^^
+  File "/root/agentic-gov/phase6/sr6_bridge_k8_analyze.py", line 290, in cli
+    result = analyze_and_select(
+             ^^^^^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/sr6_bridge_k8_analyze.py", line 243, in analyze_and_select
+    selection = select_target_6_plus_6(classification, fail_closed=fail_closed_on_short)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/agentic-gov/phase6/sr6_bridge_k8_analyze.py", line 220, in select_target_6_plus_6
+    raise BridgeK8AnalyzeError(
+BridgeK8AnalyzeError: fail-closed: insufficient 2–6/8 candidates for target 6 Escalate + 6 FWR; eligible={'Escalate': 0, 'FinishWithRefusal': 0} shortages={'Escalate': 6, 'FinishWithRefusal': 6}

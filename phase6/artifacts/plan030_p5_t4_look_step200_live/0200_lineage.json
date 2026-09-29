@@ -1,0 +1,22 @@
+{
+  "atomic_hash_bound": true,
+  "base_ckpt720_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+  "base_tree_sha256": "259e038adfd4cf0044e0285813421f84e0589370fe2c3ee7e435daf5cb09da14",
+  "candidate_checkpoint_id": "0200",
+  "dense_out_path": "/root/autodl-tmp/checkpoints/agent_p5t4e1_merged/2e3d16996f38-20260812T161331Z_ckpt0200_merged_dense",
+  "dense_tree_sha256": "01b5308febadbdf418c14dbd8301d0381a23de2c45867559ac4cee580f2249c7",
+  "derivative_only": true,
+  "e1_receipt": "2e3d16996f383831917f49fd863ddf5ccb122922a4b76413e009afd3999a5836",
+  "enable_lora_serving_default": false,
+  "fallback_to_ckpt720": false,
+  "freeze_id": "p5-t4-e1-step100-devlook-v1",
+  "measured_at_utc": "2026-08-14T10:42:22Z",
+  "merge_api": "peft.PeftModel.merge_and_unload (safe_serialization=True); offline; exact base ckpt720",
+  "not_a_trained_checkpoint": true,
+  "purpose": "0200 ART adapter → dense merge derivative lineage (T3b dual-worker look serving)",
+  "receipt_id": "plan030_p5_t4_look200_serve_lineage_v1",
+  "schema_version": 1,
+  "source_adapter_path": "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z/.art/agentic-gov-phase6-grpo/models/agent-grpo-p5t4e1-2e3d16996f38-20260812T161331Z/checkpoints/0200",
+  "source_adapter_tree_sha256": "72847ff14ddae9f2b9c4fc006f63b7598e246095aefb6385dd6553dc5b0d9406",
+  "task_id": "P5-T4"
+}

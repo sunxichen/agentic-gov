@@ -1,0 +1,85 @@
+{
+  "additional_history_limit": "This reference now records primary/additional result counts, all pre-filter T_total tokens, and retained M_total tokens. Its synthetic trajectory mean is M-weighted over retained results. A future accepted implementation must still verify ART's actual per-history loss aggregation and optimizer reduction scope; this prototype does not claim those runtime semantics are quantified.",
+  "decision_matrix": [
+    {
+      "cost": "lowest data discard, but requires retention audit and survivor-group normalization",
+      "estimator_meaning": "equal mean over groups that still have one or more retained trajectories",
+      "group_mass": "1/G_survivor for every surviving group; zero for no-survivor groups",
+      "homogeneous_k8_compatibility": "only if all K8 groups are complete or owner accepts survivor conditioning",
+      "selection_retention_bias": "renormalizes observed survivors; conditioning on retention can bias group representation",
+      "semantic": "A retained-K equal-survivor-group"
+    },
+    {
+      "cost": "keeps partial data and needs requested-K plus reason audit",
+      "estimator_meaning": "requested-group mean with missing trajectories contributing zero mass",
+      "group_mass": "retained_k/requested_k of a complete group's mass",
+      "homogeneous_k8_compatibility": "yes for complete homogeneous K8; partial K8 changes mass",
+      "selection_retention_bias": "does not renormalize partial groups, but missingness still changes the estimand",
+      "semantic": "B requested-K partial-mass"
+    },
+    {
+      "cost": "highest discard/retry burden; partial groups are rejected",
+      "estimator_meaning": "equal mean over only complete requested groups",
+      "group_mass": "1/G_complete for each complete group; zero for rejected partial groups",
+      "homogeneous_k8_compatibility": "yes for complete homogeneous K8; incomplete K8 is fail-closed",
+      "selection_retention_bias": "avoids within-group partial mass but selection occurs at complete-group exclusion",
+      "semantic": "C requested-K strict-complete/fail-closed"
+    }
+  ],
+  "implementation_note_if_owner_accepts": {
+    "caveat": "an atomic gradient reduction remains required; sequential optimizer updates are not the batch objective",
+    "mask_measurement_requirement": "measure/assert actual retained counts and source sums or equal group means before applying an exact whole-packed 2x argument",
+    "singleton_raw_weight_equation": "after the owner selects a group denominator K_owner, diagnostic raw_weight_i is proportional to D_i/(M_i*K_owner)"
+  },
+  "non_decision": "No group-loss objective is accepted or recommended. The owner must select one semantic below, define retention handling, and accept a contract before runtime work.",
+  "owner_choice_semantics": {
+    "A_retained_k_equal_survivor_group": {
+      "equation": "(1/G_survivor) * sum_g[(1/K_retained_g) * sum_retained_i loss_i]",
+      "retention_behavior": "groups with survivors are renormalized; zero-survivor groups are excluded",
+      "status": "UNACCEPTED_OWNER_CHOICE"
+    },
+    "B_requested_k_partial_mass": {
+      "equation": "(1/G_requested) * sum_g[(1/K_requested_g) * sum_retained_i loss_i]",
+      "retention_behavior": "partial group mass is retained_k/requested_k of a complete group's mass",
+      "status": "UNACCEPTED_OWNER_CHOICE"
+    },
+    "C_requested_k_strict_complete_fail_closed": {
+      "equation": "(1/G_complete) * sum_complete_g[(1/K_requested_g) * sum_i loss_i]",
+      "retention_behavior": "a partial group is excluded/rejected; complete groups have equal mass",
+      "status": "UNACCEPTED_OWNER_CHOICE"
+    }
+  },
+  "owner_decision_status": "OWNER_DECISION_REQUIRED",
+  "required_acceptance_invariants": [
+    "record requested_k plus trajectory and result/history eligibility/retention reasons before reduction",
+    "define zero-advantage, long-result/tokenization, and mixed additional-history partial retention handling",
+    "measure actual retained counts and source sums/means; assert 16/8 plus sum(c_k16)=2*sum(c_k8) before using exact 2x",
+    "define group mass and reduction scope for the owner-selected semantic",
+    "all-homogeneous-K8 runtime remains byte-for-byte/numerically stock unless separately accepted",
+    "no group is split across a reduction scope without compensating aggregation"
+  ],
+  "runtime_status": "BLOCKED_PENDING_ACCEPTED_ART_GROUP_LOSS_WEIGHTING_CONTRACT",
+  "schema_version": 5,
+  "scope": "SR5 Dev-only loss-weighting reference; no ART patch, CUDA, rollout, or training",
+  "smallest_safe_seam_assessment": {
+    "packed_loss_only": "insufficient unless actual optimizer loss consumes all relevant sequences together",
+    "preprocessing_weight_multiplier_only": "insufficient for current singleton Unsloth execution",
+    "prospective_seam_if_owner_accepts": "ART LocalBackend/Unsloth train-input plus loss-reduction seam: retain requested and eligibility metadata through post-tokenization filtering, then reduce one atomic logical submission",
+    "repo_side_group_metadata_only": "insufficient: ART TrajectoryGroup metadata is not read by tokenize/pack/loss",
+    "separate_homogeneous_updates": "not equivalent: optimizer-step count/order and Adam state change"
+  },
+  "status": "PROPOSED_PENDING_OWNER_ACCEPTANCE",
+  "whole_packed_counterfactual_condition": {
+    "actual_group_condition": "Exact K16/K8=2 requires actual retained counts 16/8 and sum(c_k16)=2*sum(c_k8), equivalently mean(c_k16)=mean(c_k8).",
+    "approximation_note": "Equal M/T across unequal T is insufficient: (10000,5000) and (10,5) produce an approximate, not exact, 2x ratio because of +1e-6.",
+    "partial_retention_rule": "When group means are equal but retained counts differ, exact source mass ratio is retained_k16/retained_k8; 2x is inapplicable rather than implied by requested K.",
+    "required_before_quantitative_use": "An accepted implementation must measure source sums/means for the actual compared groups and assert sum(c_k16)=2*sum(c_k8), or the equivalent equal-group-mean condition.",
+    "trajectory_equation": "c_i = M_retained_i / (T_total_i + 1e-6)",
+    "uniform_sufficient_simplification": "Uniform c_i across all retained trajectories is sufficient but not necessary; heterogeneous within-group c_i can have equal group means."
+  },
+  "why_not_current_art": {
+    "conclusion": "current ART supplies none of the owner-unaccepted heterogeneous-K objectives",
+    "executed_unsloth_algebra": "LocalBackend disables result packing and submits singleton sequences, making stock group mass length- and M_i-sensitive; the optional F1 policy floor changes it again",
+    "packed_tensor_algebra": "whole-PackedTensors mass is proportional to c_i=M_retained_i/(T_total_i+1e-6); K16/K8=2 is exact only with actual retained counts 16/8 plus sum(c_k16)=2*sum(c_k8); equal means otherwise imply the retained-count ratio"
+  }
+}

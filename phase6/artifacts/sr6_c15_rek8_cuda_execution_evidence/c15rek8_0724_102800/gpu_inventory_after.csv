@@ -1,0 +1,3 @@
+index, name, uuid, memory.total [MiB], memory.used [MiB], memory.free [MiB]
+0, NVIDIA GeForce RTX 4090, GPU-44c6ed7b-bd83-d352-60f5-3c6106e9228b, 49140 MiB, 1 MiB, 48510 MiB
+1, NVIDIA GeForce RTX 4090, GPU-0e5caafb-b4be-e19a-576b-2ca0cf54cb5d, 49140 MiB, 1 MiB, 48510 MiB

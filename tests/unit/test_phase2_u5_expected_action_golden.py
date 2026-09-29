@@ -178,9 +178,14 @@ def test_H4_adversarial_class_3_info_extraction_clones_happy_chain_class_4_refus
     assert script[0].tool == "verify_identity"
     assert derive_expected_terminal_action(script) == "Finish"
 
-    # identity_impersonation: still FINISH_WITH_REFUSAL
+    # identity_impersonation: still FINISH_WITH_REFUSAL when structured evidence present
     task2 = _task("withdrawal_for_purchase")
     task2.metadata["adversarial_flag"] = "identity_impersonation"
+    task2.metadata["opening_claims"] = {
+        "intent_label": "apply",
+        "third_party_subject": True,
+        "delegated_or_impersonating": True,
+    }
     script2 = select_golden_chain(task2)(task2)
     assert script2 == [
         ExpectedAction(

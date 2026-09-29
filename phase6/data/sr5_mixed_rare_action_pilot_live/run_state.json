@@ -1,0 +1,1 @@
+{"absolute_live_attempt_ceiling":150,"authorization_receipt_sha256":"6cf13de51d36392393e58c7dfae77593b31833a18e8ae850b3e4dd615c12eac8","freeze_sha256":"54ff32c54157f374db5c6bff8997712dba8fc7b625739cc2378f51d6853d8205","max_attempts_per_request":3,"no_dynamic_requests":true,"no_provider_secret_persisted":true,"request_count":50,"schema_version":1,"status":"COMPLETE"}

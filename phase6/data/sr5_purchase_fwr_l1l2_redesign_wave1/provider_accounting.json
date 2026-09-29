@@ -1,0 +1,1 @@
+{"absolute_live_attempt_ceiling":48,"accepted_records":16,"actual_llm_attempts":16,"completion_tokens":421,"max_attempts_per_request":3,"model":"deepseek-v4-flash","no_cache_substitute":true,"no_offline_fallback":true,"no_pro_retry":true,"prompt_tokens":12661,"rejected_records":0,"total_tokens":13082}

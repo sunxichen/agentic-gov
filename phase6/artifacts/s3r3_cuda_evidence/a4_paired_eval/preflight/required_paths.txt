@@ -1,0 +1,13 @@
+STREAM1=/root/autodl-tmp/data/stream1_v1.0/stream1_final
+OK /root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720
+OK /root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720
+OK /root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B
+OK /root/autodl-tmp/checkpoints/simulator_sft/qwen3_4b_lora_r64/checkpoint-2070
+OK /root/autodl-tmp/checkpoints/simulator_sft/qwen3_4b_lora_r64/checkpoint-2070
+OK /root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/checkpoints/0015
+OK /root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/checkpoints/0015/adapter_model.safetensors
+OK /root/autodl-tmp/data/stream1_v1.0/stream1_final
+OK /root/agentic-gov/phase6/artifacts/s3r3_a4_dev_evidence/t4r2_t7_hard_tasks_supplemental.jsonl
+OK /root/agentic-gov/phase6/artifacts/s3r3_a4_dev_evidence/t4r2_paired_eval_split_manifest.shard_gpu0.jsonl
+OK /root/agentic-gov/phase6/artifacts/s3r3_a4_dev_evidence/t4r2_paired_eval_split_manifest.shard_gpu1.jsonl
+OK /root/agentic-gov/phase6/artifacts/s3r3_a4_dev_evidence/t4r2_paired_eval_split_manifest.jsonl

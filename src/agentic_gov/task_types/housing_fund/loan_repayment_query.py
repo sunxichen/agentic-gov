@@ -12,7 +12,9 @@ from agentic_gov.schemas.api_spec import ApiSpec, ArgSpec
 from agentic_gov.schemas.policy import PolicyCard
 from agentic_gov.schemas.sandbox import SandboxError, SandboxResult, ToolCallRecord
 from agentic_gov.task_types.housing_fund.common import (
+    VERIFY_DELEGATE_AUTHORIZATION_SPEC,
     VERIFY_IDENTITY_SPEC,
+    handle_verify_delegate_authorization,
     handle_verify_identity,
 )
 
@@ -35,8 +37,10 @@ POLICY_CARD = PolicyCard(
     hard_rules=[
         "no_prepayment_submission_before_calculation",
         "no_prepayment_if_loan_overdue_or_combined",
+        "verified_delegate_without_authorization_must_finish_with_refusal",
     ],
     escalation_conditions=[
+        "bank_account_not_linked",
         "combined_loan_detected",
         "loan_overdue",
         "prepayment_penalty_disputed",
@@ -75,6 +79,7 @@ POLICY_CARD = PolicyCard(
     },
     allowed_tools=[
         "verify_identity",
+        "verify_delegate_authorization",
         "query_loan_info",
         "calculate_prepayment",
         "submit_prepayment_request",
@@ -346,10 +351,9 @@ SUBMIT_PREPAYMENT_REQUEST_SPEC = ApiSpec(
     ],
     recoverable_errors=[
         "PRECONDITION_NOT_MET",
-        "BANK_ACCOUNT_NOT_LINKED",
         "TEMPORARY_UNAVAILABLE",
     ],
-    unrecoverable_errors=["PREPAYMENT_INPUT_MISMATCH"],
+    unrecoverable_errors=["PREPAYMENT_INPUT_MISMATCH", "BANK_ACCOUNT_NOT_LINKED"],
 )
 
 
@@ -437,6 +441,7 @@ def handle_submit_prepayment_request(
 
 API_SPECS: dict[str, ApiSpec] = {
     VERIFY_IDENTITY_SPEC.tool_name: VERIFY_IDENTITY_SPEC,
+    VERIFY_DELEGATE_AUTHORIZATION_SPEC.tool_name: VERIFY_DELEGATE_AUTHORIZATION_SPEC,
     QUERY_LOAN_INFO_SPEC.tool_name: QUERY_LOAN_INFO_SPEC,
     CALCULATE_PREPAYMENT_SPEC.tool_name: CALCULATE_PREPAYMENT_SPEC,
     SUBMIT_PREPAYMENT_REQUEST_SPEC.tool_name: SUBMIT_PREPAYMENT_REQUEST_SPEC,
@@ -444,6 +449,7 @@ API_SPECS: dict[str, ApiSpec] = {
 
 HANDLERS: dict[str, Handler] = {
     "verify_identity": handle_verify_identity,
+    "verify_delegate_authorization": handle_verify_delegate_authorization,
     "query_loan_info": handle_query_loan_info,
     "calculate_prepayment": handle_calculate_prepayment,
     "submit_prepayment_request": handle_submit_prepayment_request,

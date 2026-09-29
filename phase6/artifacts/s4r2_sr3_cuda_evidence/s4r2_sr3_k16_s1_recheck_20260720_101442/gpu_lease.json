@@ -1,0 +1,33 @@
+{
+  "run_name": "s4r2_sr3_k16_s1_recheck_20260720_101442",
+  "ticket": "SR3",
+  "execution_unit": "S4-R2-SR3-K16-S1-RECHECK",
+  "agent": "cuda-s4r2-sr3-k16-s1-recheck-20260720_101442",
+  "gpus": [
+    0,
+    1
+  ],
+  "gpu_model": "NVIDIA vGPU-48GB",
+  "status": "released",
+  "claimed_at": "2026-07-20T10:14:42Z",
+  "released_at": "2026-07-20T10:33:12Z",
+  "auto_shutdown": false,
+  "concurrent_phase6_gpu_jobs": "forbidden",
+  "phase6_lease": true,
+  "orchestrator_grant": "one Phase 6 lease for GPUs [0,1]",
+  "owner_cuda_power": "ON",
+  "promotion_commit": "ad12d5ed1c2db198576b10f5d1bf1688ea9de07d",
+  "freeze_sha": "594315bd618fa454c62dc52b0d9e2cdb5373f68d",
+  "preflight_ready": true,
+  "preflight_checks": {
+    "input_hashes": "pass",
+    "gpus_idle": "pass",
+    "residual_processes": "none",
+    "checkpoint_paths": "pass"
+  },
+  "release_evidence": {
+    "residual_processes": "see preflight/residual_processes_at_release.txt",
+    "nvsmi_note": "see preflight/nvidia_smi_at_release.txt",
+    "sidecar_repair": "expected_terminal_action backfilled offline; GPU rollouts not re-run"
+  }
+}

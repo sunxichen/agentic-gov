@@ -1,0 +1,6 @@
+{
+  "path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/checkpoints/0015/adapter_model.safetensors",
+  "sha256": "ef3389856fbf5e8657e4cb68eae8a7ff0132f6149d5271bc080a282742f1bc98",
+  "expected": "ef3389856fbf5e8657e4cb68eae8a7ff0132f6149d5271bc080a282742f1bc98",
+  "match": true
+}

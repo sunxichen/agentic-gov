@@ -1,0 +1,1 @@
+{"argv":["/usr/bin/nvidia-smi","-L"],"devices":["GPU 0: NVIDIA GeForce RTX 4090 (UUID: GPU-49ea9be1-edf5-5f13-0f99-121334754283)","GPU 1: NVIDIA GeForce RTX 4090 (UUID: GPU-44c6ed7b-bd83-d352-60f5-3c6106e9228b)"],"exit_code":0,"status":"IDLE"}

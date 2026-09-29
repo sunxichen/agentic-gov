@@ -1,0 +1,60 @@
+{
+  "document_type": "OWNER_DECISION_PACKET_NOT_HANDOFF",
+  "invariants": {
+    "abf_account_balance_query_finish_direct_gradient_share": 0.0,
+    "no_10_step_packet": true,
+    "reward_v3": "960_UNKNOWN_FAIL_CLOSED",
+    "stage1_panel_no_go": "PANEL_SCOPED_ONLY"
+  },
+  "options": {
+    "A_existing_only": {
+      "exact_center_maximal_pre_k8_skeleton": {
+        "actions": {
+          "Escalate": 28,
+          "Finish": 56,
+          "FinishWithRefusal": 28
+        },
+        "total": 112
+      },
+      "later_k8_candidate_quantity": {
+        "exact_center_skeleton": 112,
+        "range_skeleton": 140
+      },
+      "range_maximal_pre_k8_skeleton": {
+        "actions": {
+          "Escalate": 42,
+          "Finish": 70,
+          "FinishWithRefusal": 28
+        },
+        "total": 140
+      },
+      "risk": "All rows remain Reward-v3 UNKNOWN and PRE_K8_PENDING; no admission, gradient, or training claim is allowed."
+    },
+    "B_minimum_range_supplement": {
+      "actions": {
+        "Escalate": 101,
+        "Finish": 168,
+        "FinishWithRefusal": 68
+      },
+      "authorization": "AUTHORIZATION_REQUIRED",
+      "later_k8_candidate_quantity_if_authorized_and_materialized": 337,
+      "minimum_new_finish_with_refusal": 40,
+      "risk": "Mathematical balance does not supply explicit L1/L2 or Reward-v3 provenance.",
+      "total": 337
+    },
+    "C_exact_center_supplement": {
+      "actions": {
+        "Escalate": 101,
+        "Finish": 202,
+        "FinishWithRefusal": 101
+      },
+      "authorization": "AUTHORIZATION_REQUIRED",
+      "later_k8_candidate_quantity_if_authorized_and_materialized": 404,
+      "minimum_new_finish_with_refusal": 73,
+      "risk": "Mathematical centering does not authorize provider calls, K8, admission, or training.",
+      "total": 404
+    }
+  },
+  "schema_version": 1,
+  "status": "CPU_ONLY_DECISION_OPTIONS_NO_AUTHORIZATION_GRANTED"
+}

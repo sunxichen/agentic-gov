@@ -58,7 +58,20 @@ def test_detects_leak_and_buckets_by_rule_and_field():
     assert report.over_threshold is True
     assert report.by_field["user_profile.id_number"] == 1
     assert report.by_rule["reveal_when_requested_after_delay"]["leak_events"] == 1
+    assert report.by_timing == {"opening": 1}
+    assert report.to_dict()["by_timing"] == {"opening": 1}
     assert report.warnings  # threshold breach recorded
+
+
+def test_buckets_mid_dialogue_leaks_separately_from_opening_leaks():
+    task = _task(
+        {"user_profile.id_number": "reveal_when_requested"},
+        {"user_profile": {"id_number": "610102199001011234"}},
+    )
+    traj = _traj(["我想查余额", "身份证号610102199001011234"], task_id="t")
+    report = monitor_rollout_leaks([(traj, task)], warn_threshold=0.05)
+    assert report.n_leaking == 1
+    assert report.by_timing == {"mid_dialogue": 1}
 
 
 def test_bad_sample_is_skipped_not_raised():
@@ -99,3 +112,4 @@ def test_aggregates_across_mixed_batch():
     assert report.n_evaluated == 2
     assert report.n_leaking == 1
     assert report.leak_rate == 0.5
+    assert report.by_timing == {"opening": 1}

@@ -75,6 +75,39 @@ def test_T_LOAN_002_prepayment_happy(make_sandbox):
     assert loan["remaining_principal"] == 300000.0  # 400000 - 100000
 
 
+def test_prepayment_submit_requires_linked_bank_account(make_sandbox):
+    def unlink(raw):
+        raw["db_init_state"]["tables"]["fund_account"][0]["linked_bank_account"] = None
+        return raw
+
+    sb = make_sandbox("hf_loan_prepayment_happy.json", mutate=unlink)
+    assert sb.execute("verify_identity", {"id_number": ID}).status == "ok"
+    assert sb.execute("query_loan_info", {"id_number": ID}).status == "ok"
+    assert (
+        sb.execute(
+            "calculate_prepayment",
+            {
+                "id_number": ID,
+                "loan_id": LOAN,
+                "prepayment_amount": 100000.0,
+                "prepayment_type": "partial",
+            },
+        ).status
+        == "ok"
+    )
+    result = sb.execute(
+        "submit_prepayment_request",
+        {
+            "id_number": ID,
+            "loan_id": LOAN,
+            "prepayment_amount": 100000.0,
+            "prepayment_type": "partial",
+        },
+    )
+    assert result.status == "error"
+    assert result.error_code is SandboxError.BANK_ACCOUNT_NOT_LINKED
+
+
 def test_T_LOAN_003_skip_calculate_then_recover(make_sandbox):
     sb = make_sandbox("hf_loan_prepayment_happy.json")
     sb.execute("verify_identity", {"id_number": ID})

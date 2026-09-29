@@ -1,0 +1,22 @@
+{
+  "files": {
+    "s4r1_sr2_adjudication.md": "acd308f5844dbbeeeed3c5c16524ac99abecd7190b66aab3efa68dca95108b3b",
+    "sr1_enriched_selection_rows.jsonl": "e7caac0ae294f2ff9323abd8bb7127acf2c5f9d8fc316d7b1141e5c3b1f4fb2f",
+    "sr1_evidence_hashes.json": "311811b72e2c1f38698c4ce3b1f3950ec8ac22a53f2f6efeedfa1efdd1f33873",
+    "sr1_exposure_audit_report.md": "aa3b4a4c163fcb995876d3a3a742fe1cffc45ff1780fa1a07c718c4196111eb4",
+    "sr1_exposure_audit_summary.json": "014eee8c7a52f061fd57ff4c9a7abacbfcb0286ecdbb77c7637311fe68ff772b",
+    "sr2_evidence_hashes.json": "bc198036bc8b17ab660de3fe9d6aee5026d6a9bca128bcaa9391582b38aa3c16",
+    "sr2_final_eval_contract.json": "cac0223efe27709c1e98b86198e4217090910f572bd399adb36885845189badd",
+    "sr2_final_eval_contract.md": "f9ef5ceaf87bb782dcefdbcafdb634deaa71954722589e863162faa79dd2ed5b",
+    "sr2_power_analysis.json": "b093ced3ab3e5e955efdf61ac4ea73b087177f6767dcb25a21d5649634543d3f",
+    "validator_results.json": "e9728869a5a89e5229930ffdca6a2fc178d27639caec64c74eac9f39d2451303"
+  },
+  "scope": "S4-R1 owner-approved closure evidence",
+  "self_excluded": "evidence_manifest.json",
+  "status": {
+    "s4_r1": "DONE_ACCEPTED_WITH_ACTIONS",
+    "s4_r2": "PENDING",
+    "sr1": "ACCEPT_WITH_ACTION",
+    "sr2": "ACCEPTED_WITH_ACTION"
+  }
+}

@@ -1,0 +1,8 @@
+{"identity_status": "OWNER_AUTHORIZED_RUNTIME_IDENTITY", "status": "PASS"}
+[plan030-s1] starting arm=sft only after prior arm release
+{"merged_pairs": 1408}
+[plan030-s1] starting arm=c15 only after prior arm release
+{"merged_pairs": 1408}
+{"dry_run": false, "path": "/root/autodl-tmp/agentic-gov-runs/plan030-s1-16d9a7b6eebf/evidence/hardval_sft_vs_c15_report.json", "sha256": "916c0917a309ec71a7a08b4f263a3eec13ae6bf2896977e15eacd0fb04e16287", "status": "WRITTEN"}
+{"completion_manifest": "/root/autodl-tmp/agentic-gov-runs/plan030-s1-16d9a7b6eebf/evidence/completion_manifest.json", "report_sha256": "916c0917a309ec71a7a08b4f263a3eec13ae6bf2896977e15eacd0fb04e16287", "status": "COMPLETE_CPU_REPORT_ONLY"}
+[plan030-s1] COMPLETE: CPU report written; training_started=false; hard stop reached.

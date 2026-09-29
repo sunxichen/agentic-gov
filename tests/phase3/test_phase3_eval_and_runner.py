@@ -13,7 +13,7 @@ from agentic_gov.runtime.episode_runner import (
     ScriptedReplaySimulator,
 )
 from agentic_gov.schemas.sandbox import DbSnapshot, SandboxResult
-from agentic_gov.schemas.trajectory import AssistantTurn
+from agentic_gov.schemas.trajectory import AssistantTurn, UserTurn
 
 
 class _Agent:
@@ -41,6 +41,22 @@ class _Sandbox:
 
 def _finish(text: str = "完成") -> str:
     return f'<analysis>done</analysis><action type="Finish">{text}</action>'
+
+
+def _ask(text: str = "请补充身份证号") -> str:
+    return f'<analysis>need info</analysis><action type="Ask_User">{text}</action>'
+
+
+class _CountingSimulator:
+    def __init__(self, replies: list[str]) -> None:
+        self.replies = replies
+        self.calls = 0
+
+    async def respond(self, task: Any, history: list[dict[str, str]]) -> str:
+        del task, history
+        reply = self.replies[self.calls]
+        self.calls += 1
+        return reply
 
 
 def test_l1_format_eval_uses_shared_parser() -> None:
@@ -93,3 +109,45 @@ def test_episode_runner_scripted_replay_finishes() -> None:
     assert result.terminated_by == "Finish"
     assert result.trajectory.task_id == "task_1"
     assert [turn.role for turn in result.trajectory.turns] == ["user", "assistant"]
+
+
+def test_episode_runner_labels_parse_failure_separately_from_hard_sandbox_errors() -> None:
+    runner = MultiTurnEpisodeRunner(
+        agent=_Agent(["not-an-action-envelope"]),
+        sandbox=_Sandbox(),
+        simulator=ScriptedReplaySimulator(["你好"]),
+    )
+    result = asyncio.run(runner.run(SimpleNamespace(task_id="task_1")))  # type: ignore[arg-type]
+    assert result.terminated_by == "hard_violation"
+    assert result.metrics["failure_class"] == "format_failure"
+    assert result.metrics["raw_output"] == "not-an-action-envelope"
+    assert "sandbox_error_code" not in result.metrics
+
+
+def test_episode_runner_can_seed_first_user_from_task_opening_message() -> None:
+    simulator = _CountingSimulator(["后续补充信息"])
+    runner = MultiTurnEpisodeRunner(
+        agent=_Agent([_ask(), _finish()]),
+        sandbox=_Sandbox(),
+        simulator=simulator,
+        initial_user_source="task_opening_message",
+    )
+
+    result = asyncio.run(
+        runner.run(SimpleNamespace(task_id="task_1", opening_message="静态开场白"))  # type: ignore[arg-type]
+    )
+
+    assert simulator.calls == 1
+    assert result.terminated_by == "Finish"
+    assert [turn.role for turn in result.trajectory.turns] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    first_user = result.trajectory.turns[0]
+    second_user = result.trajectory.turns[2]
+    assert isinstance(first_user, UserTurn)
+    assert isinstance(second_user, UserTurn)
+    assert first_user.content == "静态开场白"
+    assert second_user.content == "后续补充信息"

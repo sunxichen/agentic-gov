@@ -1,0 +1,24 @@
+=== ART HEAD ===
+e7606bf92e109981d9793c6e592d2c261253f11e
+=== loss.py blob at HEAD (clean tree blob) ===
+99719be19909ec49f6d8f916e68f24443fa15bd8
+=== package openpipe-art ===
+0.5.18
+=== git status --short ===
+ M src/art/loss.py
+ M src/art/unsloth/train.py
+=== reverse check cispo ===
+PASS
+=== reverse check tier0 ===
+PASS
+=== loss.py hash-object (prereq patched) ===
+7096a656f19f4cfd934af98d4b4df05f8be0476b
+=== train.py hash-object (prereq patched) ===
+6b06d93ee340c2bd29fd89928f06ea4997ff3cf5
+=== s3r2 apply --check ===
+PASS_CHECK
+ALL_ART_BASELINE_ASSERTS_PASS
+APPLIED_S3R2
+=== loss.py after s3r2 ===
+935b2787be23af6e213a459b3ae509a0157bf9ca
+SYNTAX_OK

@@ -1,0 +1,38 @@
+# Phase 3 — Agent SFT LoRA export/merge config for LLaMA-Factory.
+#
+# Purpose: produce a merged full model whose chat_template.jinja reproduces the
+# EXACT `template: qwen` rendering the SFT trainer saw (default system + LF tool
+# format), so vLLM / ART inference is token-consistent with training.
+#
+# IMPORTANT — verify, do not trust:
+#   `replace_jinja_template` is a property set in LLaMA-Factory's source-level
+#   `register_template(...)`, NOT an export YAML key.  For the builtin `qwen`
+#   template it commonly defaults to False, meaning export may keep the BASE
+#   original jinja (issue #7785).  Therefore ALWAYS run the token-diff gate
+#   after export:
+#     python phase3/llamafactory/token_diff_train_vs_infer.py --mode lf-vs-jinja \
+#       --dataset-dir phase3/datasets/stream1_v1.0/llamafactory --lf-template qwen \
+#       --tokenizer <export_dir> --jinja-enable-thinking unset --num-rows 8
+#   Require verdict == IDENTICAL before pointing inference at <export_dir>.
+#
+# Run on the CUDA/training server (where llamafactory is installed):
+#   llamafactory-cli export phase3/llamafactory/agent_export.qwen3_8b_lora.yaml
+#
+# Override paths without editing this file, e.g.:
+#   llamafactory-cli export phase3/llamafactory/agent_export.qwen3_8b_lora.yaml \
+#     model_name_or_path=/root/autodl-tmp/models/modelscope/Qwen__Qwen3-8B \
+#     adapter_name_or_path=/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/checkpoint-720 \
+#     export_dir=/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_lf
+
+### model
+# Base model and adapter MUST match the SFT run (agent_sft.qwen3_8b_lora.yaml).
+model_name_or_path: Qwen/Qwen3-8B
+adapter_name_or_path: phase3/checkpoints/agent_sft/qwen3_8b_lora_r128/checkpoint-720
+template: qwen
+trust_remote_code: true
+
+### export
+export_dir: phase3/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_lf
+export_size: 5
+export_device: cpu
+export_legacy_format: false

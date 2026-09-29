@@ -1,0 +1,183 @@
+{
+ "document_type": "PLAN030_P4_T4_DUALGPU_INDEPENDENT_REVIEW",
+ "reviewer": "pi-independent-reviewer",
+ "model": "company/k3-256k",
+ "effort": "high",
+ "independent": true,
+ "subagents_used": 0,
+ "baseline_commit": "96d64fe74481f0bb5db56a0518b9747050d3ec8a",
+ "reviewed_files": [
+  "phase6/plan030_p4_t3_live_eval.py",
+  "phase6/plan030_p4_t3_pipeline.py",
+  "tests/phase6/test_plan030_p4_t4_dualgpu_eval.py",
+  "phase6/tickets/tickets-phase6-plan030-stage-p4-20260802.md",
+  "phase6/artifacts/plan030_p4_t4_dualgpu_eval_implementation_evidence/implementation_report.json",
+  "phase6/artifacts/plan030_p4_t4_dualgpu_eval_implementation_evidence/worker_report.json",
+  "phase6/artifacts/plan030_p4_t4_gpu_c_eval_shutdown_evidence/ (all 14 files)"
+ ],
+ "boundaries_observed": {
+  "cuda": false,
+  "ssh": false,
+  "model_load": false,
+  "eval": false,
+  "train": false,
+  "merge": false,
+  "provider_calls": 0,
+  "commit": false,
+  "push": false,
+  "implementation_or_tests_modified": false
+ },
+ "tests_checks": [
+  {
+   "check": "pytest tests/phase6/test_plan030_p4_t4_dualgpu_eval.py -q",
+   "output": "42 passed in 1.32s"
+  },
+  {
+   "check": "pytest tests/phase6/test_plan030_p4_t3_launcher.py test_plan030_p4_t3_packet.py test_plan030_p4_contract.py (PYTHONPATH=src, nested T2D release linked locally from sibling worktree, gitignored, removed after)",
+   "output": "29 passed in 3.19s (includes two-stage continuation-chain regression test_pipeline_accepts_exact_owner_authorized_continuation_receipt_chain)"
+  },
+  {
+   "check": "same suites with changes stashed (baseline 96d64fe)",
+   "output": "3 failed (test_default_train_impl_promotes_c15_fwrp2_via_monkeypatch, test_pipeline_requires_merge_and_4288, test_adapter_resolves_all_480_row_kinds), 26 passed — identical failures with changes applied; all pre-existing, caused by absent gitignored phase2/releases/phase2_v1.0-rc2 nested T2D source; green once linked locally"
+  },
+  {
+   "check": "uvx ruff check (3 changed files)",
+   "output": "All checks passed!"
+  },
+  {
+   "check": "uvx ruff format --check (3 changed files)",
+   "output": "3 files already formatted"
+  },
+  {
+   "check": "git diff --check 96d64fe",
+   "output": "clean (no output)"
+  },
+  {
+   "check": "scoped mypy (uvx --with pydantic) changed vs baseline",
+   "output": "35 errors vs 34 baseline in noisy local env; delta = new redundant-cast at live_eval.py:336,350,1139 (old redundant-cast at :281 removed) — net new lint-level errors introduced by this change, contradicting ticket claim 'scoped mypy matches baseline'"
+  },
+  {
+   "check": "python import of phase6.plan030_p4_t3_live_eval + plan030_p4_t3_pipeline + plan030_p3_t6_common",
+   "output": "heavy modules loaded at import: [] (no torch/vllm/transformers/peft) — parent import chain empirically CUDA-free"
+  },
+  {
+   "check": "sha256 of quarantined shutdown panel",
+   "output": "c15_probe48_episodes.jsonl = 7c1a04684366b1fd8ce46bb3fdb50031a64c2860f0c782da43607faa32a1dc41 (384 lines) and panel manifest = f473bbf573464e7b5552233c38c19ec00fe5b8652e60706ecae76db7a318bf64 — exactly match ticket pins"
+  },
+  {
+   "check": "implementation_report.json changed_files hashes vs working tree",
+   "output": "MATCH all 4 (live_eval, pipeline, test file, ticket)"
+  },
+  {
+   "check": "shutdown evidence pre/post stop snapshots",
+   "output": "pre: runner alive, 384 lines, no eval/pipeline report, 2 VLLM::EngineCore on one GPU; post: runner dead, both GPUs 0 MiB/0% — consistent with ticket; launch #4 cleanup relied on external `timeout 14400` wrapper + manual stop script, not in-code guards"
+  }
+ ],
+ "findings": [
+  {
+   "id": "F1",
+   "severity": "HIGH",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:983-1006 (execute_dual_gpu_workers), :956-969 (default_arm_worker_runner, start_new_session=True at :966)",
+   "title": "Orphan vLLM workers when the parent is interrupted or the second spawn fails",
+   "detail": "Workers are spawned with start_new_session=True (own session/process group), so terminal SIGINT/SIGHUP of the parent never reaches them. The spawn list comprehension (:983-985) and the poll loop (:989-1006) have no try/finally, no atexit, and no signal handler (grep: the only killpg is inside _PopenArmWorkerHandle.terminate :940-953). (a) If impl(spec) raises while spawning worker 2, worker 1 is live with no retained handle -> orphaned vLLM EngineCore holding GPU memory. (b) KeyboardInterrupt/SystemExit inside the 50ms poll loop propagates out of run_dual_gpu_eval/run_live_eval leaving both workers running detached. This directly violates the owner requirement 'no orphan vLLM processes when one arm fails or parent is interrupted': the sibling-failure path is covered, the parent-interrupt path is not. Operationally this exact gap already occurred — launch #4 cleanup depended on an external `timeout` wrapper and a manual stop script (see shutdown evidence pre-stop process tree). Fix is small: wrap spawn+poll in try/finally that terminate()s all spawned handles."
+  },
+  {
+   "id": "F2",
+   "severity": "MEDIUM",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:73 (EVAL_WALL_CLOCK_HOURS_MAX dead constant), :989-1006 (unbounded poll loop)",
+   "title": "No wall-clock timeout enforcement for the dual-GPU parent",
+   "detail": "EVAL_WALL_CLOCK_HOURS_MAX = 4.0 is defined but never used; no WallClockGuard exists in the module (prior art p3_t8_eval_driver.py:449 and p3_t9_c15_probe_refresh.py:537 both enforce it). A hung worker (ZMQ deadlock, vLLM startup hang) leaves the parent polling at 50ms forever; the only guard is the external `timeout 14400` wrapper in the resume script, which is operational convention, not code."
+  },
+  {
+   "id": "F3",
+   "severity": "MEDIUM",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:1043-1056 (validate_arm_staging)",
+   "title": "Staging validation does not compare all frozen row fields and never recomputes record hashes",
+   "detail": "Per-row checks cover episode_id, episode_row_sha256, episode_seed_sha256, k==8, may_enter_gradient, checkpoint_arm; record_sha256 is only format-checked (:1056), never recomputed over the staged record. task_id, sample_index, panel, expected_terminal are never compared against the frozen schedule rows. episode_row_sha256 is copied verbatim from the schedule row into the record by the worker (build_t9_episode_record :416), so it binds the row the record claims, not the record's content. A worker bug emitting wrong task_id/panel with correct ids/hashes passes staging validation (formal_slice_report's 208-row/arm requirement only catches drift inside the formal 26-task slice). Owner requirement asked for validation of 'exact frozen rows/IDs/order/hash fields, not just counts' — current checks are exact on ids/order/seed/row-hash but incomplete on the remaining frozen fields."
+  },
+  {
+   "id": "F4",
+   "severity": "MEDIUM",
+   "ref": "tests/phase6/test_plan030_p4_t4_dualgpu_eval.py:1-5 (docstring admits it); untested: phase6/plan030_p4_t3_live_eval.py:925-969 (_PopenArmWorkerHandle/default_arm_worker_runner), :1105-1149 (default_arm_executor)",
+   "title": "Production subprocess runner, process-group cleanup, and CUDA isolation checks have zero test coverage",
+   "detail": "All 42 tests inject fake runners/executors. The killpg(SIGTERM)->wait(30)->kill escalation (:940-953), log-file lifecycle, Popen env construction, and the worker-side torch.cuda.device_count()==1 isolation assertion (:1123-1127) are never executed. A CPU-only subprocess test (e.g. spawning `sleep`/`true` and asserting terminate() kills the process group) would cover the exact code that F1 shows is missing a cleanup path. A passing CPU fake is not enough for the cleanup guarantees this design is required to make."
+  },
+  {
+   "id": "F5",
+   "severity": "MEDIUM",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:744-751 (opt-in commit equality), :867-907 (worker command lacks --expected-implementation-commit), :1195-1204 (worker gate called without it), :1661 (main CLI flag optional)",
+   "title": "implementation_commit binding is opt-in and is not propagated to arm workers",
+   "detail": "validate_dualgpu_eval_receipt enforces exact implementation_commit equality only when expected_implementation_commit is supplied. The parent CLI flag is optional, and build_worker_specs never forwards it to the worker command, so the worker-side receipt gate accepts any well-formed 40-hex commit. The new owner eval/finalize receipt and the launch procedure must make the exact post-commit implementation hash mandatory, or the 'exact implementation commit' leg of the receipt gate is decorative."
+  },
+  {
+   "id": "F6",
+   "severity": "LOW",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:1473-1499 (in_process branch)",
+   "title": "In-process backend path bypasses freshness/quarantine preflight and the dual-GPU receipt gate",
+   "detail": "run_live_eval with an injected backend/factory and cpu_dry_run=False writes canonical episodes via run_all_schedules with no assert_fresh_eval_destination and no validate_dualgpu_eval_receipt, and yields a LIVE_EVAL_OK report with dual_gpu_execution=None. The three-stage finalizer rejects such a report (dual block required), but the same-receipt chain (pipeline :56-68) does not require the dual block. Production path does not inject a backend, so this is seam-hardening, not a live hole."
+  },
+  {
+   "id": "F7",
+   "severity": "LOW",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:1508-1513",
+   "title": "Quarantine executes before receipt validation",
+   "detail": "assert_fresh_eval_destination(quarantine_existing=...) moves prior evidence before validate_dualgpu_eval_receipt runs; an invalid-receipt attempt with --quarantine-existing-eval relocates evidence (manifest written, fail-closed, nothing deleted) before the run is rejected. Prefer gate-then-quarantine ordering."
+  },
+  {
+   "id": "F8",
+   "severity": "LOW",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:336,350,1139",
+   "title": "New mypy redundant-cast errors vs baseline",
+   "detail": "Three new redundant-cast errors introduced (one pre-existing at old :281 removed) — net +2 vs baseline, contradicting the ticket's 'scoped mypy matches baseline' claim. Trivial to fix; also note ticket 'same 2 pre-existing local failures' refers to the launcher suite only — the packet suite has a third pre-existing failure (test_adapter_resolves_all_480_row_kinds), all environmental (absent gitignored T2D nested release)."
+  },
+  {
+   "id": "F9",
+   "severity": "LOW",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:1192 (mkdir exist_ok, no clean), :846 (env.setdefault VLLM_WORKER_MULTIPROC_METHOD)",
+   "title": "Receipt-pinned worker TMPDIR reused across retries without cleaning; spawn method only a default",
+   "detail": "Stale ZMQ sockets/shm from a crashed prior attempt under /tmp/p4c-<receipt8>-<tag> survive into a retry (fail-closed but spurious failures likely). A pre-set VLLM_WORKER_MULTIPROC_METHOD=fork in the parent environment is preserved by setdefault; forcing 'spawn' would better guarantee no-fork semantics."
+  },
+  {
+   "id": "F10",
+   "severity": "LOW",
+   "ref": "phase6/plan030_p4_t3_live_eval.py:258-352 (build_default_p4_live_eval_backend), :464-507 (run_all_schedules)",
+   "title": "Dead serial dual-arm factory retained alongside the parallel path",
+   "detail": "The in-process serial vLLM factory is now unreachable in production (never auto-wired; only used via test injection) yet retained at ~100 lines in a 1742-line module. Acceptable as a compatibility seam but adds audit surface; consider marking it explicitly test-only."
+  }
+ ],
+ "positive_verifications": [
+  "Deterministic partition and mapping: ARM_SCHEDULE_KEYS exactly partitions EXECUTABLE_SCHEDULE_KEYS; build_worker_specs enforces [0,1] GPU order; worker re-verifies CUDA_VISIBLE_DEVICES, CUDA_DEVICE_ORDER, TMPDIR, receipt file sha, and re-runs the full dual-GPU receipt gate before any model path.",
+  "Parent is empirically CUDA/model-load free: import-chain test plus runtime check show no torch/vllm/transformers/peft loaded; heavy imports are function-local; VLLM_WORKER_MULTIPROC_METHOD=spawn set; workers are fresh subprocesses (no fork of initialized CUDA).",
+  "Fail-closed sibling termination, staging/log preservation, and zero canonical publication on worker failure are genuinely tested through the production run_live_eval -> run_dual_gpu_eval -> execute_dual_gpu_workers path against the real frozen packet (episode_id and episode_row_sha256 order compared per panel; 4288 unique ids; 2144/arm).",
+  "Freshness preflight is fail-closed; quarantine-before-start is additive, collision-safe (refuses if quarantine dir exists), writes a manifest with per-file sha256/rows, and never deletes evidence; quarantined 384-row panel hashes match the ticket pins exactly.",
+  "Three-stage finalizer binds old train receipt + exact train report file/self hashes + adapter tree, middle merge receipt + exact merge report file/self hashes + merged tree, and the new eval/finalize receipt; rejects mutated train/merge/eval artifacts, swapped GPU mapping, missing dual block, attempt1 admission, retrain/remerge flags; same-receipt and two-stage paths byte-for-byte preserved and regression-green.",
+  "Promotion is per-file atomic (tmp + os.replace) into the canonical 8-file order only after both workers pass and both arms' staging validates; canonical counts re-verified after promotion.",
+  "No frozen packet/data mutation (diff touches only the 3 declared files + new test/artifacts); no secrets, private bytes, or symlinks added; evidence file hashes match the working tree; ticket accounting (physical_launches=4, charged_sessions=1) matches shutdown evidence."
+ ],
+ "verdict": "NO_GO",
+ "code_readiness": "NO_GO",
+ "cuda_request_readiness": "NO_GO",
+ "live_execution_authorized": false,
+ "blocking_rationale": "F1 (HIGH) violates the explicit owner requirement that no orphan vLLM processes survive when one arm fails or the parent is interrupted, and F4 shows the exact production cleanup code involved is untested; F2/F3/F5 must also be addressed or explicitly owner-waived before commit. The design, receipt gates, quarantine, three-stage finalizer, and fail-closed sibling semantics are otherwise sound and well tested.",
+ "required_fixes_before_commit": [
+  "F1: wrap worker spawn + poll loop in try/finally (and/or atexit/signal handler) that terminate()s every spawned handle on any exception including KeyboardInterrupt and partial spawn failure; add a CPU subprocess test that spawns a real process group and proves cleanup on parent-exception and sibling-failure paths.",
+  "F2: enforce EVAL_WALL_CLOCK_HOURS_MAX (WallClockGuard as in p3_t8/p3_t9) around the worker wait loop.",
+  "F3: extend validate_arm_staging to compare task_id/sample_index/panel/expected_terminal against frozen rows and recompute record_sha256 over each staged record.",
+  "F5: forward --expected-implementation-commit to worker specs/commands and require it in both parent and worker gates for the new receipt.",
+  "F8: remove the three new redundant casts so scoped mypy truly matches baseline."
+ ],
+ "receipt_requirements": {
+  "summary": "New exact owner eval/finalize receipt required AFTER commit+push. Must be document_type ORCHESTRATOR_RECORDED_OWNER_P4_T3_GPU_C_EXECUTION_AUTHORIZATION_RECEIPT with execution_authorized+owner_compute_approved+continuation_authorized, eval_finalize_only=true, fresh_retraining/remerge (and retrain/remerge) false, attempt1_output_admitted=false, attempt1 tree f45e4936... never admitted, run_root=/root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z, continuation_from_train_receipt_sha256=2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99, continuation_from_merge_receipt_sha256=ad7b71032a7e902eef35c502bca69b1d4cffcfb809b70e0779b799fd5c519f7c, admitted_train_output exact (tree 29c63bf7..., report file sha 0187b869..., self sha 913fc819...), admitted_merge_output exact (merged tree a3079a21..., report file sha eb93cb21..., self sha 8abdf499...), eval block execution_mode=DUAL_GPU_PARALLEL_TWO_ARM_V1, arm_physical_gpu_mapping={C15:0,C15-FWRP2:1}, gpu_count=2, non-empty two_card_utilization_plan, episode_concurrency=8 top-level and in eval block, per_arm 2144/two_arm 4288/8 schedules, freeze/composition matching the frozen packet, and implementation_commit equal to the exact post-fix commit hash (must be passed via --expected-implementation-commit at launch and forwarded to workers).",
+  "accounting": "physical_launches=4 preserved; charged_sessions=1 stands absent a later explicit owner decision; any new launch is physical #5.",
+  "post_execution": "three-stage finalize only after eval report exists; quarantined C15 probe48=384 partial panel must never enter fresh formal results (fresh-empty destination or explicit quarantine-before-start)."
+ },
+ "residual_risks": [
+  "Production runner/executor untested on the GPU host even after F1/F4 fixes; first live run may still surface vLLM/subprocess integration issues (ZMQ socket naming under the short TMPDIR probe is heuristic, not the exact vLLM path scheme).",
+  "killpg cleanup assumes vLLM EngineCore grandchildren remain in the worker's process group; any grandchild that calls setsid escapes SIGTERM/SIGKILL and must be caught by the residual GPU idle check in the finalizer.",
+  "Promotion of 16 canonical files is per-file atomic but not all-or-nothing; an OS-level failure mid-promotion leaves partial canonical files (caught fail-closed by freshness preflight on retry, but no rollback).",
+  "Receipt-pinned worker TMPDIRs persist across retries (F9).",
+  "Same-receipt finalizer chain does not require the dual_gpu_execution block (unchanged legacy semantics); only the three-stage path enforces it.",
+  "Eval report self-hash/file-hash cannot be pinned in the receipt (report postdates the receipt); binding rests on the receipt-sha equality plus finalizer field checks, as designed."
+ ],
+ "report_sha256": "61cc77ddc851b3980835929280e4c4bbe1b505c5c11c515d8e7a4a6b1d5b4222"
+}

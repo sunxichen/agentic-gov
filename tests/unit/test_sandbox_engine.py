@@ -66,8 +66,8 @@ def _make_sandbox(
         required_args=[],
         preconditions=[],
         postconditions=[],
-        error_codes=["ELIGIBILITY_FAILED"],
-        unrecoverable_errors=["ELIGIBILITY_FAILED"],
+        error_codes=["ACCOUNT_FROZEN"],
+        unrecoverable_errors=["ACCOUNT_FROZEN"],
     )
 
     def handle_read(
@@ -83,7 +83,7 @@ def _make_sandbox(
     def handle_forbidden(
         db: Database, args: dict[str, Any], call_log: Sequence[ToolCallRecord]
     ) -> SandboxResult:
-        return error_result(SandboxError.ELIGIBILITY_FAILED)
+        return error_result(SandboxError.ACCOUNT_FROZEN)
 
     snap = DbSnapshot(tables={"dummy": extra_initial_rows or []})
     return Sandbox(

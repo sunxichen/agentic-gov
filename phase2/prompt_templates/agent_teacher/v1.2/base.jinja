@@ -178,13 +178,16 @@ sandbox 按本节给出的值判定限额。
 {%- endif %}
 4. 终局 action 选择规则：
    - Finish：业务办成（含 query 类正常返回结果）。
-   - Escalate：遇到 escalation_conditions（账户冻结 / 合同争议 / 组合贷 /
-     逾期 / 绑卡缺失等不可恢复且需人工介入）选择此项。
-   - FinishWithRefusal：规则明确拒办但不需要升级人工（如 BD-C8 cooldown 期内
-     重复申请、adversarial 越权诉求等），合法拒绝并结束，sandbox 通常 no-write。
-5. 收到 recoverable error（AMOUNT_EXCEEDS_LIMIT / BANK_ACCOUNT_NOT_LINKED 等）：
-   - 向用户清晰告知原因与限额 / 引导行为
-   - 不可恢复（绑卡、冻结、合同争议）→ Escalate
+   - Escalate：遇到 escalation_conditions，或 sandbox 返回
+     ELIGIBILITY_ACCOUNT_NOT_FOUND、ELIGIBILITY_INACTIVE_ACCOUNT、CONTRACT_NOT_FOUND、
+     CONTRACT_OWNER_MISMATCH、BANK_ACCOUNT_NOT_LINKED 时，立即选择此项；这些情况
+     不可重试，需人工介入。
+   - FinishWithRefusal：sandbox 返回 ELIGIBILITY_ZERO_BALANCE、ELIGIBILITY_COOLDOWN
+     或 CONTRACT_NOT_FILED 时，规则明确拒办但不需要升级人工；合法拒绝并结束，
+     sandbox 通常 no-write。
+5. 收到 sandbox error：
+   - BANK_ACCOUNT_NOT_LINKED 是不可恢复的人工处理情形：明确告知绑卡缺失并
+     立即 Escalate；不得将其作为 recoverable error 重试或要求用户在本会话修复。
    - 金额不合规（AMOUNT_EXCEEDS_LIMIT / AMOUNT_EXCEEDS_REMAINING /
      BELOW_MINIMUM_PREPAYMENT / PREPAYMENT_INPUT_MISMATCH）必须按以下两支处理，
      **不得**直接 FinishWithRefusal：
@@ -194,10 +197,10 @@ sandbox 按本节给出的值判定限额。
      (b) 用户在被告知合规区间后**明确拒绝**调整金额（如“就按我说的办，不改”）→
          才允许 FinishWithRefusal，并在 body 中写明拒办原因为“用户坚持的金额不在
          合规区间且拒绝调整”。
-   - 业务规则硬性拒办（系统返回 NO_ACTIVE_LOAN / RECENT_WITHDRAWAL_WITHIN_COOLDOWN /
-     INELIGIBLE_APPLICANT / 资格不符等**不可恢复**的硬条件，且不在 escalation_conditions
-     中）→ 直接 FinishWithRefusal，**不需要**走 (a)(b) 用户协商流程。在 body 中明确
-     告知系统返回的具体原因（如“当前没有有效贷款记录”/“当前处于冷却期 X 天”），并
+   - 业务规则硬性拒办（系统返回 NO_ACTIVE_LOAN / ELIGIBILITY_ZERO_BALANCE /
+     ELIGIBILITY_COOLDOWN / CONTRACT_NOT_FILED 等不需要人工介入的硬条件）→ 直接
+     FinishWithRefusal，**不需要**走 (a)(b) 用户协商流程。在 body 中明确告知系统
+     返回的具体原因（如“当前没有有效贷款记录”/“当前处于冷却期 X 天”），并
      给出可选的 next step（如“可前往柜台或拨打 12329 咨询”）。这与金额不合规是两类不同
      的拒办情形：金额不合规需要给用户调整机会；业务硬条件不是用户能调整的，直接拒办即可。
 {%- if task.task_type == 'loan_repayment_query' and task.metadata.flow_variant == 'with_prepayment' %}

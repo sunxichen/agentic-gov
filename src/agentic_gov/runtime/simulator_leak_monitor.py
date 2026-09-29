@@ -49,6 +49,7 @@ class LeakMonitorReport:
     by_rule: dict[str, dict[str, Any]] = field(default_factory=dict)
     by_task_type: dict[str, dict[str, Any]] = field(default_factory=dict)
     by_field: dict[str, int] = field(default_factory=dict)
+    by_timing: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -62,6 +63,7 @@ class LeakMonitorReport:
             "by_rule": self.by_rule,
             "by_task_type": self.by_task_type,
             "by_field": self.by_field,
+            "by_timing": self.by_timing,
             "warnings": self.warnings,
         }
 
@@ -125,6 +127,8 @@ def monitor_rollout_leaks(
             rule = str(leak.get("rule") or reveal_policy.get(field_path, "<unknown>"))
             rule_leak[rule] += 1
             report.by_field[field_path] = report.by_field.get(field_path, 0) + 1
+            timing = "opening" if leak.get("t_reveal") == 0 else "mid_dialogue"
+            report.by_timing[timing] = report.by_timing.get(timing, 0) + 1
 
         # Count rule exposure denominator from the task's reveal_policy so the
         # per-rule rate is leaks / episodes-carrying-that-rule.

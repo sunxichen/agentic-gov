@@ -1,0 +1,87 @@
+{
+  "cache_key_hash": "0d39009660a82aecd0e26b4917698bf4b3aa9a84625560c3dfc63a098bb1b673",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-08-03T07:47:27Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "case_context.requested_amount",
+        "user_profile.id_number"
+      ],
+      "persona_cooperation": "compliant",
+      "vague_terms": []
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p4t2a_0017_escalate",
+    "fact_paths": [
+      "case_context.contract_number"
+    ],
+    "facts_hash": "9a50601f87755965e0072fa973c680ba211b5e571e40e3caf76cc5825cc97e9e",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "middle_30_50",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "anxious",
+      "knowledge_level": "medium",
+      "language_clarity": "clear",
+      "patience_turns": 8,
+      "style": "formal",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "5bdc4c2e189c16ca26c18bbca1319d0f59fd6ba5933a28dd6edbdedac63268b0",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.contract_number": "reveal_in_opening",
+      "case_context.requested_amount": "reveal_when_requested",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_when_requested",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_purchase"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 28,
+        "latency_ms": 1052,
+        "prompt_tokens": 663,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 691,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 28,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "同志您好，我急着办公积金买房提取，合同号是CONTRACT_2026_1441，麻烦您帮我看看。",
+    "prompt_hash": "5bdc4c2e189c16ca26c18bbca1319d0f59fd6ba5933a28dd6edbdedac63268b0",
+    "prompt_tokens": 663,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 1052,
+    "total_tokens": 691
+  },
+  "status": "success",
+  "updated_at": "2026-08-03T07:47:27Z"
+}

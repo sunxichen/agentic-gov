@@ -1,0 +1,27 @@
+{
+  "attempt_counts": {
+    "0": 2400
+  },
+  "consumed": true,
+  "consumed_via": "bind_look_episode_seed(row) -> SamplingParams.seed",
+  "freeze_id": "p5-t4-e1-step100-devlook-v1",
+  "report_id": "p5-t4-look-seed-uniqueness-v1",
+  "rollout_index_counts": {
+    "0": 300,
+    "1": 300,
+    "2": 300,
+    "3": 300,
+    "4": 300,
+    "5": 300,
+    "6": 300,
+    "7": 300
+  },
+  "rows": 2400,
+  "sampling_claim": "P5_T4_LOOK_SEED_CONSUMED_PER_REQUEST",
+  "seed_int_max": 2147429876,
+  "seed_int_min": 230246,
+  "unique_episode_ids": 2400,
+  "unique_episode_seed_sha256": 2400,
+  "unique_seed_int": 2400,
+  "unique_task_rollout_pairs": 2400
+}

@@ -1,0 +1,12 @@
+{
+  "dev_lineage_file": "/root/agentic-gov/.dev-lineage",
+  "dev_commit": "4241a7d",
+  "dev_commit_full_note": "synced Dev packet commit 4241a7d (short) from .dev-lineage",
+  "synced_at": "2026-07-17T06:23:28Z",
+  "rsync_files": "38",
+  "packet_freeze_f1v_evidence_commit": "0cb0946e2973d3106b7e3339f9a1db84cf87ea04",
+  "branch": "sunxichen/phase6-rl-exp",
+  "art_head": "e7606bf92e109981d9793c6e592d2c261253f11e",
+  "evidence_correction_at": "2026-07-17T08:06:27Z",
+  "evidence_correction_type": "documentation_only_no_cuda"
+}

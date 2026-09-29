@@ -92,12 +92,15 @@ class OpenAIAdjudicator:
         max_tokens: int = 800,
         prompt_version: str = DEFAULT_ADJUDICATOR_PROMPT_VERSION,
         empty_response_retries: int = 2,
+        request_retries: int = 0,
         retry_delay_seconds: float = 0.5,
+        retry_backoff_seconds: float = 2.0,
         tolerate_missing_keys: Sequence[str] = ("reason_code",),
     ) -> None:
         self.model_id = (
             model_id
             or os.environ.get("AGENTIC_GOV_ADJUDICATOR_MODEL")
+            or os.environ.get("ADJUDICATOR_MODEL")
             or os.environ.get("AGENTIC_GOV_JUDGE_MODEL")
             or os.environ.get("OPENAI_MODEL")
             or DEFAULT_ADJUDICATOR_MODEL
@@ -108,7 +111,9 @@ class OpenAIAdjudicator:
         self._timeout = timeout
         self._max_tokens = max_tokens
         self._empty_response_retries = empty_response_retries
+        self._request_retries = max(0, request_retries)
         self._retry_delay_seconds = retry_delay_seconds
+        self._retry_backoff_seconds = max(1.0, retry_backoff_seconds)
         self._tolerate_missing_keys = frozenset(tolerate_missing_keys)
         self.prompt_version = prompt_version
         self._client: Any = None
@@ -155,11 +160,7 @@ class OpenAIAdjudicator:
         saw_non_empty_response = False
         finish_reason: str | None = None
         for attempt in range(attempts):
-            try:
-                completion = client.chat.completions.create(**payload)
-            except Exception as exc:
-                # Re-raise without exposing api_key state.
-                raise RuntimeError(f"adjudicator request failed: {type(exc).__name__}") from exc
+            completion = self._create_completion_with_retries(client, payload)
             choice = completion.choices[0]
             finish_reason = str(getattr(choice, "finish_reason", "") or "") or None
             message = choice.message
@@ -197,6 +198,7 @@ class OpenAIAdjudicator:
                 "raw_response": raw_response,
                 "model": str(getattr(completion, "model", self.model_id) or self.model_id),
                 "prompt_version": self.prompt_version,
+                "finish_reason": finish_reason,
             }
             usage = _usage_payload(completion)
             if usage:
@@ -209,6 +211,37 @@ class OpenAIAdjudicator:
         if last_error is not None:
             raise last_error
         raise RuntimeError("adjudicator failed without a parseable response")
+
+    def _create_completion_with_retries(self, client: Any, payload: dict[str, Any]) -> Any:
+        attempts = self._request_retries + 1
+        for attempt in range(attempts):
+            try:
+                return client.chat.completions.create(**payload)
+            except Exception as exc:
+                if attempt >= attempts - 1 or not _is_retryable_openai_error(exc):
+                    # Re-raise without exposing api_key state.
+                    raise RuntimeError(f"adjudicator request failed: {type(exc).__name__}") from exc
+                delay = self._retry_delay_seconds * (self._retry_backoff_seconds**attempt)
+                if delay > 0:
+                    time.sleep(delay)
+        raise RuntimeError("adjudicator request retry loop exhausted")
+
+
+_RETRYABLE_ERROR_NAMES = (
+    "APIConnectionError",
+    "APITimeoutError",
+    "InternalServerError",
+    "RateLimitError",
+    "Timeout",
+    "TimeoutError",
+)
+
+
+def _is_retryable_openai_error(exc: Exception) -> bool:
+    if type(exc).__name__ in _RETRYABLE_ERROR_NAMES:
+        return True
+    status_code = getattr(exc, "status_code", None)
+    return isinstance(status_code, int) and (status_code == 429 or status_code >= 500)
 
 
 __all__ = [

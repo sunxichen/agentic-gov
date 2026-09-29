@@ -1,0 +1,72 @@
+{
+  "candidate_count": 300,
+  "cell_counts": {
+    "account_balance_query|Escalate": 10,
+    "account_balance_query|Finish": 18,
+    "account_balance_query|FinishWithRefusal": 11,
+    "loan_repayment_query|Escalate": 25,
+    "loan_repayment_query|Finish": 94,
+    "loan_repayment_query|FinishWithRefusal": 20,
+    "withdrawal_for_purchase|Escalate": 15,
+    "withdrawal_for_purchase|Finish": 31,
+    "withdrawal_for_purchase|FinishWithRefusal": 15,
+    "withdrawal_for_rent|Escalate": 15,
+    "withdrawal_for_rent|Finish": 31,
+    "withdrawal_for_rent|FinishWithRefusal": 15
+  },
+  "cells_present": 12,
+  "concept_template_prefix_count": 112,
+  "family_disjoint": {
+    "new_family_count": 300,
+    "ok": true,
+    "overlap_count": 0,
+    "reserved_family_count": 892
+  },
+  "final_holdout_generated": false,
+  "source_artifact": "hard_train_v2",
+  "source_version": "v2",
+  "top_concept_template_prefixes": [
+    [
+      "hard_v2_low_clarity_persona_DC-01_plain",
+      8
+    ],
+    [
+      "hard_v2_low_clarity_persona_DC-02_plain",
+      8
+    ],
+    [
+      "hard_v2_low_clarity_persona_DC-07_plain",
+      8
+    ],
+    [
+      "hard_v2_low_clarity_persona_DC-09_plain",
+      8
+    ],
+    [
+      "hard_v2_low_clarity_persona_DC-15_plain",
+      8
+    ],
+    [
+      "hard_v2_low_clarity_persona_DC-16_plain",
+      8
+    ],
+    [
+      "hard_v2_low_clarity_persona_DC-17_plain",
+      8
+    ],
+    [
+      "hard_v2_late_reveal_omit_DC-01_plain",
+      7
+    ],
+    [
+      "hard_v2_late_reveal_omit_DC-02_plain",
+      7
+    ],
+    [
+      "hard_v2_late_reveal_omit_DC-07_plain",
+      6
+    ]
+  ],
+  "unique_family_ids": 300,
+  "unique_task_ids": 300
+}

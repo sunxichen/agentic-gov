@@ -1,0 +1,33 @@
+{
+  "ticket_literal_trigger": "T4-R2 \u5b8c\u6210\u540e\u5b9e\u6d4b overall drop \u4ecd \u2265 10%\uff0c\u4e14 all-pass drop \u2265 8%\uff0c\u4e14 F2 \u590d\u76d8\u786e\u8ba4\u91c7\u6837\u9762\u5df2\u65e0\u53ef\u7ee7\u7eed\u538b\u7f29\u7684\u9971\u548c\u6765\u6e90\u3002",
+  "clause_1_overall_drop_ge_0_10": {
+    "metric": "overall_drop_rate (incl. canary, observational)",
+    "value": 0.14166666666666666,
+    "threshold": 0.1,
+    "met": true
+  },
+  "clause_2_overall_all_pass_drop_ge_0_08": {
+    "metric": "overall_all_pass_drop_rate (incl. canary, observational)",
+    "value": 0.1,
+    "threshold": 0.08,
+    "met": true,
+    "note": "Uses overall all-pass as written in ticket, not non-canary A3 gate metric"
+  },
+  "clause_3_f2_no_further_compressible_saturation": {
+    "met": false,
+    "conservative_review": {
+      "non_canary_all_pass_drop_rate": 0.01904761904761905,
+      "non_canary_all_fail_drop_rate": 0.0,
+      "canary_all_pass_rate": 0.6666666666666666,
+      "canary_submitted": 15.0,
+      "canary_all_pass_groups": 10.0,
+      "overall_all_pass_dropped_groups": 12.0,
+      "interpretation": "Non-canary (gradient) all-pass is already low (2/105\u22481.90%). Overall all-pass 12/120=10% is dominated by canary polarity (10 canary all-pass groups of 15 canaries). Under A3, canary is intentional monitoring and is excluded from drop gates; compressing canary further would change the frozen canary contract, not a remaining F2 gradient-surface saturation lever. Therefore clause 3 is NOT established."
+    }
+  },
+  "all_three_met": false,
+  "f5_triggered": false,
+  "f5_implemented": false,
+  "conservative_status": "NOT_TRIGGERED \u2014 clauses 1 and 2 met on overall metrics; clause 3 not established on conservative F2 compressible-saturation review. F5 not implemented.",
+  "generated_at": "2026-07-17T08:06:27Z"
+}

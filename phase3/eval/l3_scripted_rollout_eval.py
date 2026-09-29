@@ -199,6 +199,11 @@ async def run_l3_eval(
             top_p=top_p,
             max_tokens=max_tokens,
         ),
+        llm_kwargs={
+            "enforce_eager": True,
+            "max_model_len": 8192,
+            "gpu_memory_utilization": 0.85,
+        },
     )
 
     detail_rows: list[dict[str, Any]] = []

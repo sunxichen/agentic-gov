@@ -1,0 +1,78 @@
+{
+  "scripted_replay": {
+    "n_evaluated": 32,
+    "n_divergent": 8,
+    "n_completed": 21,
+    "strict_success_rate": 0.46875,
+    "hard_violation_rate": 0.0,
+    "avg_turns": 11.09375,
+    "by_eval_bucket": {
+      "agent_sft_main.jsonl": {
+        "n_evaluated": 32,
+        "strict_success_rate": 0.46875,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_persona_subgroup": {
+      "non_vulnerable": {
+        "n_evaluated": 25,
+        "strict_success_rate": 0.36,
+        "hard_violation_rate": 0.0
+      },
+      "vulnerable": {
+        "n_evaluated": 7,
+        "strict_success_rate": 0.8571428571428571,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.625,
+        "hard_violation_rate": 0.0
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.125,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.25,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_expected_terminal_action": {
+      "Escalate": {
+        "n_evaluated": 12,
+        "strict_success_rate": 0.25,
+        "hard_violation_rate": 0.0
+      },
+      "Finish": {
+        "n_evaluated": 20,
+        "strict_success_rate": 0.6,
+        "hard_violation_rate": 0.0
+      }
+    }
+  },
+  "run_config": {
+    "mode": "normal_vllm_l3",
+    "model_name_or_path": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-8B",
+    "lora_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/checkpoint-720",
+    "tokenizer_name_or_path": null,
+    "max_model_len": 8192,
+    "gpu_memory_utilization": 0.9,
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 1024,
+    "stream1_dir": "/root/agentic-gov/phase2/releases/phase2_v1.0-rc4/stream1",
+    "manifest": "/root/agentic-gov/phase6/runs/seed_verify/manifest_n32_balanced.jsonl",
+    "out_dir": "/root/agentic-gov/phase6/runs/seed_verify/original_lora_l3_n8x4",
+    "max_turns": 15
+  }
+}

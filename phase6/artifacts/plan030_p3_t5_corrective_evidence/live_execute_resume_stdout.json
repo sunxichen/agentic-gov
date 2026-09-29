@@ -1,0 +1,172 @@
+{
+  "absolute_corrective_call_ceiling": 54,
+  "candidate_count": 17,
+  "candidate_validation": null,
+  "env_or_network_access": false,
+  "execute_result_persisted": false,
+  "fatal_targets": [
+    "p3t5_absdel_009"
+  ],
+  "journal_dir": "phase6/data/plan030_p3_t5_corrective_v1/execution_journal",
+  "lifetime_provider_attempts": 22,
+  "new_provider_calls": 0,
+  "per_target": [
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_00_p3t5_absdel_000",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_000"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_01_p3t5_absdel_001",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_001"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_02_p3t5_absdel_002",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_002"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_03_p3t5_absdel_003",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_003"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_04_p3t5_absdel_004",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_004"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_05_p3t5_absdel_005",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_005"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_06_p3t5_absdel_006",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_006"
+    },
+    {
+      "attempt_count": 3,
+      "last_reason": null,
+      "request_id": "p3t5corr_07_p3t5_absdel_007",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_007"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_08_p3t5_absdel_008",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_008"
+    },
+    {
+      "attempt_count": 3,
+      "last_reason": "style_gate_failed:opening exceeds 80 chars (got 95)",
+      "request_id": "p3t5corr_09_p3t5_absdel_009",
+      "resumed_from_journal": true,
+      "success": false,
+      "task_id": "p3t5_absdel_009"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_10_p3t5_absdel_010",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_010"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_11_p3t5_absdel_011",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_011"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_12_p3t5_absdel_012",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_012"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_13_p3t5_absdel_013",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_013"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_14_p3t5_absdel_014",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_014"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_15_p3t5_absdel_015",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_absdel_015"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_16_p3t5_surf_010",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_surf_010"
+    },
+    {
+      "attempt_count": 1,
+      "last_reason": null,
+      "request_id": "p3t5corr_17_p3t5_surf_011",
+      "resumed_from_journal": true,
+      "success": true,
+      "task_id": "p3t5_surf_011"
+    }
+  ],
+  "prior_provider_attempts": 22,
+  "program": "plan030_p3_t5_corrective_v1",
+  "prompt_version": "plan030-p3-t5-corrective-opening-v1",
+  "provider_calls": 0,
+  "remaining_budget_before_run": 32,
+  "resumed_success_count": 17,
+  "schema_version": 1,
+  "source_mutation": false,
+  "stage": "PLAN030-P3",
+  "status": "FAIL_CLOSED_CORRECTIVE_TARGETS_UNRESOLVED",
+  "target_count": 18,
+  "task_id": "P3-T5-CORRECTIVE",
+  "writes_accepted_tasks": false
+}

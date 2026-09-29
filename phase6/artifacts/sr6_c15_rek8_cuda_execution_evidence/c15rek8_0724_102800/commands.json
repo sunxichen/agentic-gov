@@ -1,0 +1,44 @@
+{
+  "agent_serving": "merged_full_bf16_no_enable_lora",
+  "commands": [
+    "python -m phase6.sr6_c15_rek8_executor host-preflight --output-dir $RUN --data-dir phase6/data/sr6_c15_rek8_curriculum",
+    "CUDA_VISIBLE_DEVICES=0 python -m phase6.sr6_c15_rek8_executor worker --output-dir $RUN/shard0 --shard 0 --identity $RUN/execution_identity.json --data-dir phase6/data/sr6_c15_rek8_curriculum --episode-concurrency 8",
+    "CUDA_VISIBLE_DEVICES=1 python -m phase6.sr6_c15_rek8_executor worker --output-dir $RUN/shard1 --shard 1 --identity $RUN/execution_identity.json --data-dir phase6/data/sr6_c15_rek8_curriculum --episode-concurrency 8",
+    "python -m phase6.sr6_c15_rek8_executor merge-pairs --shard0 $RUN/shard0 --shard1 $RUN/shard1 --merged-dir $RUN/merged --identity $RUN/execution_identity.json --data-dir phase6/data/sr6_c15_rek8_curriculum",
+    "python -m phase6.sr6_c15_rek8_analyze --data-dir phase6/data/sr6_c15_rek8_curriculum --merged-dir $RUN/merged --identity $RUN/execution_identity.json --evidence-dir $RUN/evidence"
+  ],
+  "enable_lora_agent": false,
+  "full_pair_bytes_not_synced_to_repo": true,
+  "hard_wallclock_cap_seconds": "OWNER_MONITORED_NO_TOTAL_CAP",
+  "merged_agent_path": "/root/autodl-tmp/checkpoints/agent_c15_merged/c0c15_0724_084538_ckpt0015_merged_bf16",
+  "merged_agent_tree_sha256": "78945fab6837f06c3174605104146c7af6a39755372bec266b71c8ee273cab0f",
+  "pair_counts": {
+    "merged": 1254,
+    "rejected": 10,
+    "scheduled": 1264,
+    "shard0": 626,
+    "shard1": 628
+  },
+  "remote_full_pairs": "/root/autodl-tmp/agentic-gov-runs/c15rek8_0724_102800/merged/pairs",
+  "run_dir": "/root/autodl-tmp/agentic-gov-runs/c15rek8_0724_102800",
+  "run_name": "c15rek8_0724_102800",
+  "schema_version": 1,
+  "status": "FINISHED",
+  "total_wallclock_timer": false,
+  "workers": {
+    "0": {
+      "cuda_visible_devices": "0",
+      "episodes_scheduled": 632,
+      "pid": "493784",
+      "rejected": 6,
+      "written": 626
+    },
+    "1": {
+      "cuda_visible_devices": "1",
+      "episodes_scheduled": 632,
+      "pid": "493785",
+      "rejected": 4,
+      "written": 628
+    }
+  }
+}

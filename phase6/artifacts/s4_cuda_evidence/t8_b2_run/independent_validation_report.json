@@ -1,0 +1,17 @@
+{
+  "scope": "train_subset",
+  "history": {
+    "rows": 50,
+    "steps": "1-50",
+    "sha_ok": true
+  },
+  "selection_audit": {
+    "raw": 408,
+    "deduped": 400,
+    "outer_steps": "0-49",
+    "step38_rows": 16,
+    "deduped_sha256": "a05d1440ad6b7ff8fae933efa8268b60482c26ff09170a04d0456b02bd13bb6c",
+    "all_50_steps": true
+  },
+  "adapter": "463d2891ba5a90a391cc4685e0459e28347d0899b1fa4a4261fe8fd20c3a3e10"
+}

@@ -1,0 +1,170 @@
+{
+  "c100": {
+    "authorized": false,
+    "continuation": "REQUIRES_THE_FULL_REFERENCED_H50_CONTRACT_PLUS_OWNER_RECORDED_CONTINUATION_JUSTIFICATION",
+    "h50_scale_contract_reference": {
+      "actual_status": "OWNER_CONFIRMED_GOVERNANCE_ONLY",
+      "contract_id": "phase6-s4r-prospective-doubling-scale",
+      "expected_status": "OWNER_CONFIRMED_GOVERNANCE_ONLY",
+      "path": "phase6/artifacts/s4r_scale_protocol_evidence/prospective_doubling_scale_contract.json",
+      "sha256": "587318ec0daf4aa241cb2f067736d182698ad3f69c7e07849b142f5091fbfd0e"
+    }
+  },
+  "execution_facts": {
+    "final_holdout_accessed": false,
+    "generation_occurred": false,
+    "packet_formed": false,
+    "probe_occurred": false,
+    "provider_or_cuda_occurred": false,
+    "sft_occurred": false,
+    "training_occurred": false
+  },
+  "frozen_inputs": {
+    "phase6/artifacts/s4r2_sr3_cuda_evidence/s4r2_sr3_k16_s1_recheck_20260720_101442/classification_k16_overlay/classification_summary.json": "f333eda9b00fff41eed1e256994bd9c8b0bf7e8cb052d8cec983fd7f3af3b87f",
+    "phase6/artifacts/s4r2_sr3_cuda_evidence/s4r2_sr3_k16_s1_recheck_20260720_101442/classification_k16_overlay/curriculum_manifest.jsonl": "a21634586bf60df82df33b7798c7d396a0413cc7321cb832769a389333b5e6e7",
+    "phase6/artifacts/s4r2_sr3_cuda_evidence/s4r2_sr3_k16_s1_recheck_20260720_101442/classification_k16_overlay/overlay_provenance.json": "0e0bdcaf11c118dc8fdc4e26210a1d1a447c65f4f5ec2f1758ad3c92cb4ca4d9",
+    "phase6/artifacts/s4r2_sr3_cuda_evidence/s4r2_sr3_k16_s1_recheck_20260720_101442/hashes.json": "700579f81982847be8404964b7007de1e79f2886957f29f934509123e3a03edd",
+    "phase6/artifacts/s4r2_sr4_amendment_evidence/canary_retention_gate_report.json": "e7297b3245cba66c626ceffb7926b335bf41b3c7087103e21f7ae316893b4828",
+    "phase6/artifacts/s4r_scale_protocol_evidence/prospective_doubling_scale_contract.json": "587318ec0daf4aa241cb2f067736d182698ad3f69c7e07849b142f5091fbfd0e"
+  },
+  "future_packet_requirements_not_preflight": {
+    "C50": "EVIDENCE_ONLY_NO_P3_NO_AUTOMATIC_C100",
+    "immutable_source_shares": {
+      "accepted_curriculum": 0.1,
+      "hard_train_v2": 0.5,
+      "historical_t2": 0.25,
+      "historical_t7_hard": 0.15
+    },
+    "packet_changes_only_at": [
+      "C15",
+      "C30"
+    ],
+    "routing_panel": "C0_C15_C30_IDS_HASHES_AND_FORMAL_FAMILY_DISJOINTNESS_REQUIRED; HARD_DEV_RESERVED_FOR_C50; FINAL_UNAVAILABLE",
+    "segments": {
+      "P0": {
+        "end": 15,
+        "immutable": true,
+        "start": 0
+      },
+      "P1": {
+        "end": 30,
+        "immutable": true,
+        "start": 15
+      },
+      "P2": {
+        "end": 50,
+        "immutable": true,
+        "start": 30
+      }
+    },
+    "source_and_route_role": "SEPARATE_FIELDS_TO_BE_DERIVED_AND_AUDITED_FROM_A_LATER_BOUND_PACKET_REPLAY_HORIZON; MISMATCH_FAIL_CLOSED",
+    "sr5a": "EXACT_CELL_ACCEPTED_PASS_REQUIRED_BEFORE_AFFECTED_PACKET_ACCEPTANCE_OR_EXECUTION; MISSING_NOT_RUN_FAIL_CLOSED",
+    "step_shape": {
+      "non_gradient_canary": 1,
+      "training_groups": 7
+    }
+  },
+  "generation_admission_facts": {
+    "effective_levels": [
+      "L1",
+      "L2",
+      "L3",
+      "Target"
+    ],
+    "future_required_checks": [
+      "current_supported_task_type_tool_schema",
+      "golden_chain",
+      "policy",
+      "formal_family_disjoint",
+      "existing_invariants",
+      "frozen_k8_probe"
+    ],
+    "generated_tasks_or_hashes_present": false,
+    "harder_reserve": {
+      "automatic_promotion": false,
+      "candidate_only": true,
+      "count_ids_hashes_code_pinned": false,
+      "later_promotion_requires": "explicit_hash_bound_packet_decision_under_all_A7_gates",
+      "not_P0_P1_P2": true,
+      "not_curriculum_10_percent_from_k8_alone": true,
+      "not_effective_curriculum_or_target": true,
+      "not_gradient_or_packet_eligible": true
+    },
+    "k8_routes": {
+      "0-1/8": "non_gradient",
+      "2-6/8": "gradient_eligible_if_later_accepted",
+      "7-8/8": "monitoring_only"
+    }
+  },
+  "historical_input_lineage": {
+    "historical_k16_overlay_rewritten": false,
+    "raw_candidate_source": "frozen_s1_k16_effective_overlay.curriculum_manifest",
+    "raw_candidates_are_not_accepted_effective_curriculum": true
+  },
+  "k_facts": {
+    "active_target_k16_plan": false,
+    "gradient_group_k": 8,
+    "l1_k32": "ONLY_EASIEST_EFFECTIVE_L1_FROZEN_K8_0_8_NON_TRAINING_0_32_MAY_SEPARATELY_PROPOSE_SR5C",
+    "target_k16": "DEFERRED_REQUIRES_NEW_OWNER_DECISION_AND_ACCEPTED_PRODUCTION_WEIGHTING_RETENTION_CONTRACT",
+    "target_k32_plan": false
+  },
+  "raw_remediation_inventory": {
+    "cell_count": 8,
+    "finish_out_of_scope_cell_counts": {
+      "loan_repayment_query|Finish": 9,
+      "withdrawal_for_purchase|Finish": 2,
+      "withdrawal_for_rent|Finish": 1
+    },
+    "finish_out_of_scope_cells": [
+      [
+        "loan_repayment_query",
+        "Finish"
+      ],
+      [
+        "withdrawal_for_purchase",
+        "Finish"
+      ],
+      [
+        "withdrawal_for_rent",
+        "Finish"
+      ]
+    ],
+    "finish_out_of_scope_count": 12,
+    "in_scope_cell_counts": {
+      "account_balance_query|FinishWithRefusal": 11,
+      "loan_repayment_query|Escalate": 20,
+      "loan_repayment_query|FinishWithRefusal": 20,
+      "withdrawal_for_purchase|FinishWithRefusal": 14,
+      "withdrawal_for_rent|FinishWithRefusal": 15
+    },
+    "in_scope_cells": [
+      [
+        "account_balance_query",
+        "FinishWithRefusal"
+      ],
+      [
+        "loan_repayment_query",
+        "Escalate"
+      ],
+      [
+        "loan_repayment_query",
+        "FinishWithRefusal"
+      ],
+      [
+        "withdrawal_for_purchase",
+        "FinishWithRefusal"
+      ],
+      [
+        "withdrawal_for_rent",
+        "FinishWithRefusal"
+      ]
+    ],
+    "in_scope_count": 80,
+    "raw_candidate_count": 92,
+    "silent_admission_forbidden": true
+  },
+  "schema_version": 4,
+  "scope": "Dev-only A7 readiness facts; no packet formation, generation, provider, CUDA, probe, rollout, training, SFT, SR6, or final-holdout execution",
+  "sr6": "SEPARATE_C0_BASED_10_STEP_K8_MECHANICAL_VALIDATION_NOT_EFFICACY_PREFIX",
+  "status": "DRAFT_BLOCKED_PENDING_GENERATION_AND_AUTHORIZATION"
+}

@@ -1,0 +1,240 @@
+{
+  "free_rollout": {
+    "n_evaluated": 1440,
+    "n_completed": 1433,
+    "n_max_turns": 2,
+    "strict_success_rate": 0.6666666666666666,
+    "hard_violation_rate": 0.003472222222222222,
+    "format_failure_rate": 0.002777777777777778,
+    "avg_turns": 14.275,
+    "strict_success_turn_median_by_task_type": {
+      "account_balance_query": 10.0,
+      "loan_repayment_query": 16.0,
+      "withdrawal_for_purchase": 14.0,
+      "withdrawal_for_rent": 14.0
+    },
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 120,
+        "n_completed": 120,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 64,
+          "Finish": 56
+        },
+        "by_failure_class": {
+          "<none>": 120
+        }
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 480,
+        "n_completed": 474,
+        "strict_success_rate": 0.5270833333333333,
+        "hard_violation_rate": 0.010416666666666666,
+        "format_failure_rate": 0.008333333333333333,
+        "strict_success_turn_median": 16.0,
+        "by_terminated": {
+          "Escalate": 92,
+          "Finish": 379,
+          "FinishWithRefusal": 3,
+          "hard_violation": 5,
+          "max_turns": 1
+        },
+        "by_failure_class": {
+          "<none>": 475,
+          "format_failure": 4,
+          "unknown_tool": 1
+        }
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 472,
+        "n_completed": 471,
+        "strict_success_rate": 0.6165254237288136,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 301,
+          "Finish": 162,
+          "FinishWithRefusal": 8,
+          "max_turns": 1
+        },
+        "by_failure_class": {
+          "<none>": 472
+        }
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 368,
+        "n_completed": 368,
+        "strict_success_rate": 0.8043478260869565,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 117,
+          "Finish": 243,
+          "FinishWithRefusal": 8
+        },
+        "by_failure_class": {
+          "<none>": 368
+        }
+      }
+    },
+    "by_expected_terminal_action": {
+      "Escalate": {
+        "n_evaluated": 528,
+        "n_completed": 526,
+        "strict_success_rate": 0.8125,
+        "hard_violation_rate": 0.003787878787878788,
+        "format_failure_rate": 0.003787878787878788,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 429,
+          "Finish": 90,
+          "FinishWithRefusal": 7,
+          "hard_violation": 2
+        },
+        "by_failure_class": {
+          "<none>": 526,
+          "format_failure": 2
+        }
+      },
+      "Finish": {
+        "n_evaluated": 816,
+        "n_completed": 811,
+        "strict_success_rate": 0.6470588235294118,
+        "hard_violation_rate": 0.003676470588235294,
+        "format_failure_rate": 0.0024509803921568627,
+        "strict_success_turn_median": 16.0,
+        "by_terminated": {
+          "Escalate": 65,
+          "Finish": 737,
+          "FinishWithRefusal": 9,
+          "hard_violation": 3,
+          "max_turns": 2
+        },
+        "by_failure_class": {
+          "<none>": 813,
+          "format_failure": 2,
+          "unknown_tool": 1
+        }
+      },
+      "FinishWithRefusal": {
+        "n_evaluated": 96,
+        "n_completed": 96,
+        "strict_success_rate": 0.03125,
+        "hard_violation_rate": 0.0,
+        "format_failure_rate": 0.0,
+        "strict_success_turn_median": 10.0,
+        "by_terminated": {
+          "Escalate": 80,
+          "Finish": 13,
+          "FinishWithRefusal": 3
+        },
+        "by_failure_class": {
+          "<none>": 96
+        }
+      }
+    },
+    "by_persona_subgroup": {
+      "<unknown>": {
+        "n_evaluated": 1440,
+        "n_completed": 1433,
+        "strict_success_rate": 0.6666666666666666,
+        "hard_violation_rate": 0.003472222222222222,
+        "format_failure_rate": 0.002777777777777778,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 574,
+          "Finish": 840,
+          "FinishWithRefusal": 19,
+          "hard_violation": 5,
+          "max_turns": 2
+        },
+        "by_failure_class": {
+          "<none>": 1435,
+          "format_failure": 4,
+          "unknown_tool": 1
+        }
+      }
+    },
+    "by_source_file": {
+      "agent_sft_main.jsonl": {
+        "n_evaluated": 1440,
+        "n_completed": 1433,
+        "strict_success_rate": 0.6666666666666666,
+        "hard_violation_rate": 0.003472222222222222,
+        "format_failure_rate": 0.002777777777777778,
+        "strict_success_turn_median": 14.0,
+        "by_terminated": {
+          "Escalate": 574,
+          "Finish": 840,
+          "FinishWithRefusal": 19,
+          "hard_violation": 5,
+          "max_turns": 2
+        },
+        "by_failure_class": {
+          "<none>": 1435,
+          "format_failure": 4,
+          "unknown_tool": 1
+        }
+      }
+    }
+  },
+  "run_config": {
+    "stream1_dir": "/root/autodl-tmp/agentic-gov-runs/s3_t6_baseline_eval_20260715_171921/stream1_staging",
+    "split_manifest": "/root/autodl-tmp/agentic-gov-runs/s3_t6_baseline_eval_20260715_171921/hard_val_manifest.jsonl",
+    "agent_model_name_or_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "agent_lora_path": null,
+    "simulator_model_name_or_path": "/root/autodl-tmp/models/modelscope/Qwen__Qwen3-4B",
+    "simulator_lora_path": "/root/autodl-tmp/checkpoints/simulator_sft/qwen3_4b_lora_r64/checkpoint-2070",
+    "max_samples": null,
+    "rollouts_per_task": 8,
+    "max_turns": 15,
+    "initial_user_source": "task_opening_message",
+    "agent_temperature": 1.0,
+    "agent_top_p": 0.95,
+    "simulator_temperature": 0.6,
+    "simulator_top_p": 0.9,
+    "agent_gpu_memory_utilization": 0.45,
+    "simulator_gpu_memory_utilization": 0.3,
+    "max_model_len": 8192,
+    "task_type_filter": null,
+    "resume": true,
+    "probe_checkpoint": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "probe_date": "2026-07-15",
+    "pass_criterion": "strict_success",
+    "reward_threshold": null,
+    "write_learnability_sidecar_file": true,
+    "episode_concurrency": 8,
+    "batch_max_wait_ms": 8.0,
+    "batch_queue_stats": {
+      "agent": {
+        "n_submits": 10279,
+        "n_batches": 1811,
+        "n_items": 10279,
+        "max_batch_size": 8,
+        "mean_batch_size": 5.675869685256764
+      },
+      "simulator": {
+        "n_submits": 4170,
+        "n_batches": 1668,
+        "n_items": 4170,
+        "max_batch_size": 8,
+        "mean_batch_size": 2.5
+      }
+    }
+  },
+  "learnability_sidecar": {
+    "path": "/root/autodl-tmp/agentic-gov-runs/s3_t6_baseline_eval_20260715_171921/hard_val/learnability_sidecar.jsonl",
+    "n_tasks": 180,
+    "by_bucket": {
+      "easy": 69,
+      "learnable": 87,
+      "too_hard": 24
+    }
+  }
+}

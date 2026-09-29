@@ -1,0 +1,103 @@
+{
+  "authorization_boundaries": {
+    "commit": false,
+    "cuda": false,
+    "execution_authorized": false,
+    "final_holdout_access": false,
+    "note": "Owner must issue exact per-phase receipts that bind this packet self_sha256 before any GPU work.",
+    "provider": false,
+    "push": false,
+    "t5_holdout_eval": false,
+    "training": false
+  },
+  "contract_id": "plan030_p5_t4_contract_v1",
+  "contract_self_sha256": "708a728c0e39bb97fd2be58245a61c846fd5e7e777a51fd58087c1b259b458d1",
+  "groups_jsonl_sha256": "e80830822a6ca1ca474a5d391d8ea6801b00836f6500688d43e7d111dfa3477c",
+  "hard_stop_registry_ref": {
+    "frozen_in": "plan030_p5_t4_contract_v1",
+    "non_r2": "research-proposal/expert-consult-p5-t4-nonr2-hardstops-20260812.md",
+    "planning": "research-proposal/expert-consult-p5-t4-planning-20260812.md",
+    "r2": "research-proposal/expert-consult-p5-t4-r2-scheme-20260812.md"
+  },
+  "identities": {
+    "adjudicator_model": "deepseek-v4-flash",
+    "adjudicator_on": true,
+    "agent_identity": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "agent_path": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "reward_binding_id": "sr5-final-prepared-pool-k8-v3-r1",
+    "reward_config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9",
+    "run_root_prefix": "/root/autodl-tmp/agentic-gov-runs/p5-t4"
+  },
+  "membership_manifest_self_sha256": "576ed447c4b8688b1ebec5a93fa95d205f998f6c3814c3966e5332de98227281",
+  "membership_tasks_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
+  "packet_id": "plan030_p5_t4_gpu_e_request_packet_v1",
+  "phase_ladder": [
+    {
+      "episodes": 0,
+      "name": "cpu_packet_freeze",
+      "phase": "A"
+    },
+    {
+      "episodes_max": 16,
+      "name": "env_exploration",
+      "phase": "B"
+    },
+    {
+      "episodes_max": 64,
+      "name": "rule15_episode_path_smoke",
+      "phase": "C"
+    },
+    {
+      "episodes": 640,
+      "name": "grpo_smoke_10_step_disposable",
+      "phase": "D"
+    },
+    {
+      "episodes": 6400,
+      "name": "wave_steps_1_100",
+      "phase": "E1"
+    },
+    {
+      "episodes": 6400,
+      "name": "wave_steps_101_200_futility",
+      "phase": "E2"
+    },
+    {
+      "episodes": 6400,
+      "name": "wave_steps_201_300",
+      "phase": "E3"
+    },
+    {
+      "episodes": 6400,
+      "name": "wave_steps_301_400",
+      "phase": "E4"
+    },
+    {
+      "episodes": 6400,
+      "name": "wave_steps_401_500",
+      "phase": "E5"
+    },
+    {
+      "episodes": 0,
+      "name": "candidate_freeze",
+      "phase": "F"
+    }
+  ],
+  "schedule_id": "plan030_p5_t4_schedule_v1",
+  "schedule_sha256": "4a333760b28f860d6167354f490e97f231230ee16016d498786b41d707aec849",
+  "schema_version": 1,
+  "self_sha256": "dc1e38a39e86b0d39eb2ace32430b55d96b705f72e5f2ebc2ac7885771118e6b",
+  "task_id": "P5-T4",
+  "train_shape": {
+    "base_rollouts": 32000,
+    "base_steps": 500,
+    "groups_per_step": 8,
+    "k": 8,
+    "kl_penalty_coef": 0.08,
+    "lr_end": 3e-06,
+    "lr_schedule": "cosine_decay",
+    "lr_start": 1e-05,
+    "replacement_reserve_rollouts": 1600,
+    "seed_root": 20260609
+  }
+}

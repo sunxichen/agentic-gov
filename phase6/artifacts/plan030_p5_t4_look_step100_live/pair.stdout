@@ -1,0 +1,7 @@
+{
+  "look_step": 100,
+  "looks_dir": "/root/autodl-tmp/agentic-gov-runs/p5-t4/look-step100/looks",
+  "path": "/root/autodl-tmp/agentic-gov-runs/p5-t4/look-step100/looks/look_step100.jsonl",
+  "rows": 300,
+  "status": "PAIRED"
+}

@@ -1,0 +1,87 @@
+{
+  "document_type": "OWNER_DECISION_ADDENDUM_NOT_HANDOFF",
+  "invariants": {
+    "canonical_core_960_unchanged": true,
+    "escalate_explicit_l1_l2_in_core": 0,
+    "no_provider_k8_cuda_training_or_10_step_packet": true,
+    "reward_v3_k8": "UNKNOWN_NOT_INFERRED_FROM_HISTORICAL_V3_RECORDS",
+    "supplemental_is_independent_tier": true
+  },
+  "options": {
+    "A_core_only": {
+      "authorization": "NOT_REQUIRED_FOR_ARITHMETIC_ONLY",
+      "maximal_exact_center_pre_k8_skeleton": {
+        "actions": {
+          "Escalate": 28,
+          "Finish": 56,
+          "FinishWithRefusal": 28
+        },
+        "total": 112
+      },
+      "maximal_range_pre_k8_skeleton": {
+        "actions": {
+          "Escalate": 42,
+          "Finish": 70,
+          "FinishWithRefusal": 28
+        },
+        "total": 140
+      },
+      "risk": "No explicit L1/L2 in core; all 960 Reward-v3 outcomes remain UNKNOWN."
+    },
+    "B_core_plus_16_conditional_reuse": {
+      "authorization": "OWNER_ACCEPTANCE_REQUIRED",
+      "conditional_maximal_exact_center_pre_k8_skeleton": {
+        "actions": {
+          "Escalate": 44,
+          "Finish": 88,
+          "FinishWithRefusal": 44
+        },
+        "shares": {
+          "Escalate": 0.25,
+          "Finish": 0.5,
+          "FinishWithRefusal": 0.25
+        },
+        "total": 176
+      },
+      "conditional_maximal_range_pre_k8_skeleton": {
+        "actions": {
+          "Escalate": 66,
+          "Finish": 110,
+          "FinishWithRefusal": 44
+        },
+        "shares": {
+          "Escalate": 0.3,
+          "Finish": 0.5,
+          "FinishWithRefusal": 0.2
+        },
+        "total": 220
+      },
+      "risk": "Historical 16 remain candidate-only, not K8-probed, not admitted, and not training-authorized.",
+      "supplemental_count": 16
+    },
+    "C_reuse_then_minimum_range_new_generation": {
+      "actions": {
+        "Escalate": 101,
+        "Finish": 168,
+        "FinishWithRefusal": 68
+      },
+      "authorization": "AUTHORIZATION_REQUIRED",
+      "minimum_new_fwr_after_conditional_reuse": 24,
+      "risk": "Math does not create K8 eligibility; any new data requires separate provider/design authorization.",
+      "total": 337
+    },
+    "D_reuse_then_exact_center_new_generation": {
+      "actions": {
+        "Escalate": 101,
+        "Finish": 202,
+        "FinishWithRefusal": 101
+      },
+      "authorization": "AUTHORIZATION_REQUIRED",
+      "minimum_new_fwr_after_conditional_reuse": 57,
+      "risk": "Math does not create K8 eligibility; any new data requires separate provider/design authorization.",
+      "total": 404
+    }
+  },
+  "schema_version": 1,
+  "status": "CPU_ONLY_CONDITIONAL_SUPPLEMENTAL_REUSE_NO_AUTHORIZATION_GRANTED"
+}

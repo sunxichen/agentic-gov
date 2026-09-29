@@ -1,0 +1,23 @@
+{
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/.gitignore": "7a1ceef3b2619ad4172835a13779d533548373419cd3d4bf3f89392ddd36a114",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/k16_s1_candidate_manifest.jsonl": "b64d3dc0040dde285e2fa6b921ca7e0d4698a5c1ed093e5bf057a11da398b5ad",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/k16_s1_staging_manifest.json": "fe01e8fb7183deadf3cfe12cd3700561a85c990787e9f1f2b26b2b5fff3b2d39",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/k16_stream1_staging_tasks.jsonl": "2a1da6e3a69852c70eb2f62bb012416c44019b7e2fed4cd9cc4be0843235a2b4",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/k8_adjudication_evidence_manifest.json": "4b4148199ed03d84196a2de297641264c4f848150f121b519322b53677792ecb",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/merge_overlay_instructions.md": "1b70a444a6a4e733ba541fea7cf72b1ea49e93ee2e18a027369400d9a0de4ab5",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/scripts/.gitignore": "a0ae915c8f07226a157824abe2221b9bc3e0c1b8879e2a8c056a849e82e7ab3d",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/scripts/overlay_s1_k16_routes.py": "f60a5fe1224bff7f627cb2c5fd4d57628c8a14d7a05bbcc9b1088cab275dd374",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/scripts/shard0_command.sh": "0928be7050242c3ff89710f54979dea3f108eb7c2fa6ab45dc7b8952cadd4651",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/scripts/shard1_command.sh": "1d25c85ccdb032fcbd5a671914527b52501de62f475e321240ad2d162aff23f8",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/shards/shard0_manifest.jsonl": "bcbbaab659bf66e181192fa434374481a4ead7bb9b3793571ea8e9ba0cbc60e3",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/shards/shard1_manifest.jsonl": "c33c7bcd98393a659694bbaccf0fcae474b0c8a84fff852c9af6b8eb98904491",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/k16_s1_recheck_draft/sr3_k16_cuda_probe_packet.json": "c36302e4b10f79588d798329b21d5b9c19328671cb974267ef65c311525a9ba4",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/sr3_dev_status.md": "1e5294ffd87e2c2d7bc167c74dbd9bfee0ea6e63ab4ef98fd684b3c1546913a2",
+  "phase6/artifacts/s4r2_sr3_dev_evidence/sr3_k16_draft_packet.json": "c36302e4b10f79588d798329b21d5b9c19328671cb974267ef65c311525a9ba4",
+  "phase6/cuda-packets/S4-R2-SR3-K16-S1-RECHECK/scripts/overlay_s1_k16_routes.py": "f60a5fe1224bff7f627cb2c5fd4d57628c8a14d7a05bbcc9b1088cab275dd374",
+  "phase6/cuda-packets/S4-R2-SR3-K16-S1-RECHECK/scripts/shard0_command.sh": "0928be7050242c3ff89710f54979dea3f108eb7c2fa6ab45dc7b8952cadd4651",
+  "phase6/cuda-packets/S4-R2-SR3-K16-S1-RECHECK/scripts/shard1_command.sh": "1d25c85ccdb032fcbd5a671914527b52501de62f475e321240ad2d162aff23f8",
+  "phase6/cuda-packets/S4-R2-SR3-K16-S1-RECHECK/sr3_k16_cuda_probe_packet.json": "c36302e4b10f79588d798329b21d5b9c19328671cb974267ef65c311525a9ba4",
+  "phase6/cuda-packets/S4-R2-SR3-K16-S1-RECHECK/task_packet.md": "473beb55a4de74d07c9d689f85d412f176a57cb777284acacb11f734f96353f8",
+  "tests/phase6/test_s4r2_sr3_k16_overlay.py": "cdf9ec90aad893cdcbf760c7747ec35206273d82ba7415b5251bfff50c3f20dc"
+}

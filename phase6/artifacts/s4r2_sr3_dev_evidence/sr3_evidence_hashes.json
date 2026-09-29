@@ -1,0 +1,17 @@
+{
+  "data:candidate_manifest": "df5fa088ea4b1be9facd6a2b43a0dad5fdf589099d7d3dd4e499c32a42a712f4",
+  "data:family_disjoint_proof": "4ed1c23fc95b7a1b798310a84e13e1f32145bbf0b2e1304db6e86d02cfd64278",
+  "data:generation_manifest": "cfecf851eae0e468def11f17d4cf1646fd59e208287432ba33e6951e356f8ec6",
+  "data:hard_tasks": "b6db8a11fedef31af320a12e2fa66fa3b274ebbd6613d8ea307d25b3425bddbd",
+  "data:provider_call_budget": "19e84bbb5654c3ea7825c99f0e01fb505684ae7a9d9c59b223a66a3840d98d0e",
+  "generation_plan.json": "cc32cf60cd5b46ceffbdb11f8b6a2070b30a5ffa4beed7a315781a46a3ff0ae4",
+  "merge_and_route_sr3.py": "5f16026fce2641cd66b3989e0e4529797f2b97530e051bbcfd7e21007add364a",
+  "sr3_commit_b_packet_freeze.json": "d5c549ec78a9694c26caf989b492fac5746074cfb44112731aa549b83707d342",
+  "sr3_cuda_probe_packet.json": "8c75bca3ef5fac82c40c7cf548253f9a67fc6c17d6faadffb6c1396eb0afd9ca",
+  "sr3_dev_status.md": "6b00891c7b55a0a2e70fd17be6ae6b173ab96495b1fd2dd2198d6bb025826513",
+  "sr3_feasibility_report.json": "7620a3e43765f8a99c7c349d78b05d06da11bba236f89bf0c0a40391c8d8c56e",
+  "sr3_offline_structural_proof.json": "7363aa0b5e5e3546f84a76f43a6850dac1972094df0ad0f85bc83d1edcf4ae71",
+  "sr3_precommit_inventory.json": "badf8c065ef5adeda5d526fb1a1267daed261826654330bc85f7c3ffc2454cf4",
+  "sr3_precommit_validator_results.json": "1406176fe9a761af9cbdac0f7601a0c820922de0cfd79ca006a805be183ffa04",
+  "task_packet.md": "d76d84481f5fbebaed4fab78b71f9c88e86672638fc0ad18daeb71cc6f8320ec"
+}

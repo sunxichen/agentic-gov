@@ -1,0 +1,332 @@
+{
+  "schema_version": 1,
+  "report_id": "PLAN030-P3-T8-ART-NATIVE-F-ART-01-05-REMEDIATION-REREVIEW",
+  "generated_utc": "2026-07-31T04:40:49Z",
+  "reviewer": "Grok 4.5 high independent (CPU-only, read-only re-review)",
+  "scope": "Independent re-review of F-ART-01..05 remediation on ART-native P3-T8 patch (uncommitted on sunxichen/phase6-rl-exp @ 2dfff0e + dirty worktree)",
+  "authorization_boundary": {
+    "mode": "READ_ONLY_INDEPENDENT_REREVIEW",
+    "code_edits": false,
+    "remote_mutation": false,
+    "receipt_approval": false,
+    "cuda_model_sft_k8_provider": false,
+    "commit_push": false,
+    "writes": [
+      "phase6/artifacts/plan030_p3_t8_art_native_review/remediation_review.json",
+      "phase6/artifacts/plan030_p3_t8_art_native_review/remediation_review.md"
+    ]
+  },
+  "local": {
+    "repo": "/Users/sunxichen/Projects/agentic-gov",
+    "branch": "sunxichen/phase6-rl-exp",
+    "head": "2dfff0e8b3aa4e8ab3f7d4305e2791fea467cfea",
+    "worktree": "dirty_with_art_native_remediation_patch"
+  },
+  "parent_review": {
+    "path": "phase6/artifacts/plan030_p3_t8_art_native_review/review_report.json",
+    "verdict": "READY_WITH_LOW_FINDINGS",
+    "findings_claimed_closed": [
+      "F-ART-01",
+      "F-ART-02",
+      "F-ART-03",
+      "F-ART-04",
+      "F-ART-05"
+    ]
+  },
+  "worker_evidence": {
+    "path": "phase6/artifacts/plan030_p3_t8_art_native_driver_evidence/f_art_01_05_remediation_report.json",
+    "remediation_status": "CLOSED_ON_CPU",
+    "cpu_build_receipt_sha256": "83d12da5884a6cbd944d519e32fb3daf8a6dc75b86f9623d4b4f914de3e9b7be",
+    "module_file_hashes_reverified": true
+  },
+  "verdict": "ART_NATIVE_REMEDIATION_READY",
+  "verdict_rationale": [
+    "All five parent findings F-ART-01..05 are closed on actual bytes with fail-closed tests.",
+    "cpu_preflight now live-measures dual train/eval interpreter fingerprints + host assets/ART identity via gate_runtime_before_phase before LAUNCH_APPROVAL consumption; phase gates remain defense-in-depth.",
+    "InternalModelConfig construction is fail-closed: no empty InitArgs fallback; load_in_4bit=False and corrected chat template path/content required with mechanical read-back.",
+    "LoRA bias='none' is explicit on constructor/dict path and read back; missing bias fails closed.",
+    "validate_owner_receipt hard-checks exact seven target_modules and full ART_CRITICAL_SOURCE_HASHES map (11 keys).",
+    "verify_host_assets(require_constants=True) pins measured tokenizer_identity_sha256 directly to bfeb2cd7\u2026",
+    "Core scientific contract reconfirmed: ART native only, exactly one train_sft call, 288-row order, LR=5e-6 constant, split ART-train/vLLM-eval runtimes, frozen 14 digests MATCH, packet_bundle 06dfef40\u2026, no ART source/env mutation.",
+    "Focused tests 73 passed; ruff PASS; mypy scoped PASS. No material residual finding warrants READY_WITH_LOW_FINDINGS or BLOCKED."
+  ],
+  "resolution_table": [
+    {
+      "id": "F-ART-01",
+      "parent_severity": "medium",
+      "title": "cpu-preflight does not live-measure dual interpreter fingerprints",
+      "status": "CLOSED",
+      "evidence": [
+        "phase6/plan030_p3_t6_executor.py cpu_preflight: after receipt/digest/git/gpu gates, loops phase in (train, eval) and calls gate_runtime_before_phase(measure_assets=True, measure_interpreter=True, measure_art=(phase=='train')); requires RUNTIME_GATE_PASS; emits dual_runtime_preflight in report",
+        "gate_runtime_before_phase measure_interpreter: when path.exists() calls measure_interpreter_identity + compare_interpreter_identity (binary/pyvenv_cfg/package fingerprint); absent path stays receipt-pinned (CPU laptop safe)",
+        "launch_gpua_fwrp.sh runs cpu-preflight before PLAN030_P3_GPUA_LAUNCH_APPROVAL gate",
+        "tests: test_f_art_01_cpu_preflight_dual_runtime_fields_present, test_f_art_01_cpu_preflight_interpreter_fingerprint_tamper_fails"
+      ],
+      "science_impact_after": "None. Early discovery of dual-runtime fingerprint drift before launch approval; later train/eval phase gates still measure."
+    },
+    {
+      "id": "F-ART-02",
+      "parent_severity": "low",
+      "title": "InternalModelConfig chat_template / load_in_4bit bind is best-effort without read-back assert",
+      "status": "CLOSED",
+      "evidence": [
+        "build_internal_model_config: InitArgs(load_in_4bit=False) TypeError \u2192 P3T8Error (explicitly no empty InitArgs fallback)",
+        "assert_internal_config_bindings requires load_in_4bit is False (nested init_args/model_config/engine_args) and chat_template content or chat_template_path equals C15 binding",
+        "run_art_native_train_sft refuses train without InternalModelConfig; attaches _internal_config before register",
+        "tests: test_f_art_02_internal_config_readback_fail_closed (ok path, InitArgs reject, unbound chat, 4bit True)"
+      ],
+      "science_impact_after": "None. Residual API-shape mismatch fails closed before model registration rather than silent stock/4bit defaults."
+    },
+    {
+      "id": "F-ART-03",
+      "parent_severity": "low",
+      "title": "dev.LoRAConfig path omits explicit bias=none",
+      "status": "CLOSED",
+      "evidence": [
+        "build_lora_config_mapping always sets bias='none'",
+        "build_lora_config_for_art: passes bias into LoRAConfig when kw accepted; else setattr if attribute exists; else P3T8Error; always read-back requires bias in {none}",
+        "dict fallback (dev is None) includes bias='none'",
+        "tests: test_f_art_03_lora_bias_explicit_and_readback"
+      ],
+      "science_impact_after": "None. Explicit C15 lineage bias pin with fail-closed read-back."
+    },
+    {
+      "id": "F-ART-04",
+      "parent_severity": "low",
+      "title": "validate_owner_receipt does not hard-check target_modules list or full ART source hash map",
+      "status": "CLOSED",
+      "evidence": [
+        "validate_owner_receipt: training.target_modules must equal EXPECTED_LORA_TARGET_MODULES (seven modules)",
+        "validate_owner_receipt: for every rel,expected in ART_CRITICAL_SOURCE_HASHES (11 keys) require key present and value equal",
+        "require_art_native_training_block + verify_art_runtime_identity remain defense-in-depth at train gate",
+        "receipt template includes full critical_source_hashes / source_hashes_sha256 maps",
+        "tests: test_f_art_04_validate_requires_target_modules_and_art_hashes"
+      ],
+      "science_impact_after": "None. Incomplete/wrong receipt fails at validate time, not only at train gate."
+    },
+    {
+      "id": "F-ART-05",
+      "parent_severity": "low",
+      "title": "Measured host tokenizer_identity constant pin soft on measure path",
+      "status": "CLOSED",
+      "evidence": [
+        "verify_host_assets require_constants=True block: c15.tokenizer_identity_sha256 == EXPECTED_TOKENIZER_IDENTITY_SHA256 (bfeb2cd71b29cf06c381c988347a432f56bbae668d8bf8e2b58dec0f4345ae5f) directly",
+        "Symmetry with chat template constant pin retained",
+        "Receipt constant pin and measured-vs-receipt comparison remain",
+        "tests: test_f_art_05_measured_tokenizer_identity_constant_pin"
+      ],
+      "science_impact_after": "None. Measured host tokenizer aggregate cannot silently differ from corrected-C15 constant under require_constants."
+    }
+  ],
+  "new_findings": [],
+  "core_packet_reconfirmation": {
+    "art_native_only": true,
+    "hf_trainer_live_path_absent": true,
+    "exact_one_train_sft_call": true,
+    "train_sft_call_site": "phase6/plan030_p3_t8_art_adapter.py:_await_train_sft \u2192 await model.train_sft(trajectories, config)",
+    "forbidden_helpers_absent": true,
+    "expected_row_count": 288,
+    "sample_order_index": "0..287 enforced in supervised_examples_to_trajectory_payloads",
+    "learning_rate": 5e-06,
+    "num_epochs": 1,
+    "shuffle": false,
+    "lr_schedule": "constant_no_warmup",
+    "split_runtimes": {
+      "train": "/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python",
+      "eval": "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python",
+      "launcher_sequence": [
+        "verify-packet-digests",
+        "cpu-preflight (dual runtime live measure)",
+        "LAUNCH_APPROVAL",
+        "ART train \u22645400s",
+        "checkpoint_tree_sha256 handoff",
+        "vLLM eval \u226414400s residual of 19800s total",
+        "finalize-split",
+        "EXIT residual GPU trap"
+      ]
+    },
+    "frozen_14_digests": {
+      "count": 14,
+      "status": "MATCH",
+      "training_composition_288.jsonl": "6aeb5299c7cb8eea8d430047d1603f53e3c9d94028ac5291ee077e1c275b4132"
+    },
+    "packet_bundle_sha256": "06dfef40d24a4ce4ffb1915ca37e35314e6c3be57b595b70dc30034c2d500abf",
+    "art_source_mutation": false,
+    "art_env_mutation": false,
+    "corrected_c15_pins": {
+      "c15.tree_sha256": "2cae82a50928eab499b20876e67ab0e0731dded69d5e1ae8b9cc93e69af9927b",
+      "c15.tokenizer_identity_sha256": "bfeb2cd71b29cf06c381c988347a432f56bbae668d8bf8e2b58dec0f4345ae5f",
+      "c15.tokenizer_chat_template_sha256": "72b15a81c6358691d5af5ace9fbe845b5aa33cca921c2449d5f6a83c4ab3f4ee",
+      "simulator.base_tree_sha256": "d44bf03bf44b63381878d6cb20655acab57325d90ab6f311a3226073da086f8a",
+      "simulator.lora_tree_sha256": "cc12e71ea834f907070457bbbe6533c74998c2be033cb9b5e3a856a83ca6a95e"
+    },
+    "art_identity": {
+      "git_head": "e7606bf92e109981d9793c6e592d2c261253f11e",
+      "openpipe_art_version": "0.5.18",
+      "critical_source_hash_count": 11,
+      "t6_executor_runtime_identity_maps_equal": true
+    },
+    "lora_lineage": {
+      "rank": 128,
+      "alpha": 64,
+      "dropout": 0.05,
+      "bias": "none",
+      "load_in_4bit": false,
+      "target_modules": [
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj"
+      ]
+    }
+  },
+  "batch_size_recommendation": {
+    "value": 2,
+    "owner_must_pin_on_receipt": true,
+    "no_silent_default_in_code": true,
+    "rationale_unchanged": [
+      "ART 0.5.18 LocalBackend/_default_sft_batch_size and TrainSFTConfig auto default to 2 (prior audit)",
+      "No accumulation control in this ART train_sft binding",
+      "288 rows / 1 epoch / constant LR=5e-6; batch=2 \u21d2 144 optimizer steps (owner-visible dynamics pin)",
+      "If owner wants LF-like effective 16, pin 16 explicitly on receipt"
+    ],
+    "contract_change": false
+  },
+  "tests_lint": {
+    "focused_t8_t6_art_native": {
+      "command": "pytest tests/phase6/test_plan030_p3_t8_art_native.py tests/phase6/test_plan030_p3_t8_driver.py tests/phase6/test_plan030_p3_t6_packet.py -q",
+      "result": "73 passed",
+      "duration_s": 42.87
+    },
+    "phase6_suite": "not_rerun (worker reported 1235 passed; focused suite sufficient)",
+    "ruff": "PASS on patched modules + focused tests",
+    "mypy_scoped": "PASS (no errors on patched T8/T6 modules with --follow-imports=silent)"
+  },
+  "owner_gate_items_exact": [
+    {
+      "id": "OG-01",
+      "item": "Pin training.batch_size to exact positive integer on owner receipt",
+      "recommendation": 2,
+      "required": true
+    },
+    {
+      "id": "OG-02",
+      "item": "Fill train_interpreter_identity binary_sha256 / pyvenv_cfg_sha256 / package_version_fingerprint_sha256 via live measure under ART .venv (same algorithm as phase6.plan030_p3_t8_runtime_identity.measure_interpreter_identity); do not trust binary SHA alone",
+      "audit_reference_values_ok_if_remeasured_equal": {
+        "resolved_path": "/root/autodl-tmp/src/OpenPipe-ART-main/.venv/bin/python",
+        "binary_sha256": "9544d2a29138833e6177d45dbc57468d37710b5080c901fbb579d53f251cdd6f",
+        "pyvenv_cfg_sha256": "2f2eab1af7f0d410aacc3479069fe0bff1dc91cbce87f203f7a43978a88efc67",
+        "package_version_fingerprint_sha256": "66142ae37ca9be9301e7e4de2d146d22f746838d069b5d908d26013e32e7b54e"
+      },
+      "required": true
+    },
+    {
+      "id": "OG-03",
+      "item": "Fill eval_interpreter_identity the same way under vllm_runtime .venv",
+      "audit_reference_values_ok_if_remeasured_equal": {
+        "resolved_path": "/root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python",
+        "binary_sha256": "9544d2a29138833e6177d45dbc57468d37710b5080c901fbb579d53f251cdd6f",
+        "pyvenv_cfg_sha256": "712efbe0063dea41ac16491db82e3796f84e9a0fa060859a8ba30e524141b87c",
+        "package_version_fingerprint_sha256": "5a4bd041b3e2948be9e6a157421478b3d316d19fe4034ab9684314ca1614d32e"
+      },
+      "required": true
+    },
+    {
+      "id": "OG-04",
+      "item": "Confirm art_runtime_identity source hashes still match host ART dirty tree (e7606bf + full critical SFT file SHAs from ART_CRITICAL_SOURCE_HASHES); do not clean/edit ART source",
+      "required": true
+    },
+    {
+      "id": "OG-05",
+      "item": "Confirm corrected C15 served tree / tokenizer / chat template / simulator trees still measure to pins on host before launch",
+      "required": true
+    },
+    {
+      "id": "OG-06",
+      "item": "Choose new empty absolute RUN_ROOT; set OWNER_RECEIPT + OWNER_RECEIPT_SHA256; clean agentic-gov implementation commit when ready to execute",
+      "required": true
+    },
+    {
+      "id": "OG-07",
+      "item": "Separate owner gates: PLAN030_P3_GPUA_OWNER_APPROVAL=1 and PLAN030_P3_GPUA_LAUNCH_APPROVAL=1 only after OG-01..06; no CUDA/SFT/K8 until then",
+      "required": true
+    },
+    {
+      "id": "OG-08",
+      "item": "Acknowledge batch_size dynamics: recommended 2 \u21d2 144 ART optimizer steps for 288 rows/1 epoch; differs from historical LF effective batch 16 (~18 steps)",
+      "required": false
+    }
+  ],
+  "governance_red_lines_observed": [
+    "fail-closed immutable/additive: re-review writes only additive remediation_review artifacts; frozen packet data untouched; 14 digests match",
+    "owner-gated compute: no CUDA/SFT/K8/provider executed by this re-review",
+    "git: no commit/push",
+    "documentation: no 029/030 board edits by reviewer",
+    "generalization floor / same-policy / bounded recovery: not reopened; eval still 3520, no C15 probe rerun, no Bridge/GRPO/C20/C25 path"
+  ],
+  "blocked_rejected": {
+    "BLOCKED": "Rejected: all parent F-ART-01..05 closed on code+tests; no proven silent HF path, dual-runtime bypass, unbound corrected chat template, or digest drift.",
+    "READY_WITH_LOW_FINDINGS": "Rejected: no material residual process hardening remains after remediation; batch_size=2 is an owner pin item, not a code finding."
+  },
+  "checks": {
+    "f_art_01_closed": true,
+    "f_art_02_closed": true,
+    "f_art_03_closed": true,
+    "f_art_04_closed": true,
+    "f_art_05_closed": true,
+    "hf_live_path_absent": true,
+    "art_train_sft_single_call": true,
+    "forbidden_helpers_absent": true,
+    "frozen_288_order": true,
+    "lr_5e-6_constant": true,
+    "lora_bias_none_explicit_readback": true,
+    "load_in_4bit_false_readback": true,
+    "dual_interpreter_preflight_live_measure": true,
+    "target_modules_seven_at_validate": true,
+    "art_critical_hashes_at_validate": true,
+    "measured_tokenizer_identity_constant_pin": true,
+    "split_shell_timeouts": {
+      "train_s": 5400,
+      "eval_s": 14400,
+      "total_s": 19800
+    },
+    "frozen_14_digests_match": true,
+    "packet_bundle_sha256_match": true,
+    "focused_tests_passed": 73,
+    "ruff": "PASS",
+    "mypy_patched_modules": "PASS"
+  },
+  "hashes": {
+    "implementation_head": "2dfff0e8b3aa4e8ab3f7d4305e2791fea467cfea",
+    "packet_bundle_sha256": "06dfef40d24a4ce4ffb1915ca37e35314e6c3be57b595b70dc30034c2d500abf",
+    "worker_cpu_build_receipt_sha256": "83d12da5884a6cbd944d519e32fb3daf8a6dc75b86f9623d4b4f914de3e9b7be",
+    "worker_remediation_report_sha256": "133d38df36565162dbf8f4c84d12b91d3d17fc453a6bfdf1fa8269c0d0dda8dd",
+    "module_files": {
+      "phase6/plan030_p3_t6_executor.py": "fd3cd736050bcfc69e75812465775b272e754fdfbdb11bca3281704019e3ddd5",
+      "phase6/plan030_p3_t8_art_adapter.py": "9771f5688a4c9f808892119be2aacd7812b27d746fa100f23e67794e84d2271d",
+      "phase6/plan030_p3_t8_runtime_identity.py": "fd5fbf4e9ba63f003577c8abdd7baabb2a40c40c6a224ac025bd2e8a7201b113",
+      "phase6/plan030_p3_t8_train_driver.py": "8a6c78108544d2a5b0e979e97cbed630c8e2b07fba6afca98d2edb17b276133a",
+      "phase6/plan030_p3_t8_pipeline.py": "6198480b96b79cb663165d74909027d14cbef6d0a4f86842a89556bbf438ab25",
+      "phase6/plan030_p3_t8_eval_driver.py": "941bbf9e3f4298f95db9b7ef06960b10504cec1041e48a3a643c283faecdc4c9",
+      "phase6/plan030_p3_t8_common.py": "93c2637fa921580610646cb7a3b5959c3dad1001badc1e559c56828ff5aadd06",
+      "phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/launch_gpua_fwrp.sh": "30b6f2e1212caa8ce1d2f0427839fb824b204208cf3fa0524b2c1f9d119837ea",
+      "phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/sync_and_preflight.sh": "cdc9eac969dc26e22351005548c32384999e078d8400792f7d146c37824c4f45",
+      "phase6/cuda-packets/PLAN030-P3-GPUA-FWRP/task_packet.md": "abc44258e0153d1a5ed818e38dceead96765f33755c3778ab6b50f6b43768e7b",
+      "tests/phase6/test_plan030_p3_t8_art_native.py": "ec6071560296a68f1180ef8709472634845f6c41332ed7284d3ae19b5317fbca",
+      "tests/phase6/test_plan030_p3_t8_driver.py": "00bb2bfedb5fa354e7193556a008c165f42cb72a1965b9e1088e98e73f5ee357",
+      "tests/phase6/test_plan030_p3_t6_packet.py": "670a12c98ed97b59d3e20d428df27c72cd0ba80146eae509ab262b43683f9372"
+    },
+    "art_audit_pins": {
+      "art_git_head": "e7606bf92e109981d9793c6e592d2c261253f11e",
+      "response_masking_py": "02668318a7d6235d3390e736b7f96b6f2a83016dfea2e8b29800adf2960ab12d",
+      "train_pyvenv_cfg_sha256": "2f2eab1af7f0d410aacc3479069fe0bff1dc91cbce87f203f7a43978a88efc67",
+      "eval_pyvenv_cfg_sha256": "712efbe0063dea41ac16491db82e3796f84e9a0fa060859a8ba30e524141b87c",
+      "train_package_fingerprint_sha256": "66142ae37ca9be9301e7e4de2d146d22f746838d069b5d908d26013e32e7b54e",
+      "eval_package_fingerprint_sha256": "5a4bd041b3e2948be9e6a157421478b3d316d19fe4034ab9684314ca1614d32e",
+      "shared_python_binary_sha256": "9544d2a29138833e6177d45dbc57468d37710b5080c901fbb579d53f251cdd6f"
+    }
+  }
+}

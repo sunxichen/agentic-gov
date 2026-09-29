@@ -1,0 +1,169 @@
+From: Phase 6 strict 4B base commit handoff
+Subject: [art] Add CISPO drift telemetry metrics to Loss model and training logger
+
+ART base commit: e7606bf92e109981d9793c6e592d2c261253f11e
+ART version:     openpipe-art==0.5.18
+ART source:       /root/autodl-tmp/src/OpenPipe-ART-main (CUDA server)
+Generated:        2026-07-06
+
+This patch adds raw old/new policy ratio drift metrics to ART's Loss model
+and training logger, enabling comparison of strict on-policy CISPO drift
+against async max_steps_off_policy=1 drift.
+
+New metrics logged:
+  loss/prob_ratio_mean
+  loss/prob_ratio_p95
+  loss/prob_ratio_p99
+  loss/prob_ratio_max
+  loss/clip_frac_low
+  loss/clip_frac_high
+  loss/approx_kl_old_new
+  loss/logprob_abs_diff_mean
+  loss/logprob_abs_diff_p95
+  loss/logprob_abs_diff_p99
+  loss/probs_corr    (already on Loss, now also logged)
+
+Design notes:
+- Metrics use the raw logprob_diff (before CISPO corrections) to capture
+  natural policy drift, not post-correction behaviour.
+- logprob_abs_diff_* metrics provide a Dressage-style train-vs-rollout
+  logprob gap, which is more interpretable than approx_kl (whose mean can
+  be positive/negative and mask drift magnitude).
+- All new fields on Loss are Optional[torch.Tensor] with default None,
+  so existing callers that do not set them are unaffected.
+- The logging loop uses getattr with None fallback, so missing fields
+  are silently skipped.
+
+Apply with:
+  cd <ART source root>
+  git apply patches/art/phase6-cispo-drift-telemetry.patch
+
+---
+generated-by: cuda-server agent, 2026-07-06
+handoff: handoff/handoff-phase6-strict-4b-base-commit-drift-telemetry-20260703.md
+
+diff --git a/src/art/loss.py b/src/art/loss.py
+index 99719be..7096a65 100644
+--- a/src/art/loss.py
++++ b/src/art/loss.py
+@@ -24,6 +24,17 @@ class Loss(BaseModel):
+     policy_loss_sum: torch.Tensor
+     probs_corr: torch.Tensor
+     kl_policy_ref: torch.Tensor | None = None
++    # CISPO drift telemetry (Phase 6): raw old/new policy ratio metrics
++    prob_ratio_mean: torch.Tensor | None = None
++    prob_ratio_p95: torch.Tensor | None = None
++    prob_ratio_p99: torch.Tensor | None = None
++    prob_ratio_max: torch.Tensor | None = None
++    clip_frac_low: torch.Tensor | None = None
++    clip_frac_high: torch.Tensor | None = None
++    approx_kl_old_new: torch.Tensor | None = None
++    logprob_abs_diff_mean: torch.Tensor | None = None
++    logprob_abs_diff_p95: torch.Tensor | None = None
++    logprob_abs_diff_p99: torch.Tensor | None = None
+ 
+ 
+ class AlignedLossInputs(BaseModel):
+@@ -101,6 +112,50 @@ def compute_probs_corr(
+     return torch.corrcoef(torch.stack([old_probs, new_probs]))[0, 1]
+ 
+ 
++def _masked_ratio_metrics(
++    *,
++    logprob_diff: torch.Tensor,
++    assistant_mask: torch.Tensor,
++    epsilon: float,
++    epsilon_high: float,
++) -> dict[str, torch.Tensor]:
++    """Compute raw old/new policy ratio drift metrics over assistant tokens.
++
++    Uses the raw (unclamped, unmasked-by-CISPO) logprob diff so that the
++    metrics reflect natural policy drift, not post-correction behaviour.
++    """
++    valid = assistant_mask.bool() & torch.isfinite(logprob_diff)
++    if not valid.any():
++        z = logprob_diff.new_zeros(())
++        return {
++            "prob_ratio_mean": z,
++            "prob_ratio_p95": z,
++            "prob_ratio_p99": z,
++            "prob_ratio_max": z,
++            "clip_frac_low": z,
++            "clip_frac_high": z,
++            "approx_kl_old_new": z,
++            "logprob_abs_diff_mean": z,
++            "logprob_abs_diff_p95": z,
++            "logprob_abs_diff_p99": z,
++        }
++    diffs = logprob_diff[valid]
++    ratios = torch.exp(diffs)
++    abs_diffs = diffs.abs()
++    return {
++        "prob_ratio_mean": ratios.mean(),
++        "prob_ratio_p95": torch.quantile(ratios.float(), 0.95).to(ratios.dtype),
++        "prob_ratio_p99": torch.quantile(ratios.float(), 0.99).to(ratios.dtype),
++        "prob_ratio_max": ratios.max(),
++        "clip_frac_low": (ratios < (1 - epsilon)).to(ratios.dtype).mean(),
++        "clip_frac_high": (ratios > (1 + epsilon_high)).to(ratios.dtype).mean(),
++        "approx_kl_old_new": (-diffs).mean(),
++        "logprob_abs_diff_mean": abs_diffs.mean(),
++        "logprob_abs_diff_p95": torch.quantile(abs_diffs.float(), 0.95).to(abs_diffs.dtype),
++        "logprob_abs_diff_p99": torch.quantile(abs_diffs.float(), 0.99).to(abs_diffs.dtype),
++    }
++
++
+ def loss_fn(
+     inputs: "LossInputs | AlignedLossInputs",
+     new_logprobs: torch.Tensor,
+@@ -150,6 +205,15 @@ def loss_fn(
+     epsilon_high = experimental_config.get("epsilon_high", epsilon_high_default)
+     if epsilon_high is None:
+         epsilon_high = epsilon
++    # Phase 6 CISPO drift telemetry: compute raw ratio metrics before any
++    # CISPO corrections (max_negative_advantage_importance_sampling_weight,
++    # mask_prob_ratio, truncated_importance_sampling) are applied.
++    ratio_metrics = _masked_ratio_metrics(
++        logprob_diff=logprob_diff.detach(),
++        assistant_mask=assistant_mask,
++        epsilon=epsilon,
++        epsilon_high=epsilon_high,
++    )
+     if max_negative_advantage_importance_sampling_weight := experimental_config.get(
+         "max_negative_advantage_importance_sampling_weight", None
+     ):
+@@ -218,6 +282,7 @@ def loss_fn(
+         policy_loss_sum=policy_loss.sum(),
+         probs_corr=probs_corr,
+         kl_policy_ref=kl_policy_ref,
++        **ratio_metrics,
+     )
+ 
+ 
+diff --git a/src/art/unsloth/train.py b/src/art/unsloth/train.py
+index 3fe5182..d75f606 100644
+--- a/src/art/unsloth/train.py
++++ b/src/art/unsloth/train.py
+@@ -494,6 +494,23 @@ def get_compute_loss_fn(trainer: "GRPOTrainer") -> Callable[..., torch.Tensor]:
+             trainer._metrics["train"]["loss/kl_policy_ref"].append(
+                 loss.kl_policy_ref.item()
+             )
++        # Phase 6 CISPO drift telemetry
++        for attr in (
++            "probs_corr",
++            "prob_ratio_mean",
++            "prob_ratio_p95",
++            "prob_ratio_p99",
++            "prob_ratio_max",
++            "clip_frac_low",
++            "clip_frac_high",
++            "approx_kl_old_new",
++            "logprob_abs_diff_mean",
++            "logprob_abs_diff_p95",
++            "logprob_abs_diff_p99",
++        ):
++            value = getattr(loss, attr, None)
++            if value is not None:
++                trainer._metrics["train"][f"loss/{attr}"].append(value.item())
+         return loss.policy_loss
+ 
+     return compute_loss

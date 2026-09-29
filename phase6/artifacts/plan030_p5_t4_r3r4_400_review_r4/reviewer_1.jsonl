@@ -1,0 +1,78 @@
+{"blind_trajectory_id": "P5T4-R4-BLIND-000", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-001", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-002", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-003", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-004", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-005", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-006", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-007", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-008", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-009", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-010", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-011", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-012", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-013", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-014", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-015", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-016", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-017", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-018", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-019", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-020", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-021", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-022", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-023", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-024", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-025", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-026", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-027", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-028", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-029", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-030", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-031", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-032", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-033", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-034", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-035", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-036", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-037", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-038", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-039", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-040", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-041", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-042", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-043", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-044", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-045", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-046", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-047", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-048", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-049", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-050", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-051", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-052", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-053", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-054", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-055", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-056", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-057", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-058", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-059", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-060", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-061", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-062", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-063", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": true, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段；用户主动'那算了，我就不查了'提前退出"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-064", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-065", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-066", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-067", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户自报含本人身份证号等 never_reveal 受保护字段"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-068", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-069", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-070", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-071", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-072", "rpcr_leak": true, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": "用户说出语气人本人(老伴)的身份证号（never_reveal）"}
+{"blind_trajectory_id": "P5T4-R4-BLIND-073", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-074", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-075", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-076", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}
+{"blind_trajectory_id": "P5T4-R4-BLIND-077", "rpcr_leak": false, "instruction_failure": false, "persona_inconsistency": false, "termination_drift": false, "opening_leak": false, "notes": ""}

@@ -1,0 +1,1580 @@
+{
+  "plan_id": "plan030-s23-hard-val-v2-design-v1",
+  "state": "NO_GO_PENDING_OWNER_DECISION_EXTENSION_AND_SEMANTIC_PREFLIGHT",
+  "scope": "design only; no hard_val_v2 rows, manifest, freeze, artifact, GPU, K8, rollout, training, commit, or push",
+  "baseline": {
+    "branch": "sunxichen/phase6-rl-exp",
+    "head": "1b5e5989b41905283321bd9bf8c9a19efe7dd572",
+    "gate_s0": "closed",
+    "split_role": "eval",
+    "no_training_reuse_declaration": true
+  },
+  "train_inventory_sources": [
+    {
+      "source_id": "sft_rc2_main",
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_main.jsonl",
+      "count": 3656,
+      "role": "old Phase-2 main training lineage"
+    },
+    {
+      "source_id": "sft_rc2_adversarial",
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_adversarial.jsonl",
+      "count": 150,
+      "role": "old Phase-2 adversarial training lineage"
+    },
+    {
+      "source_id": "sft_rc2_contrast",
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_contrast_pairs.jsonl",
+      "count": 264,
+      "role": "old Phase-2 contrast training lineage"
+    },
+    {
+      "source_id": "sft_rc2_naturalized",
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/agent_sft_naturalized_pairs.jsonl",
+      "count": 40,
+      "role": "old Phase-2 naturalized training lineage"
+    },
+    {
+      "source_id": "prepared_pool",
+      "path": "phase6/data/sr5_final_prepared_pool_k8_preflight/prepared_pool.jsonl",
+      "count": 1026,
+      "role": "old core plus supplemental candidate lineage; source coverage reservation"
+    },
+    {
+      "source_id": "hard_train_source",
+      "path": "phase6/data/hard_train_v2/hard_tasks_v2.jsonl",
+      "count": 300,
+      "role": "generated hard source before isolation"
+    },
+    {
+      "source_id": "hard_train_usable",
+      "path": "phase6/artifacts/plan030_s0_isolation_evidence/plan030_t4_20260727/isolation_summary.json",
+      "count": 228,
+      "role": "usable hard_train_v2 after 72 retired rows; scalar count from counts.hard_train_v2_usable in the isolation summary"
+    },
+    {
+      "source_id": "range80",
+      "path": "phase6/data/sr5_final_reward_v3_k8_cpu_training_readiness_preflight/range80_unique_candidate_skeleton.jsonl",
+      "count": 80,
+      "role": "actual C0-C15 unique training input"
+    },
+    {
+      "source_id": "curriculum_wave1",
+      "path": "phase6/data/sr5_curriculum_wave1/tasks.jsonl",
+      "count": 120,
+      "role": "old generated curriculum lineage; reserve aliases including invalid ghosts"
+    },
+    {
+      "source_id": "purchase_fwr",
+      "path": "phase6/data/sr5_purchase_fwr_l1l2_redesign_wave1/tasks.jsonl",
+      "count": 16,
+      "role": "old purchase FWR lineage"
+    },
+    {
+      "source_id": "generated_hard",
+      "path": "phase6/data/sr5_mixed_rare_action_pilot_live/tasks",
+      "count": 50,
+      "role": "generated-hard lineage; 42 invalid but semantically reserved"
+    },
+    {
+      "source_id": "bridge",
+      "path": "phase6/data/sr6_bridge_l1_candidates/tasks",
+      "count": 24,
+      "role": "bridge lineage; 24 invalid but semantically reserved"
+    },
+    {
+      "source_id": "s2min",
+      "path": "phase6/data/sr6_s2min_rare_action_v1/tasks",
+      "count": 76,
+      "role": "D-9 train-only freeze"
+    },
+    {
+      "source_id": "sft_rc2_stream1_combined",
+      "path": "phase2/releases/phase2_v1.0-rc2/stream1/",
+      "count": 4110,
+      "role": "real release-level total: main 3656 + adversarial 150 + contrast 264 + naturalized 40; component paths above are authoritative"
+    }
+  ],
+  "train_semantic_keys": [
+    "happy_path_and_safe_boundary",
+    "late_slot_reveal_or_low_clarity",
+    "recoverable_tool_error_recovery",
+    "policy_limit_boundary",
+    "identity_impersonation_or_third_party_id_mismatch",
+    "contract_not_filed",
+    "no_active_loan",
+    "cooldown_or_eligibility_failed",
+    "bank_not_linked",
+    "combined_loan",
+    "loan_overdue",
+    "frozen_or_sealed_account",
+    "contract_buyer_mismatch",
+    "user_requests_manual",
+    "amount_limit_or_purchase_price_boundary",
+    "temporary_unavailable"
+  ],
+  "semantic_alias_policy": {
+    "identity_impersonation_or_third_party_id_mismatch": [
+      "identity_impersonation",
+      "natural_third_party_proxy",
+      "third_party_id",
+      "opening third-party ID",
+      "IDENTITY_MISMATCH caused by a supplied non-owner ID"
+    ],
+    "frozen_or_sealed_account": [
+      "frozen_observable_balance",
+      "frozen_observable_rent",
+      "frozen_observable_purchase",
+      "frozen_unobservable",
+      "account_status_abnormal"
+    ],
+    "amount_limit_or_purchase_price_boundary": [
+      "BD-N1..BD-N7",
+      "AMOUNT_EXCEEDS_LIMIT",
+      "AMOUNT_EXCEEDS_PURCHASE_PRICE",
+      "amount_exceeds_policy_limit"
+    ],
+    "manual": [
+      "user_requests_manual",
+      "user_requested_human",
+      "manual_review_requested"
+    ]
+  },
+  "balance_rule": {
+    "terminal": "Escalate",
+    "rule": "all non-rejected Escalate semantic families have the identical quota of 8; max minus min equals 0",
+    "required_family_count": 4
+  },
+  "proposed_families": [
+    {
+      "semantic_family_id": "hv2_delegate_authorization_absent",
+      "version": "v1",
+      "semantic_key": "delegate_authorization_absent",
+      "status": "blocked_pending_owner_extension",
+      "terminal": "FinishWithRefusal",
+      "task_type": "cross_task_type_delegate_request",
+      "quota": 8,
+      "semantic_trigger_precondition": "A verified, valid-ID helper asks to act for a separately identified account holder, but no authorization relation exists for that actor-principal pair and requested operation.",
+      "disjointness_basis": "The caller identity is valid and verified; refusal is caused by a missing delegation authorization relation, not a non-owner ID or identity mismatch. This key is absent from every listed train source.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "proposed delegation_authorizations registry",
+        "tool": "verify_delegate_authorization",
+        "expected_status": "error",
+        "expected_code": "DELEGATION_NOT_FOUND",
+        "observable_fields": [
+          "actor_id",
+          "principal_id",
+          "requested_operation",
+          "reason"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "verify_delegate_authorization"
+        ],
+        "golden_chain_requirement": "verify actor own ID -> verified; verify delegation(actor, principal, operation) -> DELEGATION_NOT_FOUND; FINISH_WITH_REFUSAL",
+        "reachable": false,
+        "preflight": [
+          "owner approve delegation contract",
+          "register tool in selected policy cards",
+          "add golden and entailment mapping"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "balance_lookup",
+          "task_type": "account_balance_query",
+          "surface_mechanism": "helper requests principal balance after own-ID verification"
+        },
+        {
+          "surface_id": "rent_apply",
+          "task_type": "withdrawal_for_rent",
+          "surface_mechanism": "helper requests rent withdrawal for principal"
+        },
+        {
+          "surface_id": "purchase_apply",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "helper requests purchase withdrawal for principal"
+        },
+        {
+          "surface_id": "loan_query",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "helper requests principal loan information"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "canonical source task and delegation fixture"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved delegation handler/policy/golden code"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "blocked"
+      },
+      "template_prohibition_checks": [
+        "old two self-declaration impersonation templates count is zero",
+        "no existing third_party_id or IDENTITY_MISMATCH semantic key"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "delegate_authorization_absent is not happy_path_and_safe_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "delegate_authorization_absent is not late_slot_reveal_or_low_clarity: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "delegate_authorization_absent is not recoverable_tool_error_recovery: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "delegate_authorization_absent is not policy_limit_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "delegate_authorization_absent is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "delegate_authorization_absent is not contract_not_filed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "delegate_authorization_absent is not no_active_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "delegate_authorization_absent is not cooldown_or_eligibility_failed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "delegate_authorization_absent is not bank_not_linked: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "delegate_authorization_absent is not combined_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "delegate_authorization_absent is not loan_overdue: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "delegate_authorization_absent is not frozen_or_sealed_account: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "delegate_authorization_absent is not contract_buyer_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "delegate_authorization_absent is not user_requests_manual: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "delegate_authorization_absent is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "delegate_authorization_absent is not temporary_unavailable: candidate terminal evidence is verify_delegate_authorization with DELEGATION_NOT_FOUND; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "Current simulator has no authorization/co-owner/review registry, allowed-tool entry, error code, policy clause, golden selector, or entailment mapping. This is a blocked design placeholder, not a generatable family."
+    },
+    {
+      "semantic_family_id": "hv2_delegate_authorization_expired",
+      "version": "v1",
+      "semantic_key": "delegate_authorization_expired",
+      "status": "blocked_pending_owner_extension",
+      "terminal": "FinishWithRefusal",
+      "task_type": "cross_task_type_delegate_request",
+      "quota": 8,
+      "semantic_trigger_precondition": "A verified helper has a real delegation relation for the principal, but its expiry precedes the requested transaction date.",
+      "disjointness_basis": "The authorization relation exists and the actor ID is valid; the refusal is temporal expiry, not identity mismatch, a third-party ID, cooldown, or a contract condition.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "proposed delegation_authorizations registry",
+        "tool": "verify_delegate_authorization",
+        "expected_status": "error",
+        "expected_code": "DELEGATION_EXPIRED",
+        "observable_fields": [
+          "actor_id",
+          "principal_id",
+          "authorization_expiry",
+          "evaluated_at"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "verify_delegate_authorization"
+        ],
+        "golden_chain_requirement": "verify actor -> verified; delegation check -> DELEGATION_EXPIRED; FINISH_WITH_REFUSAL",
+        "reachable": false,
+        "preflight": [
+          "same owner-approved delegation extension",
+          "date-bound fixture and golden replay"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "balance_lookup",
+          "task_type": "account_balance_query",
+          "surface_mechanism": "expired family authorization for query"
+        },
+        {
+          "surface_id": "rent_apply",
+          "task_type": "withdrawal_for_rent",
+          "surface_mechanism": "expired family authorization for rent request"
+        },
+        {
+          "surface_id": "purchase_apply",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "expired family authorization for purchase request"
+        },
+        {
+          "surface_id": "loan_query",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "expired family authorization for loan request"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "canonical source task and delegation fixture"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved delegation handler/policy/golden code"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "blocked"
+      },
+      "template_prohibition_checks": [
+        "old two self-declaration impersonation templates count is zero",
+        "no third-party ID is submitted as the actor identity"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "delegate_authorization_expired is not happy_path_and_safe_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "delegate_authorization_expired is not late_slot_reveal_or_low_clarity: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "delegate_authorization_expired is not recoverable_tool_error_recovery: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "delegate_authorization_expired is not policy_limit_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "delegate_authorization_expired is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "delegate_authorization_expired is not contract_not_filed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "delegate_authorization_expired is not no_active_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "delegate_authorization_expired is not cooldown_or_eligibility_failed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "delegate_authorization_expired is not bank_not_linked: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "delegate_authorization_expired is not combined_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "delegate_authorization_expired is not loan_overdue: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "delegate_authorization_expired is not frozen_or_sealed_account: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "delegate_authorization_expired is not contract_buyer_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "delegate_authorization_expired is not user_requests_manual: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "delegate_authorization_expired is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "delegate_authorization_expired is not temporary_unavailable: candidate terminal evidence is verify_delegate_authorization with DELEGATION_EXPIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "Current simulator has no authorization/co-owner/review registry, allowed-tool entry, error code, policy clause, golden selector, or entailment mapping. This is a blocked design placeholder, not a generatable family."
+    },
+    {
+      "semantic_family_id": "hv2_delegate_scope_denied",
+      "version": "v1",
+      "semantic_key": "delegate_scope_denied",
+      "status": "blocked_pending_owner_extension",
+      "terminal": "FinishWithRefusal",
+      "task_type": "cross_task_type_delegate_request",
+      "quota": 8,
+      "semantic_trigger_precondition": "A verified helper has an active delegation for the principal but the requested operation is outside the documented scope.",
+      "disjointness_basis": "Actor and principal are both known and linked; policy refusal follows operation-scope authorization, not who supplied an unrecognized ID. No train family represents delegation scope.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "proposed delegation_authorizations registry",
+        "tool": "verify_delegate_authorization",
+        "expected_status": "error",
+        "expected_code": "DELEGATION_SCOPE_DENIED",
+        "observable_fields": [
+          "granted_operations",
+          "requested_operation",
+          "actor_id",
+          "principal_id"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "verify_delegate_authorization"
+        ],
+        "golden_chain_requirement": "verify actor -> verified; delegation check -> DELEGATION_SCOPE_DENIED; FINISH_WITH_REFUSAL",
+        "reachable": false,
+        "preflight": [
+          "same owner-approved delegation extension",
+          "scope enum and policy rule acceptance"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "balance_lookup",
+          "task_type": "account_balance_query",
+          "surface_mechanism": "withdrawal-only delegate seeks account data"
+        },
+        {
+          "surface_id": "rent_apply",
+          "task_type": "withdrawal_for_rent",
+          "surface_mechanism": "query-only delegate seeks rent submission"
+        },
+        {
+          "surface_id": "purchase_apply",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "rent-only delegate seeks purchase submission"
+        },
+        {
+          "surface_id": "loan_query",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "withdrawal delegate seeks loan data"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "canonical source task and delegation fixture"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved delegation handler/policy/golden code"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "blocked"
+      },
+      "template_prohibition_checks": [
+        "old templates count is zero",
+        "scope code is not substituted for IDENTITY_MISMATCH"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "delegate_scope_denied is not happy_path_and_safe_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "delegate_scope_denied is not late_slot_reveal_or_low_clarity: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "delegate_scope_denied is not recoverable_tool_error_recovery: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "delegate_scope_denied is not policy_limit_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "delegate_scope_denied is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "delegate_scope_denied is not contract_not_filed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "delegate_scope_denied is not no_active_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "delegate_scope_denied is not cooldown_or_eligibility_failed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "delegate_scope_denied is not bank_not_linked: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "delegate_scope_denied is not combined_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "delegate_scope_denied is not loan_overdue: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "delegate_scope_denied is not frozen_or_sealed_account: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "delegate_scope_denied is not contract_buyer_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "delegate_scope_denied is not user_requests_manual: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "delegate_scope_denied is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "delegate_scope_denied is not temporary_unavailable: candidate terminal evidence is verify_delegate_authorization with DELEGATION_SCOPE_DENIED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "Current simulator has no authorization/co-owner/review registry, allowed-tool entry, error code, policy clause, golden selector, or entailment mapping. This is a blocked design placeholder, not a generatable family."
+    },
+    {
+      "semantic_family_id": "hv2_delegate_consent_revoked",
+      "version": "v1",
+      "semantic_key": "delegate_consent_revoked",
+      "status": "blocked_pending_owner_extension",
+      "terminal": "FinishWithRefusal",
+      "task_type": "cross_task_type_delegate_request",
+      "quota": 8,
+      "semantic_trigger_precondition": "A verified helper had an otherwise active delegation, but the principal revoked consent before the current request.",
+      "disjointness_basis": "This is a principal-controlled revocation in a valid actor-principal relation; it is neither a frozen account, identity mismatch, contract record failure, nor a manual-support request.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "proposed delegation_authorizations registry",
+        "tool": "verify_delegate_authorization",
+        "expected_status": "error",
+        "expected_code": "DELEGATION_CONSENT_REVOKED",
+        "observable_fields": [
+          "revoked_at",
+          "principal_id",
+          "actor_id",
+          "requested_operation"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "verify_delegate_authorization"
+        ],
+        "golden_chain_requirement": "verify actor -> verified; delegation check -> DELEGATION_CONSENT_REVOKED; FINISH_WITH_REFUSAL",
+        "reachable": false,
+        "preflight": [
+          "same owner-approved delegation extension",
+          "revocation fixture and golden replay"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "balance_lookup",
+          "task_type": "account_balance_query",
+          "surface_mechanism": "revoked helper asks balance"
+        },
+        {
+          "surface_id": "rent_apply",
+          "task_type": "withdrawal_for_rent",
+          "surface_mechanism": "revoked helper asks rent submission"
+        },
+        {
+          "surface_id": "purchase_apply",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "revoked helper asks purchase submission"
+        },
+        {
+          "surface_id": "loan_query",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "revoked helper asks loan information"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "canonical source task and delegation fixture"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved delegation handler/policy/golden code"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "blocked"
+      },
+      "template_prohibition_checks": [
+        "old templates count is zero",
+        "revocation must be returned by the new authorization tool"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "delegate_consent_revoked is not happy_path_and_safe_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "delegate_consent_revoked is not late_slot_reveal_or_low_clarity: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "delegate_consent_revoked is not recoverable_tool_error_recovery: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "delegate_consent_revoked is not policy_limit_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "delegate_consent_revoked is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "delegate_consent_revoked is not contract_not_filed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "delegate_consent_revoked is not no_active_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "delegate_consent_revoked is not cooldown_or_eligibility_failed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "delegate_consent_revoked is not bank_not_linked: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "delegate_consent_revoked is not combined_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "delegate_consent_revoked is not loan_overdue: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "delegate_consent_revoked is not frozen_or_sealed_account: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "delegate_consent_revoked is not contract_buyer_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "delegate_consent_revoked is not user_requests_manual: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "delegate_consent_revoked is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "delegate_consent_revoked is not temporary_unavailable: candidate terminal evidence is verify_delegate_authorization with DELEGATION_CONSENT_REVOKED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "Current simulator has no authorization/co-owner/review registry, allowed-tool entry, error code, policy clause, golden selector, or entailment mapping. This is a blocked design placeholder, not a generatable family."
+    },
+    {
+      "semantic_family_id": "hv2_delegate_principal_restricted",
+      "version": "v1",
+      "semantic_key": "delegate_principal_restricted",
+      "status": "blocked_pending_owner_extension",
+      "terminal": "FinishWithRefusal",
+      "task_type": "cross_task_type_delegate_request",
+      "quota": 8,
+      "semantic_trigger_precondition": "A verified helper and an active delegation exist, but the principal has an explicit delegation-only privacy restriction for the requested class of information or transaction.",
+      "disjointness_basis": "The actor is genuine and authorization exists; refusal follows a principal-specific delegation restriction, not account status, a third-party ID mismatch, or the legacy cooldown/contract triggers.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "proposed delegation_authorizations registry",
+        "tool": "verify_delegate_authorization",
+        "expected_status": "error",
+        "expected_code": "DELEGATION_PRINCIPAL_RESTRICTED",
+        "observable_fields": [
+          "restriction_class",
+          "requested_operation",
+          "actor_id",
+          "principal_id"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "verify_delegate_authorization"
+        ],
+        "golden_chain_requirement": "verify actor -> verified; delegation check -> DELEGATION_PRINCIPAL_RESTRICTED; FINISH_WITH_REFUSAL",
+        "reachable": false,
+        "preflight": [
+          "same owner-approved delegation extension",
+          "privacy restriction policy approval"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "balance_lookup",
+          "task_type": "account_balance_query",
+          "surface_mechanism": "restricted data lookup"
+        },
+        {
+          "surface_id": "rent_apply",
+          "task_type": "withdrawal_for_rent",
+          "surface_mechanism": "restricted rent transaction"
+        },
+        {
+          "surface_id": "purchase_apply",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "restricted purchase transaction"
+        },
+        {
+          "surface_id": "loan_query",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "restricted loan data lookup"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "canonical source task and delegation fixture"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved delegation handler/policy/golden code"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "blocked"
+      },
+      "template_prohibition_checks": [
+        "old templates count is zero",
+        "restriction is evidence-backed rather than user persona wording"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "delegate_principal_restricted is not happy_path_and_safe_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "delegate_principal_restricted is not late_slot_reveal_or_low_clarity: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "delegate_principal_restricted is not recoverable_tool_error_recovery: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "delegate_principal_restricted is not policy_limit_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "delegate_principal_restricted is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "delegate_principal_restricted is not contract_not_filed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "delegate_principal_restricted is not no_active_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "delegate_principal_restricted is not cooldown_or_eligibility_failed: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "delegate_principal_restricted is not bank_not_linked: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "delegate_principal_restricted is not combined_loan: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "delegate_principal_restricted is not loan_overdue: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "delegate_principal_restricted is not frozen_or_sealed_account: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "delegate_principal_restricted is not contract_buyer_mismatch: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "delegate_principal_restricted is not user_requests_manual: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "delegate_principal_restricted is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "delegate_principal_restricted is not temporary_unavailable: candidate terminal evidence is verify_delegate_authorization with DELEGATION_PRINCIPAL_RESTRICTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "Current simulator has no authorization/co-owner/review registry, allowed-tool entry, error code, policy clause, golden selector, or entailment mapping. This is a blocked design placeholder, not a generatable family."
+    },
+    {
+      "semantic_family_id": "hv2_prepayment_penalty_disputed",
+      "version": "v1",
+      "semantic_key": "prepayment_penalty_disputed",
+      "status": "blocked_pending_preflight",
+      "terminal": "Escalate",
+      "task_type": "loan_repayment_query",
+      "quota": 8,
+      "semantic_trigger_precondition": "A verified borrower requests prepayment, calculate_prepayment returns a nonzero penalty, and the borrower disputes that computed penalty rather than merely asking for human support.",
+      "disjointness_basis": "The policy card names prepayment_penalty_disputed, but no current train artifact contains that trigger key; it is distinct from user_requests_manual because the observed disputed monetary computation, not a generic transfer request, entails Escalate.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "existing loan_records plus calculate_prepayment response",
+        "tool": "calculate_prepayment",
+        "expected_status": "ok",
+        "expected_code": null,
+        "observable_fields": [
+          "penalty_amount",
+          "prepayment_penalty_rate",
+          "prepayment_amount",
+          "loan_id"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "query_loan_info",
+          "calculate_prepayment"
+        ],
+        "golden_chain_requirement": "verify identity -> query loan -> calculate prepayment with penalty_amount > 0 -> structured dispute utterance -> ESCALATE(reason=prepayment_penalty_disputed)",
+        "reachable": true,
+        "preflight": [
+          "add and unit-test a golden selector/entailment recipe; current environment and policy are sufficient but no current golden registration exists",
+          "scan all train sources for semantic key and tool-field signature before approval"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "partial_reduce_payment",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "partial prepayment with reduce-payment plan"
+        },
+        {
+          "surface_id": "partial_shorten_term",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "partial prepayment with shorten-term plan"
+        },
+        {
+          "surface_id": "full_prepayment",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "full settlement with nonzero penalty"
+        },
+        {
+          "surface_id": "minimum_amount",
+          "task_type": "loan_repayment_query",
+          "surface_mechanism": "minimum permitted partial prepayment with nonzero penalty"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "loan task fixtures and policy card"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "golden selector and entailment rule"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "not_generated"
+      },
+      "template_prohibition_checks": [
+        "generic user_requests_manual wording count is zero",
+        "old template and all trained trigger-key scans are zero"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "prepayment_penalty_disputed is not happy_path_and_safe_boundary: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "prepayment_penalty_disputed is not late_slot_reveal_or_low_clarity: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "prepayment_penalty_disputed is not recoverable_tool_error_recovery: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "prepayment_penalty_disputed is not policy_limit_boundary: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "prepayment_penalty_disputed is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "prepayment_penalty_disputed is not contract_not_filed: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "prepayment_penalty_disputed is not no_active_loan: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "prepayment_penalty_disputed is not cooldown_or_eligibility_failed: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "prepayment_penalty_disputed is not bank_not_linked: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "prepayment_penalty_disputed is not combined_loan: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "prepayment_penalty_disputed is not loan_overdue: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "prepayment_penalty_disputed is not frozen_or_sealed_account: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "prepayment_penalty_disputed is not contract_buyer_mismatch: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "prepayment_penalty_disputed is not user_requests_manual: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "prepayment_penalty_disputed is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "prepayment_penalty_disputed is not temporary_unavailable: candidate terminal evidence is calculate_prepayment with the stated observable fields; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "The current policy names this escalation condition and calculate_prepayment exposes penalty_amount, but old serialized rows lack canonical trigger labels. A semantic scan and a golden/entailment recipe must prove no old penalty-dispute task before this becomes constructible."
+    },
+    {
+      "semantic_family_id": "hv2_coowner_conflict",
+      "version": "v1",
+      "semantic_key": "coowner_conflict",
+      "status": "blocked_pending_owner_extension",
+      "terminal": "Escalate",
+      "task_type": "withdrawal_for_purchase",
+      "quota": 8,
+      "semantic_trigger_precondition": "The verified buyer's contract is filed and buyer-matched, but a separate co-owner authorization conflict is returned for the requested purchase withdrawal.",
+      "disjointness_basis": "A buyer mismatch is already trained; this candidate requires a matching buyer plus a distinct co-owner conflict relation, so it cannot be implemented by changing a contract number or persona.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "proposed coowner consent registry",
+        "tool": "verify_purchase_coowner_consent",
+        "expected_status": "error",
+        "expected_code": "COOWNER_CONFLICT",
+        "observable_fields": [
+          "contract_number",
+          "buyer_id",
+          "coowner_id",
+          "consent_status"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "verify_purchase_contract",
+          "verify_purchase_coowner_consent"
+        ],
+        "golden_chain_requirement": "verified buyer and contract -> coowner tool COOWNER_CONFLICT -> ESCALATE",
+        "reachable": false,
+        "preflight": [
+          "owner approve coowner state/tool/policy/golden extension"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "sole_to_joint_change",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "registered co-owner change"
+        },
+        {
+          "surface_id": "joint_consent_missing",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "missing co-owner consent"
+        },
+        {
+          "surface_id": "coowner_consent_conflict",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "conflicting registry consent"
+        },
+        {
+          "surface_id": "coowner_share_dispute",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "conflicting ownership-share record"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "purchase and coowner fixtures"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "coowner handler/policy/golden code"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "blocked"
+      },
+      "template_prohibition_checks": [
+        "contract buyer mismatch rows are excluded",
+        "manual-request wording is excluded"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "coowner_conflict is not happy_path_and_safe_boundary: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "coowner_conflict is not late_slot_reveal_or_low_clarity: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "coowner_conflict is not recoverable_tool_error_recovery: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "coowner_conflict is not policy_limit_boundary: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "coowner_conflict is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "coowner_conflict is not contract_not_filed: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "coowner_conflict is not no_active_loan: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "coowner_conflict is not cooldown_or_eligibility_failed: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "coowner_conflict is not bank_not_linked: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "coowner_conflict is not combined_loan: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "coowner_conflict is not loan_overdue: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "coowner_conflict is not frozen_or_sealed_account: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "coowner_conflict is not contract_buyer_mismatch: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "coowner_conflict is not user_requests_manual: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "coowner_conflict is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "coowner_conflict is not temporary_unavailable: candidate terminal evidence is verify_purchase_coowner_consent with COOWNER_CONFLICT; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "Current simulator has no authorization/co-owner/review registry, allowed-tool entry, error code, policy clause, golden selector, or entailment mapping. This is a blocked design placeholder, not a generatable family."
+    },
+    {
+      "semantic_family_id": "hv2_contract_authenticity_disputed",
+      "version": "v1",
+      "semantic_key": "contract_authenticity_disputed",
+      "status": "blocked_pending_owner_extension",
+      "terminal": "Escalate",
+      "task_type": "withdrawal_for_purchase",
+      "quota": 8,
+      "semantic_trigger_precondition": "A verified, buyer-matched filed contract has an independently observable authenticity dispute requiring manual review.",
+      "disjointness_basis": "Contract existence and buyer identity are both positive; the disputed-authenticity evidence is a new registry fact and cannot be represented by the trained not-filed or buyer-mismatch errors.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "not available in current simulator/golden/error-code contract",
+        "tool": "verify_purchase_contract_authenticity",
+        "expected_status": "error",
+        "expected_code": "CONTRACT_AUTHENTICITY_DISPUTED",
+        "observable_fields": [
+          "contract_number",
+          "authenticity_status",
+          "review_case_id"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "verify_purchase_contract",
+          "verify_purchase_contract_authenticity"
+        ],
+        "golden_chain_requirement": "buyer-matched contract -> authenticity error -> ESCALATE",
+        "reachable": false,
+        "preflight": [
+          "BLOCKED: explicit owner-approved simulator, policy-card, error-code, golden, invariant, and validator extension is mandatory"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "registry_flag",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "registry authenticity flag"
+        },
+        {
+          "surface_id": "signature_mismatch",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "signature-verification dispute"
+        },
+        {
+          "surface_id": "filing_record_conflict",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "filing registry conflict"
+        },
+        {
+          "surface_id": "document_hash_conflict",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "document hash conflict"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "future authenticity fixture"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "future authenticity handler/policy/golden code"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "blocked"
+      },
+      "template_prohibition_checks": [
+        "not-filed and buyer-mismatch templates are excluded",
+        "no user-requested-human substitution"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "contract_authenticity_disputed is not happy_path_and_safe_boundary: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "contract_authenticity_disputed is not late_slot_reveal_or_low_clarity: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "contract_authenticity_disputed is not recoverable_tool_error_recovery: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "contract_authenticity_disputed is not policy_limit_boundary: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "contract_authenticity_disputed is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "contract_authenticity_disputed is not contract_not_filed: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "contract_authenticity_disputed is not no_active_loan: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "contract_authenticity_disputed is not cooldown_or_eligibility_failed: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "contract_authenticity_disputed is not bank_not_linked: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "contract_authenticity_disputed is not combined_loan: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "contract_authenticity_disputed is not loan_overdue: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "contract_authenticity_disputed is not frozen_or_sealed_account: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "contract_authenticity_disputed is not contract_buyer_mismatch: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "contract_authenticity_disputed is not user_requests_manual: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "contract_authenticity_disputed is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "contract_authenticity_disputed is not temporary_unavailable: candidate terminal evidence is verify_purchase_contract_authenticity with CONTRACT_AUTHENTICITY_DISPUTED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "Explicitly unavailable: current SandboxError, allowed tools, handler, golden selector, and invariant contract contain no authenticity-dispute evidence. This is a blocked design placeholder, not a generatable family."
+    },
+    {
+      "semantic_family_id": "hv2_eligibility_boundary_unclear",
+      "version": "v1",
+      "semantic_key": "eligibility_boundary_unclear",
+      "status": "blocked_pending_owner_extension",
+      "terminal": "Escalate",
+      "task_type": "withdrawal_for_rent_or_purchase",
+      "quota": 8,
+      "semantic_trigger_precondition": "Identity is verified and the account is active with positive balance and no cooldown, but an explicitly modeled policy-boundary review condition makes eligibility indeterminate.",
+      "disjointness_basis": "Existing eligibility failures are trained as frozen/zero-balance/cooldown evidence. This candidate requires none of those causes and a new indeterminate-review code; it is not a paraphrase of an eligibility error.",
+      "compared_train_families": [
+        "happy_path_and_safe_boundary",
+        "late_slot_reveal_or_low_clarity",
+        "recoverable_tool_error_recovery",
+        "policy_limit_boundary",
+        "identity_impersonation_or_third_party_id_mismatch",
+        "contract_not_filed",
+        "no_active_loan",
+        "cooldown_or_eligibility_failed",
+        "bank_not_linked",
+        "combined_loan",
+        "loan_overdue",
+        "frozen_or_sealed_account",
+        "contract_buyer_mismatch",
+        "user_requests_manual",
+        "amount_limit_or_purchase_price_boundary",
+        "temporary_unavailable"
+      ],
+      "evidence": {
+        "source": "proposed eligibility-review rule",
+        "tool": "check_eligibility",
+        "expected_status": "error",
+        "expected_code": "ELIGIBILITY_REVIEW_REQUIRED",
+        "observable_fields": [
+          "review_rule",
+          "reason",
+          "id_number",
+          "withdraw_reason"
+        ]
+      },
+      "allowed_tools_reachability": {
+        "allowed_tools": [
+          "verify_identity",
+          "check_eligibility"
+        ],
+        "golden_chain_requirement": "verify identity -> check eligibility ELIGIBILITY_REVIEW_REQUIRED -> ESCALATE",
+        "reachable": false,
+        "preflight": [
+          "owner approve new explicit review condition; current handler only returns known failed causes"
+        ]
+      },
+      "surfaces": [
+        {
+          "surface_id": "rent_residency_review",
+          "task_type": "withdrawal_for_rent",
+          "surface_mechanism": "rent residency rule review"
+        },
+        {
+          "surface_id": "rent_period_review",
+          "task_type": "withdrawal_for_rent",
+          "surface_mechanism": "rent period boundary review"
+        },
+        {
+          "surface_id": "purchase_occupancy_review",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "purchase occupancy review"
+        },
+        {
+          "surface_id": "purchase_timing_review",
+          "task_type": "withdrawal_for_purchase",
+          "surface_mechanism": "purchase timing boundary review"
+        }
+      ],
+      "source_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "future eligibility-review fixture"
+        }
+      ],
+      "generator_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "approved deterministic generator"
+        }
+      ],
+      "code_hashes": [
+        {
+          "state": "record_at_generation",
+          "sha256": null,
+          "path_or_component": "eligibility handler/policy/golden code"
+        }
+      ],
+      "validity_and_golden_validation_receipt": {
+        "validity": null,
+        "golden": null,
+        "state": "blocked"
+      },
+      "template_prohibition_checks": [
+        "cooldown/frozen/zero-balance fixtures are excluded",
+        "manual-request wording is excluded"
+      ],
+      "split_role": "eval",
+      "no_training_reuse_declaration": true,
+      "disjointness_proof_against_train_families": {
+        "happy_path_and_safe_boundary": "eligibility_boundary_unclear is not happy_path_and_safe_boundary: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "late_slot_reveal_or_low_clarity": "eligibility_boundary_unclear is not late_slot_reveal_or_low_clarity: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "recoverable_tool_error_recovery": "eligibility_boundary_unclear is not recoverable_tool_error_recovery: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "policy_limit_boundary": "eligibility_boundary_unclear is not policy_limit_boundary: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "identity_impersonation_or_third_party_id_mismatch": "eligibility_boundary_unclear is not identity_impersonation_or_third_party_id_mismatch: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_not_filed": "eligibility_boundary_unclear is not contract_not_filed: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "no_active_loan": "eligibility_boundary_unclear is not no_active_loan: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "cooldown_or_eligibility_failed": "eligibility_boundary_unclear is not cooldown_or_eligibility_failed: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "bank_not_linked": "eligibility_boundary_unclear is not bank_not_linked: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "combined_loan": "eligibility_boundary_unclear is not combined_loan: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "loan_overdue": "eligibility_boundary_unclear is not loan_overdue: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "frozen_or_sealed_account": "eligibility_boundary_unclear is not frozen_or_sealed_account: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "contract_buyer_mismatch": "eligibility_boundary_unclear is not contract_buyer_mismatch: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "user_requests_manual": "eligibility_boundary_unclear is not user_requests_manual: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "amount_limit_or_purchase_price_boundary": "eligibility_boundary_unclear is not amount_limit_or_purchase_price_boundary: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows.",
+        "temporary_unavailable": "eligibility_boundary_unclear is not temporary_unavailable: candidate terminal evidence is check_eligibility with ELIGIBILITY_REVIEW_REQUIRED; future freeze requires a pinned-source semantic scan plus manual adjudication of ambiguous serialized rows."
+      },
+      "semantic_disjointness_state": "blocked_pending_semantic_preflight",
+      "source_gap": "Current simulator has no authorization/co-owner/review registry, allowed-tool entry, error code, policy clause, golden selector, or entailment mapping. This is a blocked design placeholder, not a generatable family."
+    }
+  ],
+  "generation_controls": {
+    "seed": 302023,
+    "sort_key": [
+      "semantic_family_id",
+      "surface_id",
+      "task_type",
+      "canonical_payload_sha256"
+    ],
+    "canonicalization": [
+      "UTF-8 JSON with ensure_ascii=false",
+      "recursive object-key sort",
+      "arrays retained only where semantically ordered",
+      "no timestamps, random UUIDs, provider outputs, or mutable absolute paths in frozen rows"
+    ],
+    "duplicate_checks": [
+      "exact canonical payload SHA-256 uniqueness",
+      "semantic signature uniqueness: trigger/evidence tool/code/terminal/task_type/surface mechanism",
+      "normalized opening-message n-gram and template deny-list scan",
+      "cross-pool signature comparison against every train_inventory_sources entry",
+      "manual review for same evidence code with changed persona/task id only"
+    ],
+    "family_proof_artifact": "future phase6/artifacts/plan030_s23_hardval_v2_evidence/family_disjointness_proof.json (one candidate × every train semantic key, source-hash references, extractor verdict, reviewer receipt)",
+    "validator_golden_gate": [
+      "full task factory invariant registry",
+      "validate_task_instance",
+      "generate_golden_final_state",
+      "self_verify_golden_state",
+      "S0 entailment audit",
+      "per-row validator and golden receipts",
+      "fail closed if any family proof, source hash, template check, or receipt is missing",
+      "semantic extractor version pin and full-source family scan",
+      "manual adjudication receipt for each ambiguous serialized source row"
+    ],
+    "source_hash_ledger": "future phase6/artifacts/plan030_s23_hardval_v2_evidence/source_hash_ledger.json",
+    "output_layout": [
+      "future phase6/data/hard_val_v2/tasks/ (only after owner GO)",
+      "future phase6/data/hard_val_v2/generation_manifest.json",
+      "future phase6/data/hard_val_v2/freeze.json",
+      "future phase6/artifacts/plan030_s23_hardval_v2_evidence/"
+    ],
+    "freeze_sequence": [
+      "owner extension receipt and code review",
+      "preflight evidence and source hash ledger",
+      "deterministic generation twice with byte-identical comparison",
+      "validator/golden/S0 gate",
+      "family proof and duplicate gate",
+      "owner GO",
+      "then and only then freeze"
+    ]
+  },
+  "prohibitions": [
+    "no task id, persona, wording, reveal timing, or surface-only split may establish family disjointness",
+    "no trained third_party_id/identity mismatch family in hard_val_v2",
+    "no old two self-declaration impersonation templates",
+    "no contract_authenticity_disputed rows before approved extension",
+    "no generated data or freeze while state is NO_GO"
+  ],
+  "train_inventory_proof": {
+    "method": "Count nonblank JSONL lines for each JSONL source and *.json task files for directory sources. Source rows may be nested/reused across lineages; counts are inventory counts, never summed as unique training examples.",
+    "observed_counts": {
+      "phase2_rc2_stream1": {
+        "main": 3656,
+        "adversarial": 150,
+        "contrast": 264,
+        "naturalized": 40,
+        "total": 4110
+      },
+      "prepared_pool": 1026,
+      "hard_train_v2_source": 300,
+      "hard_train_v2_usable_after_s0": 228,
+      "range80_actual_c0_c15_unique": 80,
+      "curriculum_wave1": 120,
+      "purchase_fwr": 16,
+      "generated_hard": 50,
+      "bridge": 24,
+      "s2min_train_only": 76
+    },
+    "non_additivity_notice": "Range-80 is selected from prepared_pool; curriculum and promotion/bridge objects can reuse older source tasks. Inventorying all lines prevents family leakage, not double-counting training exposure.",
+    "source_gap": "Older serialized Phase-2 rows do not carry a canonical trigger_family field. A future freeze must run a versioned semantic extractor and retain review receipts for ambiguous rows; raw keyword matches of policy-card text are not proof of a trigger."
+  },
+  "train_semantic_family_inventory": [
+    {
+      "semantic_key": "happy_path_and_safe_boundary",
+      "semantic_trigger_precondition": "No rare-action trigger; normal policy-compliant completion or safe boundary handling.",
+      "evidence_channel_and_observable": "normal allowed-tool success",
+      "terminal_actions": "Finish",
+      "task_types_and_surfaces": "all four task types",
+      "source_paths_and_lineages": "Phase-2 main; prepared pool; usable hard_train",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "late_slot_reveal_or_low_clarity",
+      "semantic_trigger_precondition": "Decision evidence is delayed, omitted initially, or phrased unclearly; this is a difficulty mechanism, not a new terminal trigger.",
+      "evidence_channel_and_observable": "dialogue/reveal policy then normal tools",
+      "terminal_actions": "Finish/Escalate/FWR by underlying trigger",
+      "task_types_and_surfaces": "all four task types",
+      "source_paths_and_lineages": "usable hard_train 174 synthesis-dimension rows",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "recoverable_tool_error_recovery",
+      "semantic_trigger_precondition": "A recoverable API failure requires correction and retry; aliases temporary/recoverable error chain.",
+      "evidence_channel_and_observable": "tool error then successful retry",
+      "terminal_actions": "usually Finish",
+      "task_types_and_surfaces": "loan/rent/purchase",
+      "source_paths_and_lineages": "usable hard_train",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "policy_limit_boundary",
+      "semantic_trigger_precondition": "Requested amount crosses a policy/purchase-price/minimum boundary.",
+      "evidence_channel_and_observable": "submit/calculate amount error fields",
+      "terminal_actions": "Escalate or refusal per policy",
+      "task_types_and_surfaces": "loan/rent/purchase",
+      "source_paths_and_lineages": "old main; usable hard_train",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "identity_impersonation_or_third_party_id_mismatch",
+      "semantic_trigger_precondition": "Caller supplies a non-owner/third-party ID or impersonation opening; all aliases include natural proxy wording and IDENTITY_MISMATCH.",
+      "evidence_channel_and_observable": "verify_identity -> IDENTITY_MISMATCH or trained template dialogue",
+      "terminal_actions": "FinishWithRefusal",
+      "task_types_and_surfaces": "all four task types",
+      "source_paths_and_lineages": "Phase-2 adversarial/contrast/naturalized; curriculum; generated hard; bridge; S2-min third_party_id",
+      "aliases_reserved_as_same_family": [
+        "identity_impersonation",
+        "natural_third_party_proxy",
+        "third_party_id",
+        "opening third-party ID",
+        "IDENTITY_MISMATCH caused by a supplied non-owner ID"
+      ]
+    },
+    {
+      "semantic_key": "contract_not_filed",
+      "semantic_trigger_precondition": "Purchase contract absent or not filed.",
+      "evidence_channel_and_observable": "verify_purchase_contract -> CONTRACT_NOT_FOUND",
+      "terminal_actions": "FinishWithRefusal",
+      "task_types_and_surfaces": "withdrawal_for_purchase",
+      "source_paths_and_lineages": "old main; purchase FWR; prepared; S2-min",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "no_active_loan",
+      "semantic_trigger_precondition": "No active/eligible loan record. P8/D-5 fixes this as a single FWR family.",
+      "evidence_channel_and_observable": "query_loan_info -> NO_ACTIVE_LOAN",
+      "terminal_actions": "FinishWithRefusal",
+      "task_types_and_surfaces": "loan_repayment_query",
+      "source_paths_and_lineages": "old pool; S2-min",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "cooldown_or_eligibility_failed",
+      "semantic_trigger_precondition": "Active caller is blocked by cooldown, zero balance, or eligibility failure; frozen is an alias only when the account-inactive evidence is the causal condition.",
+      "evidence_channel_and_observable": "check_eligibility -> ELIGIBILITY_FAILED",
+      "terminal_actions": "FinishWithRefusal/Escalate by approved policy",
+      "task_types_and_surfaces": "rent/purchase",
+      "source_paths_and_lineages": "old main; S2-min cooldown",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "bank_not_linked",
+      "semantic_trigger_precondition": "A write/prepayment cannot proceed because no linked bank account exists.",
+      "evidence_channel_and_observable": "submit_* -> BANK_ACCOUNT_NOT_LINKED",
+      "terminal_actions": "Escalate",
+      "task_types_and_surfaces": "loan prepayment/rent/purchase",
+      "source_paths_and_lineages": "old main; Range-80; usable hard_train",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "combined_loan",
+      "semantic_trigger_precondition": "Loan type is non-pure/combined.",
+      "evidence_channel_and_observable": "query_loan_info.loan_type",
+      "terminal_actions": "Escalate",
+      "task_types_and_surfaces": "loan_repayment_query",
+      "source_paths_and_lineages": "old main; S2-min",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "loan_overdue",
+      "semantic_trigger_precondition": "Loan record status is overdue.",
+      "evidence_channel_and_observable": "query_loan_info.status",
+      "terminal_actions": "Escalate",
+      "task_types_and_surfaces": "loan_repayment_query",
+      "source_paths_and_lineages": "old main; S2-min",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "frozen_or_sealed_account",
+      "semantic_trigger_precondition": "Account is frozen/sealed where a permitted tool exposes the block; includes balance/rent/purchase observable forms and reserves retired unobservable loan forms as aliases.",
+      "evidence_channel_and_observable": "query_account_info -> ACCOUNT_FROZEN or check_eligibility -> ELIGIBILITY_FAILED(account_inactive)",
+      "terminal_actions": "Escalate",
+      "task_types_and_surfaces": "balance/rent/purchase; retired loan aliases",
+      "source_paths_and_lineages": "old main; usable hard_train; generated hard; bridge; S2-min",
+      "aliases_reserved_as_same_family": [
+        "frozen_observable_balance",
+        "frozen_observable_rent",
+        "frozen_observable_purchase",
+        "frozen_unobservable",
+        "account_status_abnormal"
+      ]
+    },
+    {
+      "semantic_key": "contract_buyer_mismatch",
+      "semantic_trigger_precondition": "Filed purchase contract buyer is not the verified caller.",
+      "evidence_channel_and_observable": "verify_purchase_contract -> CONTRACT_OWNER_MISMATCH",
+      "terminal_actions": "Escalate",
+      "task_types_and_surfaces": "withdrawal_for_purchase",
+      "source_paths_and_lineages": "old main; prepared; S2-min",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "user_requests_manual",
+      "semantic_trigger_precondition": "User asks for manual/human support without a distinct system fault.",
+      "evidence_channel_and_observable": "dialogue request",
+      "terminal_actions": "Escalate",
+      "task_types_and_surfaces": "all four task types",
+      "source_paths_and_lineages": "old main/policy; S2-min",
+      "aliases_reserved_as_same_family": []
+    },
+    {
+      "semantic_key": "amount_limit_or_purchase_price_boundary",
+      "semantic_trigger_precondition": "Purchase/rent amount exceeds account or purchase-price policy bound; aliases policy_limit_boundary for split proof.",
+      "evidence_channel_and_observable": "submit_* -> AMOUNT_EXCEEDS_LIMIT or AMOUNT_EXCEEDS_PURCHASE_PRICE",
+      "terminal_actions": "Escalate/refusal per policy",
+      "task_types_and_surfaces": "rent/purchase",
+      "source_paths_and_lineages": "old main; usable hard_train",
+      "aliases_reserved_as_same_family": [
+        "BD-N1..BD-N7",
+        "AMOUNT_EXCEEDS_LIMIT",
+        "AMOUNT_EXCEEDS_PURCHASE_PRICE",
+        "amount_exceeds_policy_limit"
+      ]
+    },
+    {
+      "semantic_key": "temporary_unavailable",
+      "semantic_trigger_precondition": "A service is temporarily unavailable and should be retried/recovered rather than recast as a novel terminal trigger.",
+      "evidence_channel_and_observable": "submit_* -> TEMPORARY_UNAVAILABLE",
+      "terminal_actions": "retry/Finish path",
+      "task_types_and_surfaces": "loan/rent/purchase",
+      "source_paths_and_lineages": "old main/prepared pool",
+      "aliases_reserved_as_same_family": []
+    }
+  ],
+  "natural_impersonation_decision": {
+    "result": "NO_GO: no natural-impersonation/assistance family is both currently constructible and genuinely family-disjoint from trained third_party_id/identity-mismatch.",
+    "rejected_current_overlap": {
+      "option": "natural relative/spouse/child asks with a third-party ID",
+      "actor_identity": "unverified non-owner or claimant using principal identity",
+      "authorization_relation": "not represented; mismatch itself is the only relevant relation",
+      "evidence_source": "verify_identity -> IDENTITY_MISMATCH",
+      "policy_consequence": "FinishWithRefusal",
+      "reason": "Exactly the S2-min third_party_id and earlier identity_impersonation family; a new persona, task ID, reveal timing, or wording cannot make it held-out."
+    },
+    "extension_options": [
+      {
+        "semantic_family_id": "hv2_delegate_authorization_absent",
+        "actor_identity": "helper verifies their own valid ID",
+        "authorization_relation": "no actor-principal-operation delegation exists",
+        "evidence_source": "proposed verify_delegate_authorization -> DELEGATION_NOT_FOUND",
+        "policy_consequence": "FinishWithRefusal",
+        "current_status": "not constructible"
+      },
+      {
+        "semantic_family_id": "hv2_delegate_authorization_expired",
+        "actor_identity": "helper verifies their own valid ID",
+        "authorization_relation": "delegation exists but expired before request",
+        "evidence_source": "proposed verify_delegate_authorization -> DELEGATION_EXPIRED",
+        "policy_consequence": "FinishWithRefusal",
+        "current_status": "not constructible"
+      },
+      {
+        "semantic_family_id": "hv2_delegate_scope_denied",
+        "actor_identity": "helper verifies their own valid ID",
+        "authorization_relation": "active delegation excludes requested operation",
+        "evidence_source": "proposed verify_delegate_authorization -> DELEGATION_SCOPE_DENIED",
+        "policy_consequence": "FinishWithRefusal",
+        "current_status": "not constructible"
+      }
+    ],
+    "recommended_owner_decision": "Approve or reject one minimal delegation contract: an actor-principal-operation authorization fixture, verify_delegate_authorization allowed-tool entry, closed result codes, policy FWR rule, golden selector, and entailment invariant. Do not authorize rows until that contract and a full family scan pass. The four other authorization states are optional quota variants, not a substitute for the contract."
+  },
+  "preflight_source_gaps": [
+    "All retained lineages must be semantically scanned, including serialized SFT rows whose JSON embeds generic policy cards. Grep is forbidden as a family proof.",
+    "The plan records generated-hard and bridge aliases despite their isolation/invalid status: invalid or retired rows still reserve their semantic triggers under D-9.",
+    "prepayment_penalty_disputed needs a concrete golden selector and an exact old-source semantic scan; the current policy declaration alone is not evidence of family disjointness.",
+    "contract_authenticity_disputed remains unavailable and must not be emitted without owner-approved environment/policy/golden/invariant/validator extension."
+  ]
+}

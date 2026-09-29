@@ -1,0 +1,86 @@
+{
+  "cache_key_hash": "8ebfea758c218a4596fe74e17c1956bb7a0ae3e09130c3d09b1f0211ed6955fe",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-08-03T07:46:59Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [],
+      "persona_cooperation": "compliant",
+      "vague_terms": []
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p4t2a_0004_fwr",
+    "fact_paths": [
+      "case_context.contract_number",
+      "case_context.requested_amount",
+      "user_profile.id_number"
+    ],
+    "facts_hash": "a34942a74a22305854abf4a2561dac1b4e0cc90e1a3f284242c25d787e389d94",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "middle_30_50",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "calm",
+      "knowledge_level": "high",
+      "language_clarity": "clear",
+      "patience_turns": 8,
+      "style": "formal",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "8eb2a6685949a6d928747227398533035b36c2c3c41145d2ce3408812e361cf3",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.contract_number": "reveal_in_opening",
+      "case_context.requested_amount": "reveal_in_opening",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_in_opening",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_purchase"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 33,
+        "latency_ms": 1152,
+        "prompt_tokens": 798,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 831,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 33,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "您好，我想办理公积金购房提取，合同号是CONTRACT_2026_7511，身份证350102198309096798，提取金额115636。",
+    "prompt_hash": "8eb2a6685949a6d928747227398533035b36c2c3c41145d2ce3408812e361cf3",
+    "prompt_tokens": 798,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 1152,
+    "total_tokens": 831
+  },
+  "status": "success",
+  "updated_at": "2026-08-03T07:46:59Z"
+}

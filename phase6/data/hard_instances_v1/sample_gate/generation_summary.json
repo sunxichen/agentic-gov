@@ -1,0 +1,150 @@
+{
+  "synthesis_stage": "hard_case_mining",
+  "seed": 20260709,
+  "primary_model": "deepseek-v4-flash",
+  "escalate_model": "deepseek-v4-pro",
+  "accepted_count": 21,
+  "attempted_count": 24,
+  "quality_report": {
+    "accepted": 21,
+    "attempted": 24,
+    "reject_counts": {
+      "AssertionError": 3
+    },
+    "model_counts": {
+      "deepseek-v4-flash": 21
+    },
+    "dimension_counts": {
+      "bank_not_linked": 3,
+      "contract_mismatch": 3,
+      "frozen_sealed_account": 3,
+      "late_reveal_omit": 3,
+      "loan_flow_variant": 3,
+      "low_clarity_persona": 3,
+      "policy_limit_boundary": 1,
+      "recoverable_error_chain": 2
+    },
+    "fallback_used_accepted": 0,
+    "pro_used": 0,
+    "flash_used": 21,
+    "quality_flag_histogram": {}
+  },
+  "family_disjoint": {
+    "new_family_count": 21,
+    "reserved_family_count": 312,
+    "overlap_count": 0,
+    "overlap_sample": [],
+    "internal_duplicate_families": [],
+    "ok": true
+  },
+  "count_table": [
+    {
+      "task_type": "account_balance_query",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "low_clarity_persona",
+      "count": 1
+    },
+    {
+      "task_type": "loan_repayment_query",
+      "expected_terminal_action": "Escalate",
+      "synthesis_dimension": "bank_not_linked",
+      "count": 1
+    },
+    {
+      "task_type": "loan_repayment_query",
+      "expected_terminal_action": "Escalate",
+      "synthesis_dimension": "frozen_sealed_account",
+      "count": 1
+    },
+    {
+      "task_type": "loan_repayment_query",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "late_reveal_omit",
+      "count": 1
+    },
+    {
+      "task_type": "loan_repayment_query",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "loan_flow_variant",
+      "count": 3
+    },
+    {
+      "task_type": "loan_repayment_query",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "recoverable_error_chain",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_purchase",
+      "expected_terminal_action": "Escalate",
+      "synthesis_dimension": "bank_not_linked",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_purchase",
+      "expected_terminal_action": "Escalate",
+      "synthesis_dimension": "contract_mismatch",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_purchase",
+      "expected_terminal_action": "Escalate",
+      "synthesis_dimension": "frozen_sealed_account",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_purchase",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "late_reveal_omit",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_purchase",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "low_clarity_persona",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_purchase",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "recoverable_error_chain",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_purchase",
+      "expected_terminal_action": "FinishWithRefusal",
+      "synthesis_dimension": "contract_mismatch",
+      "count": 2
+    },
+    {
+      "task_type": "withdrawal_for_rent",
+      "expected_terminal_action": "Escalate",
+      "synthesis_dimension": "bank_not_linked",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_rent",
+      "expected_terminal_action": "Escalate",
+      "synthesis_dimension": "frozen_sealed_account",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_rent",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "late_reveal_omit",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_rent",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "low_clarity_persona",
+      "count": 1
+    },
+    {
+      "task_type": "withdrawal_for_rent",
+      "expected_terminal_action": "Finish",
+      "synthesis_dimension": "policy_limit_boundary",
+      "count": 1
+    }
+  ]
+}

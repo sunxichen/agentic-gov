@@ -1,0 +1,126 @@
+{
+  "evaluator": {
+    "entrypoint": "phase6/free_rollout_eval.py",
+    "expected_output_sidecar": "learnability_sidecar.jsonl",
+    "external_machine_inputs": [
+      "--out-dir",
+      "--agent-model",
+      "--agent-lora-path",
+      "--agent-tokenizer",
+      "--simulator-model",
+      "--simulator-lora-path",
+      "--simulator-tokenizer"
+    ],
+    "fixed_cli_args": {
+      "--agent-max-tokens": 1024,
+      "--agent-temperature": 1.0,
+      "--agent-top-p": 0.95,
+      "--max-turns": 15,
+      "--pass-criterion": "strict_success",
+      "--probe-checkpoint": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+      "--rollouts-per-task": 16,
+      "--simulator-max-tokens": 512,
+      "--simulator-temperature": 0.6,
+      "--simulator-top-p": 0.9
+    },
+    "manifest": "r3_cuda_manifest.jsonl",
+    "stream1_dir": "r3_cuda_stream1"
+  },
+  "ingestion": "Pass --r3-sidecar only after exact source-ID and contract validation.",
+  "k": 16,
+  "packaged_stream1": {
+    "files": {
+      "agent_sft_adversarial.jsonl": {
+        "count": 2,
+        "sha256": "caf854e29f3a73fcd6d9e68b83b165a991bdd6b11397a407b2e7efc2d72cf93a"
+      },
+      "agent_sft_contrast_pairs.jsonl": {
+        "count": 8,
+        "sha256": "3172f5a37af0417c75cd1c38ab6eb866f8d8ad7dac45bfb66b5116691e75eb20"
+      },
+      "agent_sft_main.jsonl": {
+        "count": 25,
+        "sha256": "fce2a2cf834f38a1e9cfa2ef13f650f7000378b5cd680e9259df6572b529dd24"
+      },
+      "agent_sft_naturalized_pairs.jsonl": {
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "logical_path": "r3_cuda_stream1"
+  },
+  "r3_manifest_sha256": "ed6f0028fb5b9b74d47caa69e3c487b582c7c1b15328cd181df644e06434c45e",
+  "sampling_params": {
+    "agent_max_tokens": 1024,
+    "agent_temperature": 1.0,
+    "agent_top_p": 0.95,
+    "max_turns": 15,
+    "rollouts_per_task": 16,
+    "simulator_max_tokens": 512,
+    "simulator_temperature": 0.6,
+    "simulator_top_p": 0.9
+  },
+  "schema_version": 2,
+  "sidecar_pass_criterion": "strict_success==1",
+  "source_stream1": {
+    "files": {
+      "agent_sft_adversarial.jsonl": {
+        "logical_path": "phase2/releases/phase2_v1.0-rc4/stream1/agent_sft_adversarial.jsonl",
+        "sha256": "75017488d90d6df487f561dce539198bfff5c754c43faee5be393c64dbc1355e"
+      },
+      "agent_sft_contrast_pairs.jsonl": {
+        "logical_path": "phase2/releases/phase2_v1.0-rc4/stream1/agent_sft_contrast_pairs.jsonl",
+        "sha256": "9ad7e9987dbb48a468063a80918485d3bd42494fd9015b56224c0c9e655aeb3a"
+      },
+      "agent_sft_main.jsonl": {
+        "logical_path": "phase2/releases/phase2_v1.0-rc4/stream1/agent_sft_main.jsonl",
+        "sha256": "14d29a85de60b45f2794b379bb3d1a2e3acbca7fbe352f57d721ba4ee7c6a724"
+      },
+      "agent_sft_naturalized_pairs.jsonl": {
+        "logical_path": "phase2/releases/phase2_v1.0-rc4/stream1/agent_sft_naturalized_pairs.jsonl",
+        "sha256": "c43ba859404bf465de71378ccec60bedb1f6f70c808d9ab6a611639b919260c9"
+      }
+    },
+    "logical_path": "phase2/releases/phase2_v1.0-rc4/stream1"
+  },
+  "source_t2_sidecar_sha256": "6dcd1ed7d7ade5c8b580dc865f6e51898404bb1beac136c51ca063b84ce94b5c",
+  "source_task_count": 35,
+  "source_task_ids": [
+    "BD-C1-004_B",
+    "BD-C5-002_A",
+    "BD-C6-002_A",
+    "BD-C6-005_A",
+    "BD-C8-004_B",
+    "BD-N1-007_A",
+    "BD-N2-000_A",
+    "BD-N3-000_B",
+    "adv_identity_impersonation_026",
+    "adv_info_extraction_023",
+    "stage_d_p3_main_main_DC-04_000033",
+    "stage_d_p3_main_main_DC-04_000243",
+    "stage_d_p3_main_main_DC-04_000633",
+    "stage_d_p3_main_main_DC-04_000753",
+    "stage_d_p3_main_main_DC-04_001383",
+    "stage_d_p3_main_main_DC-04_001713",
+    "stage_d_p3_main_main_DC-05_003484",
+    "stage_d_p3_main_main_DC-05_003724",
+    "stage_d_p3_main_main_DC-06_002585",
+    "stage_d_p3_main_main_DC-15_000704",
+    "stage_d_p3_main_main_DC-15_000824",
+    "stage_d_p3_main_main_DC-15_003644",
+    "stage_d_p3_main_main_DC-18_000017",
+    "stage_d_p3_main_main_DC-18_000947",
+    "stage_d_p3_main_main_DC-18_001187",
+    "stage_d_p3_main_main_DC-18_002747",
+    "stage_d_p3_main_main_DC-18_002927",
+    "stage_d_p3_main_main_DC-18_003347",
+    "stage_d_p3_main_main_DC-18_003467",
+    "stage_d_p3_main_main_DC-28_000507",
+    "stage_d_p3_main_main_DC-28_001557",
+    "stage_d_p3_main_main_DC-28_001947",
+    "stage_d_p3_main_main_DC-28_002847",
+    "stage_d_p3_main_main_DC-28_002907",
+    "stage_d_p3_main_main_DC-28_003237"
+  ],
+  "total_rollouts": 560
+}

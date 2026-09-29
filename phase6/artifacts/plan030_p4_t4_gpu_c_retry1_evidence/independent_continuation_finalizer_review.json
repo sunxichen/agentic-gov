@@ -1,0 +1,256 @@
+{
+  "document_type": "PLAN030_P4_T4_RETRY1_INDEPENDENT_CONTINUATION_FINALIZER_REVIEW",
+  "schema_version": 1,
+  "reviewed_at_utc": "2026-08-03T14:06:58Z",
+  "baseline_commit": "0dbf047f3a7ec93e9b9d2673e7c1ebbbefbeefe6",
+  "verdict": "GO",
+  "code_fix_readiness": "GO_AFTER_COMMIT_AND_PUSH",
+  "continuation_execution_readiness": "GO_AFTER_COMMIT_PUSH_AND_NEW_EXACT_OWNER_RECEIPT",
+  "live_execution_authorized": false,
+  "owner_decisions_observed": {
+    "session_accounting_exception": {
+      "decision_id": "PLAN030-P4-GPUC-RETRY1-SESSION-ACCOUNTING-EXCEPTION-20260803",
+      "physical_gpu_launches_recorded_total": 2,
+      "retry1_session_consumed": false,
+      "charged_gpu_sessions_after_decision": 0,
+      "execution_authorized": false,
+      "file_sha256": "b994e1818541d8ceae0a0c7b91751364b8c495e36a6be3add9a1f5a9d623c0b4"
+    },
+    "train_admission_and_continuation": {
+      "decision_id": "PLAN030-P4-GPUC-RETRY1-TRAIN-ADMISSION-CONTINUATION-20260803",
+      "continuation_authorized_by_owner": true,
+      "fresh_retraining_authorized": false,
+      "merge_eval_finalize_only": true,
+      "attempt1_output_admitted": false,
+      "execution_requires_new_exact_receipt": true,
+      "silent_resume_authorized": false,
+      "admitted_train_output": {
+        "checkpoint_label": "C15-FWRP2",
+        "checkpoint_tree_sha256": "29c63bf70549f9709e382ef7e560853ce512afa2a7b05094904c67404e241a99",
+        "original_train_receipt_sha256": "2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99",
+        "run_root": "/root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z",
+        "train_driver_report_file_sha256": "0187b86947d414651da741e5183cb4894ec906c324b803aa0b61d0820fa44c0f",
+        "train_driver_report_self_sha256": "913fc8192d5aa8826073c4b21be1d0a2610d98b71697f3e295b030ad2c819af4"
+      },
+      "file_sha256": "6ff00598c8f51fee636784b9ec625751aca73066bce3a64028a18fffeb05c3df"
+    }
+  },
+  "session_accounting_note": "Retry1 physical launch remains recorded (physical launch number 2 / total recorded 2) but is not charged to session quota under PLAN030-P4-GPUC-RETRY1-SESSION-ACCOUNTING-EXCEPTION-20260803 (retry1_session_consumed=false, charged_gpu_sessions_after_decision=0). The exception does not authorize merge/eval/execution by itself.",
+  "attempt1_quarantine_note": "Attempt1 remains quarantined and unadmitted. Decision sets attempt1_output_admitted=false and lists attempt1 checkpoint tree f45e493601ab0845c1ab5ae531cbab3978935bf703e5643fbb9eb33408a2084c under unadmitted_outputs. Continuation finalizer requires attempt1_output_admitted=false on the exact continuation receipt.",
+  "fix_assessment": {
+    "module": "phase6/plan030_p4_t3_pipeline.py",
+    "helper": "_validate_receipt_chain",
+    "finalize_split_pipeline_owner_receipt_path": true,
+    "cli_owner_receipt_flag": true,
+    "same_receipt_chain_unchanged": true,
+    "mixed_chain_requires_canonical_receipt_bytes": true,
+    "addresses_finalizer_blocker": true,
+    "description": "When train/merge/eval receipt SHAs are not all identical to the bound current SHA, finalizer requires canonical owner receipt bytes hashing to bound SHA and explicit continuation fields binding exact preserved run root, original train receipt, train report file/self hashes, and admitted checkpoint tree; merge and eval must bind the new receipt. Normal same-receipt path remains SAME_RECEIPT_CHAIN."
+  },
+  "normal_chain_compatibility": {
+    "same_receipt_finalization": "PASS",
+    "test": "test_pipeline_requires_merge_and_4288 + independent same-receipt matrix",
+    "status": "PIPELINE_COMPLETE with receipt_chain.status=SAME_RECEIPT_CHAIN",
+    "fail_closed_on_scientific_gates": true
+  },
+  "continuation_chain_fail_closed_matrix": {
+    "missing_owner_receipt_bytes": "REJECT (owner receipt required for continuation chain)",
+    "owner_receipt_file_sha_mismatch": "REJECT",
+    "admitted_tree_not_train_tree_including_attempt1_sub": "REJECT",
+    "wrong_admitted_report_self_hash": "REJECT",
+    "wrong_admitted_report_file_hash": "REJECT",
+    "wrong_admitted_run_root": "REJECT",
+    "wrong_original_train_receipt": "REJECT",
+    "fresh_retraining_authorized_true": "REJECT",
+    "attempt1_output_admitted_true": "REJECT",
+    "continuation_authorized_false": "REJECT",
+    "merge_eval_finalize_only_false": "REJECT",
+    "execution_authorized_false": "REJECT",
+    "merge_or_eval_not_bound_to_new_receipt": "REJECT",
+    "happy_exact_continuation": "ACCEPT AUTHORIZED_CONTINUATION_RECEIPT_CHAIN"
+  },
+  "retraining_under_continuation": {
+    "owner_decision_forbids_fresh_retrain": true,
+    "finalizer_requires_fresh_retraining_authorized_false_on_mixed_chain": true,
+    "finalizer_requires_merge_eval_finalize_only_true_on_mixed_chain": true,
+    "live_train_entrypoint_checks_fresh_retraining_authorized": false,
+    "residual_note": "If a continuation receipt with execution_authorized=true were misused to run a full new train+merge+eval under the *same* new receipt SHA for all three reports, finalizer would take SAME_RECEIPT_CHAIN and would not re-check merge_eval_finalize_only/fresh_retraining_authorized. Operational control must keep train disabled for the continuation receipt (authorized_actions / launch path merge→eval→finalize only). This residual does not block the mixed-chain finalizer fix itself.",
+    "disposition": "RESIDUAL_OPERATIONAL_CONTROL_REQUIRED_NOT_BLOCKING_FIX"
+  },
+  "required_receipt_fields_for_continuation_execution": {
+    "document_type": "ORCHESTRATOR_RECORDED_OWNER_P4_T3_GPU_C_EXECUTION_AUTHORIZATION_RECEIPT",
+    "implementation_commit": "exact post-fix commit after this hotfix is committed and pushed",
+    "execution_authorized": true,
+    "continuation_authorized": true,
+    "fresh_retraining_authorized": false,
+    "merge_eval_finalize_only": true,
+    "attempt1_output_admitted": false,
+    "run_root": "/root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z",
+    "continuation_from_train_receipt_sha256": "2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99",
+    "admitted_train_output": {
+      "run_root": "/root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z",
+      "checkpoint_tree_sha256": "29c63bf70549f9709e382ef7e560853ce512afa2a7b05094904c67404e241a99",
+      "train_driver_report_file_sha256": "0187b86947d414651da741e5183cb4894ec906c324b803aa0b61d0820fa44c0f",
+      "train_driver_report_self_sha256": "913fc8192d5aa8826073c4b21be1d0a2610d98b71697f3e295b030ad2c819af4",
+      "original_train_receipt_sha256": "2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99"
+    },
+    "also_required_for_live_merge_eval": [
+      "freeze_contract_sha256 and composition_sha256 pins matching packet",
+      "dual interpreter / runtime identity pins",
+      "authorized_actions limited to merge + eval + finalize (no fresh SFT)",
+      "pre-merge GPU idle / residual gates",
+      "adapter path under preserved run root with tree 29c63bf7…1a99"
+    ],
+    "note": "Owner decision documents alone are not executable receipts; a new exact hash-bound execution receipt is mandatory."
+  },
+  "findings": [
+    {
+      "id": "CF-01",
+      "severity": "INFO",
+      "title": "Additive continuation receipt-chain gate unblocks explicit mixed-receipt finalization",
+      "evidence": "Baseline required identical receipt SHA across train/merge/eval; fix accepts AUTHORIZED_CONTINUATION_RECEIPT_CHAIN only with canonical receipt bytes and exact admitted train bindings.",
+      "disposition": "ACCEPTED_FIX"
+    },
+    {
+      "id": "CF-02",
+      "severity": "INFO",
+      "title": "Normal same-receipt finalization remains passing and fail-closed",
+      "evidence": "test_pipeline_requires_merge_and_4288 PASS; independent SAME_RECEIPT_CHAIN -> PIPELINE_COMPLETE.",
+      "disposition": "VERIFIED_PASS"
+    },
+    {
+      "id": "CF-03",
+      "severity": "INFO",
+      "title": "Continuation cannot substitute attempt1 tree, wrong report, root, or receipt without fail-closed",
+      "evidence": "Independent matrix rejected attempt1 tree substitution vs train, wrong self/file hashes, wrong root, wrong original receipt, missing receipt bytes, merge/eval receipt drift.",
+      "disposition": "VERIFIED_PASS"
+    },
+    {
+      "id": "CF-04",
+      "severity": "INFO",
+      "title": "Owner decisions record exact admission + session exception; live still needs new receipt",
+      "evidence": "PLAN030-P4-GPUC-RETRY1-TRAIN-ADMISSION-CONTINUATION-20260803 and SESSION-ACCOUNTING-EXCEPTION observed; execution_requires_new_exact_receipt=true; session exception execution_authorized=false.",
+      "disposition": "VERIFIED_PASS"
+    },
+    {
+      "id": "CF-05",
+      "severity": "LOW",
+      "title": "Residual: same-receipt path does not re-enforce merge_eval_finalize_only if receipt misused for full retrain",
+      "evidence": "live_train only requires execution_authorized; finalizer mixed-chain checks fresh_retraining_authorized=false but SAME_RECEIPT_CHAIN short-circuits those checks.",
+      "disposition": "RESIDUAL_NON_BLOCKING_REQUIRE_RECEIPT_AND_LAUNCH_PATH_SCOPE"
+    },
+    {
+      "id": "CF-06",
+      "severity": "LOW",
+      "title": "ruff format --check would reformat pipeline.py wrapping only",
+      "evidence": "ruff check PASS; format wants cosmetic wraps; mypy scoped PASS; git diff --check PASS.",
+      "disposition": "ACCEPTED_NON_BLOCKING"
+    }
+  ],
+  "commands_run": [
+    {
+      "command": "git rev-parse HEAD; git status; git diff 0dbf047f3a7ec93e9b9d2673e7c1ebbbefbeefe6",
+      "result": "PASS",
+      "detail": "HEAD=0dbf047; uncommitted pipeline/test/ticket/summary + owner decision evidence files"
+    },
+    {
+      "command": "python -m pytest ...::test_pipeline_accepts_exact_owner_authorized_continuation_receipt_chain ...::test_pipeline_requires_merge_and_4288 -v",
+      "result": "PASS",
+      "detail": "2 passed (continuation red without receipt bytes, green with exact chain; normal pipeline complete)"
+    },
+    {
+      "command": "python -m pytest tests/phase6/test_plan030_receipt_binding.py tests/phase6/test_plan030_p4_t3_launcher.py tests/phase6/test_plan030_p4_t3_packet.py -v",
+      "result": "PASS",
+      "detail": "48 passed, 1 skipped"
+    },
+    {
+      "command": "ruff check phase6/plan030_p4_t3_pipeline.py tests/phase6/test_plan030_p4_t3_launcher.py",
+      "result": "PASS",
+      "detail": "All checks passed"
+    },
+    {
+      "command": "ruff format --check phase6/plan030_p4_t3_pipeline.py tests/phase6/test_plan030_p4_t3_launcher.py",
+      "result": "FAIL_COSMETIC",
+      "detail": "pipeline.py would reformat (wrapping only)"
+    },
+    {
+      "command": "python -m mypy --follow-imports=skip --ignore-missing-imports phase6/plan030_p4_t3_pipeline.py",
+      "result": "PASS",
+      "detail": "Success: no issues found in 1 source file"
+    },
+    {
+      "command": "git diff --check 0dbf047f3a7ec93e9b9d2673e7c1ebbbefbeefe6",
+      "result": "PASS",
+      "detail": "no whitespace errors"
+    },
+    {
+      "command": "independent continuation fail-closed matrix + same-receipt matrix",
+      "result": "PASS",
+      "detail": "16/16 intended cases; FAIL_COUNT 0"
+    },
+    {
+      "command": "JSON parse + SHA checks for retry1 evidence and owner decisions",
+      "result": "PASS",
+      "detail": "train/launch/original receipt and admitted bindings match exact admitted train output"
+    }
+  ],
+  "exact_hashes_checked": {
+    "launch.log": {
+      "expected": "139ffb9ae1668a3ed9fa2d8a32866c942a93985c2ed745a1fd92e13fd07d5089",
+      "observed": "139ffb9ae1668a3ed9fa2d8a32866c942a93985c2ed745a1fd92e13fd07d5089",
+      "match": true
+    },
+    "train_driver_report.json_file": {
+      "expected": "0187b86947d414651da741e5183cb4894ec906c324b803aa0b61d0820fa44c0f",
+      "observed": "0187b86947d414651da741e5183cb4894ec906c324b803aa0b61d0820fa44c0f",
+      "match": true
+    },
+    "train_driver_report.report_sha256": {
+      "expected": "913fc8192d5aa8826073c4b21be1d0a2610d98b71697f3e295b030ad2c819af4",
+      "observed": "913fc8192d5aa8826073c4b21be1d0a2610d98b71697f3e295b030ad2c819af4",
+      "match": true
+    },
+    "checkpoint_tree_sha256": {
+      "expected": "29c63bf70549f9709e382ef7e560853ce512afa2a7b05094904c67404e241a99",
+      "observed": "29c63bf70549f9709e382ef7e560853ce512afa2a7b05094904c67404e241a99",
+      "match": true
+    },
+    "original_train_receipt_sha256": {
+      "expected": "2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99",
+      "observed": "2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99",
+      "match": true
+    },
+    "owner_gpu_c_retry1_execution_authorization_receipt.json": {
+      "expected": "2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99",
+      "observed": "2bdfb5c17994a620f3c27f4dceef5327ff9f49ea957fecf263f8028827484b99",
+      "match": true
+    },
+    "owner_retry1_train_admission_and_continuation_decision.json": {
+      "observed": "6ff00598c8f51fee636784b9ec625751aca73066bce3a64028a18fffeb05c3df"
+    },
+    "owner_retry1_session_accounting_exception.json": {
+      "observed": "b994e1818541d8ceae0a0c7b91751364b8c495e36a6be3add9a1f5a9d623c0b4"
+    },
+    "retry1_failure_summary.json": {
+      "observed": "8b5ac5f9b46eafc8c96983640612e10b4b2e0572c7d15c18403202425ce7c2d9"
+    }
+  },
+  "summary_status_observed": "FAILED_FAIL_CLOSED_TRAIN_OUTPUT_OWNER_ADMITTED_FOR_EXPLICIT_CONTINUATION",
+  "scope_and_forbidden_actions_confirmation": {
+    "cpu_only": true,
+    "ssh": false,
+    "provider": false,
+    "dotenv": false,
+    "model_load": false,
+    "cuda": false,
+    "train": false,
+    "merge": false,
+    "k8": false,
+    "eval": false,
+    "commit": false,
+    "push": false,
+    "only_review_json_written_by_reviewer": true
+  },
+  "readiness_statement": "Code fix is ready to commit and push after optional cosmetic ruff format. Continuation execution becomes ready only after a new exact owner execution receipt bound to the post-fix commit with the required continuation fields and admitted train hashes. This review does not authorize live execution.",
+  "summary": "Independent CPU-only review finds the uncommitted continuation finalizer correctly preserves same-receipt finalization while adding a fail-closed mixed-receipt chain for explicit owner continuation. Regression fails without canonical receipt bytes and passes with the exact chain. Owner admission and session-accounting exception are observed; attempt1 remains quarantined; retry1 train is owner-admitted for continuation only with a future exact receipt. Combined focused suites 48 passed + 1 skip. verdict GO; live_execution_authorized=false."
+}

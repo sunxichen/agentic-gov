@@ -1,0 +1,85 @@
+{
+  "cache_key_hash": "7b18d191eadcd90f9a4cda67f6a9d65b4524916be356888ca11c04f2fd010aef",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-08-03T07:57:35Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [],
+      "omit_slots": [
+        "user_profile.id_number"
+      ],
+      "persona_cooperation": "compliant",
+      "vague_terms": []
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p4t2c_probe_012",
+    "fact_paths": [
+      "case_context.requested_amount"
+    ],
+    "facts_hash": "50575fd88454c2a59bdcf1ec7305de841a95f038e29892fe0f9ea1b7179b5251",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "middle_30_50",
+      "cooperation_level": "compliant",
+      "digital_literacy": "high",
+      "emotional_state": "calm",
+      "knowledge_level": "high",
+      "language_clarity": "clear",
+      "patience_turns": 15,
+      "style": "formal",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "dcd915ee37dad2b68a1ca6d5106d72864a7ea7cba2b275aca23850a14f66e3bd",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.requested_amount": "reveal_in_opening",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_when_requested",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_rent"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 14,
+        "latency_ms": 999,
+        "prompt_tokens": 720,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 734,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 14,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "您好，我想办理公积金租房提取，需要提取22366元。",
+    "prompt_hash": "dcd915ee37dad2b68a1ca6d5106d72864a7ea7cba2b275aca23850a14f66e3bd",
+    "prompt_tokens": 720,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 999,
+    "total_tokens": 734
+  },
+  "status": "success",
+  "updated_at": "2026-08-03T07:57:35Z"
+}

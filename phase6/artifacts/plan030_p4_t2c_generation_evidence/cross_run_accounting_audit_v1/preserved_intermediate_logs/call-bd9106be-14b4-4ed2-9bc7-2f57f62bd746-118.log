@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/Users/sunxichen/Projects/agentic-gov-worktrees/p4-t2c-fresh/phase6/plan030_p4_t2c_generation.py", line 1991, in <module>
+    raise SystemExit(cli())
+                     ^^^^^
+  File "/Users/sunxichen/Projects/agentic-gov-worktrees/p4-t2c-fresh/phase6/plan030_p4_t2c_generation.py", line 1980, in cli
+    result = execute_fresh_generation(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/sunxichen/Projects/agentic-gov-worktrees/p4-t2c-fresh/phase6/plan030_p4_t2c_generation.py", line 1631, in execute_fresh_generation
+    raise T2CGenerationError(
+T2CGenerationError: target rejected after 3 attempts: P4T2C-PROBE-016 (T2CGenerationError:opening trace is not fresh bounded exact-model live output)
+---
+MODEL deepseek-v4-flash
+MODE None
+FLASH deepseek-v4-flash
+req loan_repayment_query no_active_loan {'id': 'BD-C6', 'side': 'no_loan'}
+model deepseek-v4-flash text_len 22
+ok p4t2c_probe_016 attempts 1 mode llm_required source llm cache False fallback False model deepseek-v4-flash

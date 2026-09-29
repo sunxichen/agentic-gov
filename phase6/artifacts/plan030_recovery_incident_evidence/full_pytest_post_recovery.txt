@@ -1,0 +1,10 @@
+PLAN030 P4 post-recovery full CPU verification
+Date: 2026-08-03
+Command: PYTHONPATH=src:. python -m pytest -q
+Result: 2860 passed, 8 skipped, 1 warning in 379.87s (0:06:19)
+Status: PASS
+Provider calls: 0
+CUDA/model load/training/K8/eval execution: 0
+
+This is a post-recovery verification summary artifact. It does not replace or claim byte identity with the deleted historical P4-T0 full_pytest output.
+The passing run occurred after restoring ignored Phase 2/Phase 3 datasets and exact historical CPU-test inputs from autodl_digitalcnzz.

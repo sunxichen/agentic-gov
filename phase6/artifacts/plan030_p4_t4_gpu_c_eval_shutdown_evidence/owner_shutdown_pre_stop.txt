@@ -1,0 +1,18 @@
+STOP_REQUESTED_AT_UTC=2026-08-03T14:42:13Z
+REASON=OWNER_REQUESTED_AUTODL_INSTANCE_SHUTDOWN
+RUNNER_PID=7694
+RUNNER_ALIVE_BEFORE=true
+COMPLETED_EPISODE_FILES_BEFORE=1
+COMPLETED_EPISODE_LINES_BEFORE=384
+EVAL_REPORT_PRESENT_BEFORE=false
+PIPELINE_REPORT_PRESENT_BEFORE=false
+PROCESS_TREE_BEFORE
+  7694      1   7694   7694 Ss   bash /root/autodl-tmp/p4-gpuc-control/96d64fe-eval-resume1/eval_resume.sh
+  7757   7694   7757   7694 S    timeout --signal=TERM --kill-after=30 14400 /root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python -m phase6.plan030_p4_t3_live_eval --live-execute --owner-receipt /root/autodl-tmp/owner-receipts/plan030_p4_gpuc_96d64fe_continuation1_owner_authorization.json --owner-receipt-sha256 ad7b71032a7e902eef35c502bca69b1d4cffcfb809b70e0779b799fd5c519f7c --run-root /root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z --data-dir /root/autodl-tmp/agentic-gov-p4-gpuc-source-c5f0abd/phase6/data/plan030_p4_t3_packet_v1 --train-checkpoint-dir /root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z/checkpoints/C15-FWRP2 --train-checkpoint-tree-sha256 29c63bf70549f9709e382ef7e560853ce512afa2a7b05094904c67404e241a99 --merged-path /root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z/merged/C15-FWRP2 --merged-tree-sha256 a3079a2100ccec2b1ae5e6f5231a529ea4212d9814af5c6df1a28e5d3d9c1f55 --i-have-owner-approval
+  7758   7757   7757   7694 Sl   /root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python -m phase6.plan030_p4_t3_live_eval --live-execute --owner-receipt /root/autodl-tmp/owner-receipts/plan030_p4_gpuc_96d64fe_continuation1_owner_authorization.json --owner-receipt-sha256 ad7b71032a7e902eef35c502bca69b1d4cffcfb809b70e0779b799fd5c519f7c --run-root /root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z --data-dir /root/autodl-tmp/agentic-gov-p4-gpuc-source-c5f0abd/phase6/data/plan030_p4_t3_packet_v1 --train-checkpoint-dir /root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z/checkpoints/C15-FWRP2 --train-checkpoint-tree-sha256 29c63bf70549f9709e382ef7e560853ce512afa2a7b05094904c67404e241a99 --merged-path /root/autodl-tmp/runs/plan030_p4_gpuc/2bdfb5c17994-20260803T133152Z/merged/C15-FWRP2 --merged-tree-sha256 a3079a2100ccec2b1ae5e6f5231a529ea4212d9814af5c6df1a28e5d3d9c1f55 --i-have-owner-approval
+  8166   7758   7757   7694 S    /root/autodl-tmp/src/OpenPipe-ART-main/vllm_runtime/.venv/bin/python -c from multiprocessing.resource_tracker import main;main(50)
+  8167   7758   7757   7694 Rl   VLLM::EngineCore
+  8692   7758   7757   7694 Sl   VLLM::EngineCore
+GPU_PROCESSES_BEFORE
+GPU-aaa7a0ac-201f-50ac-ac3f-c0c3b3bd3a09, 8167, VLLM::EngineCore, 22286 MiB
+GPU-aaa7a0ac-201f-50ac-ac3f-c0c3b3bd3a09, 8692, VLLM::EngineCore, 15048 MiB

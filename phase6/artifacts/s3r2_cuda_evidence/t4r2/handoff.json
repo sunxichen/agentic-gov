@@ -1,0 +1,187 @@
+{
+  "ticket": "S3-R2",
+  "execution_unit": "T4-R2",
+  "agent": "cuda-t4r2-b1r2",
+  "run_name": "s3r2_t4r2_b1r2_20260717_143808",
+  "run_dir": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808",
+  "symlink": "/root/autodl-tmp/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808",
+  "passed": false,
+  "verdict": "REJECT",
+  "failed_checks": [
+    "mean_residual_11_15_gt_0"
+  ],
+  "soft_failed_checks": [],
+  "checks": {
+    "exactly_15_15_outer_steps_no_oom": true,
+    "non_canary_all_fail_drop_lt_0_05": true,
+    "non_canary_all_pass_drop_lt_0_15_soft": true,
+    "overall_including_canary_reported_observational": true,
+    "mean_residual_11_15_gt_0": false,
+    "mean_residual_11_15_ge_mean_1_5_minus_0_02": true,
+    "every_step_reward_finite_ge_0_35": true,
+    "every_step_format_failure_le_0_05": true,
+    "every_step_hard_violation_le_0_05": true,
+    "no_quality_fuse_trigger": true,
+    "grad_guard_actual_skip_rate_le_0_02": true,
+    "grad_guard_distinct_groups_with_skip_le_1_per_outer_step": true,
+    "grad_guard_max_skips_per_group_le_K8": true,
+    "no_consecutive_full_group_skip_steps": true,
+    "every_skip_has_seq_len_and_assistant_tokens": true,
+    "f1_no_batch_grad_norm_gt_10": true,
+    "selection_audit_exactly_120_rows": true,
+    "selection_audit_has_gradient_eligible_canary_sampling_weight": true,
+    "selection_audit_composition_core_105_easy_15": true,
+    "selection_audit_runtime_eligible_only": true,
+    "a3_metrics_present_in_history": true,
+    "tier0_grad_guard_active": true
+  },
+  "metrics_summary": {
+    "n_steps": 15,
+    "non_canary_all_fail_drop_rate": 0.0,
+    "non_canary_all_pass_drop_rate": 0.01904761904761905,
+    "non_canary_submitted": 105.0,
+    "overall_drop_rate_obs": 0.14166666666666666,
+    "overall_all_pass_drop_rate_obs": 0.1,
+    "overall_all_fail_drop_rate_obs": 0.0,
+    "canary_all_pass_rate_obs": 0.6666666666666666,
+    "mean_residual_1_5": -0.11026785714285717,
+    "mean_residual_11_15": -0.10870535714285715,
+    "collapse_steps_lt_minus_0_15": [
+      4,
+      9,
+      14
+    ],
+    "collapse_outer_steps_0based": [
+      3,
+      8,
+      13
+    ],
+    "actual_grad_guard_skip_events": 0,
+    "skip_event_rate": 0.0,
+    "attempted_gradient_batches": 823,
+    "num_trajectories": 824.0,
+    "selection_audit_rows": 120,
+    "min_reward": 0.4635416666666667,
+    "max_format_failure": 0.020833333333333332,
+    "max_hard_violation": 0.020833333333333332,
+    "hist_max_grad_norm": 0.14657625083678535,
+    "raw_batch_max_grad_norm": 0.658,
+    "raw_batch_max_grad_norm_step": 4,
+    "raw_batch_max_grad_norm_batch_i": 17,
+    "raw_batch_deduped_count": 823,
+    "f1_n_norm": 2560,
+    "phase6_f2_desat_surface": 1,
+    "f5_triggered": false
+  },
+  "checkpoint_lineage": {
+    "start_checkpoint": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "final_checkpoint_relative": ".art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/checkpoints/0015/adapter_model.safetensors",
+    "final_checkpoint_sha256": "ef3389856fbf5e8657e4cb68eae8a7ff0132f6149d5271bc080a282742f1bc98",
+    "final_checkpoint_copied": false,
+    "art_model_name": "agent-grpo-s3r2_t4r2_b1r2_20260717_143808",
+    "art_project": "agentic-gov-phase6-grpo",
+    "history_path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/history.jsonl",
+    "state_path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/state.json",
+    "model_json": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/model.json",
+    "pool_version": "learnability-v2-6dcd1ed7-r3-2af03118",
+    "route_sha": "38163fad76b23f41877b2a092583017e948b66c5de0dce6db61ece68ab9d0af3",
+    "overlay_sha": "2af03118596105829826c466bfd4f08352cc1ba7692039e1a9798a516874dfab",
+    "art_head": "e7606bf92e109981d9793c6e592d2c261253f11e",
+    "loss_py_hash": "935b2787be23af6e213a459b3ae509a0157bf9ca",
+    "train_py_hash": "6b06d93ee340c2bd29fd89928f06ea4997ff3cf5",
+    "pack_py_hash": "dec48cbee5274851ba63cdd71ea7253c47b42c04",
+    "phase6_loss_norm_n": 2560,
+    "dev_commit": "4241a7d",
+    "dev_lineage_synced_at": "2026-07-17T06:23:28Z"
+  },
+  "collapse_attribution_mapping": {
+    "history_steps": [
+      4,
+      9,
+      14
+    ],
+    "outer_steps": [
+      3,
+      8,
+      13
+    ],
+    "rule": "outer_step = history_step - 1"
+  },
+  "f5_triad_evaluation": {
+    "ticket_literal_trigger": "T4-R2 \u5b8c\u6210\u540e\u5b9e\u6d4b overall drop \u4ecd \u2265 10%\uff0c\u4e14 all-pass drop \u2265 8%\uff0c\u4e14 F2 \u590d\u76d8\u786e\u8ba4\u91c7\u6837\u9762\u5df2\u65e0\u53ef\u7ee7\u7eed\u538b\u7f29\u7684\u9971\u548c\u6765\u6e90\u3002",
+    "clause_1_overall_drop_ge_0_10": {
+      "metric": "overall_drop_rate (incl. canary, observational)",
+      "value": 0.14166666666666666,
+      "threshold": 0.1,
+      "met": true
+    },
+    "clause_2_overall_all_pass_drop_ge_0_08": {
+      "metric": "overall_all_pass_drop_rate (incl. canary, observational)",
+      "value": 0.1,
+      "threshold": 0.08,
+      "met": true,
+      "note": "Uses overall all-pass as written in ticket, not non-canary A3 gate metric"
+    },
+    "clause_3_f2_no_further_compressible_saturation": {
+      "met": false,
+      "conservative_review": {
+        "non_canary_all_pass_drop_rate": 0.01904761904761905,
+        "non_canary_all_fail_drop_rate": 0.0,
+        "canary_all_pass_rate": 0.6666666666666666,
+        "canary_submitted": 15.0,
+        "canary_all_pass_groups": 10.0,
+        "overall_all_pass_dropped_groups": 12.0,
+        "interpretation": "Non-canary (gradient) all-pass is already low (2/105\u22481.90%). Overall all-pass 12/120=10% is dominated by canary polarity (10 canary all-pass groups of 15 canaries). Under A3, canary is intentional monitoring and is excluded from drop gates; compressing canary further would change the frozen canary contract, not a remaining F2 gradient-surface saturation lever. Therefore clause 3 is NOT established."
+      }
+    },
+    "all_three_met": false,
+    "f5_triggered": false,
+    "f5_implemented": false,
+    "conservative_status": "NOT_TRIGGERED \u2014 clauses 1 and 2 met on overall metrics; clause 3 not established on conservative F2 compressible-saturation review. F5 not implemented.",
+    "generated_at": "2026-07-17T08:06:27Z"
+  },
+  "trajectory_vs_gradient_steps": {
+    "num_trajectories": 824.0,
+    "num_gradient_steps": 823,
+    "delta": 1.0,
+    "status": "UNRESOLVED_OBSERVATION"
+  },
+  "hash_manifest": {
+    "authoritative_local_path": "artifact_manifest.sha256",
+    "remote_source_path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/output_manifest.json",
+    "note": "Self-referential handoff and output-manifest hashes are intentionally omitted from this local compact handoff."
+  },
+  "compact_metrics_sha256": "e04f12aa19bfbc25d76e53314a038bb0071bcde498ef12151fe67c51e4c135cf",
+  "history_path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/.art/agentic-gov-phase6-grpo/models/agent-grpo-s3r2_t4r2_b1r2_20260717_143808/history.jsonl",
+  "selection_audit_path": "/root/autodl-fs/agentic-gov-runs/s3r2_t4r2_b1r2_20260717_143808/selection_audit.jsonl",
+  "launch": {
+    "command": "bash logs/launch.sh \u2192 scripts/launch_phase6_strict_4b_tier0.sh",
+    "attempt": 1,
+    "train_steps": 15,
+    "seed": 20260609,
+    "phase6_loss_norm_n": 2560,
+    "phase6_f2_desat_surface": 1
+  },
+  "gpu_lease_status": "released",
+  "gpus_idle": true,
+  "residual_processes": "none",
+  "source_code_modified": false,
+  "t8_or_s4_started": false,
+  "f5_dapo_lite_triggered": false,
+  "f5_dapo_lite_implemented": false,
+  "evidence_correction": {
+    "at": "2026-07-17T08:06:27Z",
+    "type": "evidence_only",
+    "cuda_started": false,
+    "verdict_preserved": "REJECT",
+    "items": [
+      "collapse attribution outer_step mapping fix (N -> N-1)",
+      "raw batch grad_norm summary from launcher.stderr",
+      "824 vs 823 trajectory/gradient reconciliation facts",
+      "dev lineage commit 4241a7d",
+      "expanded checksums + final checkpoint hash (no copy)",
+      "F5 triad re-eval conservative NOT_TRIGGERED"
+    ]
+  },
+  "generated_at": "2026-07-17T08:06:27Z"
+}

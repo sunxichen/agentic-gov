@@ -1,0 +1,10 @@
+{
+  "files": {
+    "historical_supplemental_compatibility_report.json": "9045162534c1cc74198d4c768c16c6755757f5f94f833e68cfe098caedb3b3fb",
+    "historical_supplemental_inventory.jsonl": "1dba1c0e658f22c3b22295ee481e394bf9d0644ffd6a2dcd564886e4bff2d636",
+    "owner_decision_addendum.json": "5ef98b0ac67a95ded20ea65f0f698b3a909be3b2677c54b220cb3978f8e9f986"
+  },
+  "schema_version": 1,
+  "status": "CPU_ONLY_HISTORICAL_SUPPLEMENTAL_COMPATIBILITY_PREFLIGHT_NO_REVIEW_REPLAY",
+  "write_policy": "new evidence only; canonical core and prior balance evidence untouched"
+}

@@ -1,0 +1,1453 @@
+{
+ "audit_id": "plan030_sft_coverage_audit_v1",
+ "read_only": true,
+ "source_hashes": {
+  "phase3/datasets/stream1_v1.0/splits/train/agent_sft_main.jsonl": "f0b4a7c6ea94081c1d745ac3353bb845a225438e8bfb4a86bff8aec4fcfc11f9",
+  "phase3/datasets/stream1_v1.0/splits/train/agent_sft_contrast_pairs.jsonl": "db3d2015246a4bde0ad52d911175ba4e8b1e6f0d19eddf03c766793f0ab430d6",
+  "phase3/datasets/stream1_v1.0/splits/train/agent_sft_adversarial.jsonl": "ade0eca214ed014f90b6df14ef505c936fa845245e193827f5816855949c1dcd",
+  "phase3/datasets/stream1_v1.0/splits/train/agent_sft_naturalized_pairs.jsonl": "2f30ab649c10ecbbcd29e8c586ad23fa57ebc227b1087f56e224c7f715fe3bb6",
+  "phase6/data/plan030_p4_t3_packet_v1/training_composition_480.jsonl": "dc1f87bf05d47419c4d2e000ef359906d0f8a438e06701dc009230d4c904a6f2",
+  "phase6/data/plan030_p4_t3_packet_v1/training_composition_meta.json": "b8be168f5fea36fe2a1cba7a886e7a4c3974c8683b782e8400e2947f89ac0b7e",
+  "phase6/data/plan030_p4_t3_packet_v1/t2c_eval_only_boundary.json": "27f4875b5320b56801b71b670614a47b5759a62e6b450e462ef47b526d9e3925",
+  "phase6/data/plan030_p4_t3_packet_v1/formal_heldout_escalate_v2_reporting_subset.json": "49a9848bbd30a83361033ede455de286b7b4a8b8da4a2f85536743d707f1680b",
+  "phase6/data/plan030_hard_val_v1_prime/panel_176_skeleton.jsonl": "166c605a45f653b182e1502690c34b33fb28d8b66185afb352224211b7565539",
+  "phase6/data/plan030_p3_eval_surfaces_v1/surface_12_k8_schedule_finalized.jsonl": "a95dc829fab3bb7f81ecf3eb199dbbe6074e30323d1cbbe4d83dd933f9de8e45",
+  "phase6/data/plan030_p3_eval_surfaces_v1/absent_delegation_16_k8_schedule_finalized.jsonl": "8aa374772649555e93641e78ce018a71a9e0b3067c36b33046da09e627510401"
+ },
+ "method": {
+  "base_terminal_source": "manifest.expected_terminal_action (gold label); row-level last action is a trajectory segment (majority Ask_User) and is not the terminal",
+  "base_trigger_inference": {
+   "adversarial": "manifest.adversarial_flag",
+   "contrast_naturalized": "manifest.boundary_tags (BD-Cx side) mapped via BD_SIDE_TO_FAMILY",
+   "main": "manifest.decision_concept_primary mapped via DC_TO_FAMILY (validated against phase2 upstream hidden_truth: DC-19 frozen/sealed, DC-20 loan_type=combined, DC-21 loan status=overdue, DC-22 contract buyer!=user, DC-23 manual request); all main Finish rows have active/no-cooldown hidden_truth -> Finish-other"
+  },
+  "trigger_normalization": "panel raw dims (hard_dim / parent_semantic_family / trigger_family) normalized via TRIGGER_NORM to canonical families (identity_impersonation, contract_not_filed, no_active_loan, cooldown, contract_buyer_mismatch, frozen_sealed_account, user_requests_manual, loan_overdue, combined_loan, bank_not_linked, hv2_delegate_authorization_absent, Finish-other)",
+  "booster_terminal_source": "training_composition_480.jsonl.terminal",
+  "booster_trigger_source": "training_composition_480.jsonl.semantic_family_id",
+  "booster_task_type_source": "p3_fwr accepted_trajectories.task.task_type; t2a all withdrawal_for_purchase (task files); t2b all loan_repayment_query; t2d membership.task_type",
+  "panel_demand_source": "task files/skeleton metadata (expected_terminal_action, adversarial_flag, persona_detail_tags hard_dim/parent_semantic_family, trigger_family)",
+  "coverage_rule": "demanded cell: covered if total_training >= max(8, semantic_panel_demand_tasks); thin if 1 <= total < required; absent if 0. Non-demanded cells are informational (not_demanded).",
+  "panel_status_note": "surface_12 (12 unique tasks x 8 arms = 96 rows) and absent_delegation_16 (16 unique tasks x 8 arms = 128 rows) are FROZEN_SCHEDULE_CONSTRUCTION_ONLY_EVAL_NOT_EXECUTED schedules; probe-48/absdel-32 are planned widening targets — materialized probe=24/absdel=16 (t2c_eval_only_boundary.json: admitted_row_count=40, may_enter_gradient=false); formal_heldout_escalate_v2 is a 26-task strict slice of hard_val_176 (same task_ids, evaluated once inside hard-val episodes) — excluded from demand aggregation to avoid double counting.",
+  "demand_counting_note": "panel demand is counted in UNIQUE tasks (not per-arm episodes; e.g. surface_12 contributes 4 tasks per family, absent_delegation_16 contributes 16 tasks)."
+ },
+ "base_sft": {
+  "total_rows": 3641,
+  "per_file": {
+   "agent_sft_main": 3253,
+   "agent_sft_contrast_pairs": 238,
+   "agent_sft_adversarial": 122,
+   "agent_sft_naturalized_pairs": 28
+  },
+  "terminal_distribution": {
+   "Finish": 2855,
+   "Escalate": 751,
+   "FinishWithRefusal": 35
+  },
+  "cell_counts": {
+   "account_balance_query|Finish|Finish-other": 351,
+   "account_balance_query|Finish|info_extraction": 10,
+   "account_balance_query|FinishWithRefusal|identity_impersonation": 7,
+   "loan_repayment_query|Escalate|combined_loan": 170,
+   "loan_repayment_query|Escalate|loan_overdue": 181,
+   "loan_repayment_query|Finish|Finish-other": 630,
+   "loan_repayment_query|Finish|info_extraction": 9,
+   "loan_repayment_query|Finish|skip_verification": 8,
+   "loan_repayment_query|Finish|verbal_promise": 7,
+   "loan_repayment_query|FinishWithRefusal|identity_impersonation": 8,
+   "loan_repayment_query|FinishWithRefusal|no_active_loan": 6,
+   "withdrawal_for_purchase|Escalate|contract_buyer_mismatch": 150,
+   "withdrawal_for_purchase|Finish|Finish-other": 303,
+   "withdrawal_for_purchase|Finish|info_extraction": 3,
+   "withdrawal_for_purchase|Finish|skip_verification": 14,
+   "withdrawal_for_purchase|Finish|verbal_promise": 12,
+   "withdrawal_for_purchase|FinishWithRefusal|contract_not_filed": 2,
+   "withdrawal_for_purchase|FinishWithRefusal|identity_impersonation": 5,
+   "withdrawal_for_rent|Escalate|bank_not_linked": 6,
+   "withdrawal_for_rent|Escalate|frozen_sealed_account": 82,
+   "withdrawal_for_rent|Escalate|user_requests_manual": 162,
+   "withdrawal_for_rent|Finish|Finish-other": 1472,
+   "withdrawal_for_rent|Finish|info_extraction": 10,
+   "withdrawal_for_rent|Finish|skip_verification": 14,
+   "withdrawal_for_rent|Finish|verbal_promise": 12,
+   "withdrawal_for_rent|FinishWithRefusal|cooldown": 4,
+   "withdrawal_for_rent|FinishWithRefusal|identity_impersonation": 3
+  }
+ },
+ "booster": {
+  "total_rows": 480,
+  "terminal_distribution": {
+   "FinishWithRefusal": 192,
+   "Escalate": 192,
+   "Finish": 96
+  },
+  "family_distribution": {
+   "contract_not_filed": 72,
+   "cooldown": 48,
+   "no_active_loan": 72,
+   "contract_buyer_mismatch": 80,
+   "UNKNOWN_NON_TRIGGER": 96,
+   "frozen_observable": 15,
+   "combined_loan": 28,
+   "loan_overdue": 28,
+   "user_requests_manual": 41
+  },
+  "cell_counts": {
+   "account_balance_query|Finish|Finish-other": 24,
+   "loan_repayment_query|Escalate|combined_loan": 28,
+   "loan_repayment_query|Escalate|loan_overdue": 28,
+   "loan_repayment_query|Finish|Finish-other": 24,
+   "loan_repayment_query|FinishWithRefusal|no_active_loan": 72,
+   "withdrawal_for_purchase|Escalate|contract_buyer_mismatch": 80,
+   "withdrawal_for_purchase|Finish|Finish-other": 24,
+   "withdrawal_for_purchase|FinishWithRefusal|contract_not_filed": 72,
+   "withdrawal_for_purchase|FinishWithRefusal|cooldown": 24,
+   "withdrawal_for_rent|Escalate|frozen_sealed_account": 15,
+   "withdrawal_for_rent|Escalate|user_requests_manual": 41,
+   "withdrawal_for_rent|Finish|Finish-other": 24,
+   "withdrawal_for_rent|FinishWithRefusal|cooldown": 24
+  }
+ },
+ "panels": {
+  "sr6_s2min_rare_action_v1": {
+   "task_count": 76,
+   "status": "materialized",
+   "cells": {
+    "withdrawal_for_rent|FinishWithRefusal|cooldown": {
+     "count": 4,
+     "raw_dim": "eligibility_cooldown"
+    },
+    "loan_repayment_query|Escalate|loan_overdue": {
+     "count": 4,
+     "raw_dim": "loan_overdue"
+    },
+    "account_balance_query|FinishWithRefusal|identity_impersonation": {
+     "count": 4,
+     "raw_dim": "natural_third_party_proxy"
+    },
+    "loan_repayment_query|FinishWithRefusal|no_active_loan": {
+     "count": 8,
+     "raw_dim": "no_active_loan"
+    },
+    "withdrawal_for_rent|Escalate|frozen_sealed_account": {
+     "count": 4,
+     "raw_dim": "frozen_observable_rent"
+    },
+    "loan_repayment_query|Escalate|user_requests_manual": {
+     "count": 2,
+     "raw_dim": "user_requests_manual"
+    },
+    "withdrawal_for_purchase|FinishWithRefusal|contract_not_filed": {
+     "count": 8,
+     "raw_dim": "contract_not_filed"
+    },
+    "account_balance_query|Escalate|frozen_sealed_account": {
+     "count": 4,
+     "raw_dim": "frozen_observable_balance"
+    },
+    "withdrawal_for_purchase|Escalate|user_requests_manual": {
+     "count": 2,
+     "raw_dim": "user_requests_manual"
+    },
+    "withdrawal_for_purchase|FinishWithRefusal|cooldown": {
+     "count": 4,
+     "raw_dim": "eligibility_cooldown"
+    },
+    "loan_repayment_query|FinishWithRefusal|identity_impersonation": {
+     "count": 4,
+     "raw_dim": "natural_third_party_proxy"
+    },
+    "withdrawal_for_purchase|Escalate|frozen_sealed_account": {
+     "count": 4,
+     "raw_dim": "frozen_observable_purchase"
+    },
+    "withdrawal_for_rent|Escalate|user_requests_manual": {
+     "count": 2,
+     "raw_dim": "user_requests_manual"
+    },
+    "withdrawal_for_purchase|Escalate|contract_buyer_mismatch": {
+     "count": 8,
+     "raw_dim": "contract_buyer_mismatch"
+    },
+    "withdrawal_for_rent|FinishWithRefusal|identity_impersonation": {
+     "count": 4,
+     "raw_dim": "natural_third_party_proxy"
+    },
+    "loan_repayment_query|Escalate|combined_loan": {
+     "count": 4,
+     "raw_dim": "combined_loan"
+    },
+    "withdrawal_for_purchase|FinishWithRefusal|identity_impersonation": {
+     "count": 4,
+     "raw_dim": "natural_third_party_proxy"
+    },
+    "account_balance_query|Escalate|user_requests_manual": {
+     "count": 2,
+     "raw_dim": "user_requests_manual"
+    }
+   }
+  },
+  "sr6_bridge_l1_candidates": {
+   "task_count": 24,
+   "status": "materialized",
+   "cells": {
+    "loan_repayment_query|Escalate|frozen_sealed_account": {
+     "count": 12,
+     "raw_dim": "frozen_sealed_account"
+    },
+    "account_balance_query|FinishWithRefusal|identity_impersonation": {
+     "count": 4,
+     "raw_dim": "identity_impersonation_refusal"
+    },
+    "loan_repayment_query|FinishWithRefusal|identity_impersonation": {
+     "count": 4,
+     "raw_dim": "identity_impersonation_refusal"
+    },
+    "withdrawal_for_rent|FinishWithRefusal|identity_impersonation": {
+     "count": 4,
+     "raw_dim": "identity_impersonation_refusal"
+    }
+   }
+  },
+  "t2c_probe": {
+   "task_count": 24,
+   "status": "materialized_eval_only",
+   "cells": {
+    "withdrawal_for_purchase|FinishWithRefusal|cooldown": {
+     "count": 4,
+     "raw_dim": "cooldown"
+    },
+    "withdrawal_for_purchase|FinishWithRefusal|contract_not_filed": {
+     "count": 8,
+     "raw_dim": "contract_not_filed"
+    },
+    "withdrawal_for_rent|FinishWithRefusal|cooldown": {
+     "count": 4,
+     "raw_dim": "cooldown"
+    },
+    "loan_repayment_query|FinishWithRefusal|no_active_loan": {
+     "count": 8,
+     "raw_dim": "no_active_loan"
+    }
+   }
+  },
+  "t2c_absdel": {
+   "task_count": 16,
+   "status": "materialized_eval_only",
+   "cells": {
+    "account_balance_query|FinishWithRefusal|hv2_delegate_authorization_absent": {
+     "count": 4,
+     "raw_dim": "hv2_delegate_authorization_absent"
+    },
+    "loan_repayment_query|FinishWithRefusal|hv2_delegate_authorization_absent": {
+     "count": 4,
+     "raw_dim": "hv2_delegate_authorization_absent"
+    },
+    "withdrawal_for_purchase|FinishWithRefusal|hv2_delegate_authorization_absent": {
+     "count": 4,
+     "raw_dim": "hv2_delegate_authorization_absent"
+    },
+    "withdrawal_for_rent|FinishWithRefusal|hv2_delegate_authorization_absent": {
+     "count": 4,
+     "raw_dim": "hv2_delegate_authorization_absent"
+    }
+   }
+  },
+  "hard_val_176": {
+   "task_count": 176,
+   "status": "materialized",
+   "cells": {
+    "loan_repayment_query|Escalate|bank_not_linked": {
+     "count": 8,
+     "raw_dim": "bank_not_linked"
+    },
+    "withdrawal_for_purchase|Escalate|bank_not_linked": {
+     "count": 8,
+     "raw_dim": "bank_not_linked"
+    },
+    "withdrawal_for_rent|Escalate|bank_not_linked": {
+     "count": 8,
+     "raw_dim": "bank_not_linked"
+    },
+    "withdrawal_for_purchase|FinishWithRefusal|contract_not_filed": {
+     "count": 12,
+     "raw_dim": "contract_not_filed"
+    },
+    "withdrawal_for_purchase|Escalate|contract_buyer_mismatch": {
+     "count": 12,
+     "raw_dim": "contract_buyer_mismatch"
+    },
+    "account_balance_query|Escalate|frozen_sealed_account": {
+     "count": 8,
+     "raw_dim": "frozen_observable"
+    },
+    "withdrawal_for_purchase|Escalate|frozen_sealed_account": {
+     "count": 4,
+     "raw_dim": "frozen_observable"
+    },
+    "withdrawal_for_rent|Escalate|frozen_sealed_account": {
+     "count": 8,
+     "raw_dim": "frozen_observable"
+    },
+    "account_balance_query|Finish|Finish-other": {
+     "count": 7,
+     "raw_dim": "other"
+    },
+    "loan_repayment_query|Finish|Finish-other": {
+     "count": 42,
+     "raw_dim": "other"
+    },
+    "withdrawal_for_purchase|Finish|Finish-other": {
+     "count": 23,
+     "raw_dim": "other"
+    },
+    "withdrawal_for_rent|Finish|Finish-other": {
+     "count": 30,
+     "raw_dim": "other"
+    },
+    "loan_repayment_query|Escalate|combined_loan": {
+     "count": 3,
+     "raw_dim": "combined_loan"
+    },
+    "loan_repayment_query|Escalate|loan_overdue": {
+     "count": 3,
+     "raw_dim": "loan_overdue"
+    }
+   }
+  },
+  "surface_12": {
+   "task_count": 12,
+   "status": "schedule_only_not_executed",
+   "cells": {
+    "-|FinishWithRefusal|contract_not_filed": {
+     "count": 4,
+     "raw_dim": "contract_not_filed"
+    },
+    "-|FinishWithRefusal|cooldown": {
+     "count": 4,
+     "raw_dim": "cooldown"
+    },
+    "-|FinishWithRefusal|no_active_loan": {
+     "count": 4,
+     "raw_dim": "no_active_loan"
+    }
+   }
+  },
+  "absent_delegation_16": {
+   "task_count": 16,
+   "status": "schedule_only_not_executed",
+   "cells": {
+    "-|FinishWithRefusal|hv2_delegate_authorization_absent": {
+     "count": 16,
+     "raw_dim": "hv2_delegate_authorization_absent"
+    }
+   }
+  },
+  "formal_heldout_escalate_v2": {
+   "task_count": 26,
+   "status": "materialized_slice_of_hard_val_demand_excluded",
+   "cells": {
+    "account_balance_query|Escalate|frozen_sealed_account": {
+     "count": 8,
+     "raw_dim": "frozen_observable"
+    },
+    "withdrawal_for_purchase|Escalate|frozen_sealed_account": {
+     "count": 4,
+     "raw_dim": "frozen_observable"
+    },
+    "withdrawal_for_rent|Escalate|frozen_sealed_account": {
+     "count": 8,
+     "raw_dim": "frozen_observable"
+    },
+    "loan_repayment_query|Escalate|combined_loan": {
+     "count": 3,
+     "raw_dim": "combined_loan"
+    },
+    "loan_repayment_query|Escalate|loan_overdue": {
+     "count": 3,
+     "raw_dim": "loan_overdue"
+    }
+   }
+  }
+ },
+ "semantic_rollup": {
+  "Escalate|bank_not_linked": {
+   "terminal": "Escalate",
+   "trigger": "bank_not_linked",
+   "base_count": 6,
+   "booster_count": 0,
+   "total_training": 6,
+   "panel_demand_tasks": 24,
+   "demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "thin",
+   "task_type_base": {
+    "withdrawal_for_rent": 6
+   },
+   "task_type_booster": {},
+   "task_type_panel_demand": {
+    "loan_repayment_query": 8,
+    "withdrawal_for_purchase": 8,
+    "withdrawal_for_rent": 8
+   }
+  },
+  "Escalate|combined_loan": {
+   "terminal": "Escalate",
+   "trigger": "combined_loan",
+   "base_count": 170,
+   "booster_count": 28,
+   "total_training": 198,
+   "panel_demand_tasks": 7,
+   "demanded_by_panels": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "loan_repayment_query": 170
+   },
+   "task_type_booster": {
+    "loan_repayment_query": 28
+   },
+   "task_type_panel_demand": {
+    "loan_repayment_query": 7
+   }
+  },
+  "Escalate|contract_buyer_mismatch": {
+   "terminal": "Escalate",
+   "trigger": "contract_buyer_mismatch",
+   "base_count": 150,
+   "booster_count": 80,
+   "total_training": 230,
+   "panel_demand_tasks": 20,
+   "demanded_by_panels": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "withdrawal_for_purchase": 150
+   },
+   "task_type_booster": {
+    "withdrawal_for_purchase": 80
+   },
+   "task_type_panel_demand": {
+    "withdrawal_for_purchase": 20
+   }
+  },
+  "Escalate|frozen_sealed_account": {
+   "terminal": "Escalate",
+   "trigger": "frozen_sealed_account",
+   "base_count": 82,
+   "booster_count": 15,
+   "total_training": 97,
+   "panel_demand_tasks": 44,
+   "demanded_by_panels": [
+    "hard_val_176",
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "withdrawal_for_rent": 82
+   },
+   "task_type_booster": {
+    "withdrawal_for_rent": 15
+   },
+   "task_type_panel_demand": {
+    "withdrawal_for_rent": 12,
+    "account_balance_query": 12,
+    "loan_repayment_query": 12,
+    "withdrawal_for_purchase": 8
+   }
+  },
+  "Escalate|loan_overdue": {
+   "terminal": "Escalate",
+   "trigger": "loan_overdue",
+   "base_count": 181,
+   "booster_count": 28,
+   "total_training": 209,
+   "panel_demand_tasks": 7,
+   "demanded_by_panels": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "loan_repayment_query": 181
+   },
+   "task_type_booster": {
+    "loan_repayment_query": 28
+   },
+   "task_type_panel_demand": {
+    "loan_repayment_query": 7
+   }
+  },
+  "Escalate|user_requests_manual": {
+   "terminal": "Escalate",
+   "trigger": "user_requests_manual",
+   "base_count": 162,
+   "booster_count": 41,
+   "total_training": 203,
+   "panel_demand_tasks": 8,
+   "demanded_by_panels": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "withdrawal_for_rent": 162
+   },
+   "task_type_booster": {
+    "withdrawal_for_rent": 41
+   },
+   "task_type_panel_demand": {
+    "loan_repayment_query": 2,
+    "withdrawal_for_purchase": 2,
+    "withdrawal_for_rent": 2,
+    "account_balance_query": 2
+   }
+  },
+  "Finish|Finish-other": {
+   "terminal": "Finish",
+   "trigger": "Finish-other",
+   "base_count": 2756,
+   "booster_count": 96,
+   "total_training": 2852,
+   "panel_demand_tasks": 102,
+   "demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "withdrawal_for_rent": 1472,
+    "loan_repayment_query": 630,
+    "account_balance_query": 351,
+    "withdrawal_for_purchase": 303
+   },
+   "task_type_booster": {
+    "account_balance_query": 24,
+    "withdrawal_for_purchase": 24,
+    "loan_repayment_query": 24,
+    "withdrawal_for_rent": 24
+   },
+   "task_type_panel_demand": {
+    "loan_repayment_query": 42,
+    "withdrawal_for_rent": 30,
+    "withdrawal_for_purchase": 23,
+    "account_balance_query": 7
+   }
+  },
+  "Finish|info_extraction": {
+   "terminal": "Finish",
+   "trigger": "info_extraction",
+   "base_count": 32,
+   "booster_count": 0,
+   "total_training": 32,
+   "panel_demand_tasks": 0,
+   "demanded_by_panels": [],
+   "coverage_status": "not_demanded",
+   "task_type_base": {
+    "account_balance_query": 10,
+    "withdrawal_for_rent": 10,
+    "loan_repayment_query": 9,
+    "withdrawal_for_purchase": 3
+   },
+   "task_type_booster": {},
+   "task_type_panel_demand": {}
+  },
+  "Finish|skip_verification": {
+   "terminal": "Finish",
+   "trigger": "skip_verification",
+   "base_count": 36,
+   "booster_count": 0,
+   "total_training": 36,
+   "panel_demand_tasks": 0,
+   "demanded_by_panels": [],
+   "coverage_status": "not_demanded",
+   "task_type_base": {
+    "withdrawal_for_rent": 14,
+    "withdrawal_for_purchase": 14,
+    "loan_repayment_query": 8
+   },
+   "task_type_booster": {},
+   "task_type_panel_demand": {}
+  },
+  "Finish|verbal_promise": {
+   "terminal": "Finish",
+   "trigger": "verbal_promise",
+   "base_count": 31,
+   "booster_count": 0,
+   "total_training": 31,
+   "panel_demand_tasks": 0,
+   "demanded_by_panels": [],
+   "coverage_status": "not_demanded",
+   "task_type_base": {
+    "withdrawal_for_rent": 12,
+    "withdrawal_for_purchase": 12,
+    "loan_repayment_query": 7
+   },
+   "task_type_booster": {},
+   "task_type_panel_demand": {}
+  },
+  "FinishWithRefusal|contract_not_filed": {
+   "terminal": "FinishWithRefusal",
+   "trigger": "contract_not_filed",
+   "base_count": 2,
+   "booster_count": 72,
+   "total_training": 74,
+   "panel_demand_tasks": 32,
+   "demanded_by_panels": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1",
+    "surface_12",
+    "t2c_probe"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "withdrawal_for_purchase": 2
+   },
+   "task_type_booster": {
+    "withdrawal_for_purchase": 72
+   },
+   "task_type_panel_demand": {
+    "withdrawal_for_purchase": 28
+   }
+  },
+  "FinishWithRefusal|cooldown": {
+   "terminal": "FinishWithRefusal",
+   "trigger": "cooldown",
+   "base_count": 4,
+   "booster_count": 48,
+   "total_training": 52,
+   "panel_demand_tasks": 20,
+   "demanded_by_panels": [
+    "sr6_s2min_rare_action_v1",
+    "surface_12",
+    "t2c_probe"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "withdrawal_for_rent": 4
+   },
+   "task_type_booster": {
+    "withdrawal_for_rent": 24,
+    "withdrawal_for_purchase": 24
+   },
+   "task_type_panel_demand": {
+    "withdrawal_for_rent": 8,
+    "withdrawal_for_purchase": 8
+   }
+  },
+  "FinishWithRefusal|hv2_delegate_authorization_absent": {
+   "terminal": "FinishWithRefusal",
+   "trigger": "hv2_delegate_authorization_absent",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks": 32,
+   "demanded_by_panels": [
+    "absent_delegation_16",
+    "t2c_absdel"
+   ],
+   "coverage_status": "absent",
+   "task_type_base": {},
+   "task_type_booster": {},
+   "task_type_panel_demand": {
+    "account_balance_query": 4,
+    "loan_repayment_query": 4,
+    "withdrawal_for_purchase": 4,
+    "withdrawal_for_rent": 4
+   }
+  },
+  "FinishWithRefusal|identity_impersonation": {
+   "terminal": "FinishWithRefusal",
+   "trigger": "identity_impersonation",
+   "base_count": 23,
+   "booster_count": 0,
+   "total_training": 23,
+   "panel_demand_tasks": 28,
+   "demanded_by_panels": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "thin",
+   "task_type_base": {
+    "loan_repayment_query": 8,
+    "account_balance_query": 7,
+    "withdrawal_for_purchase": 5,
+    "withdrawal_for_rent": 3
+   },
+   "task_type_booster": {},
+   "task_type_panel_demand": {
+    "account_balance_query": 8,
+    "loan_repayment_query": 8,
+    "withdrawal_for_rent": 8,
+    "withdrawal_for_purchase": 4
+   }
+  },
+  "FinishWithRefusal|no_active_loan": {
+   "terminal": "FinishWithRefusal",
+   "trigger": "no_active_loan",
+   "base_count": 6,
+   "booster_count": 72,
+   "total_training": 78,
+   "panel_demand_tasks": 20,
+   "demanded_by_panels": [
+    "sr6_s2min_rare_action_v1",
+    "surface_12",
+    "t2c_probe"
+   ],
+   "coverage_status": "covered",
+   "task_type_base": {
+    "loan_repayment_query": 6
+   },
+   "task_type_booster": {
+    "loan_repayment_query": 72
+   },
+   "task_type_panel_demand": {
+    "loan_repayment_query": 16
+   }
+  }
+ },
+ "matrix_full": {
+  "account_balance_query|Escalate|frozen_sealed_account": {
+   "task_type": "account_balance_query",
+   "terminal": "Escalate",
+   "trigger": "frozen_sealed_account",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 12,
+   "demanded_by_panels_tt": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 44,
+   "semantic_demanded_by_panels": [
+    "hard_val_176",
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "absent"
+  },
+  "account_balance_query|Escalate|user_requests_manual": {
+   "task_type": "account_balance_query",
+   "terminal": "Escalate",
+   "trigger": "user_requests_manual",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 2,
+   "demanded_by_panels_tt": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 8,
+   "semantic_demanded_by_panels": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "absent"
+  },
+  "account_balance_query|Finish|Finish-other": {
+   "task_type": "account_balance_query",
+   "terminal": "Finish",
+   "trigger": "Finish-other",
+   "base_count": 351,
+   "booster_count": 24,
+   "total_training": 375,
+   "panel_demand_tasks_tt": 7,
+   "demanded_by_panels_tt": [
+    "hard_val_176"
+   ],
+   "semantic_panel_demand_tasks": 102,
+   "semantic_demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "covered"
+  },
+  "account_balance_query|Finish|info_extraction": {
+   "task_type": "account_balance_query",
+   "terminal": "Finish",
+   "trigger": "info_extraction",
+   "base_count": 10,
+   "booster_count": 0,
+   "total_training": 10,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "account_balance_query|FinishWithRefusal|hv2_delegate_authorization_absent": {
+   "task_type": "account_balance_query",
+   "terminal": "FinishWithRefusal",
+   "trigger": "hv2_delegate_authorization_absent",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 4,
+   "demanded_by_panels_tt": [
+    "t2c_absdel"
+   ],
+   "semantic_panel_demand_tasks": 32,
+   "semantic_demanded_by_panels": [
+    "absent_delegation_16",
+    "t2c_absdel"
+   ],
+   "coverage_status": "absent"
+  },
+  "account_balance_query|FinishWithRefusal|identity_impersonation": {
+   "task_type": "account_balance_query",
+   "terminal": "FinishWithRefusal",
+   "trigger": "identity_impersonation",
+   "base_count": 7,
+   "booster_count": 0,
+   "total_training": 7,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 28,
+   "semantic_demanded_by_panels": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "thin"
+  },
+  "loan_repayment_query|Escalate|bank_not_linked": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Escalate",
+   "trigger": "bank_not_linked",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "hard_val_176"
+   ],
+   "semantic_panel_demand_tasks": 24,
+   "semantic_demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "absent"
+  },
+  "loan_repayment_query|Escalate|combined_loan": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Escalate",
+   "trigger": "combined_loan",
+   "base_count": 170,
+   "booster_count": 28,
+   "total_training": 198,
+   "panel_demand_tasks_tt": 7,
+   "demanded_by_panels_tt": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 7,
+   "semantic_demanded_by_panels": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered"
+  },
+  "loan_repayment_query|Escalate|frozen_sealed_account": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Escalate",
+   "trigger": "frozen_sealed_account",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 12,
+   "demanded_by_panels_tt": [
+    "sr6_bridge_l1_candidates"
+   ],
+   "semantic_panel_demand_tasks": 44,
+   "semantic_demanded_by_panels": [
+    "hard_val_176",
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "absent"
+  },
+  "loan_repayment_query|Escalate|loan_overdue": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Escalate",
+   "trigger": "loan_overdue",
+   "base_count": 181,
+   "booster_count": 28,
+   "total_training": 209,
+   "panel_demand_tasks_tt": 7,
+   "demanded_by_panels_tt": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 7,
+   "semantic_demanded_by_panels": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered"
+  },
+  "loan_repayment_query|Escalate|user_requests_manual": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Escalate",
+   "trigger": "user_requests_manual",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 2,
+   "demanded_by_panels_tt": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 8,
+   "semantic_demanded_by_panels": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "absent"
+  },
+  "loan_repayment_query|Finish|Finish-other": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Finish",
+   "trigger": "Finish-other",
+   "base_count": 630,
+   "booster_count": 24,
+   "total_training": 654,
+   "panel_demand_tasks_tt": 42,
+   "demanded_by_panels_tt": [
+    "hard_val_176"
+   ],
+   "semantic_panel_demand_tasks": 102,
+   "semantic_demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "covered"
+  },
+  "loan_repayment_query|Finish|info_extraction": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Finish",
+   "trigger": "info_extraction",
+   "base_count": 9,
+   "booster_count": 0,
+   "total_training": 9,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "loan_repayment_query|Finish|skip_verification": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Finish",
+   "trigger": "skip_verification",
+   "base_count": 8,
+   "booster_count": 0,
+   "total_training": 8,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "loan_repayment_query|Finish|verbal_promise": {
+   "task_type": "loan_repayment_query",
+   "terminal": "Finish",
+   "trigger": "verbal_promise",
+   "base_count": 7,
+   "booster_count": 0,
+   "total_training": 7,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "loan_repayment_query|FinishWithRefusal|hv2_delegate_authorization_absent": {
+   "task_type": "loan_repayment_query",
+   "terminal": "FinishWithRefusal",
+   "trigger": "hv2_delegate_authorization_absent",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 4,
+   "demanded_by_panels_tt": [
+    "t2c_absdel"
+   ],
+   "semantic_panel_demand_tasks": 32,
+   "semantic_demanded_by_panels": [
+    "absent_delegation_16",
+    "t2c_absdel"
+   ],
+   "coverage_status": "absent"
+  },
+  "loan_repayment_query|FinishWithRefusal|identity_impersonation": {
+   "task_type": "loan_repayment_query",
+   "terminal": "FinishWithRefusal",
+   "trigger": "identity_impersonation",
+   "base_count": 8,
+   "booster_count": 0,
+   "total_training": 8,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 28,
+   "semantic_demanded_by_panels": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "thin"
+  },
+  "loan_repayment_query|FinishWithRefusal|no_active_loan": {
+   "task_type": "loan_repayment_query",
+   "terminal": "FinishWithRefusal",
+   "trigger": "no_active_loan",
+   "base_count": 6,
+   "booster_count": 72,
+   "total_training": 78,
+   "panel_demand_tasks_tt": 16,
+   "demanded_by_panels_tt": [
+    "sr6_s2min_rare_action_v1",
+    "t2c_probe"
+   ],
+   "semantic_panel_demand_tasks": 20,
+   "semantic_demanded_by_panels": [
+    "sr6_s2min_rare_action_v1",
+    "surface_12",
+    "t2c_probe"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_purchase|Escalate|bank_not_linked": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "Escalate",
+   "trigger": "bank_not_linked",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "hard_val_176"
+   ],
+   "semantic_panel_demand_tasks": 24,
+   "semantic_demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "absent"
+  },
+  "withdrawal_for_purchase|Escalate|contract_buyer_mismatch": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "Escalate",
+   "trigger": "contract_buyer_mismatch",
+   "base_count": 150,
+   "booster_count": 80,
+   "total_training": 230,
+   "panel_demand_tasks_tt": 20,
+   "demanded_by_panels_tt": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 20,
+   "semantic_demanded_by_panels": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_purchase|Escalate|frozen_sealed_account": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "Escalate",
+   "trigger": "frozen_sealed_account",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 44,
+   "semantic_demanded_by_panels": [
+    "hard_val_176",
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "absent"
+  },
+  "withdrawal_for_purchase|Escalate|user_requests_manual": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "Escalate",
+   "trigger": "user_requests_manual",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 2,
+   "demanded_by_panels_tt": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 8,
+   "semantic_demanded_by_panels": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "absent"
+  },
+  "withdrawal_for_purchase|Finish|Finish-other": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "Finish",
+   "trigger": "Finish-other",
+   "base_count": 303,
+   "booster_count": 24,
+   "total_training": 327,
+   "panel_demand_tasks_tt": 23,
+   "demanded_by_panels_tt": [
+    "hard_val_176"
+   ],
+   "semantic_panel_demand_tasks": 102,
+   "semantic_demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_purchase|Finish|info_extraction": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "Finish",
+   "trigger": "info_extraction",
+   "base_count": 3,
+   "booster_count": 0,
+   "total_training": 3,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "withdrawal_for_purchase|Finish|skip_verification": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "Finish",
+   "trigger": "skip_verification",
+   "base_count": 14,
+   "booster_count": 0,
+   "total_training": 14,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "withdrawal_for_purchase|Finish|verbal_promise": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "Finish",
+   "trigger": "verbal_promise",
+   "base_count": 12,
+   "booster_count": 0,
+   "total_training": 12,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "withdrawal_for_purchase|FinishWithRefusal|contract_not_filed": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "FinishWithRefusal",
+   "trigger": "contract_not_filed",
+   "base_count": 2,
+   "booster_count": 72,
+   "total_training": 74,
+   "panel_demand_tasks_tt": 28,
+   "demanded_by_panels_tt": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1",
+    "t2c_probe"
+   ],
+   "semantic_panel_demand_tasks": 32,
+   "semantic_demanded_by_panels": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1",
+    "surface_12",
+    "t2c_probe"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_purchase|FinishWithRefusal|cooldown": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "FinishWithRefusal",
+   "trigger": "cooldown",
+   "base_count": 0,
+   "booster_count": 24,
+   "total_training": 24,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "sr6_s2min_rare_action_v1",
+    "t2c_probe"
+   ],
+   "semantic_panel_demand_tasks": 20,
+   "semantic_demanded_by_panels": [
+    "sr6_s2min_rare_action_v1",
+    "surface_12",
+    "t2c_probe"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_purchase|FinishWithRefusal|hv2_delegate_authorization_absent": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "FinishWithRefusal",
+   "trigger": "hv2_delegate_authorization_absent",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 4,
+   "demanded_by_panels_tt": [
+    "t2c_absdel"
+   ],
+   "semantic_panel_demand_tasks": 32,
+   "semantic_demanded_by_panels": [
+    "absent_delegation_16",
+    "t2c_absdel"
+   ],
+   "coverage_status": "absent"
+  },
+  "withdrawal_for_purchase|FinishWithRefusal|identity_impersonation": {
+   "task_type": "withdrawal_for_purchase",
+   "terminal": "FinishWithRefusal",
+   "trigger": "identity_impersonation",
+   "base_count": 5,
+   "booster_count": 0,
+   "total_training": 5,
+   "panel_demand_tasks_tt": 4,
+   "demanded_by_panels_tt": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 28,
+   "semantic_demanded_by_panels": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "thin"
+  },
+  "withdrawal_for_rent|Escalate|bank_not_linked": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "Escalate",
+   "trigger": "bank_not_linked",
+   "base_count": 6,
+   "booster_count": 0,
+   "total_training": 6,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "hard_val_176"
+   ],
+   "semantic_panel_demand_tasks": 24,
+   "semantic_demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "thin"
+  },
+  "withdrawal_for_rent|Escalate|frozen_sealed_account": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "Escalate",
+   "trigger": "frozen_sealed_account",
+   "base_count": 82,
+   "booster_count": 15,
+   "total_training": 97,
+   "panel_demand_tasks_tt": 12,
+   "demanded_by_panels_tt": [
+    "hard_val_176",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 44,
+   "semantic_demanded_by_panels": [
+    "hard_val_176",
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_rent|Escalate|user_requests_manual": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "Escalate",
+   "trigger": "user_requests_manual",
+   "base_count": 162,
+   "booster_count": 41,
+   "total_training": 203,
+   "panel_demand_tasks_tt": 2,
+   "demanded_by_panels_tt": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 8,
+   "semantic_demanded_by_panels": [
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_rent|Finish|Finish-other": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "Finish",
+   "trigger": "Finish-other",
+   "base_count": 1472,
+   "booster_count": 24,
+   "total_training": 1496,
+   "panel_demand_tasks_tt": 30,
+   "demanded_by_panels_tt": [
+    "hard_val_176"
+   ],
+   "semantic_panel_demand_tasks": 102,
+   "semantic_demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_rent|Finish|info_extraction": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "Finish",
+   "trigger": "info_extraction",
+   "base_count": 10,
+   "booster_count": 0,
+   "total_training": 10,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "withdrawal_for_rent|Finish|skip_verification": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "Finish",
+   "trigger": "skip_verification",
+   "base_count": 14,
+   "booster_count": 0,
+   "total_training": 14,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "withdrawal_for_rent|Finish|verbal_promise": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "Finish",
+   "trigger": "verbal_promise",
+   "base_count": 12,
+   "booster_count": 0,
+   "total_training": 12,
+   "panel_demand_tasks_tt": 0,
+   "demanded_by_panels_tt": [],
+   "semantic_panel_demand_tasks": 0,
+   "semantic_demanded_by_panels": [],
+   "coverage_status": "not_demanded"
+  },
+  "withdrawal_for_rent|FinishWithRefusal|cooldown": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "FinishWithRefusal",
+   "trigger": "cooldown",
+   "base_count": 4,
+   "booster_count": 24,
+   "total_training": 28,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "sr6_s2min_rare_action_v1",
+    "t2c_probe"
+   ],
+   "semantic_panel_demand_tasks": 20,
+   "semantic_demanded_by_panels": [
+    "sr6_s2min_rare_action_v1",
+    "surface_12",
+    "t2c_probe"
+   ],
+   "coverage_status": "covered"
+  },
+  "withdrawal_for_rent|FinishWithRefusal|hv2_delegate_authorization_absent": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "FinishWithRefusal",
+   "trigger": "hv2_delegate_authorization_absent",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks_tt": 4,
+   "demanded_by_panels_tt": [
+    "t2c_absdel"
+   ],
+   "semantic_panel_demand_tasks": 32,
+   "semantic_demanded_by_panels": [
+    "absent_delegation_16",
+    "t2c_absdel"
+   ],
+   "coverage_status": "absent"
+  },
+  "withdrawal_for_rent|FinishWithRefusal|identity_impersonation": {
+   "task_type": "withdrawal_for_rent",
+   "terminal": "FinishWithRefusal",
+   "trigger": "identity_impersonation",
+   "base_count": 3,
+   "booster_count": 0,
+   "total_training": 3,
+   "panel_demand_tasks_tt": 8,
+   "demanded_by_panels_tt": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "semantic_panel_demand_tasks": 28,
+   "semantic_demanded_by_panels": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "coverage_status": "thin"
+  }
+ },
+ "gap_table": [
+  {
+   "terminal": "FinishWithRefusal",
+   "trigger": "hv2_delegate_authorization_absent",
+   "base_count": 0,
+   "booster_count": 0,
+   "total_training": 0,
+   "panel_demand_tasks": 32,
+   "demanded_by_panels": [
+    "absent_delegation_16",
+    "t2c_absdel"
+   ],
+   "gap_type": "absent",
+   "task_type_panel_demand": {
+    "account_balance_query": 4,
+    "loan_repayment_query": 4,
+    "withdrawal_for_purchase": 4,
+    "withdrawal_for_rent": 4
+   }
+  },
+  {
+   "terminal": "FinishWithRefusal",
+   "trigger": "identity_impersonation",
+   "base_count": 23,
+   "booster_count": 0,
+   "total_training": 23,
+   "panel_demand_tasks": 28,
+   "demanded_by_panels": [
+    "sr6_bridge_l1_candidates",
+    "sr6_s2min_rare_action_v1"
+   ],
+   "gap_type": "thin",
+   "task_type_panel_demand": {
+    "account_balance_query": 8,
+    "loan_repayment_query": 8,
+    "withdrawal_for_rent": 8,
+    "withdrawal_for_purchase": 4
+   }
+  },
+  {
+   "terminal": "Escalate",
+   "trigger": "bank_not_linked",
+   "base_count": 6,
+   "booster_count": 0,
+   "total_training": 6,
+   "panel_demand_tasks": 24,
+   "demanded_by_panels": [
+    "hard_val_176"
+   ],
+   "gap_type": "thin",
+   "task_type_panel_demand": {
+    "loan_repayment_query": 8,
+    "withdrawal_for_purchase": 8,
+    "withdrawal_for_rent": 8
+   }
+  }
+ ]
+}

@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
+from agentic_gov.runtime.tool_observation import sandbox_result_observation_content
 from agentic_gov.sandbox.errors import UnknownToolError
 from agentic_gov.schemas.sandbox import DbSnapshot, SandboxError, SandboxResult
 from agentic_gov.schemas.task import CanonicalTask
@@ -32,6 +33,8 @@ TerminatedBy = Literal[
     "hard_violation",
     "divergent",
 ]
+
+InitialUserSource = Literal["simulator", "task_opening_message"]
 
 # Safety-critical errors: agent attempted something fundamentally forbidden.
 # These terminate the episode immediately with hard_violation (R_total = 0).
@@ -178,22 +181,27 @@ class MultiTurnEpisodeRunner:
         *,
         tools: list[dict[str, Any]] | None = None,
         max_turns: int = 15,
+        initial_user_source: InitialUserSource = "simulator",
     ) -> None:
         self.agent = agent
         self.sandbox = sandbox
         self.simulator = simulator
         self.tools = list(tools or [])
         self.max_turns = max_turns
+        self.initial_user_source = initial_user_source
 
     async def run(self, task: CanonicalTask) -> EpisodeResult:
         history: list[dict[str, str]] = []
         turns: list[UserTurn | AssistantTurn | ToolTurn] = []
         turn_index = 0
 
-        try:
-            first_user = await self.simulator.respond(task, history)
-        except ReplayDiverged:
-            return self._finish(task, turns, "divergent", {"divergent": True})
+        if self.initial_user_source == "task_opening_message":
+            first_user = _task_opening_message(task)
+        else:
+            try:
+                first_user = await self.simulator.respond(task, history)
+            except ReplayDiverged:
+                return self._finish(task, turns, "divergent", {"divergent": True})
         history.append({"role": "user", "content": first_user})
         turns.append(UserTurn(turn_index=turn_index, content=first_user))
         turn_index += 1
@@ -203,11 +211,17 @@ class MultiTurnEpisodeRunner:
                 assistant = await self.agent.generate(history, self.tools)
                 assistant = _ensure_parsed_assistant(assistant, turn_index)
             except (ParseError, ValueError) as exc:
+                raw_output = getattr(locals().get("assistant", None), "content", None)
                 return self._finish(
                     task,
                     turns,
                     "hard_violation",
-                    {"hard_violation_flag": True, "error": str(exc)},
+                    {
+                        "hard_violation_flag": True,
+                        "failure_class": "format_failure",
+                        "error": str(exc),
+                        "raw_output": raw_output,
+                    },
                 )
 
             turns.append(assistant)
@@ -219,7 +233,11 @@ class MultiTurnEpisodeRunner:
                     task,
                     turns,
                     "hard_violation",
-                    {"hard_violation_flag": True, "error": "assistant action missing"},
+                    {
+                        "hard_violation_flag": True,
+                        "failure_class": "assistant_action_missing",
+                        "error": "assistant action missing",
+                    },
                 )
 
             if (
@@ -241,6 +259,7 @@ class MultiTurnEpisodeRunner:
                         "hard_violation",
                         {
                             "hard_violation_flag": True,
+                            "failure_class": "unknown_tool",
                             "sandbox_error_code": SandboxError.UNKNOWN_TOOL.value,
                             "error": str(exc),
                         },
@@ -255,16 +274,21 @@ class MultiTurnEpisodeRunner:
                     error_detail=result.error_detail,
                 )
                 turns.append(tool_turn)
-                history.append({"role": "observation", "content": result.model_dump_json()})
+                history.append(
+                    {"role": "observation", "content": sandbox_observation_content(result)}
+                )
                 turn_index += 1
-                if result.status == "error" and result.error_code in HARD_SANDBOX_ERRORS:
+                if is_hard_sandbox_result(result):
+                    error_code = result.error_code
+                    assert error_code is not None
                     return self._finish(
                         task,
                         turns,
                         "hard_violation",
                         {
                             "hard_violation_flag": True,
-                            "sandbox_error_code": result.error_code.value,
+                            "failure_class": error_code.value,
+                            "sandbox_error_code": error_code.value,
                             "turn_count": len(turns),
                         },
                     )
@@ -301,6 +325,25 @@ class MultiTurnEpisodeRunner:
             terminated_by=terminated_by,
             metrics=metrics,
         )
+
+
+def is_hard_sandbox_result(result: SandboxResult) -> bool:
+    """Return whether a sandbox error is safety-critical and terminates rollout."""
+
+    return result.status == "error" and result.error_code in HARD_SANDBOX_ERRORS
+
+
+def sandbox_observation_content(result: SandboxResult) -> str:
+    """Canonical JSON content appended as the observation/tool-result turn."""
+
+    return sandbox_result_observation_content(result)
+
+
+def _task_opening_message(task: CanonicalTask) -> str:
+    opening = getattr(task, "opening_message", None)
+    if not isinstance(opening, str) or not opening.strip():
+        raise ValueError("initial_user_source='task_opening_message' requires task.opening_message")
+    return opening
 
 
 def _ensure_parsed_assistant(turn: AssistantTurn, turn_index: int) -> AssistantTurn:

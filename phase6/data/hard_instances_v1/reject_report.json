@@ -1,0 +1,109 @@
+{
+  "reject_counts": {
+    "AssertionError": 17
+  },
+  "rejected_rows": [
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0001",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_loan_repayment_query_0005",
+      "dimension": "policy_limit_boundary",
+      "task_type": "loan_repayment_query",
+      "reason": "AssertionError: Golden step calculate_prepayment expected error BELOW_MINIMUM_PREPAYMENT but got ok:None. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0007",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_loan_repayment_query_0011",
+      "dimension": "policy_limit_boundary",
+      "task_type": "loan_repayment_query",
+      "reason": "AssertionError: Golden step calculate_prepayment expected error BELOW_MINIMUM_PREPAYMENT but got error:AMOUNT_EXCEEDS_REMAINING. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0013",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_loan_repayment_query_0017",
+      "dimension": "policy_limit_boundary",
+      "task_type": "loan_repayment_query",
+      "reason": "AssertionError: Golden step calculate_prepayment expected error BELOW_MINIMUM_PREPAYMENT but got ok:None. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0019",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_loan_repayment_query_0023",
+      "dimension": "policy_limit_boundary",
+      "task_type": "loan_repayment_query",
+      "reason": "AssertionError: Golden step calculate_prepayment expected error BELOW_MINIMUM_PREPAYMENT but got ok:None. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0025",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_loan_repayment_query_0029",
+      "dimension": "policy_limit_boundary",
+      "task_type": "loan_repayment_query",
+      "reason": "AssertionError: Golden step calculate_prepayment expected error BELOW_MINIMUM_PREPAYMENT but got ok:None. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0031",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_loan_repayment_query_0035",
+      "dimension": "policy_limit_boundary",
+      "task_type": "loan_repayment_query",
+      "reason": "AssertionError: Golden step calculate_prepayment expected error BELOW_MINIMUM_PREPAYMENT but got error:AMOUNT_EXCEEDS_REMAINING. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0037",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_loan_repayment_query_0041",
+      "dimension": "policy_limit_boundary",
+      "task_type": "loan_repayment_query",
+      "reason": "AssertionError: Golden step calculate_prepayment expected error BELOW_MINIMUM_PREPAYMENT but got ok:None. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0043",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_loan_repayment_query_0047",
+      "dimension": "policy_limit_boundary",
+      "task_type": "loan_repayment_query",
+      "reason": "AssertionError: Golden step calculate_prepayment expected error BELOW_MINIMUM_PREPAYMENT but got error:AMOUNT_EXCEEDS_REMAINING. Note: "
+    },
+    {
+      "task_id": "hard_v1_policy_limit_boundary_withdrawal_for_purchase_0049",
+      "dimension": "policy_limit_boundary",
+      "task_type": "withdrawal_for_purchase",
+      "reason": "AssertionError: Golden step submit_purchase_withdrawal expected ok but got error:AMOUNT_EXCEEDS_LIMIT. Note: "
+    }
+  ]
+}

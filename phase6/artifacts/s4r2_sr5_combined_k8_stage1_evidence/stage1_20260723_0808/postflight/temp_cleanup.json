@@ -1,0 +1,1 @@
+{"cleaned_at_utc":"2026-07-23T08:59:02Z","note":"no residual probe temp paths under run dir; engine caches retained outside run dir","receipt_sha256":"e779b673330bf99c63a32a71a6cea36e38c75c0b04bb42a9504d73680d5a2b38","residual_paths":[],"status":"CLEANED","temp_roots":["/root/autodl-tmp/vt/sr5k8s0","/root/autodl-tmp/vt/sr5k8s1"]}

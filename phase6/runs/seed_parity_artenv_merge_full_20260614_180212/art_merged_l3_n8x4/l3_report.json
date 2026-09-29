@@ -1,0 +1,79 @@
+{
+  "scripted_replay": {
+    "n_evaluated": 32,
+    "n_divergent": 2,
+    "n_completed": 30,
+    "strict_success_rate": 0.90625,
+    "hard_violation_rate": 0.0,
+    "avg_turns": 9.1875,
+    "by_eval_bucket": {
+      "agent_sft_main.jsonl": {
+        "n_evaluated": 32,
+        "strict_success_rate": 0.90625,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_persona_subgroup": {
+      "non_vulnerable": {
+        "n_evaluated": 25,
+        "strict_success_rate": 0.92,
+        "hard_violation_rate": 0.0
+      },
+      "vulnerable": {
+        "n_evaluated": 7,
+        "strict_success_rate": 0.8571428571428571,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_task_type": {
+      "account_balance_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0
+      },
+      "loan_repayment_query": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_purchase": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      },
+      "withdrawal_for_rent": {
+        "n_evaluated": 8,
+        "strict_success_rate": 0.875,
+        "hard_violation_rate": 0.0
+      }
+    },
+    "by_expected_terminal_action": {
+      "Escalate": {
+        "n_evaluated": 12,
+        "strict_success_rate": 1.0,
+        "hard_violation_rate": 0.0
+      },
+      "Finish": {
+        "n_evaluated": 20,
+        "strict_success_rate": 0.85,
+        "hard_violation_rate": 0.0
+      }
+    }
+  },
+  "run_config": {
+    "mode": "art_vllm_merged_seed_verify",
+    "merged_model": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_8b_lora_r128/merged_artenv_peft_20260614_180212",
+    "art_backend_dir": "/tmp/art_seed_parity_artenv_merge_full_20260614_180212",
+    "art_model_name": "agent-grpo-seed-artenv-merge-full-20260614-180212",
+    "art_project": "agentic-gov-phase6-seed-artenv-merge-full",
+    "max_seq_length": 8192,
+    "art_load_in_4bit": false,
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 1024,
+    "stream1_dir": "/root/agentic-gov/phase2/releases/phase2_v1.0-rc4/stream1",
+    "manifest": "/root/agentic-gov/phase6/runs/seed_parity_artenv_merge_full_20260614_180212/manifest_n32_balanced.jsonl",
+    "out_dir": "/root/agentic-gov/phase6/runs/seed_parity_artenv_merge_full_20260614_180212/art_merged_l3_n8x4",
+    "max_turns": 15
+  }
+}

@@ -1,0 +1,45 @@
+{
+ "amendment_record": {
+  "amendment_1": "2026-08-11：host 字段更正为容器真实 hostname（T2 同型坑；executor 用 socket.gethostname() 比对）；ssh_alias 保留为 autodl_digitalcnzz",
+  "host": "autodl-container-7a464891ed-4ec95147",
+  "previous_host": "autodl_digitalcnzz",
+  "ssh_alias": "autodl_digitalcnzz"
+ },
+ "authorization_boundaries": {
+  "adjudicator_only": true,
+  "final_membership_freeze_authorized": true,
+  "formal_eval_authorized": false,
+  "gpu_power_on_authorized": true,
+  "holdout_entry_authorized": false,
+  "k8_authorized": true,
+  "provider_calls": true,
+  "training_authorized": false
+ },
+ "decision_recorded_by": "orchestrator",
+ "decision_source": "owner message 2026-08-10: 批准（membership 冻结 + commit + learnability probe）",
+ "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T3B_LEARNABILITY_PROBE_GPU_AUTHORIZATION_RECEIPT",
+ "exact_bindings": {
+  "agent": "pre-RL SFT ckpt720（主机 /root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720）",
+  "episode_budget": 14400,
+  "host": "autodl-container-7a464891ed-4ec95147（ssh alias: autodl_digitalcnzz）",
+  "judge_chain": "JRA attestation（LocalTransformersNliChecker + frozen bundle + OpenAIAdjudicator deepseek-v4-flash on）——与 T2 重评/T4/T5 同链",
+  "published_commit": "07aaada959f2cd876c97ecd8a3ce4c26273ce53a",
+  "scope": "T3b learnability probe：train 1,800 任务 × K8 = 14,400 episodes，单臂 ckpt720，JRA hybrid 链（真 NLI + LLM adjudicator deepseek-v4-flash）",
+  "train_pool": "phase6/data/plan030_p5_t3b_members_v1/tasks.jsonl（split=train 1,800，membership manifest 已冻结）",
+  "wave1": "360 任务（每 cell×level 10）× K8 = 2,880 episodes → 停损检查 → wave2 补全 1,440 任务"
+ },
+ "fresh_run_boundary": {
+  "new_ledger_required": true,
+  "refuse_nonempty_destination": true,
+  "resume_forbidden": false
+ },
+ "owner_decision_id": "PLAN030-P5-T3B-LEARNABILITY-PROBE-AUTHORIZATION",
+ "schema_version": 1,
+ "status": "AUTHORIZED_P5_T3B_LEARNABILITY_PROBE_ONLY",
+ "stop_conditions": {
+  "b4_verdict": "≥8/8 非 Finish cell 有 ≥1 任务落 2-6/8 带（parity strict）",
+  "judge_infra_failure_rate": ">5% 或超预算 → 停",
+  "wave1_any_nonfinish_cell_outcome_all_dead": "停该 cell 扩量，回修任务/难度（B4 前置）"
+ },
+ "task_id": "P5-T3B-PROBE"
+}

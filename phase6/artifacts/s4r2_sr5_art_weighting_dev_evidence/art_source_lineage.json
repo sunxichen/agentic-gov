@@ -1,0 +1,68 @@
+{
+  "development_host": {
+    "openpipe_art_distribution_version": null,
+    "project_art_distribution_installed": false,
+    "project_art_importable": false
+  },
+  "historical_cuda_execution": {
+    "base_commit": "e7606bf92e109981d9793c6e592d2c261253f11e",
+    "base_git_objects": {
+      "src/art/local/backend.py": "431de179bb2c8d23e4f2bd4b14fe27e0fc1ee8c0",
+      "src/art/loss.py": "99719be19909ec49f6d8f916e68f24443fa15bd8",
+      "src/art/preprocessing/inputs.py": "cd4d40beb621ba924b7732c36004322aa29717bf",
+      "src/art/preprocessing/pack.py": "dec48cbee5274851ba63cdd71ea7253c47b42c04",
+      "src/art/preprocessing/tokenize.py": "051863bb066fcec178e259fda16b1d33a3ceca01",
+      "src/art/unsloth/train.py": "3fe51823bdfc791c072f6816d021ecbc2a9a5f43"
+    },
+    "checkout_path": "/root/autodl-tmp/src/OpenPipe-ART-main",
+    "evidence_paths": [
+      "phase6/artifacts/s3r2_cuda_evidence/t4r2/preflight/art_baseline_verification.txt",
+      "phase6/artifacts/s3r2_cuda_evidence/t4r2/preflight/minloop_env_verified.txt",
+      "phase6/artifacts/s3r2_cuda_evidence/t4r2/preflight/art_patch_symbols.txt"
+    ],
+    "package": "openpipe-art==0.5.18",
+    "patches": {
+      "patches/art/phase6-cispo-drift-telemetry.patch": "bceeb6e989cce49d4ad162725a570781ead06de9a31e8a7946ba08bf37d2574a",
+      "patches/art/phase6-s3r2-loss-norm-floor.patch": "16b2dd1421a50fd8d79277a0baa51c15e73859351d98d2b0e2395c9be11eaf18",
+      "patches/art/phase6-tier0-grad-guard.patch": "b9ecbaee0f79de9347bcef1f09f4e0c08f12e6e2e82109de58441f4f3a3c4fe0"
+    },
+    "recorded_dirty_state": [
+      "src/art/loss.py",
+      "src/art/unsloth/train.py"
+    ],
+    "recorded_f1_environment": {
+      "PHASE6_LOSS_NORM_FLOOR": "1",
+      "PHASE6_LOSS_NORM_N": "2560"
+    },
+    "recorded_final_loss_git_blob": "935b2787be23af6e213a459b3ae509a0157bf9ca"
+  },
+  "limitation": "The agentic-gov development venv has no importable art package and the CUDA checkout is not mounted here. Historical CUDA records, not this host, establish the executed patched checkout.",
+  "lineage_verification_status": "LIMITED_HISTORICAL_CUDA_LINEAGE_AND_LOCAL_REFERENCE_ONLY",
+  "local_reference_checkout": {
+    "branch": "main",
+    "dirty": false,
+    "head": "e363d4322e808914bec93eef5045fb7fbb53965b",
+    "historical_base_relevant_files_identical_to_local_head": true,
+    "package": "openpipe-art==0.5.18",
+    "path_relative_to_repo": "ART",
+    "remote_origin": "https://github.com/OpenPipe/ART",
+    "sha256": {
+      "src/art/local/backend.py": "5a2132a672fe8cdfeeb41bd201a719f3d74ea4a28d1eb27ff9e368ac0ebaa29b",
+      "src/art/loss.py": "9b3c2acf1dd2b0b58b3fa4544a30fe1a3162830c3b55ee89cd114eda6d307a74",
+      "src/art/preprocessing/inputs.py": "67e93ea8f2cc634b5e5d9f1373202c98e204c7d9e536184b607eaa0895c42cc2",
+      "src/art/preprocessing/pack.py": "ba7e030c501766be7cad211f87032b812a583a5bf340277d15ce1d4eba38831b",
+      "src/art/preprocessing/tokenize.py": "0cd2538e5c3d23423c28a90875cb79d8938ee96b7e5d9eac4449ed6339944b5f",
+      "src/art/unsloth/train.py": "9de9a7e1288c3314eabff46f1f6b6b5f96a87388a74e822ab5f9195aaf9efc30"
+    }
+  },
+  "owner_decision_status": "OWNER_DECISION_REQUIRED",
+  "source_locations": {
+    "local_backend_no_result_packing": "src/art/local/backend.py:192-194,592-600",
+    "mean_reduction": "src/art/loss.py:46-52,205-211",
+    "reward_advantage": "src/art/preprocessing/tokenize.py:264-300",
+    "singleton_train_input": "src/art/preprocessing/inputs.py:17-43",
+    "token_weight_normalization": "src/art/preprocessing/pack.py:161-188",
+    "unsloth_sequence_loop": "src/art/unsloth/train.py:830-844"
+  },
+  "status": "PROPOSED_PENDING_OWNER_ACCEPTANCE"
+}

@@ -1,0 +1,38 @@
+{
+  "ticket": "S3-R3",
+  "execution_unit": "A4-paired-eval",
+  "agent": "cuda-s3r3-a4-paired-eval",
+  "run_name": "s3r3_a4_paired_eval_20260717_124409",
+  "run_dir": "/root/autodl-fs/agentic-gov-runs/s3r3_a4_paired_eval_20260717_124409",
+  "dev_lineage": "d391e83",
+  "status": "BLOCKED_PACKET_PATH_MISMATCH",
+  "verdict": "BLOCKED",
+  "gates": {
+    "preflight_proxy": true,
+    "preflight_lineage_d391e83": true,
+    "preflight_adapter_sha": true,
+    "preflight_panel_114_57_57": true,
+    "preflight_secret_scan": true,
+    "preflight_gpus_idle": true,
+    "packet_STREAM1_usable_by_free_rollout": false,
+    "arm_a_shard_exit_0": false,
+    "arm_a_1824_clean_rows": false,
+    "arm_b_shard_exit_0": false,
+    "arm_b_1824_clean_rows": false,
+    "paired_superiority_ci_lb_gt_0": null,
+    "safety_format_hard_violation": null,
+    "overall_gate_passed": false
+  },
+  "blocker": {
+    "code": "BLOCKED_PACKET_PATH_MISMATCH",
+    "packet_STREAM1": "/root/autodl-tmp/data/stream1_v1.0",
+    "attempt1_error": "ValueError: Stream1 corpus is missing required file: /root/autodl-tmp/data/stream1_v1.0/agent_sft_main.jsonl",
+    "candidate_path_diagnostics_only": "/root/autodl-tmp/data/stream1_v1.0/stream1_final",
+    "candidate_approved": false
+  },
+  "no_training": true,
+  "no_f5_t8_s4": true,
+  "no_commit_push": true,
+  "lease_released": true,
+  "released_at": "2026-07-17T12:47:59Z"
+}

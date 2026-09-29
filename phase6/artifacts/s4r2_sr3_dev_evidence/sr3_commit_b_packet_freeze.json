@@ -1,0 +1,21 @@
+{
+  "accepted_pool_hashes": {
+    "candidate_manifest": "df5fa088ea4b1be9facd6a2b43a0dad5fdf589099d7d3dd4e499c32a42a712f4",
+    "generation_manifest": "cfecf851eae0e468def11f17d4cf1646fd59e208287432ba33e6951e356f8ec6",
+    "hard_tasks": "b6db8a11fedef31af320a12e2fa66fa3b274ebbd6613d8ea307d25b3425bddbd"
+  },
+  "accepted_pool_hashes_verified": true,
+  "commit_a": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
+  "cuda_power": "OFF",
+  "cuda_ready": true,
+  "do_not_run_until": "Explicit Orchestrator CUDA power-on approval + Phase 6 GPU lease grant. cuda_ready=true means packet/lineage is execution-ready, not that power is on.",
+  "final_holdout_generated": false,
+  "hard_train_v2_modified": false,
+  "implementation_base": "8f020b4dfff40cbd279faeff95a345cd40c76fce",
+  "implementation_base_status": "pinned_to_commit_A=8f020b4dfff40cbd279faeff95a345cd40c76fce; packet frozen for Commit B packaging",
+  "note": "Commit B packages packet promotion only. Pool data under phase6/data/hard_train_v2 is immutable from Commit A.",
+  "packet_status": "CUDA_PACKET_FROZEN_AWAITING_POWER_ON",
+  "recorded_at_utc": "2026-07-20T05:58:40Z",
+  "sr4_status": "not_started",
+  "status": "FROZEN_PACKET_READY_FOR_COMMIT_B"
+}

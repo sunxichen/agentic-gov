@@ -1,0 +1,633 @@
+#!/usr/bin/env python3
+"""Deterministic F1-V join: ordered stderr train metrics × structural pack_map.
+
+Fail-closed on cardinality / order mismatches.
+Validation sources (when present):
+  - phase6_grad_norm_batch.jsonl structural rows (group_id / task_id / asst)
+  - phase6_grad_guard_skip events (group_id / asst / grad_norm)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import statistics
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any
+
+
+TARGET = "adv_identity_impersonation_027"
+CONTROLS = (
+    "stage_d_p3_main_main_DC-28_000177",
+    "hard_v1_bank_not_linked_loan_repayment_query_0050",
+    "stage_d_p0_calibration_main_DC-16_000105",
+)
+GUARD_FLOOR = 2.0
+
+# Frozen auditable noise interpretation (F1-V control gate policy).
+# low_band bypass REMOVED: both-max-below-2 alone must not pass controls.
+# Every named control must:
+#   (1) remain low-grad: OFF max < 2 AND ON max < 2
+#   (2) preserve median order: ON/OFF median ratio in [CONTROL_MEDIAN_RATIO_LO,
+#       CONTROL_MEDIAN_RATIO_HI] (inclusive)
+# Entropy and KL (stock-denominator) distortion checks remain independently.
+CONTROL_MEDIAN_RATIO_LO = 0.5
+CONTROL_MEDIAN_RATIO_HI = 2.0
+ENTROPY_RATIO_LO = 0.4
+ENTROPY_RATIO_HI = 2.5
+# KL uses stock denominator under S3-R2; absolute scale must stay near OFF.
+KL_ABS_DELTA_MAX = 0.05
+
+
+class JoinError(RuntimeError):
+    pass
+
+
+def load_pack_map(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        rows.append(json.loads(line))
+    rows = sorted(rows, key=lambda r: int(r["batch_idx"]))
+    if len(rows) != 32:
+        raise JoinError(f"pack_map cardinality {len(rows)} != 32 ({path})")
+    for i, r in enumerate(rows):
+        if int(r["batch_idx"]) != i:
+            raise JoinError(
+                f"pack_map non-contiguous batch_idx at {i}: {r.get('batch_idx')}"
+            )
+        if not r.get("task_id"):
+            raise JoinError(f"pack_map missing task_id at batch_idx={i}")
+        if r.get("group_id") is None:
+            raise JoinError(f"pack_map missing group_id at batch_idx={i}")
+        if r.get("assistant_tokens_from_pack") is None:
+            raise JoinError(f"pack_map missing assistant_tokens at batch_idx={i}")
+    return rows
+
+
+def parse_stderr_metrics(stderr_path: Path) -> list[dict[str, Any]]:
+    """Extract last tqdm metrics update per step N/32, ordered 1..32."""
+    text = stderr_path.read_text(encoding="utf-8", errors="replace").replace("\r", "\n")
+    by_step: dict[int, dict[str, Any]] = {}
+    for line in text.split("\n"):
+        m = re.search(r"(\d+)/32\b", line)
+        if not m:
+            continue
+        if "loss/grad_norm=" not in line and "pre_clip_grad_norm=" not in line:
+            continue
+        step = int(m.group(1))
+        pre = re.search(r"pre_clip_grad_norm=([0-9.eE+-]+)", line)
+        gn = re.search(r"loss/grad_norm=([0-9.eE+-]+)", line)
+        ent = re.search(r"loss/entropy=([0-9.eE+-]+)", line)
+        kl = re.search(r"loss/kl_policy_ref=([0-9.eE+-]+)", line)
+        sk = re.search(r"grad_guard/skipped_step=([01])", line)
+        if not gn and not pre:
+            continue
+        pre_clip = float(pre.group(1)) if pre else float(gn.group(1))  # type: ignore[union-attr]
+        by_step[step] = {
+            "train_step": step,  # 1-indexed tqdm
+            "pre_clip_grad_norm": pre_clip,
+            "loss_grad_norm": float(gn.group(1)) if gn else pre_clip,
+            "entropy": float(ent.group(1)) if ent else None,
+            "kl_policy_ref": float(kl.group(1)) if kl else None,
+            "skipped_step": int(sk.group(1)) if sk else None,
+        }
+    if len(by_step) != 32:
+        raise JoinError(
+            f"stderr metrics cardinality {len(by_step)} != 32 "
+            f"(steps={sorted(by_step)}) from {stderr_path}"
+        )
+    missing = [i for i in range(1, 33) if i not in by_step]
+    if missing:
+        raise JoinError(f"stderr metrics missing steps {missing}")
+    # Ordered 0..31 aligning to pack_map batch_idx
+    return [by_step[i] for i in range(1, 33)]
+
+
+def load_hook_jsonl(path: Path | None) -> list[dict[str, Any]]:
+    if path is None or not path.exists():
+        return []
+    rows = [
+        json.loads(l)
+        for l in path.read_text(encoding="utf-8").splitlines()
+        if l.strip() and "phase6_grad_norm_batch" in l
+    ]
+    # keep only rows with task_id
+    rows = [r for r in rows if r.get("task_id")]
+    return rows
+
+
+def load_skips(stdout_path: Path | None) -> list[dict[str, Any]]:
+    if stdout_path is None or not stdout_path.exists():
+        return []
+    out = []
+    for line in stdout_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip().startswith("{"):
+            continue
+        if "phase6_grad_guard_skip" not in line:
+            continue
+        out.append(json.loads(line))
+    return out
+
+
+def join_arm(
+    *,
+    arm: str,
+    n_norm: float | None,
+    loss_norm_floor: str,
+    pack_map: list[dict[str, Any]],
+    metrics: list[dict[str, Any]],
+    hook_rows: list[dict[str, Any]],
+    skips: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if len(pack_map) != len(metrics):
+        raise JoinError(
+            f"pack_map ({len(pack_map)}) vs metrics ({len(metrics)}) cardinality mismatch"
+        )
+    joined: list[dict[str, Any]] = []
+    for batch_idx, (pm, met) in enumerate(zip(pack_map, metrics, strict=True)):
+        if int(pm["batch_idx"]) != batch_idx:
+            raise JoinError("pack_map order mismatch during join")
+        row = {
+            "event": "phase6_grad_norm_batch",
+            "arm": arm,
+            "n_norm": n_norm,
+            "loss_norm_floor": loss_norm_floor,
+            "batch_idx": batch_idx,
+            "task_id": pm["task_id"],
+            "group_id": int(pm["group_id"]),
+            "assistant_tokens": float(pm["assistant_tokens_from_pack"]),
+            "seq_len": float(pm.get("seq_len", 4096)),
+            "pre_clip_grad_norm": float(met["pre_clip_grad_norm"]),
+            "entropy": met.get("entropy"),
+            "kl_policy_ref": met.get("kl_policy_ref"),
+            "skipped": bool(met.get("skipped_step") == 1),
+            "attribution": "deterministic_stderr_order_x_pack_map",
+            "train_step_1idx": met["train_step"],
+        }
+        joined.append(row)
+
+    # Validate structural hook rows when present.
+    # Primary join key is group_id (exact). batch_idx alone is not trusted if hooks
+    # may mix warmup/extra clip calls. Grad compare is soft (tqdm rounding).
+    if hook_rows:
+        by_gid = {int(r["group_id"]): r for r in joined if r.get("group_id") is not None}
+        # De-dupe hooks by group_id (last write wins) to drop multi-run pollution
+        hooks_by_gid: dict[int, dict[str, Any]] = {}
+        hooks_no_gid: list[dict[str, Any]] = []
+        for h in hook_rows:
+            if h.get("group_id") is None:
+                hooks_no_gid.append(h)
+                continue
+            hooks_by_gid[int(h["group_id"])] = h
+        for gid, h in hooks_by_gid.items():
+            if gid not in by_gid:
+                # Extra hook not in this pack map — fail closed only if asst/task claim pack
+                continue
+            j = by_gid[gid]
+            if h.get("task_id") and h["task_id"] != j["task_id"]:
+                raise JoinError(
+                    f"hook task_id mismatch group_id={gid}: "
+                    f"hook={h['task_id']} join={j['task_id']}"
+                )
+            if h.get("assistant_tokens") is not None:
+                if abs(float(h["assistant_tokens"]) - j["assistant_tokens"]) > 1.0:
+                    raise JoinError(
+                        f"hook assistant_tokens mismatch group_id={gid}: "
+                        f"hook={h['assistant_tokens']} pack={j['assistant_tokens']}"
+                    )
+            if h.get("pre_clip_grad_norm") is not None:
+                hg = float(h["pre_clip_grad_norm"])
+                jg = float(j["pre_clip_grad_norm"])
+                tol = max(0.5, 0.15 * max(abs(hg), abs(jg), 1.0))
+                if abs(hg - jg) > tol:
+                    raise JoinError(
+                        f"hook grad_norm mismatch group_id={gid} batch {j['batch_idx']}: "
+                        f"hook={hg} stderr={jg} tol={tol}"
+                    )
+        # Fail closed: every pack group_id that appears in hooks must match;
+        # require at least one hook hit when hooks exist with group_ids
+        if hooks_by_gid:
+            hits = sum(1 for g in hooks_by_gid if g in by_gid)
+            if hits == 0:
+                raise JoinError(
+                    "hook rows present with group_ids but none match pack_map group_ids"
+                )
+
+    # Validate skip events against joined short-assistant / high-grad rows
+    if skips:
+        # index by assistant_tokens + approximate grad
+        by_asst: dict[float, list[dict[str, Any]]] = defaultdict(list)
+        for r in joined:
+            by_asst[float(r["assistant_tokens"])].append(r)
+        for s in skips:
+            bm = s.get("batch_metadata") or {}
+            asst = bm.get("assistant_tokens")
+            gn = float(s["grad_norm"])
+            gid = bm.get("group_id")
+            matched = None
+            if gid is not None:
+                try:
+                    gid_i = int(gid)
+                except (TypeError, ValueError):
+                    gid_i = None
+                if gid_i is not None:
+                    for r in joined:
+                        if int(r["group_id"]) == gid_i:
+                            matched = r
+                            break
+            if matched is None and asst is not None:
+                cands = by_asst.get(float(asst), [])
+                # nearest grad
+                if cands:
+                    matched = min(
+                        cands, key=lambda r: abs(r["pre_clip_grad_norm"] - gn)
+                    )
+            if matched is None:
+                raise JoinError(
+                    f"skip event not joinable: asst={asst} gn={gn} gid={gid}"
+                )
+            if abs(matched["pre_clip_grad_norm"] - gn) > 0.05:
+                raise JoinError(
+                    f"skip grad mismatch: skip={gn} join={matched['pre_clip_grad_norm']} "
+                    f"task={matched['task_id']} batch={matched['batch_idx']}"
+                )
+            if asst is not None and abs(matched["assistant_tokens"] - float(asst)) > 1.0:
+                raise JoinError(
+                    f"skip asst mismatch: skip={asst} pack={matched['assistant_tokens']}"
+                )
+
+    return joined
+
+
+def per_task_table(joined: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    by: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in joined:
+        by[r["task_id"]].append(r)
+    out: dict[str, dict[str, Any]] = {}
+    for tid, rows in by.items():
+        gns = [float(r["pre_clip_grad_norm"]) for r in rows]
+        assts = [float(r["assistant_tokens"]) for r in rows]
+        ents = [float(r["entropy"]) for r in rows if r.get("entropy") is not None]
+        kls = [
+            float(r["kl_policy_ref"]) for r in rows if r.get("kl_policy_ref") is not None
+        ]
+        out[tid] = {
+            "task_id": tid,
+            "n": len(rows),
+            "assistant_tokens_min": min(assts),
+            "assistant_tokens_max": max(assts),
+            "assistant_tokens_median": statistics.median(assts),
+            "grad_min": min(gns),
+            "grad_max": max(gns),
+            "grad_median": statistics.median(gns),
+            "n_ge_2": sum(1 for g in gns if g >= GUARD_FLOOR),
+            "n_gt_10": sum(1 for g in gns if g > 10.0),
+            "n_skipped": sum(1 for r in rows if r.get("skipped")),
+            "entropy_median": statistics.median(ents) if ents else None,
+            "kl_median": statistics.median(kls) if kls else None,
+            "family": "target" if tid == TARGET else "control",
+        }
+    return out
+
+
+def evaluate_gates(
+    off_table: dict[str, dict[str, Any]],
+    on_table: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Apply frozen F1-V gates. No low_band shortcut.
+
+    Accept only if:
+      - OFF target spike reproduced (max >= 2, n_ge_2 >= 1)
+      - ON target max < 2
+      - every named control: max_off < 2 AND max_on < 2 AND
+        CONTROL_MEDIAN_RATIO_LO <= (on_med/off_med) <= CONTROL_MEDIAN_RATIO_HI
+      - control entropy ratios in [ENTROPY_RATIO_LO, ENTROPY_RATIO_HI]
+      - control KL medians within KL_ABS_DELTA_MAX of OFF (stock denominator)
+    """
+    off_t = off_table[TARGET]
+    on_t = on_table[TARGET]
+    spike_ok = off_t["grad_max"] >= GUARD_FLOOR and off_t["n_ge_2"] >= 1
+    t4r_ok = off_t["grad_max"] >= 2.0  # order of magnitude vs T4-R skips
+    target_on_ok = on_t["grad_max"] < GUARD_FLOOR
+
+    control_ok = True
+    control_details: dict[str, Any] = {}
+    for tid in CONTROLS:
+        o = off_table[tid]
+        n = on_table[tid]
+        om = float(o["grad_median"])
+        nm = float(n["grad_median"])
+        low_grad_ok = (
+            float(o["grad_max"]) < GUARD_FLOOR and float(n["grad_max"]) < GUARD_FLOOR
+        )
+        if om <= 0:
+            median_ratio = float("inf") if nm > 0 else 1.0
+            ratio_ok = nm == 0.0
+        else:
+            median_ratio = nm / om
+            ratio_ok = CONTROL_MEDIAN_RATIO_LO <= median_ratio <= CONTROL_MEDIAN_RATIO_HI
+        # Explicit: low_band alone is NOT sufficient; ratio required.
+        ok = bool(low_grad_ok and ratio_ok)
+        control_details[tid] = {
+            "off_max": o["grad_max"],
+            "on_max": n["grad_max"],
+            "off_median": o["grad_median"],
+            "on_median": n["grad_median"],
+            "median_ratio_on_over_off": median_ratio,
+            "max_reduction_pct": (
+                100.0 * (1.0 - float(n["grad_max"]) / max(float(o["grad_max"]), 1e-12))
+            ),
+            "low_grad_both_max_lt_2": low_grad_ok,
+            "median_ratio_in_band": ratio_ok,
+            "ratio_band": [CONTROL_MEDIAN_RATIO_LO, CONTROL_MEDIAN_RATIO_HI],
+            "low_band_bypass_removed": True,
+            "ok": ok,
+        }
+        control_ok = control_ok and ok
+
+    # Entropy: control medians should not blow up / collapse
+    ent_ok = True
+    ent_details: dict[str, Any] = {}
+    for tid in CONTROLS:
+        o = off_table[tid]["entropy_median"]
+        n = on_table[tid]["entropy_median"]
+        if o is None or n is None:
+            continue
+        ratio = n / max(o, 1e-9)
+        ok = ENTROPY_RATIO_LO <= ratio <= ENTROPY_RATIO_HI
+        ent_details[tid] = {"off": o, "on": n, "ratio": ratio, "ok": ok}
+        ent_ok = ent_ok and ok
+
+    # KL stock-denominator: policy loss-norm must not scale KL away from OFF
+    kl_ok = True
+    kl_details: dict[str, Any] = {}
+    for tid in CONTROLS:
+        o = off_table[tid]["kl_median"]
+        n = on_table[tid]["kl_median"]
+        if o is None or n is None:
+            continue
+        delta = abs(float(n) - float(o))
+        ok = delta <= KL_ABS_DELTA_MAX
+        kl_details[tid] = {
+            "off": o,
+            "on": n,
+            "abs_delta": delta,
+            "max_abs_delta": KL_ABS_DELTA_MAX,
+            "ok": ok,
+        }
+        kl_ok = kl_ok and ok
+
+    accepted = (
+        spike_ok and t4r_ok and target_on_ok and control_ok and ent_ok and kl_ok
+    )
+    return {
+        "gate_policy": {
+            "name": "f1v_control_noise_interpretation_v2",
+            "low_band_bypass": False,
+            "control_max_must_lt": GUARD_FLOOR,
+            "control_median_ratio_band": [
+                CONTROL_MEDIAN_RATIO_LO,
+                CONTROL_MEDIAN_RATIO_HI,
+            ],
+            "entropy_ratio_band": [ENTROPY_RATIO_LO, ENTROPY_RATIO_HI],
+            "kl_abs_delta_max": KL_ABS_DELTA_MAX,
+            "target_on_max_must_lt": GUARD_FLOOR,
+        },
+        "spike_reproduced_off": spike_ok,
+        "t4r_order_of_magnitude": t4r_ok,
+        "target_on_under_floor_2": target_on_ok,
+        "controls_low_grad_and_median_ratio": control_ok,
+        # retained alias for handoff consumers; same as ratio-aware control gate
+        "controls_low_grad_order": control_ok,
+        "control_details": control_details,
+        "entropy_not_distorted": ent_ok,
+        "entropy_details": ent_details,
+        "kl_stock_denom_stable": kl_ok,
+        "kl_details": kl_details,
+        "verdict": "ACCEPTED" if accepted else "REJECTED",
+        "off_target_max": off_t["grad_max"],
+        "on_target_max": on_t["grad_max"],
+    }
+
+
+def process_arm(arm_dir: Path, arm: str, n_norm: float | None, floor: str) -> dict[str, Any]:
+    pack_map = load_pack_map(arm_dir / "pack_map.jsonl")
+    metrics = parse_stderr_metrics(arm_dir / "launcher.stderr")
+    hooks = load_hook_jsonl(arm_dir / "phase6_grad_norm_batch.jsonl")
+    skips = load_skips(arm_dir / "launcher.stdout")
+    # Also collect skip-like / batch events from stdout
+    if (arm_dir / "launcher.stdout").exists():
+        for line in (arm_dir / "launcher.stdout").read_text(errors="replace").splitlines():
+            if line.strip().startswith("{") and "phase6_grad_norm_batch" in line:
+                try:
+                    o = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if o.get("task_id"):
+                    hooks.append(o)
+    joined = join_arm(
+        arm=arm,
+        n_norm=n_norm,
+        loss_norm_floor=floor,
+        pack_map=pack_map,
+        metrics=metrics,
+        hook_rows=hooks,
+        skips=skips,
+    )
+    out_path = arm_dir / "phase6_grad_norm_batch_joined.jsonl"
+    with out_path.open("w", encoding="utf-8") as f:
+        for r in joined:
+            f.write(json.dumps(r, sort_keys=True) + "\n")
+    table = per_task_table(joined)
+    summary = {
+        "arm_dir": str(arm_dir),
+        "arm": arm,
+        "n_norm": n_norm,
+        "loss_norm_floor": floor,
+        "n_batches": len(joined),
+        "task_counts": dict(Counter(r["task_id"] for r in joined)),
+        "max_grad": max(r["pre_clip_grad_norm"] for r in joined),
+        "n_ge_2": sum(1 for r in joined if r["pre_clip_grad_norm"] >= GUARD_FLOOR),
+        "n_skips_metric": sum(1 for r in joined if r.get("skipped")),
+        "n_skip_events_stdout": len(skips),
+        "n_hook_rows_validated": len(hooks),
+        "joined_jsonl": str(out_path),
+        "per_task": table,
+    }
+    (arm_dir / "joined_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    return summary
+
+
+def _detect_n_norm(on_dir: Path) -> float:
+    pm0 = json.loads(on_dir.joinpath("pack_map.jsonl").read_text().splitlines()[0])
+    raw_n = pm0.get("n_norm")
+    if raw_n not in (None, "", "null"):
+        # pack_map may store N under floor-off as "512"; prefer arm summary
+        try:
+            return float(raw_n)
+        except (TypeError, ValueError):
+            pass
+    summary = on_dir / "summary.json"
+    if summary.exists():
+        s = json.loads(summary.read_text())
+        if s.get("n_norm") is not None:
+            return float(s["n_norm"])
+    # arm dir name fallback: ..._n2560
+    name = on_dir.name
+    m = re.search(r"_n(\d+)$", name)
+    if m:
+        return float(m.group(1))
+    return float("nan")
+
+
+def _md_table(
+    off: dict[str, Any], on: dict[str, Any], gates: dict[str, Any], title: str
+) -> str:
+    lines = [
+        f"# {title}\n\n",
+        f"**Verdict: {gates['verdict']}**\n\n",
+        f"Method: deterministic join of 32 ordered stderr train metrics to 32-row "
+        f"`pack_map.jsonl` (batch_idx). Fail-closed on cardinality/order mismatch; "
+        f"validated against hook JSONL and skip events when present.\n\n",
+        "## Frozen control noise interpretation\n\n",
+        "- low_band bypass: **removed** (both max &lt; 2 is not sufficient)\n",
+        f"- every named control: max_off &lt; {GUARD_FLOOR} AND max_on &lt; {GUARD_FLOOR}\n",
+        f"- AND ON/OFF median ratio in "
+        f"[{CONTROL_MEDIAN_RATIO_LO}, {CONTROL_MEDIAN_RATIO_HI}]\n",
+        f"- entropy ratio band [{ENTROPY_RATIO_LO}, {ENTROPY_RATIO_HI}]\n",
+        f"- KL stock-denom |Δmedian| ≤ {KL_ABS_DELTA_MAX}\n",
+        f"- target ON max &lt; {GUARD_FLOOR}\n\n",
+        "## Per-task table\n\n",
+        "| task | family | OFF max | OFF med | OFF n≥2 | ON max | ON med | ON n≥2 | med ratio |\n",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|\n",
+    ]
+    for tid in [TARGET, *CONTROLS]:
+        o = off["per_task"][tid]
+        n = on["per_task"][tid]
+        ratio = n["grad_median"] / max(o["grad_median"], 1e-12)
+        lines.append(
+            f"| `{tid}` | {o['family']} | {o['grad_max']:.4f} | {o['grad_median']:.4f} | "
+            f"{o['n_ge_2']} | {n['grad_max']:.4f} | {n['grad_median']:.4f} | {n['n_ge_2']} | "
+            f"{ratio:.3f} |\n"
+        )
+    lines.append("\n## Gates\n\n")
+    for k, v in gates.items():
+        if k in ("control_details", "entropy_details", "kl_details", "gate_policy"):
+            continue
+        lines.append(f"- `{k}`: `{v}`\n")
+    lines.append("\n### Control details\n\n")
+    for tid, d in (gates.get("control_details") or {}).items():
+        lines.append(
+            f"- `{tid}`: max {d['off_max']:.4f}→{d['on_max']:.4f} "
+            f"(reduction {d.get('max_reduction_pct', float('nan')):.1f}%), "
+            f"median ratio={d.get('median_ratio_on_over_off', float('nan')):.3f}, "
+            f"ok={d['ok']}\n"
+        )
+    return "".join(lines)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--off-dir", type=Path, required=True)
+    ap.add_argument("--on-dir", type=Path, required=True)
+    ap.add_argument("--out-report", type=Path, required=True)
+    ap.add_argument(
+        "--rejected-on-dir",
+        type=Path,
+        action="append",
+        default=[],
+        help="Prior ON attempts to re-score and retain as REJECTED under frozen gates",
+    )
+    ap.add_argument(
+        "--candidate-label",
+        type=str,
+        default=None,
+        help="Optional label for the primary ON candidate (e.g. n2560)",
+    )
+    args = ap.parse_args()
+
+    off = process_arm(args.off_dir, arm="off", n_norm=None, floor="0")
+    on_n = _detect_n_norm(args.on_dir)
+    on = process_arm(args.on_dir, arm="on", n_norm=on_n, floor="1")
+
+    gates = evaluate_gates(off["per_task"], on["per_task"])
+
+    rejected_attempts: list[dict[str, Any]] = []
+    for rdir in args.rejected_on_dir:
+        rn = _detect_n_norm(rdir)
+        rsum = process_arm(rdir, arm="on", n_norm=rn, floor="1")
+        rgates = evaluate_gates(off["per_task"], rsum["per_task"])
+        # Force retention as rejected attempt even if policy somehow passes
+        # (caller intent: these are historical rejected N attempts).
+        rejected_attempts.append(
+            {
+                "arm_dir": str(rdir),
+                "n_norm": rn,
+                "summary": rsum,
+                "gates": rgates,
+                "historical_status": "REJECTED_ATTEMPT",
+                "note": (
+                    "Preserved under frozen control noise interpretation v2; "
+                    "low_band bypass removed."
+                ),
+            }
+        )
+
+    report = {
+        "method": "deterministic_stderr_order_x_pack_map",
+        "gate_policy_frozen": gates["gate_policy"],
+        "baseline_off": {
+            "arm_dir": str(args.off_dir),
+            "note": "existing corrected OFF baseline; not re-run",
+        },
+        "off": off,
+        "on": on,
+        "candidate": {
+            "label": args.candidate_label or f"n{int(on_n) if on_n == on_n else 'nan'}",
+            "n_norm": on_n,
+            "arm_dir": str(args.on_dir),
+        },
+        "rejected_attempts": rejected_attempts,
+        "acceptance": gates,
+        "tasks": [TARGET, *CONTROLS],
+    }
+    args.out_report.parent.mkdir(parents=True, exist_ok=True)
+    args.out_report.write_text(json.dumps(report, indent=2) + "\n")
+
+    md_path = args.out_report.with_suffix(".md")
+    title = (
+        f"F1-V corrected per-task A/B (pack_map × stderr join; "
+        f"candidate N={on_n:g})"
+    )
+    md = _md_table(off, on, gates, title)
+    if rejected_attempts:
+        md += "\n## Rejected attempts (retained)\n\n"
+        for ra in rejected_attempts:
+            g = ra["gates"]
+            md += (
+                f"### N={ra['n_norm']:g} — {g['verdict']} "
+                f"(target ON max={g['on_target_max']})\n\n"
+            )
+            for tid, d in (g.get("control_details") or {}).items():
+                md += (
+                    f"- `{tid}` median ratio={d.get('median_ratio_on_over_off', float('nan')):.3f} "
+                    f"ok={d['ok']}\n"
+                )
+            md += "\n"
+    md_path.write_text(md)
+    print(json.dumps(gates, indent=2))
+    print("wrote", args.out_report)
+    return 0 if gates["verdict"] == "ACCEPTED" else 2
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except JoinError as exc:
+        print(f"JOIN_FAIL: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc

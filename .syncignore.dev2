@@ -1,0 +1,19 @@
+# Extra excludes for dev1 <-> dev-machine-2 sync.
+# This is currently lighter than cuda: dev2 is a backup/occasional dev machine.
+
+# Usually machine-local caches/models; remove if dev2 should mirror them.
+.hf-cache/
+models/
+
+# Keep raw training runs out of the backup sync by default.
+phase6/runs/phase6_full_grpo_*/
+phase6/runs/phase6_grpo_shuffle_diag_*/
+phase6/runs/**/.art_seed_verify/
+phase6/runs/**/logs/
+phase6/runs/**/run.log
+phase6/runs/**/free_rollout_detail.jsonl
+phase6/runs/**/free_rollout_trajectories.jsonl
+
+# Agent scratch notes are usually local to one dev machine.
+context.md
+progress.md

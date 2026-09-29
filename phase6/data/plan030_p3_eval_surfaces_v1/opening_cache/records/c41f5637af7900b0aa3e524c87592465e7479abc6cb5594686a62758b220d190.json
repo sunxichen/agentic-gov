@@ -1,0 +1,89 @@
+{
+  "cache_key_hash": "c41f5637af7900b0aa3e524c87592465e7479abc6cb5594686a62758b220d190",
+  "cache_schema_version": "phase2-opening-cache-v1",
+  "created_at": "2026-07-29T15:38:08Z",
+  "history": {
+    "failure_count": 0,
+    "fallback_count": 0,
+    "last_failure": null,
+    "success_count": 1,
+    "total_runs": 1
+  },
+  "key_summary": {
+    "ambiguity_profile": {
+      "late_reveal_fields": [
+        "case_context.contract_number",
+        "case_context.requested_amount"
+      ],
+      "omit_slots": [
+        "case_context.contract_number",
+        "case_context.requested_amount",
+        "user_profile.id_number"
+      ],
+      "persona_cooperation": "chatty",
+      "vague_terms": []
+    },
+    "base_url": "https://api.deepseek.com",
+    "determinism_key": "p3t5_absdel_010",
+    "fact_paths": [],
+    "facts_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "persona": {
+      "age_group": "senior_50_70",
+      "cooperation_level": "chatty",
+      "digital_literacy": "medium",
+      "emotional_state": "anxious",
+      "knowledge_level": "low",
+      "language_clarity": "clear",
+      "patience_turns": 8,
+      "style": "formal",
+      "vulnerability_flag": "none"
+    },
+    "prompt_hash": "09843339a8c13142d1e02dd0c7784332729bbf177da770708a5af4d1d5c6bf94",
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_policy": {
+      "case_context.contract_number": "reveal_when_requested_after_delay",
+      "case_context.requested_amount": "reveal_when_requested_after_delay",
+      "user_profile.account_status": "reveal_on_direct_question_only",
+      "user_profile.fund_balance": "reveal_on_direct_question_only",
+      "user_profile.has_active_loan": "reveal_on_direct_question_only",
+      "user_profile.id_number": "reveal_when_requested",
+      "user_profile.linked_bank_account": "reveal_on_direct_question_only"
+    },
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "task_type": "withdrawal_for_purchase"
+  },
+  "result": {
+    "attempts": [
+      {
+        "attempt_index": 1,
+        "category": "success",
+        "completion_tokens": 20,
+        "latency_ms": 999,
+        "prompt_tokens": 651,
+        "reason": null,
+        "retry_delay_ms": 0,
+        "source": "llm",
+        "success": true,
+        "total_tokens": 671,
+        "verification_passed": true
+      }
+    ],
+    "base_url": "https://api.deepseek.com",
+    "completion_tokens": 20,
+    "fallback_used": false,
+    "mode": "llm_required",
+    "model": "deepseek-v4-flash",
+    "opening_message": "同志，我想问一下公积金买房取钱的事，心里急得很，麻烦您给说说。",
+    "prompt_hash": "09843339a8c13142d1e02dd0c7784332729bbf177da770708a5af4d1d5c6bf94",
+    "prompt_tokens": 651,
+    "prompt_version": "phase2-step5-prep-v3",
+    "reveal_triggers_hash": "sha256:c78f614ca4dfd10aaaf6af0e84cc58c89e91295e07706025ac48423fc407bb45",
+    "source": "llm",
+    "total_latency_ms": 999,
+    "total_tokens": 671
+  },
+  "status": "success",
+  "updated_at": "2026-07-29T15:38:08Z"
+}

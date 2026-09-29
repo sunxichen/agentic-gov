@@ -1,0 +1,27 @@
+# Extra excludes for dev1 <-> cuda-server sync.
+# Keep this focused on files that should NOT appear on CUDA server.
+
+# Local model/cache directories; CUDA server should build/download its own copies.
+.hf-cache/
+models/
+
+# Local secrets/configs. Keep .env.example synced via common rules.
+.env
+
+# Phase run artifacts that are usually too large/noisy for code sync.
+# If you want specific compact reports/logs synced, remove or narrow these.
+phase3/datasets/
+phase3/checkpoints/
+phase6/runs/phase6_full_grpo_*/
+phase6/runs/phase6_grpo_shuffle_diag_*/
+phase6/runs/**/.art_seed_verify/
+phase6/runs/**/logs/
+phase6/runs/**/run.log
+phase6/runs/**/free_rollout_detail.jsonl
+phase6/runs/**/free_rollout_trajectories.jsonl
+phase6/artifacts/s3r2_cuda_evidence/f1v/arms/*/launcher.stdout.gz
+phase6/artifacts/s3r2_cuda_evidence/f1v/arms/*/launcher.stderr.gz
+
+# Agent scratch notes are local working context, not CUDA runtime input.
+context.md
+progress.md

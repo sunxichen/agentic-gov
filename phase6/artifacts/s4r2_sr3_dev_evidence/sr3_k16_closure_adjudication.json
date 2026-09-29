@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "scope": "Phase 6 S4-R2 SR3 closure only",
+  "verdict": "ACCEPT_WITH_DEVIATION",
+  "adjudication": {
+    "sr3_complete": true,
+    "clean_pass": false,
+    "accepted_basis": "The frozen K=16 recheck contract and the fail-closed effective overlay validate, while both execution shards exited 1 during post-rollout sidecar aggregation.",
+    "no_rerun_rationale": "Each shard had already written 144 raw detail rows. The offline repair was proven to change only expected_terminal_action, sourced identically from frozen candidate and Stream1 staging metadata for all 18 tasks. It did not change strict_success, rollout indices, task identity, checkpoint, sampling, or CUDA-generated outcomes. Re-running would be scientifically unnecessary and would create non-identical fresh trajectories."
+  },
+  "lineage": {
+    "promotion_commit": "ad12d5ed1c2db198576b10f5d1bf1688ea9de07d",
+    "freeze_sha": "594315bd618fa454c62dc52b0d9e2cdb5373f68d",
+    "execution_unit": "S4-R2-SR3-K16-S1-RECHECK",
+    "probe_checkpoint": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "probe_date": "2026-07-20",
+    "k": 16,
+    "pass_criterion": "strict_success==1"
+  },
+  "execution_deviation": {
+    "shard_exit_codes": {
+      "shard0": 1,
+      "shard1": 1
+    },
+    "raw_detail_rows_per_shard": {
+      "shard0": 144,
+      "shard1": 144
+    },
+    "root_cause": "The frozen launch manifests carried only task_id and task_type. free_rollout_eval detail rows therefore had expected_terminal_action=null, and its required post-rollout sidecar aggregation raised on that missing field after all shard details were written.",
+    "run_directory_shard_manifests": "The run-directory shard0_manifest.jsonl and shard1_manifest.jsonl copies that contain expected_terminal_action were reconstructed after rollout for repair/audit. They are post-run copies, not frozen launch inputs.",
+    "strict_success_basis": "The recorded strict_success values were computed from task metadata during rollout, not from the missing detail-row field."
+  },
+  "offline_repair_proof": {
+    "repaired_detail_rows": 288,
+    "raw_expected_terminal_action": null,
+    "changed_fields": [
+      "expected_terminal_action"
+    ],
+    "all_other_fields_unchanged": true,
+    "source": {
+      "candidate_manifest": "phase6/data/hard_train_v2/sr3_candidate_manifest.jsonl",
+      "candidate_manifest_sha256": "df5fa088ea4b1be9facd6a2b43a0dad5fdf589099d7d3dd4e499c32a42a712f4",
+      "staging_tasks": "phase6/artifacts/s4r2_sr3_cuda_evidence/s4r2_sr3_k16_s1_recheck_20260720_101442/stream1_staging/agent_sft_main.jsonl",
+      "staging_tasks_sha256": "2a1da6e3a69852c70eb2f62bb012416c44019b7e2fed4cd9cc4be0843235a2b4",
+      "candidate_staging_action_agreement_tasks": 18
+    },
+    "raw_detail_sha256": {
+      "shard0": "b487520b8f48871c8d1c04da6cf147b700ee3d8b85adaeb7e5493f66454f659d",
+      "shard1": "4a5a247da079fd34978740bb189627021c300a737c91599c5eca6da7958330a4"
+    }
+  },
+  "validated_rollout_contract": {
+    "tasks": 18,
+    "detail_rows": 288,
+    "unique_rollout_indices_per_task": "0..15",
+    "sidecars": 18,
+    "strict_success_type": "bool or integer 0/1 only",
+    "strict_success_sums_match_sidecars": true,
+    "sampling": {
+      "agent_max_tokens": 1024,
+      "agent_temperature": 1.0,
+      "agent_top_p": 0.95,
+      "max_turns": 15,
+      "rollouts_per_task": 16,
+      "simulator_max_tokens": 512,
+      "simulator_temperature": 0.6,
+      "simulator_top_p": 0.9
+    }
+  },
+  "route_diagnostics": {
+    "k16_resolution": {
+      "direct_rl": 12,
+      "curriculum": 6,
+      "success_count_histogram": {
+        "0": 6,
+        "1": 2,
+        "2": 1,
+        "3": 3,
+        "4": 2,
+        "5": 1,
+        "6": 2,
+        "8": 1
+      },
+      "by_cell": {
+        "direct_rl": {
+          "loan_repayment_query|Finish": 11,
+          "withdrawal_for_purchase|FinishWithRefusal": 1
+        },
+        "curriculum": {
+          "loan_repayment_query|Escalate": 1,
+          "loan_repayment_query|Finish": 2,
+          "withdrawal_for_purchase|Finish": 1,
+          "withdrawal_for_purchase|FinishWithRefusal": 2
+        }
+      }
+    },
+    "effective_routes": {
+      "direct_rl": 102,
+      "curriculum": 92,
+      "canary": 106,
+      "rejected": 0,
+      "s1_recheck": 0
+    },
+    "effective_overlay": "phase6/artifacts/s4r2_sr3_cuda_evidence/s4r2_sr3_k16_s1_recheck_20260720_101442/classification_k16_overlay"
+  },
+  "immutability_and_hashes": {
+    "hard_train_v2_unchanged": true,
+    "k8_evidence_unchanged": true,
+    "k8_classification_sha256": {
+      "direct_rl_manifest.jsonl": "e9cddce2c91912eb66065c3b51a0f86eca9b7f927ce67fcfabb13003bbb1631b",
+      "curriculum_manifest.jsonl": "44a55f6004f4af0b72bfcea3e1d8405e93e8f7f6cd0c08a35e1dfa55fd8dfcf9",
+      "canary_manifest.jsonl": "d5a25b13d660e80d23fd8307afc180cca9f9d749a02e875e663cab6a7b7aee34",
+      "rejected_manifest.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "s1_recheck_queue.jsonl": "351fb4f9f6f3eba950ac21bdfa9035cbf57f2251ab0619825843d27ac612aaeb"
+    },
+    "run_hash_ledger": "phase6/artifacts/s4r2_sr3_cuda_evidence/s4r2_sr3_k16_s1_recheck_20260720_101442/hashes.json",
+    "run_hashes_verified": {
+      "inputs": 4,
+      "outputs": 11
+    }
+  },
+  "resource_release": {
+    "gpu_lease_status": "released",
+    "released_at": "2026-07-20T10:33:12Z",
+    "release_snapshot": "Both GPUs 0 MiB, 0% utilization, and no running processes.",
+    "cuda_power": "OFF",
+    "active_phase6_lease": false
+  },
+  "downstream_state": {
+    "sr4": "Dev-only sampler-v3 unblocked, not started",
+    "sr5": "evidence-triggered and required for the effective curriculum target buckets represented in the frozen 92-task curriculum route, including the six K16-resolved additions; branch selection remains bucket-specific, not started",
+    "final_holdout": "not generated"
+  }
+}

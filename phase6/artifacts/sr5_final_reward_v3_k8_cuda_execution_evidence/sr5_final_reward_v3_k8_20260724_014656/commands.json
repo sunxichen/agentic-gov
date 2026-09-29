@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "status": "RUNNING",
+  "hard_wallclock_cap_seconds": "OWNER_MONITORED_NO_TOTAL_CAP",
+  "total_wallclock_timer": false,
+  "workers": {
+    "0": {"pid": 3651, "cuda_visible_devices": "0", "episodes": 1560},
+    "1": {"pid": 3652, "cuda_visible_devices": "1", "episodes": 1560}
+  },
+  "tmpdirs": {"0": "/root/autodl-tmp/vt/rv3k8s0", "1": "/root/autodl-tmp/vt/rv3k8s1"}
+}

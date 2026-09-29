@@ -1,0 +1,117 @@
+{
+  "0100_serving": {
+    "atomic_hash_bound": false,
+    "derivative_only": true,
+    "fallback_to_ckpt720": false,
+    "form": "offline_merge_to_dense"
+  },
+  "authorization_boundaries": {
+    "E2": false,
+    "ckpt_0059_0060": false,
+    "cuda": true,
+    "dev_episodes": 4800,
+    "extra_checkpoints": false,
+    "holdout_access": false,
+    "phase_E1_look_step100": true,
+    "phase_E2_and_beyond": false,
+    "provider_generation": false,
+    "smoke_episodes_max": 64,
+    "t5_holdout": false,
+    "training": false
+  },
+  "budget_ceiling": {
+    "adjudicator_live_calls": 10000,
+    "adjudicator_rmb": 10,
+    "dev_episodes": 4800,
+    "note": "Authorization caps. Smoke must recalibrate; refuse launch if projection does not fit (Rule 5).",
+    "smoke_episodes_max": 64,
+    "wall_hours": 6
+  },
+  "decision_recorded_by": "orchestrator",
+  "decision_source": "owner AUTHORIZE_E1_LOOK_STEP100 (2026-08-13): sign look receipt + commit/push CPU packet; host remains off until orchestrator requests power-on",
+  "document_type": "ORCHESTRATOR_RECORDED_OWNER_P5_T4_PHASE_E1_LOOK_STEP100_RECEIPT",
+  "executed_module_digests": {
+    "phase6/cuda-packets/P5-T4-GRPO/launch_p5_t4_phase_look.sh": "d9c87fb01a33671299ca6f1fd058ce37a6fb641e3060e444855c739f9d7b9d95",
+    "phase6/plan030_p3_seeded_runtime.py": "34a4a8678502d9041579c12938688b87330c2433560cd046c1c656755f9e8534",
+    "phase6/plan030_p5_jra.py": "fbc0d76e6eeb7d006c1ed14d058e86cb77a250f2172ff6e9da8b2ffbfc6f67dd",
+    "phase6/plan030_p5_t4_contract.py": "fd41e9c3583d3db42deaf3adc3b44901939208db8c6374e7ce957ccf95e28634",
+    "phase6/plan030_p5_t4_look_freeze.py": "fb3181210e2c4bc706d9db7a4c8ad24876f637c1ca9afe03d264f88e8054b435",
+    "phase6/plan030_p5_t4_look_serve.py": "1bb77efbe54856117969d981cea02171ef8b4690968a1765b5246347a9ac428b",
+    "phase6/plan030_p5_t4_monitor.py": "98fa5d14fd3e3bdeff5f5ef9b6e99a2fbaecb9b2910e7ad1ede67f8a0df3f404",
+    "phase6/plan030_p5_t4_packet.py": "54fa071239de53a7ee19cde7e413073b929c3c767218f47e421c0fabdb19b1da",
+    "phase6/plan030_p5_t4_phase_look.py": "2076e70cf57f618c0e983c21823103ff1cc8879fc92888b9d0e928127adf3849",
+    "phase6/plan030_receipt_binding.py": "1a9b68e0bf0a8b2b533182a208bb770bdcc758b7afc61af21de194e0689c375a"
+  },
+  "executed_module_manifest_sha256": "4bc972e4075cf8ff12e3dbce5bdf5997fea4a26402e1a47d0805f11f871e1b00",
+  "execution_authorized": true,
+  "expert_sources": [
+    "research-proposal/expert-consult-p5-t4-e1-step100-devlook-sol-20260813.md",
+    "research-proposal/expert-consult-p5-t4-e1-step100-devlook-flash-20260813.md",
+    "research-proposal/expert-consult-p5-t4-planning-20260812.md",
+    "research-proposal/expert-consult-p5-t4-r2-scheme-20260812.md",
+    "research-proposal/expert-consult-p5-t4-nonr2-hardstops-20260812.md"
+  ],
+  "freeze_id": "p5-t4-e1-step100-devlook-v1",
+  "freeze_self_sha256": "59c08f963d2f7c7c528a67a99346e67f9d1c139b6a869c546388067b3d70d7f8",
+  "host": {
+    "gpus": [
+      "RTX_4090_48G",
+      "RTX_4090_48G"
+    ],
+    "hostname": "reverify_at_power_on",
+    "note": "E1 SOP shutdown; container hostname/port may change on next boot",
+    "ssh_alias": "autodl_digitalcnzz"
+  },
+  "identities": {
+    "agent_baseline": "pre-rl-sft:qwen3-4b:checkpoint-720:merged_4b_ckpt720",
+    "agent_path_ckpt720": "/root/autodl-tmp/checkpoints/agent_sft/qwen3_4b_lora_r128/merged_4b_ckpt720",
+    "candidate": "e1_checkpoint_0100_merge_to_dense",
+    "e1_run": "/root/autodl-tmp/agentic-gov-runs/p5-t4/2e3d16996f38-20260812T161331Z",
+    "membership_tasks_sha256": "8fbc21c18950396934cf918f11240436d171601b36d856e2bda2ee09c3191825",
+    "packet_file_sha256": "f6122fde234c6d2ba227466588829bd3f3fdb831ed396bafb9a379814e129ffb",
+    "prior_e1_receipt": "2e3d16996f383831917f49fd863ddf5ccb122922a4b76413e009afd3999a5836",
+    "reward_binding_id": "sr5-final-prepared-pool-k8-v3-r1",
+    "reward_config_sha256": "5482babb477eec3a03f5a97884bb1c49fed555a42bc195269ece0bfc9669aba9",
+    "schedule_sha256": "458310789ada2f2fb57cb0ab1e6d0b19fa4bbdab1af3460a4af9d3a8acd4b618"
+  },
+  "implementation_base_commit": "964f80ea579660767efa4153b67c5b3a0ced6eb3",
+  "not_authorized": [
+    "E2",
+    "train_steps_101_plus",
+    "t5_final_holdout",
+    "holdout_access",
+    "ckpt_0059_or_0060_in_main_look",
+    "art_dedicated_idle_trainer",
+    "silent_fallback_to_ckpt720",
+    "t3b_dual_thin_worker_as_default",
+    "c15_fwrp2_start"
+  ],
+  "ops_sop": {
+    "on_complete_or_unrecoverable": "/usr/bin/shutdown",
+    "power_on": "owner power-on only after orchestrator requests it",
+    "reference": "https://www.autodl.com/docs/save_money/ scenario 3"
+  },
+  "owner_decision_id": "PLAN030-P5-T4-E1-LOOK-STEP100-20260813",
+  "packet_id": "plan030_p5_t4_gpu_e_request_packet_v1",
+  "phase": "E1_LOOK_STEP100",
+  "recorded_at_utc": "2026-08-13T10:18:29Z",
+  "run_root_prefix": "/root/autodl-tmp/agentic-gov-runs/p5-t4",
+  "schema_version": 1,
+  "status": "AUTHORIZED_P5_T4_E1_LOOK_STEP100_ONLY",
+  "task_id": "P5-T4",
+  "topology": {
+    "adjudicator": "deepseek-v4-flash",
+    "agent_concurrency": 64,
+    "agent_gpu_util": 0.7,
+    "arm_order": [
+      "ckpt720",
+      "0100_merge_to_dense"
+    ],
+    "art_dedicated": false,
+    "gpu0": "frozen_sim_only",
+    "gpu1": "agent_dense_vllm_only",
+    "nli": "cpu",
+    "sim_gpu_util": 0.5,
+    "trainer_loaded": false
+  }
+}
