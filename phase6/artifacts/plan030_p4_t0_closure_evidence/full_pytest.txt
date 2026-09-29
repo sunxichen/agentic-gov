@@ -1,8 +1,0 @@
-# Recovered from preserved P4-T0 transcript
-# The original 219-line raw pytest file was deleted in the workspace incident.
-# The preserved transcript independently records the exact historical result and
-# output hash; this recovery file is a summary artifact, not a replacement claim.
-
-command: uv run pytest
-result: 2809 passed, 1 skipped, 7 warnings
-historical_output_sha256: 2d607d2af77202f086dec29076c504e6172da28cb6fa724f967fa4ba4446f3f6

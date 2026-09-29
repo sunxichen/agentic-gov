@@ -190,7 +190,7 @@ rsync -rlptz --itemize-changes \
   --exclude='phase4/eval_result/' \
   --exclude='phase6/runs/' \
   --exclude='wandb/' \
-  ./ autodl_digitalcnzz:/root/agentic-gov/
+  ./ YOUR_REMOTE_HOST:/root/agentic-gov/
 ```
 
 ## Frozen ART baseline and patch stack

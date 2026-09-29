@@ -1,1 +1,0 @@
-{"c15_lineage_defaults":{"lora_alpha":64,"lora_rank":128},"lora_alpha":64,"lora_rank":128,"resolution_rule":"MATCH_C15_LINEAGE_OR_OWNER_PIN","resolution_source":"owner_receipt.training"}

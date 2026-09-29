@@ -1,1 +1,0 @@
-note=exit codes will be recorded via process poll + status files (cross-shell wait unsupported)
