@@ -106,6 +106,8 @@ tmp/
 /docs/experiment-notes/
 /docs/decisions/
 /docs/review-notes/
+/docs/*.md
+/docs/reports/
 /phase6/handoff/
 /phase6/tickets/
 /phase6/artifacts/
